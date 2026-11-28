@@ -28,7 +28,7 @@ After the workflow's read-only health and MCP protocol checks succeed, the guard
 
 It verifies task completion, parser/version, selected output, observed response bytes, field/source provenance and MCP task-status retrieval. The raw API key is generated in memory, masked in Actions, and never logged or stored in plaintext. Only its SHA-256 hash is stored in D1.
 
-The Acceptance runner deletes its run-scoped task events, tasks, quota usage, API-key row, tenant row and QA plan in a `finally` cleanup path, then verifies that all corresponding row counts are zero. If Acceptance fails, the workflow must report failure; do not describe the new Extract capabilities as Production-accepted.
+The Acceptance runner clears its run-scoped `tenant_burst_window` Durable Object counter through the Platform Worker's Durable Object namespace API, then deletes its run-scoped task events, tasks, quota usage, API-key row, tenant row and QA plan in a `finally` cleanup path. It verifies that the Durable Object counter has zero rows and all corresponding D1 row counts are zero. Tenant/plan identifiers are derived from the GitHub run ID and attempt, so a failed or repeated run has a deterministic cleanup target. If Acceptance fails, the workflow must report failure; do not describe the new Extract capabilities as Production-accepted.
 
 ## Explicit non-scope
 
