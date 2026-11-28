@@ -461,6 +461,36 @@ function pdfSampleUrl(name) {
   return PDF_SAMPLE_BASE + "out/" + name;
 }
 
+async function resolvePdfRedirectTarget(url) {
+  const response = await fetch(url, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(15_000),
+  });
+  try {
+    assert.ok(
+      [301, 302, 303, 307, 308].includes(response.status),
+      "PDF redirect fixture must return an HTTP redirect",
+    );
+    const location = response.headers.get("location");
+    assert.ok(location, "PDF redirect fixture must provide a Location header");
+    const target = new URL(location, url);
+    assert.equal(target.protocol, "https:", "PDF redirect target must remain HTTPS");
+    assert.equal(
+      target.hostname,
+      "raw.githubusercontent.com",
+      "PDF redirect target must stay on the trusted raw GitHub fixture host",
+    );
+    assert.ok(
+      target.pathname.startsWith("/tinytoolkit-org/pdf-sample-files/") &&
+        target.pathname.endsWith("/out/sample-1-page.pdf"),
+      "PDF redirect target must identify the expected CC0 sample file",
+    );
+    return target.toString();
+  } finally {
+    await response.body?.cancel();
+  }
+}
+
 function assertSuccessfulPdfTask({ transport, httpStatus, task, toolIsError = false, expectedUrl }) {
   assert.equal(httpStatus, 200, transport + " PDF Extract transport HTTP status");
   assert.equal(toolIsError, false, transport + " PDF Extract tool must not report an error");
@@ -565,6 +595,7 @@ async function runPdfExtractAcceptance(token) {
   });
 
   const redirectedUrl = "https://github.com/tinytoolkit-org/pdf-sample-files/raw/refs/heads/master/out/sample-1-page.pdf";
+  const redirectedFinalUrl = await resolvePdfRedirectTarget(redirectedUrl);
   const redirectKey = "rest-pdf-redirect-" + suffix;
   const redirected = await restPost(token, redirectKey, redirectedUrl, "extract", PDF_SCHEMA);
   assert.equal(redirected.response.status, 200, "PDF redirect acceptance HTTP status");
@@ -574,7 +605,7 @@ async function runPdfExtractAcceptance(token) {
     transport: "REST redirect",
     httpStatus: redirectedStatus.response.status,
     task: redirectedStatus.body,
-    expectedUrl: textUrl,
+    expectedUrl: redirectedFinalUrl,
   });
 
   const failures = [];
