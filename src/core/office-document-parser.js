@@ -119,19 +119,30 @@ export async function extractOfficeDocument(input, options = {}) {
   const controller = new AbortController();
   let timedOut = false;
   let callerCancelled = false;
+  let rejectTimeout;
+  let rejectCancellation;
+  const timeoutPromise = new Promise((_, reject) => { rejectTimeout = reject; });
+  const cancellationPromise = new Promise((_, reject) => { rejectCancellation = reject; });
   const onCallerAbort = () => {
     callerCancelled = true;
     controller.abort();
+    rejectCancellation(new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499));
   };
   if (options.signal) options.signal.addEventListener("abort", onCallerAbort, { once: true });
   const startedAt = globalThis.performance?.now?.() ?? Date.now();
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
+    rejectTimeout(new OfficeDocumentParserError(
+      "OFFICE_PARSE_TIMEOUT",
+      "Office document parsing exceeded the configured time limit.",
+      504,
+    ));
   }, OFFICE_DOCUMENT_LIMITS.maxParseTimeMs);
 
   try {
-    const ast = await OfficeParser.parseOffice(bytes, {
+    const ast = await Promise.race([
+      OfficeParser.parseOffice(bytes, {
       extractAttachments: false,
       ocr: false,
       includeRawContent: false,
@@ -147,7 +158,10 @@ export async function extractOfficeDocument(input, options = {}) {
         maxRepeatedContent: OFFICE_DOCUMENT_LIMITS.maxRepeatedContent,
         maxRawContentLength: OFFICE_DOCUMENT_LIMITS.maxRawContentLength,
       },
-    });
+      }),
+      timeoutPromise,
+      cancellationPromise,
+    ]);
     if (callerCancelled) throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
     if (timedOut) throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
     const elapsed = (globalThis.performance?.now?.() ?? Date.now()) - startedAt;
@@ -161,10 +175,20 @@ export async function extractOfficeDocument(input, options = {}) {
     if (expectedFormat && format !== expectedFormat) {
       throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared DOCX or XLSX media type.", 415);
     }
-    const rendered = await ast.to("text", {
-      includeImages: false,
-      textConfig: { preserveLayout: false, renderNotes: true },
-    });
+    const rendered = await Promise.race([
+      ast.to("text", {
+        includeImages: false,
+        textConfig: { preserveLayout: false, renderNotes: true },
+      }),
+      timeoutPromise,
+      cancellationPromise,
+    ]);
+    if (callerCancelled) throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
+    if (timedOut) throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
+    const elapsedAfterRender = (globalThis.performance?.now?.() ?? Date.now()) - startedAt;
+    if (elapsedAfterRender > OFFICE_DOCUMENT_LIMITS.maxParseTimeMs) {
+      throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
+    }
     const renderedText = typeof rendered?.value === "string" ? rendered.value : "";
     const sheetNames = format === "xlsx" ? getSheetNames(ast) : [];
     const rawText = format === "xlsx" && sheetNames.length
