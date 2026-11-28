@@ -353,9 +353,9 @@ jobs:
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
       const log = readFileSync(process.env.RUNNER_TEMP + "/office-platform-upload.log", "utf8");
-      const metric = [...log.matchAll(/startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/ig)].at(-1);
+      const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
-      const startup = Number(metric[1]);
+      const startup = Number(metric[1] ?? metric[2]);
       assert.ok(Number.isFinite(startup) && startup >= 0 && startup < 1000,
         "Platform startup_time_ms must be below Cloudflare's 1000 ms limit; measured " + startup + " ms.");
       const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
@@ -383,9 +383,9 @@ jobs:
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
       const log = readFileSync(process.env.RUNNER_TEMP + "/office-mcp-upload.log", "utf8");
-      const metric = [...log.matchAll(/startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)/ig)].at(-1);
+      const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
-      const startup = Number(metric[1]);
+      const startup = Number(metric[1] ?? metric[2]);
       assert.ok(Number.isFinite(startup) && startup >= 0 && startup < 1000,
         "MCP startup_time_ms must be below Cloudflare's 1000 ms limit; measured " + startup + " ms.");
       const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
