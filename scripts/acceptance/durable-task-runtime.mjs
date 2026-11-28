@@ -36,11 +36,20 @@ const MCP_URL = "https://exportflow-task-mcp-acceptance-20261124.hhameranede.wor
 const RUN_ID = String(process.env.GITHUB_RUN_ID || process.env.CI_RUN_ID || "local-acceptance").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
 const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
+const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
+const PDF_FIXTURE_RUN = "durable-task-20261124";
+const PDF_FIXTURE_TEXT = "ExportFlow live PDF Acceptance fixture: bounded text and source provenance verified.";
+const PDF_SCHEMA = Object.freeze({
+  type: "object",
+  properties: { content: { type: "string", "x-source": "pdf:text" } },
+  required: ["content"],
+});
 const TENANTS = {
   alpha: "qa_task_alpha_" + RUN_ID,
   beta: "qa_task_beta_" + RUN_ID,
   noRead: "qa_task_noread_" + RUN_ID,
   probe: "qa_task_probe_" + RUN_ID,
+  pdf: "qa_task_pdf_" + RUN_ID,
 };
 
 function sql(value) {
@@ -97,6 +106,7 @@ async function seed() {
   const betaKey = newApiKey();
   const noReadKey = newApiKey();
   const probeKey = newApiKey();
+  const pdfKey = newApiKey();
   const commonScopes = [
     "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
     "tasks:search", "tasks:research", "tasks:read",
@@ -106,6 +116,7 @@ async function seed() {
     [TENANTS.beta, betaKey, commonScopes],
     [TENANTS.noRead, noReadKey, ["tasks:fetch"]],
     [TENANTS.probe, probeKey, commonScopes],
+    [TENANTS.pdf, pdfKey, commonScopes],
   ];
   const statements = [
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
@@ -114,9 +125,12 @@ async function seed() {
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
       [sql(PROBE_PLAN_CODE), sql("daily"), String(FETCH_CANDIDATES.length), sql("durable-task-fetch-probe-v1"), sql("active"), sql(now), sql(now)].join(", ") +
       ") ON CONFLICT(plan_code) DO NOTHING;",
+    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
+      [sql(PDF_PLAN_CODE), sql("daily"), "12", sql("pdf-task-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
+      ") ON CONFLICT(plan_code) DO NOTHING;",
   ];
   for (const [label, tenantId] of Object.entries(TENANTS)) {
-    const planCode = label === "probe" ? PROBE_PLAN_CODE : PLAN_CODE;
+    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : PLAN_CODE;
     statements.push(
       "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (" +
       [sql(tenantId), sql(planCode), sql("active"), sql(now), sql(now)].join(", ") +
@@ -137,8 +151,9 @@ async function seed() {
     EF_TASK_BETA_TOKEN: betaKey.token,
     EF_TASK_NOREAD_TOKEN: noReadKey.token,
     EF_TASK_PROBE_TOKEN: probeKey.token,
+    EF_TASK_PDF_TOKEN: pdfKey.token,
   });
-  console.log("Created three synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
+  console.log("Created four synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
 }
 
 async function readJson(response, label) {
@@ -158,7 +173,13 @@ function taskFromApi(result, label) {
   return result.body;
 }
 
-async function restPost(token, key, url) {
+async function restPost(token, key, url, operation = "fetch", schema) {
+  const payload = {
+    goal: "Synthetic durable-task Acceptance request",
+    operation,
+    url,
+    ...(operation === "extract" ? { schema } : {}),
+  };
   const response = await fetch(PLATFORM_URL + "/api/v1/tasks", {
     method: "POST",
     headers: {
@@ -166,11 +187,7 @@ async function restPost(token, key, url) {
       "content-type": "application/json",
       "idempotency-key": key,
     },
-    body: JSON.stringify({
-      goal: "Synthetic durable-task Acceptance request",
-      operation: "fetch",
-      url,
-    }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(30_000),
   });
   return readJson(response, "REST task submission");
@@ -440,12 +457,151 @@ async function mcpCall(token, id, name, args = {}) {
   return readJson(response, "MCP " + name);
 }
 
+function pdfFixtureUrl(name) {
+  const url = new URL("/__acceptance/pdf-fixture/" + name + ".pdf", PLATFORM_URL);
+  url.searchParams.set("run", PDF_FIXTURE_RUN);
+  return url.href;
+}
+
+function assertSuccessfulPdfTask({ transport, httpStatus, task, toolIsError = false, expectedUrl }) {
+  assert.equal(httpStatus, 200, transport + " PDF Extract transport HTTP status");
+  assert.equal(toolIsError, false, transport + " PDF Extract tool must not report an error");
+  assert.equal(task?.state, "succeeded", transport + " PDF Task state");
+  assert.equal(task?.result?.status, "succeeded", transport + " PDF result state");
+  const data = task.result.data;
+  assert.equal(data?.format, "pdf");
+  assert.equal(data?.parser, "unpdf");
+  assert.equal(data?.parserVersion, "2.2.3");
+  assert.equal(data?.totalPages, 1);
+  assert.equal(data?.truncated, false);
+  assert.equal(data?.url, expectedUrl);
+  assert.equal(data?.fields?.content, PDF_FIXTURE_TEXT);
+  assert.ok(Number.isSafeInteger(data?.inputBytes) && data.inputBytes > 0);
+  assert.ok(Number.isSafeInteger(task?.usage?.responseBytes) && task.usage.responseBytes > 0);
+  assert.equal(
+    task.usage.responseBytes,
+    data.inputBytes,
+    transport + " observed body bytes must match the PDF bytes extracted",
+  );
+  assert.ok(data.fieldEvidence?.some((item) =>
+    item.field === "content" && item.sourceType === "pdf" &&
+    item.path === "text" && item.pageCount === 1 && item.url === expectedUrl
+  ));
+  const source = task.result.sources?.find((item) => item.url === expectedUrl);
+  assert.ok(source, transport + " PDF source provenance URL");
+  assert.ok(source.evidence?.some((item) =>
+    item.type === "pdf_document" && item.parser === "unpdf" &&
+    item.parserVersion === "2.2.3" && item.totalPages === 1
+  ));
+  assert.ok(source.evidence?.some((item) =>
+    item.type === "extracted_field" && item.field === "content" && item.sourceType === "pdf"
+  ));
+  return {
+    transport,
+    taskId: task.id,
+    taskState: task.state,
+    parser: data.parser,
+    parserVersion: data.parserVersion,
+    totalPages: data.totalPages,
+    inputBytes: data.inputBytes,
+    observedResponseBytes: task.usage.responseBytes,
+    textVerified: true,
+    provenanceVerified: true,
+  };
+}
+
+function assertFailedPdfTask(result, expectedStatus, expectedCode, label) {
+  assert.equal(result.response.status, expectedStatus, label + " HTTP status");
+  const task = taskFromApi(result, label);
+  assert.equal(task.state, "failed", label + " task state");
+  assert.equal(task.result?.status, "failed", label + " result state");
+  assert.equal(task.result?.data?.errorCode, expectedCode, label + " result error code");
+  assert.ok(task.errors?.some((item) => item.code === expectedCode), label + " task error code");
+  return { state: task.state, httpStatus: result.response.status, errorCode: expectedCode };
+}
+
+async function runPdfExtractAcceptance(token) {
+  const suffix = RUN_ID.slice(-24);
+  const textUrl = pdfFixtureUrl("text");
+  const restKey = "rest-pdf-valid-" + suffix;
+  const restSubmission = await restPost(token, restKey, textUrl, "extract", PDF_SCHEMA);
+  assert.equal(restSubmission.response.status, 200, "REST PDF Extract task creation");
+  const restCreated = taskFromApi(restSubmission, "REST PDF Extract submission");
+  const restStatus = await waitForRestTask(token, restCreated.id);
+  const restProof = assertSuccessfulPdfTask({
+    transport: "REST",
+    httpStatus: restStatus.response.status,
+    task: restStatus.body,
+    expectedUrl: textUrl,
+  });
+
+  const mcpKey = "mcp-pdf-valid-" + suffix;
+  const mcpSubmission = await mcpCall(token, 10, "web_extract", {
+    url: textUrl,
+    schema: PDF_SCHEMA,
+    idempotencyKey: mcpKey,
+  });
+  assert.equal(mcpSubmission.response.status, 200, "MCP PDF Extract task creation");
+  assert.equal(mcpSubmission.body.result?.isError || false, false, "MCP PDF Extract must not be an error");
+  const mcpCreated = mcpSubmission.body.result?.structuredContent;
+  assert.ok(typeof mcpCreated?.id === "string", "MCP PDF Extract must return a durable Task");
+  const mcpRestStatus = await waitForRestTask(token, mcpCreated.id);
+  const mcpProof = assertSuccessfulPdfTask({
+    transport: "MCP→REST",
+    httpStatus: mcpRestStatus.response.status,
+    task: mcpRestStatus.body,
+    expectedUrl: textUrl,
+  });
+  const mcpStatus = await mcpCall(token, 11, "web_task_status", { taskId: mcpCreated.id });
+  assert.equal(mcpStatus.response.status, 200);
+  assert.equal(mcpStatus.body.result?.isError || false, false);
+  assertSuccessfulPdfTask({
+    transport: "MCP status",
+    httpStatus: mcpStatus.response.status,
+    task: mcpStatus.body.result?.structuredContent,
+    expectedUrl: textUrl,
+  });
+
+  const redirectedUrl = pdfFixtureUrl("redirect");
+  const redirectKey = "rest-pdf-redirect-" + suffix;
+  const redirected = await restPost(token, redirectKey, redirectedUrl, "extract", PDF_SCHEMA);
+  assert.equal(redirected.response.status, 200, "PDF redirect acceptance HTTP status");
+  const redirectedTask = taskFromApi(redirected, "PDF redirect submission");
+  const redirectedStatus = await waitForRestTask(token, redirectedTask.id);
+  const redirectProof = assertSuccessfulPdfTask({
+    transport: "REST redirect",
+    httpStatus: redirectedStatus.response.status,
+    task: redirectedStatus.body,
+    expectedUrl: textUrl,
+  });
+
+  const failures = [];
+  const cases = [
+    ["image-only", 422, "PDF_NO_TEXT_LAYER"],
+    ["blank", 422, "PDF_NO_TEXT_LAYER"],
+    ["invalid", 415, "PDF_INVALID_SIGNATURE"],
+    ["oversized", 413, "RESPONSE_TOO_LARGE"],
+    ["page-limit", 413, "PDF_PAGE_LIMIT"],
+    ["wrong-mime", 415, "UNSUPPORTED_CONTENT_TYPE"],
+  ];
+  for (const [variant, status, code] of cases) {
+    const url = pdfFixtureUrl(variant);
+    const result = await restPost(token, "rest-pdf-" + variant + "-" + suffix, url, "extract", PDF_SCHEMA);
+    failures.push(assertFailedPdfTask(result, status, code, "PDF " + variant));
+  }
+
+  console.log("Live PDF Extract Acceptance passed: REST and MCP successful text extraction, durable cross-transport status, parser/version and field/source evidence, observed downloaded-byte accounting, same-origin redirect, image-only/no-text, blank, malformed, oversized, page-limit and unsupported MIME cases.");
+  console.log("PDF success proof: " + JSON.stringify({ rest: restProof, mcp: mcpProof, redirect: redirectProof }));
+  console.log("PDF negative-case proof: " + JSON.stringify(failures));
+}
+
 async function smoke() {
   const alpha = process.env.EF_TASK_ALPHA_TOKEN;
   const beta = process.env.EF_TASK_BETA_TOKEN;
   const noRead = process.env.EF_TASK_NOREAD_TOKEN;
   const probe = process.env.EF_TASK_PROBE_TOKEN;
-  assert.ok(alpha && beta && noRead && probe, "Acceptance API-key fixtures are missing.");
+  const pdf = process.env.EF_TASK_PDF_TOKEN;
+  assert.ok(alpha && beta && noRead && probe && pdf, "Acceptance API-key fixtures are missing.");
 
   const healthResponse = await fetch(PLATFORM_URL + "/api/v1/health", { signal: AbortSignal.timeout(15_000) });
   assert.equal(healthResponse.status, 200, "Acceptance Platform health must be ready.");
@@ -581,7 +737,9 @@ async function smoke() {
   assert.ok([200, 202, 502].includes(replayAtLimit.response.status), "An idempotency replay at the quota ceiling must remain available.");
   assert.equal(taskFromApi(replayAtLimit, "quota-ceiling replay").id, firstTask.id);
 
-  console.log("Acceptance passed: real REST/MCP Fetch with retained content and verified provenance, concurrent idempotency, one-time quota reservation, 409 request identity, 24-hour expiry metadata, tenant isolation, tasks:read, REST/MCP parity and quota exhaustion.");
+  await runPdfExtractAcceptance(pdf);
+
+  console.log("Acceptance passed: real REST/MCP Fetch and PDF Extract with retained content, source provenance, task lifecycle, observed byte accounting, idempotency, quota controls, tenant isolation, scope enforcement and REST/MCP parity.");
   console.log("Selected deterministic public source: " + JSON.stringify({ url: fetchTarget.url, proof: fetchTarget.proof }));
   console.log("Verified Fetch proof: " + JSON.stringify({ rest: restFetchProof, mcpReplay: mcpReplayProof, mcpCreated: mcpSecondProof }));
 }
@@ -594,7 +752,7 @@ async function cleanup() {
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
-    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE)].join(", ") + ");",
+    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE)].join(", ") + ");",
   ];
   execD1(statements.join("\n"));
   console.log("Removed run-scoped Acceptance Tasks, usage, API keys, tenants and plan policy.");
