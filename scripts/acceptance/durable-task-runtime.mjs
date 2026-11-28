@@ -37,6 +37,7 @@ const RUN_ID = String(process.env.GITHUB_RUN_ID || process.env.CI_RUN_ID || "loc
 const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
 const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
+const OFFICE_PLAN_CODE = "qa_task_office_" + RUN_ID;
 const PDF_SAMPLE_BASE = "https://raw.githubusercontent.com/tinytoolkit-org/pdf-sample-files/master/";
 const PDF_FIXTURE_TEXT = "Page 1 of 1";
 const PDF_SCHEMA = Object.freeze({
@@ -44,13 +45,32 @@ const PDF_SCHEMA = Object.freeze({
   properties: { content: { type: "string", "x-source": "pdf:text" } },
   required: ["content"],
 });
+const DOCX_SCHEMA = Object.freeze({
+  type: "object",
+  properties: { content: { type: "string", "x-source": "docx:text" } },
+  required: ["content"],
+});
+const XLSX_SCHEMA = Object.freeze({
+  type: "object",
+  properties: { workbook: { type: "string", "x-source": "xlsx:text" } },
+  required: ["workbook"],
+});
+const OFFICE_FIXTURE_BASE = "https://raw.githubusercontent.com/hhameranede/exportflow/";
 const TENANTS = {
   alpha: "qa_task_alpha_" + RUN_ID,
   beta: "qa_task_beta_" + RUN_ID,
   noRead: "qa_task_noread_" + RUN_ID,
   probe: "qa_task_probe_" + RUN_ID,
   pdf: "qa_task_pdf_" + RUN_ID,
+  office: "qa_task_office_" + RUN_ID,
 };
+
+function officeFixtureUrl(filename) {
+  const ref = process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "";
+  if (!/^[0-9a-f]{40}$/i.test(ref)) throw new Error("EXPORTFLOW_ACCEPTANCE_FIXTURE_REF must be an exact 40-character commit SHA.");
+  if (!["acceptance-office-sample.docx", "acceptance-office-sample.xlsx"].includes(filename)) throw new Error("Unsupported Office Acceptance fixture name.");
+  return OFFICE_FIXTURE_BASE + ref + "/tests/fixtures/" + filename;
+}
 
 function sql(value) {
   return "'" + String(value).replaceAll("'", "''") + "'";
@@ -107,6 +127,7 @@ async function seed() {
   const noReadKey = newApiKey();
   const probeKey = newApiKey();
   const pdfKey = newApiKey();
+  const officeKey = newApiKey();
   const commonScopes = [
     "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
     "tasks:search", "tasks:research", "tasks:read",
@@ -117,6 +138,7 @@ async function seed() {
     [TENANTS.noRead, noReadKey, ["tasks:fetch"]],
     [TENANTS.probe, probeKey, commonScopes],
     [TENANTS.pdf, pdfKey, commonScopes],
+    [TENANTS.office, officeKey, commonScopes],
   ];
   const statements = [
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
@@ -129,8 +151,13 @@ async function seed() {
       [sql(PDF_PLAN_CODE), sql("daily"), "12", sql("pdf-task-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
       ") ON CONFLICT(plan_code) DO NOTHING;",
   ];
+  statements.push(
+    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
+      [sql(OFFICE_PLAN_CODE), sql("daily"), "8", sql("office-extract-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
+      ") ON CONFLICT(plan_code) DO NOTHING;",
+  );
   for (const [label, tenantId] of Object.entries(TENANTS)) {
-    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : PLAN_CODE;
+    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : label === "office" ? OFFICE_PLAN_CODE : PLAN_CODE;
     statements.push(
       "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (" +
       [sql(tenantId), sql(planCode), sql("active"), sql(now), sql(now)].join(", ") +
@@ -152,6 +179,7 @@ async function seed() {
     EF_TASK_NOREAD_TOKEN: noReadKey.token,
     EF_TASK_PROBE_TOKEN: probeKey.token,
     EF_TASK_PDF_TOKEN: pdfKey.token,
+    EF_TASK_OFFICE_TOKEN: officeKey.token,
   });
   console.log("Created five synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
 }
@@ -631,6 +659,90 @@ async function runPdfExtractAcceptance(token) {
   console.log("PDF negative-case proof: " + JSON.stringify(failures));
 }
 
+
+function assertSuccessfulOfficeTask({ transport, httpStatus, task, toolIsError = false, expectedUrl, expectedFormat, fieldName, expectedText }) {
+  assert.equal(httpStatus, 200, transport + " " + expectedFormat.toUpperCase() + " Extract HTTP status.");
+  assert.equal(toolIsError, false, transport + " " + expectedFormat.toUpperCase() + " Extract must not be an MCP tool error.");
+  assert.equal(task?.state, "succeeded", transport + " " + expectedFormat.toUpperCase() + " Task state.");
+  assert.equal(task?.result?.status, "succeeded", transport + " " + expectedFormat.toUpperCase() + " result state.");
+  const data = task.result.data;
+  assert.equal(data?.format, expectedFormat);
+  assert.equal(data?.parser, "officeparser");
+  assert.equal(data?.parserVersion, "8.9.0");
+  assert.equal(data?.url, expectedUrl);
+  assert.equal(data?.truncated, false);
+  assert.ok(Number.isSafeInteger(data?.inputBytes) && data.inputBytes > 0);
+  assert.ok(Number.isSafeInteger(task?.usage?.responseBytes) && task.usage.responseBytes > 0);
+  assert.equal(task.usage.responseBytes, data.inputBytes, transport + " observed bytes must equal parsed Office bytes.");
+  const extractedText = data.fields?.[fieldName];
+  assert.equal(typeof extractedText, "string", transport + " mapped Office text must be a string.");
+  assert.ok(extractedText.includes(expectedText), transport + " extracted Office text must contain the fixture marker.");
+  assert.ok(data.fieldEvidence?.some((item) => item.field === fieldName && item.sourceType === expectedFormat && item.path === "text" && item.url === expectedUrl),
+    transport + " field evidence must identify the Office source and URL.");
+  const source = task.result.sources?.find((item) => item.url === expectedUrl);
+  assert.ok(source, transport + " source provenance URL.");
+  assert.ok(source.evidence?.some((item) => item.type === "office_document" && item.format === expectedFormat && item.parser === "officeparser" && item.parserVersion === "8.9.0"),
+    transport + " Office parser provenance.");
+  assert.ok(source.evidence?.some((item) => item.type === "extracted_field" && item.field === fieldName && item.sourceType === expectedFormat),
+    transport + " extracted-field provenance.");
+  if (expectedFormat === "xlsx") {
+    assert.equal(data.sheetCount, 1);
+    assert.ok(extractedText.includes("Inventory"));
+    assert.ok(extractedText.includes("0012"));
+    assert.ok(extractedText.includes("0003"));
+  }
+  return { transport, format: expectedFormat, taskId: task.id, parser: data.parser, parserVersion: data.parserVersion,
+    inputBytes: data.inputBytes, observedResponseBytes: task.usage.responseBytes, sheetCount: data.sheetCount ?? null,
+    textVerified: true, provenanceVerified: true };
+}
+
+async function runOfficeExtractAcceptance(token) {
+  const suffix = RUN_ID.slice(-24);
+  const formats = [
+    { format: "docx", filename: "acceptance-office-sample.docx", fieldName: "content",
+      expectedText: "ExportFlow DOCX fixture", schema: DOCX_SCHEMA },
+    { format: "xlsx", filename: "acceptance-office-sample.xlsx", fieldName: "workbook",
+      expectedText: "Inventory", schema: XLSX_SCHEMA },
+  ];
+  const reports = [];
+  for (const [index, fixture] of formats.entries()) {
+    const url = officeFixtureUrl(fixture.filename);
+    const restSubmission = await restPost(token, "rest-office-" + fixture.format + "-" + suffix, url, "extract", fixture.schema);
+    assert.equal(restSubmission.response.status, 200, "REST " + fixture.format.toUpperCase() + " task creation.");
+    const restCreated = taskFromApi(restSubmission, "REST " + fixture.format.toUpperCase() + " Extract submission.");
+    const restStatus = await waitForRestTask(token, restCreated.id);
+    reports.push(assertSuccessfulOfficeTask({ transport: "REST", httpStatus: restStatus.response.status, task: restStatus.body,
+      expectedUrl: url, expectedFormat: fixture.format, fieldName: fixture.fieldName, expectedText: fixture.expectedText }));
+
+    const requestId = 20 + index * 10;
+    const mcpSubmission = await mcpCall(token, requestId, "web_extract", {
+      url, schema: fixture.schema, idempotencyKey: "mcp-office-" + fixture.format + "-" + suffix,
+    });
+    assert.equal(mcpSubmission.response.status, 200, "MCP " + fixture.format.toUpperCase() + " task creation.");
+    assert.equal(mcpSubmission.body.result?.isError || false, false, "MCP " + fixture.format.toUpperCase() + " Extract error.");
+    const mcpCreated = mcpSubmission.body.result?.structuredContent;
+    assert.ok(typeof mcpCreated?.id === "string", "MCP " + fixture.format.toUpperCase() + " must return a durable Task.");
+    const mcpRestStatus = await waitForRestTask(token, mcpCreated.id);
+    reports.push(assertSuccessfulOfficeTask({ transport: "MCP→REST", httpStatus: mcpRestStatus.response.status, task: mcpRestStatus.body,
+      expectedUrl: url, expectedFormat: fixture.format, fieldName: fixture.fieldName, expectedText: fixture.expectedText }));
+
+    const mcpStatus = await mcpCall(token, requestId + 1, "web_task_status", { taskId: mcpCreated.id });
+    assert.equal(mcpStatus.response.status, 200, "MCP " + fixture.format.toUpperCase() + " Task status.");
+    reports.push(assertSuccessfulOfficeTask({ transport: "MCP status", httpStatus: mcpStatus.response.status,
+      task: mcpStatus.body.result?.structuredContent, toolIsError: mcpStatus.body.result?.isError || false,
+      expectedUrl: url, expectedFormat: fixture.format, fieldName: fixture.fieldName, expectedText: fixture.expectedText }));
+  }
+  console.log("Isolated live DOCX/XLSX Extract Acceptance passed across REST and MCP: " + JSON.stringify(reports));
+}
+
+async function officeSmoke() {
+  const office = process.env.EF_TASK_OFFICE_TOKEN;
+  assert.ok(office, "Office Acceptance API-key fixture is missing.");
+  const healthResponse = await fetch(PLATFORM_URL + "/api/v1/health", { signal: AbortSignal.timeout(15_000) });
+  assert.equal(healthResponse.status, 200, "Isolated Acceptance Platform health must be ready.");
+  await runOfficeExtractAcceptance(office);
+}
+
 async function smoke() {
   const alpha = process.env.EF_TASK_ALPHA_TOKEN;
   const beta = process.env.EF_TASK_BETA_TOKEN;
@@ -788,7 +900,7 @@ async function cleanup() {
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
-    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE)].join(", ") + ");",
+    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE)].join(", ") + ");",
   ];
   execD1(statements.join("\n"));
   console.log("Removed run-scoped Acceptance Tasks, usage, API keys, tenants and plan policy.");
@@ -797,5 +909,6 @@ async function cleanup() {
 const mode = process.argv[2];
 if (mode === "seed") await seed();
 else if (mode === "smoke") await smoke();
+else if (mode === "office-smoke") await officeSmoke();
 else if (mode === "cleanup") await cleanup();
-else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|cleanup>");
+else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|cleanup>");
