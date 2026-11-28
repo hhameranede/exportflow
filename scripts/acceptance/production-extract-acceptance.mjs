@@ -26,8 +26,14 @@ const pdfSchema = {
   required: ["content"],
 };
 
-const tenantId = "qa_prod_extract_" + randomUUID().replaceAll("-", "");
-const planCode = "qa_prod_extract_" + randomUUID().replaceAll("-", "");
+const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
+  .replace(/[^a-zA-Z0-9_-]/g, "_")
+  .slice(0, 40);
+const runAttempt = String(process.env.GITHUB_RUN_ATTEMPT || "1")
+  .replace(/[^a-zA-Z0-9_-]/g, "_")
+  .slice(0, 8);
+const tenantId = "qa_prod_extract_" + runScope + "_" + runAttempt;
+const planCode = "qa_prod_extract_plan_" + runScope + "_" + runAttempt;
 const keyId = randomBytes(12).toString("base64url");
 const rawKey = "ef_live_" + keyId + "_" + randomBytes(32).toString("base64url");
 const keyHash = createHash("sha256")
@@ -318,6 +324,74 @@ async function testMcp(label, url, schema, verifier, requestId) {
   reports.push(report);
 }
 
+async function cleanupSyntheticBurstLimiter() {
+  // Each authenticated Production request also creates one persistent SQLite
+  // counter row in a Durable Object keyed from this synthetic tenant. Clear
+  // that row explicitly; deleting the tenant's D1 rows alone is not enough.
+  const objectName = "tenant-v1-" + createHash("sha256")
+    .update("exportflow:tenant-burst:v1\0" + tenantId)
+    .digest("hex");
+  const settingsResponse = await fetch(
+    "https://api.cloudflare.com/client/v4/accounts/" + accountId +
+      "/workers/scripts/exportflow-platform/settings",
+    {
+      headers: { authorization: "Bearer " + apiToken, accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  const settingsText = await settingsResponse.text();
+  let settings;
+  try { settings = JSON.parse(settingsText); }
+  catch { throw new Error("Cloudflare Worker settings returned non-JSON during burst-counter cleanup."); }
+  if (!settingsResponse.ok || settings?.success !== true) {
+    throw new Error("Could not read the Production Platform Durable Object binding for cleanup.");
+  }
+  const namespaceId = settings.result?.bindings?.find(
+    (binding) => binding.name === "TENANT_BURST_LIMITER" && binding.type === "durable_object_namespace",
+  )?.namespace_id;
+  assert.ok(typeof namespaceId === "string" && namespaceId.length > 0,
+    "Production Platform TENANT_BURST_LIMITER namespace id must be available.");
+
+  const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + accountId +
+    "/workers/durable_objects/namespaces/" + namespaceId + "/query/v2";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + apiToken,
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({
+      durable_object_name: objectName,
+      jurisdiction: "none",
+      queries: [
+        { sql: "DELETE FROM tenant_burst_window" },
+        { sql: "SELECT COUNT(*) AS remaining FROM tenant_burst_window" },
+      ],
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const responseText = await response.text();
+  let result;
+  try { result = JSON.parse(responseText); }
+  catch { throw new Error("Durable Object cleanup query returned non-JSON HTTP " + response.status + "."); }
+
+  // A request may have failed before the Worker created this Durable Object.
+  // Treat only a genuine not-found response as already clean; all other errors
+  // must fail Acceptance rather than leave an unknown persistent counter row.
+  if (response.status === 404) {
+    return { counterRowsRemaining: 0, objectExisted: false };
+  }
+  if (!response.ok || result?.success !== true) {
+    const message = result?.errors?.[0]?.message || "Durable Object cleanup failed.";
+    throw new Error("Durable Object cleanup query failed (HTTP " + response.status + "): " + String(message).slice(0, 300));
+  }
+  const rows = result.result?.results || [];
+  const remaining = Number(rows[1]?.rows?.[0]?.[0] ?? NaN);
+  assert.equal(remaining, 0, "Synthetic TenantBurstRateLimiter counter row must be removed.");
+  return { counterRowsRemaining: remaining, objectExisted: true };
+}
+
 async function cleanupSyntheticTenant() {
   const tenant = sql(tenantId);
   const plan = sql(planCode);
@@ -374,13 +448,22 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
+    let cleanupError = null;
+    try {
+      const burst = await cleanupSyntheticBurstLimiter();
+      console.log("Production synthetic Durable Object cleanup verified: " + JSON.stringify(burst));
+    } catch (error) {
+      cleanupError = error;
+      console.error("Production synthetic Durable Object cleanup FAILED: " + String(error?.message || error));
+    }
     try {
       const counts = await cleanupSyntheticTenant();
       console.log("Production synthetic D1 cleanup verified: " + JSON.stringify(counts));
-    } catch (cleanupError) {
-      console.error("Production synthetic D1 cleanup FAILED: " + String(cleanupError?.message || cleanupError));
-      if (!primaryError) primaryError = cleanupError;
+    } catch (error) {
+      cleanupError ||= error;
+      console.error("Production synthetic D1 cleanup FAILED: " + String(error?.message || error));
     }
+    if (cleanupError && !primaryError) primaryError = cleanupError;
   }
 
   if (primaryError) throw primaryError;
