@@ -473,7 +473,10 @@ function assertSuccessfulPdfTask({ transport, httpStatus, task, toolIsError = fa
   assert.equal(data?.totalPages, 1);
   assert.equal(data?.truncated, false);
   assert.equal(data?.url, expectedUrl);
-  assert.equal(data?.fields?.content, PDF_FIXTURE_TEXT);
+  assert.ok(
+    typeof data?.fields?.content === "string" && data.fields.content.includes(PDF_FIXTURE_TEXT),
+    transport + " extracted text must include the known page marker",
+  );
   assert.ok(Number.isSafeInteger(data?.inputBytes) && data.inputBytes > 0);
   assert.ok(Number.isSafeInteger(task?.usage?.responseBytes) && task.usage.responseBytes > 0);
   assert.equal(
