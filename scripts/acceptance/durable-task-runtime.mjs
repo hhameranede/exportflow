@@ -38,7 +38,7 @@ const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
 const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
 const PDF_FIXTURE_RUN = "durable-task-20261124";
-const PDF_FIXTURE_TEXT = "ExportFlow live PDF Acceptance fixture: bounded text and source provenance verified.";
+const PDF_FIXTURE_TEXT = "ExportFlow PDF acceptance fixture verified.";
 const PDF_SCHEMA = Object.freeze({
   type: "object",
   properties: { content: { type: "string", "x-source": "pdf:text" } },
@@ -153,7 +153,7 @@ async function seed() {
     EF_TASK_PROBE_TOKEN: probeKey.token,
     EF_TASK_PDF_TOKEN: pdfKey.token,
   });
-  console.log("Created four synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
+  console.log("Created five synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
 }
 
 async function readJson(response, label) {
