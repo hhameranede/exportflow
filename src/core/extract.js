@@ -1,6 +1,7 @@
 import { fetchPublicResource } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 import { CSV_PARSE_LIMITS, CSV_PARSER_VERSION, CsvParserError, parseCsvText } from "./csv-parser.js";
+import { extractPdfText, PDF_PARSE_LIMITS, PdfParserError } from "./pdf-parser.js";
 
 export const EXTRACTION_LIMITS = Object.freeze({
   maxSchemaBytes: 16_384,
@@ -13,17 +14,26 @@ export const EXTRACTION_LIMITS = Object.freeze({
   maxJsonLdDepth: 12,
 });
 
+function attachResponseBytes(error, responseBytes) {
+  if (error && typeof error === "object" && Number.isInteger(responseBytes) && responseBytes >= 0) {
+    try { error.responseBytes = responseBytes; } catch {}
+  }
+  return error;
+}
+
 export class ExtractionError extends Error {
-  constructor(code, message, httpStatus = 400) {
+  constructor(code, message, httpStatus = 400, responseBytes = null) {
     super(message);
     this.name = "ExtractionError";
     this.code = code;
     this.httpStatus = httpStatus;
+    if (Number.isInteger(responseBytes) && responseBytes >= 0) this.responseBytes = responseBytes;
   }
 }
 
 const SUPPORTED_TYPES = new Set(["string", "number", "integer", "boolean", "object", "array"]);
 const CSV_MIME_TYPES = new Set(["text/csv"]);
+const PDF_MIME_TYPES = new Set(["application/pdf", "application/octet-stream"]);
 const DEFAULT_SOURCES = Object.freeze({
   title: ["meta:og:title", "meta:twitter:title", "page:title", "jsonld:headline", "jsonld:name"],
   name: ["jsonld:name", "jsonld:headline", "meta:og:site_name", "page:title"],
@@ -50,8 +60,8 @@ function validateSourcePath(source) {
   const colon = source.indexOf(":");
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
-  if (!["jsonld", "meta", "page", "csv"].includes(prefix) || !path) {
-    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, or csv:.");
+  if (!["jsonld", "meta", "page", "csv", "pdf"].includes(prefix) || !path) {
+    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, or pdf:.");
   }
   if (prefix === "csv") {
     if (path.trim().length === 0 ||
@@ -61,6 +71,12 @@ function validateSourcePath(source) {
       throw new ExtractionError("INVALID_SCHEMA", "CSV column names must be bounded and safe.");
     }
     return { sourceType: prefix, path: path.trim(), source };
+  }
+  if (prefix === "pdf") {
+    if (path !== "text") {
+      throw new ExtractionError("INVALID_SCHEMA", 'PDF x-source must be exactly "pdf:text".');
+    }
+    return { sourceType: prefix, path, source };
   }
   const segments = path.split(".");
   const segmentPattern = prefix === "meta"
@@ -517,6 +533,59 @@ function buildCsvExtracted({ parsed, url, contentType, schema }) {
   };
 }
 
+function buildPdfExtracted({ parsed, url, contentType, schema }) {
+  const checkedSchema = validateExtractionSchema(schema);
+  const data = {};
+  const fieldEvidence = [];
+  const missingFields = [];
+  const missingRequired = [];
+
+  for (const field of checkedSchema.fields) {
+    const selectedSource = field.sources.find((source) => source.sourceType === "pdf");
+    if (!selectedSource) {
+      missingFields.push(field.name);
+      if (field.required) missingRequired.push(field.name);
+      continue;
+    }
+    if (field.type !== "string") {
+      throw new ExtractionError(
+        "PDF_STRING_FIELD_REQUIRED",
+        "PDF text extraction fields must be declared as strings.",
+        422,
+      );
+    }
+    data[field.name] = parsed.text;
+    fieldEvidence.push({
+      field: field.name,
+      sourceType: "pdf",
+      path: "text",
+      pageCount: parsed.totalPages,
+      characters: parsed.text.length,
+      truncated: parsed.truncated,
+      url,
+      contentType: contentType || null,
+    });
+  }
+
+  const warnings = [];
+  if (missingFields.length) warnings.push("PDF text was not mapped to these fields: " + missingFields.join(", ") + ".");
+  if (missingRequired.length) warnings.push("Required PDF fields are missing: " + missingRequired.join(", ") + ".");
+  if (parsed.truncated) warnings.push("PDF text was truncated at the configured output limit.");
+  const status = Object.keys(data).length === 0
+    ? "failed"
+    : (missingFields.length || missingRequired.length || parsed.truncated ? "partial" : "succeeded");
+
+  return {
+    status,
+    data,
+    fieldEvidence,
+    missingFields,
+    missingRequired,
+    warnings,
+    schemaProperties: checkedSchema.fields.map((field) => field.name),
+  };
+}
+
 function safeCanonical(canonical, baseUrl) {
   try {
     const url = new URL(canonical, baseUrl);
@@ -544,20 +613,28 @@ export async function extractStructuredData(input, options = {}) {
   }
   const url = input.url;
   const schema = validateExtractionSchema(input.schema);
+  if (input.includeArticle !== undefined && typeof input.includeArticle !== "boolean") {
+    throw new ExtractionError("INVALID_INCLUDE_ARTICLE", "includeArticle must be a boolean.");
+  }
+  const includeArticle = input.includeArticle === true;
   const fetchResource = options.fetchResource || fetchPublicResource;
   const response = await fetchResource(url, {
     maxBytes: options.maxBytes ?? 1_048_576,
     timeoutMs: options.timeoutMs ?? 8_000,
     maxRedirects: options.maxRedirects ?? 3,
+    responseMode: "extract",
     cacheMode: input.cacheMode ?? options.cacheMode ?? "default",
     ...(options.signal ? { signal: options.signal } : {}),
+    ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
   });
+  try {
   if (response.status < 200 || response.status >= 300) {
     return normalizeResult({
       status: "failed",
       data: {
         url: response.finalUrl || url,
         httpStatus: response.status,
+        bytes: response.bytes,
         cacheStatus: response.cacheStatus ?? null,
         fields: {},
         missingFields: schema.fields.map((field) => field.name),
@@ -579,10 +656,100 @@ export async function extractStructuredData(input, options = {}) {
   }
 
   const mime = String(response.contentType || "").split(";")[0].trim().toLowerCase();
+  if (PDF_MIME_TYPES.has(mime)) {
+    if (
+      mime === "application/octet-stream" &&
+      !(response.bodyBytes instanceof Uint8Array) &&
+      !(response.bodyBytes instanceof ArrayBuffer)
+    ) {
+      throw new ExtractionError(
+        "UNSUPPORTED_CONTENT_TYPE",
+        "Generic binary responses are not accepted as PDFs without a signature-checkable byte body.",
+        415,
+      );
+    }
+    let parsedPdf;
+    try {
+      parsedPdf = await extractPdfText(response.bodyBytes, { contentType: mime });
+    } catch (error) {
+      if (error instanceof PdfParserError) {
+        throw new ExtractionError(error.code, error.message, error.httpStatus, response.bytes);
+      }
+      throw attachResponseBytes(error, response.bytes);
+    }
+    let extractedPdf;
+    try {
+      extractedPdf = buildPdfExtracted({
+        parsed: parsedPdf,
+        url: response.finalUrl || url,
+        contentType: response.contentType,
+        schema: input.schema,
+      });
+    } catch (error) {
+      throw attachResponseBytes(error, response.bytes);
+    }
+    const pdfSource = {
+      url: response.finalUrl || url,
+      retrievedAt: response.retrievedAt,
+      title: null,
+      evidence: [
+        {
+          type: "http_response",
+          status: response.status,
+          contentType: response.contentType,
+          bytes: response.bytes,
+          cacheStatus: response.cacheStatus ?? null,
+        },
+        {
+          type: "pdf_document",
+          parser: parsedPdf.parser,
+          parserVersion: parsedPdf.parserVersion,
+          totalPages: parsedPdf.totalPages,
+          characters: parsedPdf.text.length,
+          truncated: parsedPdf.truncated,
+        },
+        ...extractedPdf.fieldEvidence.map((item) => ({
+          type: "extracted_field",
+          field: item.field,
+          sourceType: item.sourceType,
+          path: item.path,
+          pageCount: item.pageCount,
+          characters: item.characters,
+          truncated: item.truncated,
+        })),
+      ],
+    };
+    return normalizeResult({
+      status: extractedPdf.status,
+      data: {
+        url: response.finalUrl || url,
+        httpStatus: response.status,
+        cacheStatus: response.cacheStatus ?? null,
+        format: "pdf",
+        parser: parsedPdf.parser,
+        parserVersion: parsedPdf.parserVersion,
+        inputBytes: response.bytes,
+        totalPages: parsedPdf.totalPages,
+        characters: parsedPdf.text.length,
+        truncated: parsedPdf.truncated,
+        fields: extractedPdf.data,
+        fieldEvidence: extractedPdf.fieldEvidence,
+        missingFields: extractedPdf.missingFields,
+        missingRequired: extractedPdf.missingRequired,
+        schemaProperties: extractedPdf.schemaProperties,
+        ...(includeArticle ? { article: { status: "not_applicable", method: "mozilla-readability" } } : {}),
+      },
+      sources: [pdfSource],
+      warnings: extractedPdf.warnings,
+    });
+  }
+
   if (CSV_MIME_TYPES.has(mime)) {
     let parsedCsv;
     try {
-      parsedCsv = parseCsvText(response.body);
+      parsedCsv = parseCsvText(response.body, Number.isInteger(response.bytes)
+        ? { inputBytes: response.bytes }
+        : {});
     } catch (error) {
       if (error instanceof CsvParserError) {
         throw new ExtractionError(error.code, error.message, error.httpStatus);
@@ -645,6 +812,7 @@ export async function extractStructuredData(input, options = {}) {
         missingFields: extractedCsv.missingFields,
         missingRequired: extractedCsv.missingRequired,
         schemaProperties: extractedCsv.schemaProperties,
+        ...(includeArticle ? { article: { status: "not_applicable", method: "mozilla-readability" } } : {}),
       },
       sources: [csvSource],
       warnings: extractedCsv.warnings,
@@ -684,49 +852,102 @@ export async function extractStructuredData(input, options = {}) {
     warnings,
   });
 
+  const resultWarnings = [...extracted.warnings];
+  const sourceEvidence = [
+    {
+      type: "http_response",
+      status: response.status,
+      contentType: response.contentType,
+      bytes: response.bytes,
+      cacheStatus: response.cacheStatus ?? null,
+    },
+    ...extracted.fieldEvidence.map((item) => ({
+      type: "extracted_field",
+      field: item.field,
+      sourceType: item.sourceType,
+      path: item.path,
+      blockIndex: item.blockIndex,
+      nodeIndex: item.nodeIndex,
+    })),
+  ];
+  let article;
+  if (includeArticle) {
+    if (mime === "text/html" || mime === "application/xhtml+xml") {
+      try {
+        const { extractReadableArticle } = await import("./readability-article.js");
+        const parsedArticle = extractReadableArticle(response.body, {
+          url: response.finalUrl || url,
+          maxTextCharacters: 20_000,
+        });
+        article = {
+          status: parsedArticle.status,
+          method: parsedArticle.method,
+          title: parsedArticle.title,
+          textContent: parsedArticle.textContent,
+          length: parsedArticle.length,
+          excerpt: parsedArticle.excerpt,
+          byline: parsedArticle.byline,
+          siteName: parsedArticle.siteName,
+          language: parsedArticle.language,
+          truncated: parsedArticle.truncated,
+        };
+        sourceEvidence.push({
+          type: "article_text",
+          method: parsedArticle.method,
+          status: parsedArticle.status,
+          characters: parsedArticle.textContent.length,
+          truncated: parsedArticle.truncated,
+        });
+        if (parsedArticle.status === "no_article") {
+          resultWarnings.push("No main article text was found in the source HTML.");
+        }
+      } catch (error) {
+        article = {
+          status: "unavailable",
+          method: "mozilla-readability",
+          code: typeof error?.code === "string" && /^[A-Z0-9_]{2,64}$/.test(error.code)
+            ? error.code
+            : "ARTICLE_EXTRACTION_FAILED",
+        };
+        resultWarnings.push("Article text was unavailable; structured field extraction still completed.");
+      }
+    } else {
+      article = { status: "not_applicable", method: "mozilla-readability" };
+    }
+  }
+
   const source = {
     url: response.finalUrl || url,
     retrievedAt: response.retrievedAt,
-    title: null,
-    evidence: [
-      {
-        type: "http_response",
-        status: response.status,
-        contentType: response.contentType,
-        bytes: response.bytes,
-        cacheStatus: response.cacheStatus ?? null,
-      },
-      ...extracted.fieldEvidence.map((item) => ({
-        type: "extracted_field",
-        field: item.field,
-        sourceType: item.sourceType,
-        path: item.path,
-        blockIndex: item.blockIndex,
-        nodeIndex: item.nodeIndex,
-      })),
-    ],
+    title: typeof article?.title === "string" ? article.title : null,
+    evidence: sourceEvidence,
   };
   return normalizeResult({
     status: extracted.status,
     data: {
       url: response.finalUrl || url,
       httpStatus: response.status,
+      bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
       fields: extracted.data,
       fieldEvidence: extracted.fieldEvidence,
       missingFields: extracted.missingFields,
       missingRequired: extracted.missingRequired,
       schemaProperties: extracted.schemaProperties,
+      ...(includeArticle ? { article } : {}),
     },
     sources: [source],
-    warnings: extracted.warnings,
+    warnings: resultWarnings,
   });
+  } catch (error) {
+    throw attachResponseBytes(error, response.bytes);
+  }
 }
 
 export const extractAdapter = Object.freeze({
   id: "web.extract.v1",
   family: "web",
-  capabilities: ["structured-extraction", "jsonld", "metadata", "csv", "field-evidence"],
+  capabilities: ["structured-extraction", "jsonld", "metadata", "csv", "pdf-text", "readability-article-text", "field-evidence"],
   authMode: "none",
   limits: {
     maxSchemaBytes: EXTRACTION_LIMITS.maxSchemaBytes,
@@ -737,10 +958,16 @@ export const extractAdapter = Object.freeze({
     maxCsvRows: CSV_PARSE_LIMITS.maxRows,
     maxCsvColumns: CSV_PARSE_LIMITS.maxColumns,
     maxCsvHeaderCharacters: CSV_PARSE_LIMITS.maxHeaderCharacters,
+    maxPdfInputBytes: PDF_PARSE_LIMITS.maxInputBytes,
+    maxPdfPages: PDF_PARSE_LIMITS.maxPages,
+    maxPdfOutputCharacters: PDF_PARSE_LIMITS.maxOutputCharacters,
+    maxPdfParseTimeMs: PDF_PARSE_LIMITS.maxParseTimeMs,
   },
   restrictions: [
     "schema-driven-deterministic-extraction",
-    "html-json-and-csv-only",
+    "html-json-csv-and-pdf-text-only",
+    "pdf-text-only-no-ocr",
+    "optional-readability-article-text-for-html-only",
     "csv-values-preserved-as-strings",
     "csv-formulas-never-executed",
     "no-LLM-inference",

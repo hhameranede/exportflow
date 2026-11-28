@@ -8,7 +8,7 @@ const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
 const ALLOWED_TASK_INPUT_KEYS = new Set([
   "goal", "url", "operation", "query", "source", "limit", "candidateLimit",
-  "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits",
+  "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
 function createId() {
@@ -40,6 +40,17 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   CSV_MALFORMED_QUOTES: "CSV source contains an unterminated quoted field.",
   CSV_PARSE_FAILED: "CSV source could not be parsed.",
   CSV_ARRAY_FIELD_REQUIRED: "CSV extraction fields must be declared as arrays of strings.",
+  PDF_INVALID_INPUT: "PDF input could not be read as binary data.",
+  PDF_INVALID_TIMEOUT: "PDF parser timeout is outside the supported range.",
+  PDF_INVALID_SIGNATURE: "The upstream file is not a valid PDF.",
+  PDF_INVALID_DOCUMENT: "PDF does not contain a readable page tree.",
+  PDF_TOO_LARGE: "PDF exceeds the 1 MiB input limit.",
+  PDF_PAGE_LIMIT: "PDF exceeds the 10-page extraction limit.",
+  PDF_NO_TEXT_LAYER: "PDF has no extractable text layer; scanned-PDF OCR is not supported.",
+  PDF_PARSE_TIMEOUT: "PDF extraction exceeded its 5-second processing deadline.",
+  PDF_RUNTIME_UNSUPPORTED: "PDF extraction is not supported by the current runtime.",
+  PDF_PARSE_FAILED: "PDF content could not be parsed.",
+  PDF_STRING_FIELD_REQUIRED: "PDF text fields must be declared as strings.",
   UPSTREAM_TIMEOUT: "Upstream request timed out.",
   UPSTREAM_FETCH_FAILED: "Could not retrieve the upstream resource.",
   TOO_MANY_REDIRECTS: "Upstream exceeded the redirect limit.",
@@ -193,6 +204,19 @@ export async function executeWebTask(input, options = {}) {
   let goal = "";
   let requestedUrl = null;
   let execution = null;
+  let observedResponseBytes = 0;
+  let usageReceiptCount = 0;
+
+  const observeUsageReceipt = (receipt) => {
+    usageReceiptCount += 1;
+    const responseBytes = receipt?.responseBodyBytesRead;
+    if (Number.isSafeInteger(responseBytes) && responseBytes >= 0) {
+      observedResponseBytes = Math.min(Number.MAX_SAFE_INTEGER, observedResponseBytes + responseBytes);
+    }
+    if (typeof options.onUsageReceipt === "function") {
+      try { options.onUsageReceipt(receipt); } catch {}
+    }
+  };
 
   try {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
@@ -217,6 +241,12 @@ export async function executeWebTask(input, options = {}) {
       throw Object.assign(new TypeError("Unsupported task operation."), { code: "UNSUPPORTED_OPERATION" });
     }
     const queryOperation = operation === "search" || operation === "research";
+    if (input.includeArticle !== undefined && typeof input.includeArticle !== "boolean") {
+      throw Object.assign(new TypeError("includeArticle must be a boolean."), { code: "INVALID_INCLUDE_ARTICLE" });
+    }
+    if (input.includeArticle !== undefined && operation !== "extract") {
+      throw Object.assign(new TypeError("includeArticle is only supported for extract."), { code: "INVALID_TASK" });
+    }
     const url = queryOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
     if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
@@ -349,11 +379,14 @@ export async function executeWebTask(input, options = {}) {
       if (input.maxPages !== undefined) adapterInput.maxPages = input.maxPages;
       if (input.maxDepth !== undefined) adapterInput.maxDepth = input.maxDepth;
     }
-    if (operation === "extract") adapterInput.schema = input.schema;
+    if (operation === "extract") {
+      adapterInput.schema = input.schema;
+      if (input.includeArticle === true) adapterInput.includeArticle = true;
+    }
     if (input.cacheMode !== undefined) adapterInput.cacheMode = input.cacheMode;
     const adapterOptions = {};
     if (typeof options.fetchImpl === "function") adapterOptions.fetchImpl = options.fetchImpl;
-    if (typeof options.onUsageReceipt === "function") adapterOptions.onUsageReceipt = options.onUsageReceipt;
+    adapterOptions.onUsageReceipt = observeUsageReceipt;
     adapterOptions.signal = controls.signal;
     const result = Object.keys(adapterOptions).length
       ? await runWithTaskControls((signal) => runAdapter(adapterId, adapterInput, { ...adapterOptions, signal }), controls)
@@ -396,7 +429,13 @@ export async function executeWebTask(input, options = {}) {
       usage: {
         durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
         requestsAttempted,
-        responseBytes: Number.isInteger(result.data?.bytes) ? result.data.bytes : null,
+        responseBytes: usageReceiptCount > 0
+          ? observedResponseBytes
+          : Number.isInteger(result.data?.bytes)
+            ? result.data.bytes
+            : Number.isInteger(result.data?.inputBytes)
+              ? result.data.inputBytes
+              : null,
         cost: null,
       },
       result,
@@ -422,7 +461,9 @@ export async function executeWebTask(input, options = {}) {
       usage: {
         durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
         requestsAttempted: startedAt ? null : 0,
-        responseBytes: 0,
+        responseBytes: usageReceiptCount > 0
+          ? observedResponseBytes
+          : Number.isInteger(error?.responseBytes) ? error.responseBytes : 0,
         cost: null,
       },
       result: failureResult(code, requestedUrl),
