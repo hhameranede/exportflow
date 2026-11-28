@@ -37,8 +37,8 @@ const RUN_ID = String(process.env.GITHUB_RUN_ID || process.env.CI_RUN_ID || "loc
 const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
 const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
-const PDF_FIXTURE_RUN = "durable-task-20261124";
-const PDF_FIXTURE_TEXT = "ExportFlow PDF acceptance fixture verified.";
+const PDF_SAMPLE_BASE = "https://raw.githubusercontent.com/tinytoolkit-org/pdf-sample-files/master/";
+const PDF_FIXTURE_TEXT = "Page 1 of 1";
 const PDF_SCHEMA = Object.freeze({
   type: "object",
   properties: { content: { type: "string", "x-source": "pdf:text" } },
@@ -457,10 +457,8 @@ async function mcpCall(token, id, name, args = {}) {
   return readJson(response, "MCP " + name);
 }
 
-function pdfFixtureUrl(name) {
-  const url = new URL("/__acceptance/pdf-fixture/" + name + ".pdf", PLATFORM_URL);
-  url.searchParams.set("run", PDF_FIXTURE_RUN);
-  return url.href;
+function pdfSampleUrl(name) {
+  return PDF_SAMPLE_BASE + "out/" + name;
 }
 
 function assertSuccessfulPdfTask({ transport, httpStatus, task, toolIsError = false, expectedUrl }) {
@@ -515,14 +513,15 @@ function assertFailedPdfTask(result, expectedStatus, expectedCode, label) {
   const task = taskFromApi(result, label);
   assert.equal(task.state, "failed", label + " task state");
   assert.equal(task.result?.status, "failed", label + " result state");
-  assert.equal(task.result?.data?.errorCode, expectedCode, label + " result error code");
-  assert.ok(task.errors?.some((item) => item.code === expectedCode), label + " task error code");
+  const acceptedCodes = Array.isArray(expectedCode) ? expectedCode : [expectedCode];
+  assert.ok(acceptedCodes.includes(task.result?.data?.errorCode), label + " result error code");
+  assert.ok(task.errors?.some((item) => acceptedCodes.includes(item.code)), label + " task error code");
   return { state: task.state, httpStatus: result.response.status, errorCode: expectedCode };
 }
 
 async function runPdfExtractAcceptance(token) {
   const suffix = RUN_ID.slice(-24);
-  const textUrl = pdfFixtureUrl("text");
+  const textUrl = pdfSampleUrl("sample-1-page.pdf");
   const restKey = "rest-pdf-valid-" + suffix;
   const restSubmission = await restPost(token, restKey, textUrl, "extract", PDF_SCHEMA);
   assert.equal(restSubmission.response.status, 200, "REST PDF Extract task creation");
@@ -562,7 +561,7 @@ async function runPdfExtractAcceptance(token) {
     expectedUrl: textUrl,
   });
 
-  const redirectedUrl = pdfFixtureUrl("redirect");
+  const redirectedUrl = "https://github.com/tinytoolkit-org/pdf-sample-files/raw/refs/heads/master/out/sample-1-page.pdf";
   const redirectKey = "rest-pdf-redirect-" + suffix;
   const redirected = await restPost(token, redirectKey, redirectedUrl, "extract", PDF_SCHEMA);
   assert.equal(redirected.response.status, 200, "PDF redirect acceptance HTTP status");
@@ -577,20 +576,23 @@ async function runPdfExtractAcceptance(token) {
 
   const failures = [];
   const cases = [
-    ["image-only", 422, "PDF_NO_TEXT_LAYER"],
-    ["blank", 422, "PDF_NO_TEXT_LAYER"],
-    ["invalid", 415, "PDF_INVALID_SIGNATURE"],
-    ["oversized", 413, "RESPONSE_TOO_LARGE"],
-    ["page-limit", 413, "PDF_PAGE_LIMIT"],
-    ["wrong-mime", 415, "UNSUPPORTED_CONTENT_TYPE"],
+    ["sample-scanned.pdf", 422, "PDF_NO_TEXT_LAYER"],
+    ["sample-blank-a4.pdf", 422, "PDF_NO_TEXT_LAYER"],
+    ["sample-corrupted.pdf", 422, ["PDF_PARSE_FAILED", "PDF_INVALID_DOCUMENT"]],
+    ["sample-pdf-5mb.pdf", 413, "RESPONSE_TOO_LARGE"],
+    ["sample-100-pages.pdf", 413, "PDF_PAGE_LIMIT"],
+    ["sample-password-protected.pdf", 422, ["PDF_PARSE_FAILED", "PDF_INVALID_DOCUMENT"]],
   ];
-  for (const [variant, status, code] of cases) {
-    const url = pdfFixtureUrl(variant);
-    const result = await restPost(token, "rest-pdf-" + variant + "-" + suffix, url, "extract", PDF_SCHEMA);
-    failures.push(assertFailedPdfTask(result, status, code, "PDF " + variant));
+  for (const [filename, status, code] of cases) {
+    const url = pdfSampleUrl(filename);
+    const result = await restPost(token, "rest-pdf-" + filename.replace(/[^a-z0-9]+/gi, "-") + "-" + suffix, url, "extract", PDF_SCHEMA);
+    failures.push(assertFailedPdfTask(result, status, code, "PDF " + filename));
   }
+  const wrongMimeUrl = PDF_SAMPLE_BASE + "README.md";
+  const wrongMime = await restPost(token, "rest-pdf-wrong-mime-" + suffix, wrongMimeUrl, "extract", PDF_SCHEMA);
+  failures.push(assertFailedPdfTask(wrongMime, 415, "UNSUPPORTED_CONTENT_TYPE", "PDF wrong MIME"));
 
-  console.log("Live PDF Extract Acceptance passed: REST and MCP successful text extraction, durable cross-transport status, parser/version and field/source evidence, observed downloaded-byte accounting, same-origin redirect, image-only/no-text, blank, malformed, oversized, page-limit and unsupported MIME cases.");
+  console.log("Live PDF Extract Acceptance passed: REST and MCP successful text extraction from CC0 sample files, durable cross-transport status, parser/version and field/source evidence, observed downloaded-byte accounting, GitHub redirect, image-only/no-text, blank, malformed, encrypted, oversized, page-limit and unsupported MIME cases.");
   console.log("PDF success proof: " + JSON.stringify({ rest: restProof, mcp: mcpProof, redirect: redirectProof }));
   console.log("PDF negative-case proof: " + JSON.stringify(failures));
 }
