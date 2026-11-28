@@ -63,11 +63,6 @@ function normalizeOfficeFailure(error) {
     const current = pending.shift();
     if (!current || (typeof current !== "object" && typeof current !== "function") || seen.has(current)) continue;
     seen.add(current);
-    const issueCode = current.officeIssue?.code;
-    if (typeof issueCode === "string" && /^[A-Z0-9_]{2,64}$/.test(issueCode)) return issueCode;
-    if (typeof current.code === "string" && /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_|OFFICE_)[A-Z0-9_]{2,64}$/.test(current.code)) {
-      return current.code;
-    }
     const message = typeof current.message === "string" ? current.message.toLowerCase() : "";
     if (message.includes("missing its required 'word/document.xml' part") ||
         message.includes("missing its required 'xl/workbook.xml' part")) {
@@ -82,6 +77,11 @@ function normalizeOfficeFailure(error) {
     }
     if (message.includes("zip_no_entries_found") || message.includes("no entries found")) {
       return "ZIP_NO_ENTRIES_FOUND";
+    }
+    const knownIssueCode = current.officeIssue?.code ?? current.code;
+    if (typeof knownIssueCode === "string" &&
+        /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_)[A-Z0-9_]{2,64}$/.test(knownIssueCode)) {
+      return knownIssueCode;
     }
     if (current.name === "AbortError") return "OFFICE_PARSE_ABORTED";
     if (current.cause) pending.push(current.cause);
