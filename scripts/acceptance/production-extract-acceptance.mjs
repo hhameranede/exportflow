@@ -1,0 +1,389 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
+const databaseId = "535fce81-b961-4097-b83f-c87e56c390bb";
+const platformUrl = "https://exportflow.me";
+const mcpUrl = "https://mcp.exportflow.me/mcp";
+
+// Public, deterministic-format fixtures. CSV is served as text/csv; the PDF
+// fixture is the same single-page CC0 sample used by isolated PDF Acceptance.
+const csvUrl = "https://people.sc.fsu.edu/~jburkardt/data/csv/airtravel.csv";
+const pdfUrl = "https://raw.githubusercontent.com/tinytoolkit-org/pdf-sample-files/master/out/sample-1-page.pdf";
+const csvSchema = {
+  type: "object",
+  properties: {
+    months: { type: "array", items: { type: "string" }, "x-source": "csv:Month" },
+  },
+  required: ["months"],
+};
+const pdfSchema = {
+  type: "object",
+  properties: {
+    content: { type: "string", "x-source": "pdf:text" },
+  },
+  required: ["content"],
+};
+
+const tenantId = "qa_prod_extract_" + randomUUID().replaceAll("-", "");
+const planCode = "qa_prod_extract_" + randomUUID().replaceAll("-", "");
+const keyId = randomBytes(12).toString("base64url");
+const rawKey = "ef_live_" + keyId + "_" + randomBytes(32).toString("base64url");
+const keyHash = createHash("sha256")
+  .update("exportflow-api-key-v1:" + rawKey)
+  .digest("hex");
+const timestamp = new Date().toISOString();
+const scopes = ["tasks:extract", "tasks:read"];
+const reports = [];
+
+function sql(value) {
+  return "'" + String(value).replaceAll("'", "''") + "'";
+}
+
+async function d1(statement) {
+  const response = await fetch(
+    "https://api.cloudflare.com/client/v4/accounts/" + accountId +
+      "/d1/database/" + databaseId + "/query",
+    {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + apiToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sql: statement }),
+      signal: AbortSignal.timeout(15_000),
+    },
+  );
+  const text = await response.text();
+  let payload;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    throw new Error("Production D1 returned non-JSON HTTP " + response.status + ".");
+  }
+  if (!response.ok || payload?.success !== true) {
+    const firstError = Array.isArray(payload?.errors) ? payload.errors[0] : null;
+    throw new Error(
+      "Production D1 query failed (HTTP " + response.status + "): " +
+        String(firstError?.message || "query failed").slice(0, 300),
+    );
+  }
+  return payload.result?.[0]?.results ?? [];
+}
+
+async function readJson(response, label) {
+  const text = await response.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(label + " returned non-JSON HTTP " + response.status + ".");
+  }
+  if (!response.ok) {
+    const safeMessage =
+      body?.error?.message ||
+      body?.message ||
+      body?.error ||
+      "request failed";
+    throw new Error(
+      label + " returned HTTP " + response.status + ": " +
+        String(safeMessage).slice(0, 300),
+    );
+  }
+  return body;
+}
+
+function createTaskKey(label) {
+  return "prod-extract-" + label + "-" + randomUUID().replaceAll("-", "");
+}
+
+async function seedSyntheticTenant() {
+  const existing = await d1(
+    "SELECT " +
+      "(SELECT COUNT(*) FROM plan_policies WHERE plan_code = " + sql(planCode) + ") AS plans, " +
+      "(SELECT COUNT(*) FROM tenants WHERE tenant_id = " + sql(tenantId) + ") AS tenants, " +
+      "(SELECT COUNT(*) FROM api_keys WHERE key_id = " + sql(keyId) + ") AS keys",
+  );
+  assert.equal(Number(existing[0]?.plans || 0), 0, "Synthetic QA plan id must be unused.");
+  assert.equal(Number(existing[0]?.tenants || 0), 0, "Synthetic QA tenant id must be unused.");
+  assert.equal(Number(existing[0]?.keys || 0), 0, "Synthetic QA API key id must be unused.");
+
+  await d1(
+    "INSERT INTO plan_policies " +
+      "(plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
+      [
+        sql(planCode),
+        sql("daily"),
+        "8",
+        sql("production-extract-acceptance-v1"),
+        sql("active"),
+        sql(timestamp),
+        sql(timestamp),
+      ].join(", ") +
+      ")",
+  );
+  await d1(
+    "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (" +
+      [sql(tenantId), sql(planCode), sql("active"), sql(timestamp), sql(timestamp)].join(", ") +
+      ")",
+  );
+  await d1(
+    "INSERT INTO api_keys (key_id, tenant_id, key_hash, status, scopes_json, expires_at, created_at, revoked_at) VALUES (" +
+      [
+        sql(keyId),
+        sql(tenantId),
+        sql(keyHash),
+        sql("active"),
+        sql(JSON.stringify(scopes)),
+        "NULL",
+        sql(timestamp),
+        "NULL",
+      ].join(", ") +
+      ")",
+  );
+}
+
+async function restSubmit(label, url, schema) {
+  const response = await fetch(platformUrl + "/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json",
+      "idempotency-key": createTaskKey("rest-" + label),
+    },
+    body: JSON.stringify({
+      goal: "Production Acceptance: bounded " + label + " extraction",
+      operation: "extract",
+      url,
+      schema,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const task = await readJson(response, "REST " + label + " Extract");
+  assert.ok(typeof task.id === "string", "REST " + label + " must return a durable Task id.");
+  return task;
+}
+
+async function mcpCall(id, name, args) {
+  const response = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = await readJson(response, "MCP " + name);
+  assert.equal(body.result?.isError || false, false, "MCP " + name + " must not report a tool error.");
+  return body.result?.structuredContent;
+}
+
+async function restTaskStatus(taskId) {
+  const response = await fetch(
+    platformUrl + "/api/v1/tasks/" + encodeURIComponent(taskId),
+    {
+      headers: { authorization: "Bearer " + rawKey, accept: "application/json" },
+      signal: AbortSignal.timeout(20_000),
+    },
+  );
+  return readJson(response, "REST durable Task status");
+}
+
+async function waitForTerminalTask(taskId) {
+  const deadline = Date.now() + 30_000;
+  let task;
+  do {
+    task = await restTaskStatus(taskId);
+    if (!["accepted", "running"].includes(task.state)) return task;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  } while (Date.now() < deadline);
+  throw new Error("Production Task " + taskId + " did not reach a terminal state.");
+}
+
+function assertUsageAndSource(task, label) {
+  assert.ok(
+    Number.isSafeInteger(task.usage?.responseBytes) && task.usage.responseBytes > 0,
+    label + " must report observed upstream response bytes.",
+  );
+  assert.ok(
+    Array.isArray(task.result?.sources) && task.result.sources.length > 0,
+    label + " must preserve source provenance.",
+  );
+}
+
+function verifyCsv(task, transport) {
+  assert.equal(task.state, "succeeded", transport + " CSV Task state.");
+  assert.equal(task.result?.status, "succeeded", transport + " CSV result state.");
+  const data = task.result.data;
+  assert.equal(data?.format, "csv");
+  assert.equal(data?.parser, "papaparse");
+  assert.equal(data?.parserVersion, "5.7.1");
+  assert.ok(data.headers?.includes("Month"), "CSV header must include Month.");
+  assert.equal(data.rowCount, 12, "Air travel CSV must contain 12 monthly rows.");
+  assert.ok(Array.isArray(data.fields?.months), "Mapped CSV output must be an array of strings.");
+  assert.equal(data.fields.months.length, 12);
+  assert.equal(data.fields.months[0], "JAN");
+  assert.equal(data.fields.months[11], "DEC");
+  assert.ok(task.result.sources.some((source) =>
+    source.evidence?.some((item) => item.type === "csv_table" && item.parser === "papaparse")
+  ), "CSV parser provenance must be present.");
+  assert.ok(data.fieldEvidence?.some((item) =>
+    item.field === "months" && item.sourceType === "csv" && item.path === "Month"
+  ), "CSV field-level provenance must identify the selected column.");
+  assert.equal(task.usage.responseBytes, data.inputBytes);
+  assertUsageAndSource(task, transport + " CSV");
+  return {
+    transport,
+    taskId: task.id,
+    state: task.state,
+    parser: data.parser,
+    parserVersion: data.parserVersion,
+    rows: data.rowCount,
+    selectedColumn: "Month",
+    firstValue: data.fields.months[0],
+    responseBytes: task.usage.responseBytes,
+    provenanceVerified: true,
+  };
+}
+
+function verifyPdf(task, transport) {
+  assert.equal(task.state, "succeeded", transport + " PDF Task state.");
+  assert.equal(task.result?.status, "succeeded", transport + " PDF result state.");
+  const data = task.result.data;
+  assert.equal(data?.format, "pdf");
+  assert.equal(data?.parser, "unpdf");
+  assert.equal(data?.parserVersion, "2.2.3");
+  assert.equal(data?.totalPages, 1);
+  assert.equal(data?.truncated, false);
+  assert.ok(
+    typeof data.fields?.content === "string" && data.fields.content.includes("Page 1 of 1"),
+    transport + " PDF output must contain the known page marker.",
+  );
+  assert.equal(task.usage.responseBytes, data.inputBytes);
+  assert.ok(data.fieldEvidence?.some((item) =>
+    item.field === "content" && item.sourceType === "pdf" && item.path === "text" && item.pageCount === 1
+  ), "PDF field-level provenance must be present.");
+  assert.ok(task.result.sources.some((source) =>
+    source.evidence?.some((item) =>
+      item.type === "pdf_document" && item.parser === "unpdf" && item.parserVersion === "2.2.3"
+    )
+  ), "PDF parser provenance must be present.");
+  assertUsageAndSource(task, transport + " PDF");
+  return {
+    transport,
+    taskId: task.id,
+    state: task.state,
+    parser: data.parser,
+    parserVersion: data.parserVersion,
+    pages: data.totalPages,
+    inputBytes: data.inputBytes,
+    responseBytes: task.usage.responseBytes,
+    textVerified: true,
+    provenanceVerified: true,
+  };
+}
+
+async function testRest(label, url, schema, verifier) {
+  const created = await restSubmit(label, url, schema);
+  const task = await waitForTerminalTask(created.id);
+  const report = verifier(task, "REST");
+  assert.equal(report.taskId, created.id);
+  reports.push(report);
+}
+
+async function testMcp(label, url, schema, verifier, requestId) {
+  const created = await mcpCall(requestId, "web_extract", {
+    url,
+    schema,
+    idempotencyKey: createTaskKey("mcp-" + label),
+  });
+  assert.ok(typeof created?.id === "string", "MCP " + label + " must return a durable Task id.");
+  const task = await waitForTerminalTask(created.id);
+  const report = verifier(task, "MCP");
+  assert.equal(report.taskId, created.id);
+
+  const mcpStatus = await mcpCall(requestId + 100, "web_task_status", { taskId: created.id });
+  assert.equal(mcpStatus?.id, created.id, "MCP task status must resolve the same tenant-owned Task.");
+  assert.equal(mcpStatus?.state, "succeeded");
+  reports.push(report);
+}
+
+async function cleanupSyntheticTenant() {
+  const tenant = sql(tenantId);
+  const plan = sql(planCode);
+  await d1("DELETE FROM task_events WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM tasks WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM tenant_request_usage WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM api_keys WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM tenants WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM plan_policies WHERE plan_code = " + plan);
+
+  const remaining = await d1(
+    "SELECT " +
+      "(SELECT COUNT(*) FROM plan_policies WHERE plan_code = " + plan + ") AS plans, " +
+      "(SELECT COUNT(*) FROM tenants WHERE tenant_id = " + tenant + ") AS tenants, " +
+      "(SELECT COUNT(*) FROM api_keys WHERE tenant_id = " + tenant + ") AS keys, " +
+      "(SELECT COUNT(*) FROM tenant_request_usage WHERE tenant_id = " + tenant + ") AS usage, " +
+      "(SELECT COUNT(*) FROM tasks WHERE tenant_id = " + tenant + ") AS tasks, " +
+      "(SELECT COUNT(*) FROM task_events WHERE tenant_id = " + tenant + ") AS events",
+  );
+  const row = remaining[0] || {};
+  const counts = Object.fromEntries(
+    Object.entries(row).map(([key, value]) => [key, Number(value)]),
+  );
+  assert.ok(Object.values(counts).every((value) => value === 0), "Production synthetic D1 rows must be fully cleaned: " + JSON.stringify(counts));
+  return counts;
+}
+
+async function main() {
+  assert.ok(accountId, "CLOUDFLARE_ACCOUNT_ID is required.");
+  assert.ok(apiToken, "CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) is required.");
+  if (process.env.GITHUB_ACTIONS === "true") {
+    process.stdout.write("::add-mask::" + rawKey + "\n");
+  }
+
+  let primaryError = null;
+  try {
+    await seedSyntheticTenant();
+    console.log("Seeded one run-scoped synthetic Production tenant and API key (raw key withheld).");
+
+    await testRest("csv", csvUrl, csvSchema, verifyCsv);
+    await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);
+    await testRest("pdf", pdfUrl, pdfSchema, verifyPdf);
+    await testMcp("pdf", pdfUrl, pdfSchema, verifyPdf, 2001);
+
+    console.log(JSON.stringify({
+      acceptance: "production-rest-mcp-csv-pdf-extract",
+      status: "passed",
+      workers: { platform: platformUrl, mcp: mcpUrl },
+      transports: ["REST", "MCP"],
+      formats: ["CSV", "PDF"],
+      reports,
+      syntheticData: "one run-scoped tenant; SHA-256 key hash only; no customer data",
+    }, null, 2));
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    try {
+      const counts = await cleanupSyntheticTenant();
+      console.log("Production synthetic D1 cleanup verified: " + JSON.stringify(counts));
+    } catch (cleanupError) {
+      console.error("Production synthetic D1 cleanup FAILED: " + String(cleanupError?.message || cleanupError));
+      if (!primaryError) primaryError = cleanupError;
+    }
+  }
+
+  if (primaryError) throw primaryError;
+}
+
+await main();
