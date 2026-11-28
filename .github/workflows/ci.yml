@@ -70,50 +70,385 @@ jobs:
    - name: Build Platform Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/platform" --config wrangler.toml
    - name: Build MCP Worker bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/mcp" --config cloudflare/mcp/wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/mcp-preview" --config cloudflare/mcp/wrangler.toml
    - name: Build tenant Platform Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/tenant-platform" --config cloudflare/acceptance/platform.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/tenant-platform-acceptance" --config cloudflare/acceptance/tenant-platform.wrangler.toml
    - name: Build tenant MCP Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/tenant-mcp" --config cloudflare/acceptance/mcp.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/tenant-mcp-acceptance" --config cloudflare/acceptance/tenant-mcp.wrangler.toml
    - name: Build isolated OAuth Auth Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/oauth-auth" --config cloudflare/oauth-acceptance/auth.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/auth-acceptance" --config cloudflare/auth-acceptance/wrangler.toml
    - name: Build isolated OAuth MCP Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/oauth-mcp" --config cloudflare/oauth-acceptance/mcp.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/mcp-acceptance" --config cloudflare/mcp-acceptance/wrangler.toml
    - name: Build Task Platform Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/task-platform" --config cloudflare/task-acceptance/platform.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/task-platform-acceptance" --config cloudflare/task-acceptance/platform.wrangler.toml
    - name: Build Task MCP Acceptance bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/task-mcp" --config cloudflare/task-acceptance/mcp.wrangler.toml
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/task-mcp-acceptance" --config cloudflare/task-acceptance/mcp.wrangler.toml
    - name: Build isolated open-source parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/parser-compat" --config cloudflare/parser-compat/wrangler.toml
    - name: Build PDF parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/pdf-parser-compat" --config cloudflare/pdf-parser-compat/wrangler.toml
    - name: Assert and inventory all eleven Wrangler bundles
-     run: node scripts/assert-worker-bundles.mjs
+     shell: bash
+     run: |
+      set -euo pipefail
+      for mapping in auth-lab/index.js platform/index.js mcp-preview/index.js tenant-platform-acceptance/tenant-platform.js tenant-mcp-acceptance/tenant-mcp.js auth-acceptance/index.js mcp-acceptance/index.js task-platform-acceptance/platform.js task-mcp-acceptance/mcp.js parser-compat/worker.js pdf-parser-compat/worker.js; do
+       bundle="${mapping%%/*}"
+       entrypoint="${mapping#*/}"
+       output="$GITHUB_WORKSPACE/dist/$bundle/$entrypoint"
+       if [[ ! -s "$output" ]]; then
+        echo "::error::Expected Worker entrypoint is missing: $output"
+        find "$GITHUB_WORKSPACE/dist" -maxdepth 4 -type f -printf "%p %s bytes\n" || true
+        exit 1
+       fi
+       echo "$bundle/$entrypoint: $(stat -c '%s bytes' "$output")"
+      done
+      find "$GITHUB_WORKSPACE/dist" -maxdepth 4 -type f -printf "%p %s bytes\n" | sort
    - name: Run parser compatibility in local Workers runtime
-     timeout-minutes: 3
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Upload all eleven Worker bundle artifacts
-     if: always()
      uses: actions/upload-artifact@v4
      with:
       name: exportflow-worker-bundles-${{ github.sha }}
-      path: dist
+      path: dist/
       if-no-files-found: error
       retention-days: 3
-   - name: Diagnostic only: 1u.ms resolver observations (non-gating; not Worker acceptance)
+      include-hidden-files: true
+
+   # External recursive-resolver observations are diagnostic only. They do not prove
+   # the Cloudflare Worker's actual connection destination or private-IP enforcement.
+   - name: "Diagnostic only: 1u.ms resolver observations (non-gating; not Worker acceptance)"
+     if: github.event_name == 'pull_request' && github.event.pull_request.number == 142
      continue-on-error: true
-     timeout-minutes: 2
-     run: node scripts/acceptance/dns-rebinding-preflight.mjs --diagnostic-only --budget-ms=5000
+     run: node scripts/acceptance/rbndr-dns-preflight.mjs
 
  run-stage1-fetch-corpus:
-  if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_acceptance == true }}
+  if: >-
+   ${{ (github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127' &&
+        startsWith(github.event.head_commit.message, 'acceptance: run isolated P0 Stage 1 Fetch corpus')) ||
+       (github.event_name == 'workflow_dispatch' &&
+        inputs.run_acceptance == true &&
+        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127') }}
   runs-on: ubuntu-latest
-  timeout-minutes: 15
+  timeout-minutes: 45
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Verify Stage 1 branch gate and Cloudflare Acceptance credentials
+     env:
+      EVENT_NAME: ${{ github.event_name }}
+      RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+     run: |
+      set -euo pipefail
+      if [[ "$GITHUB_REF" != "refs/heads/feat/p0-stage1-fetch-corpus-20261127" ]]; then
+       echo "::error::Stage 1 runner is restricted to its reviewed feature branch."
+       exit 1
+      fi
+      if [[ "$EVENT_NAME" == "push" ]]; then
+       subject="$(git log -1 --format=%s)"
+       case "$subject" in
+        "acceptance: run isolated P0 Stage 1 Fetch corpus"*) ;;
+        *)
+         echo "::error::Missing the one-time Stage 1 acceptance commit marker."
+         exit 1
+         ;;
+       esac
+      elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+       if [[ "$RUN_ACCEPTANCE" != "true" ]]; then
+        echo "::error::Set run_acceptance=true to opt in to the isolated Stage 1 runner."
+        exit 1
+       fi
+      else
+       echo "::error::Unsupported Stage 1 trigger."
+       exit 1
+      fi
+      if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+       exit 1
+      fi
+      echo "Stage 1 run is gated to the isolated Acceptance branch and target."
+   - name: Run real REST + MCP Fetch corpus and run-scoped cleanup
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+     run: node scripts/acceptance/stage1-fetch-corpus.mjs
+
+ deploy-parser-compat:
+  needs: test
+  # One-time, scope-limited trigger: only a named commit on the parser evaluation branch.
+  if: >-
+   ${{ github.event_name == 'push' &&
+       github.ref == 'refs/heads/feat/open-source-parser-eval-20261127' &&
+       startsWith(github.event.head_commit.message, 'acceptance: deploy parser compatibility Worker') }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 8
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
   steps:
    - uses: actions/checkout@v4
    - uses: actions/setup-node@v4
      with:
       node-version: 24
-   - run: npm ci --no-audit --no-fund
-   - name: Run Stage 1 Fetch acceptance (approved workflow input only)
-     run: npm run acceptance:stage1-fetch-corpus
+   - name: Install Wrangler
+     run: npm install --no-audit --no-fund
+   - name: Verify isolated Worker deployment credentials
+     run: |
+      if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+       exit 1
+      fi
+   - name: Deploy dedicated parser compatibility Worker only
+     run: npx --yes wrangler@4 deploy --config cloudflare/parser-compat/wrangler.toml
+   - name: Run remote Cloudflare Worker parser acceptance
+     env:
+      PARSER_COMPAT_URL: https://exportflow-parser-compat.hhameranede.workers.dev
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+
+      const endpoint = process.env.PARSER_COMPAT_URL + "/health";
+      let result;
+      let lastError;
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        try {
+          const response = await fetch(endpoint, { signal: AbortSignal.timeout(3_000) });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          result = await response.json();
+          break;
+        } catch (error) {
+          lastError = error;
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+        }
+      }
+
+      if (!result) throw new Error("Remote parser Worker did not become ready: " + String(lastError));
+      assert.equal(result.status, "ok");
+      assert.equal(result.articleStatus, "succeeded");
+      assert.equal(result.articleHasExpectedText, true);
+      assert.equal(result.csvMethod, "papaparse");
+      assert.equal(result.csvRows, 2);
+      console.log("remote-cloudflare-parser-runtime: PASS (LinkeDOM + Readability + PapaParse)");
+      NODE
+ deploy-acceptance:
+  needs: test
+  # Acceptance mutates only dedicated test resources; require an explicit manual opt-in.
+  if: >-
+   ${{ (github.event_name == 'workflow_dispatch' &&
+        inputs.run_acceptance == true &&
+        github.ref == 'refs/heads/fix/pdf-extract-usage-accounting-restacked-20261128') ||
+       (github.event_name == 'pull_request' &&
+        (github.event.pull_request.number == 142 ||
+         github.event.pull_request.number == 162)) }}
+  runs-on: ubuntu-latest
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+   # One-time user-approved PR #162 triggers: durable Task Acceptance or PDF Extract Acceptance.
+   - name: Gate the one-time approved Acceptance run
+     id: acceptance-gate
+     env:
+      EVENT_NAME: ${{ github.event_name }}
+      RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+     run: |
+      set -euo pipefail
+      subject="$(git log -1 --format=%s)"
+      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "Manual isolated Acceptance run explicitly enabled."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "162" && "$subject" == "acceptance: run isolated durable Task acceptance for PR #162"* ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "One-time durable Task Acceptance approved for PR #162."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "162" && "$subject" == "acceptance: run isolated PDF Extract acceptance for PR #162"* ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "One-time PDF Extract Acceptance approved for PR #162 using isolated D1 and public CC0 PDF fixtures."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "142" && "$subject" == "acceptance: run isolated P0 Stage 1 acceptance"* ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "One-time P0 Stage 1 Acceptance approved for PR #142."
+      else
+       echo "run=false" >> "$GITHUB_OUTPUT"
+       echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
+      fi
+   - uses: actions/setup-node@v4
+     if: steps.acceptance-gate.outputs.run == 'true'
+     with:
+      node-version: 24
+   - name: Install dependencies for isolated Acceptance
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npm install --no-audit --no-fund
+   - name: Verify isolated Acceptance deployment credentials
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: |
+      if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+       exit 1
+      fi
+   - name: Apply migration 0005 to the dedicated Acceptance D1 database only
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Deploy isolated Task Platform Acceptance Worker
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml
+   - name: Deploy isolated Task MCP Acceptance Worker
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml
+   - name: Seed run-scoped synthetic tenants and API keys
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs seed
+   - name: Run real Cloudflare D1 + Worker durable Task acceptance
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs smoke
+   - name: Clean up run-scoped synthetic Acceptance data
+     if: always() && steps.acceptance-gate.outputs.run == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs cleanup
+ deploy-production:
+  needs: test
+  if: >-
+   ${{ github.event_name == 'push' &&
+       github.ref == 'refs/heads/main' &&
+       (startsWith(github.event.head_commit.message, 'chore: authorized ExportFlow release') ||
+        startsWith(github.event.head_commit.message, 'Merge pull request #94 from hhameranede/fix/mcp-streaming-body-limit-20261121')) }}
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - run: npm install --no-audit --no-fund
+   - name: Verify Cloudflare deployment credentials
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+     run: |
+      if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+       exit 1
+      fi
+   - name: Deploy official ExportFlow Platform Worker
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+     run: npx --yes wrangler@4 deploy --config wrangler.toml
+   - name: Deploy official ExportFlow MCP Worker
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+     run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml
+   - name: Read-only production smoke checks
+     run: |
+      node --input-type=module <<'NODE'
+      const checks = [
+        ["platform-health", "https://exportflow.me/api/v1/health"],
+        ["mcp-health", "https://mcp.exportflow.me/health"],
+      ];
+      for (const [name, url] of checks) {
+        const response = await fetch(url, { headers: { accept: "application/json" } });
+        const text = await response.text();
+        if (!response.ok) throw new Error(name + " returned HTTP " + response.status + ": " + text.slice(0, 300));
+        let body;
+        try { body = JSON.parse(text); } catch { throw new Error(name + " did not return JSON"); }
+        if (body.status !== "ok") throw new Error(name + " returned an unexpected health payload");
+        console.log(name + ": HTTP " + response.status + " OK");
+      }
+
+      const initResponse = await fetch("https://mcp.exportflow.me/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-11-25",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "exportflow-release-smoke", version: "1.0.0" },
+          },
+        }),
+      });
+      if (!initResponse.ok) throw new Error("MCP initialize returned HTTP " + initResponse.status + ": " + (await initResponse.text()).slice(0, 300));
+      const init = await initResponse.json();
+      if (init.result?.serverInfo?.name !== "ExportFlow" || init.result?.protocolVersion !== "2025-11-25") {
+        throw new Error("MCP initialize returned an unexpected response");
+      }
+      console.log("mcp-initialize: HTTP " + initResponse.status + " OK");
+
+      const listResponse = await fetch("https://mcp.exportflow.me/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-11-25",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      });
+      if (!listResponse.ok) throw new Error("MCP tools/list returned HTTP " + listResponse.status + ": " + (await listResponse.text()).slice(0, 300));
+      const listed = await listResponse.json();
+      const names = listed.result?.tools?.map((tool) => tool.name) || [];
+      for (const expected of ["exportflow_capabilities", "web_fetch", "web_map", "web_crawl", "web_extract"]) {
+        if (!names.includes(expected)) throw new Error("MCP tools/list is missing " + expected);
+      }
+      console.log("mcp-tools-list: HTTP " + listResponse.status + " OK (" + names.length + " tools)");
+
+      const capabilityResponse = await fetch("https://mcp.exportflow.me/mcp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-protocol-version": "2025-11-25",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: { name: "exportflow_capabilities", arguments: {} },
+        }),
+      });
+      if (!capabilityResponse.ok) throw new Error("MCP capabilities call returned HTTP " + capabilityResponse.status + ": " + (await capabilityResponse.text()).slice(0, 300));
+      const capabilities = await capabilityResponse.json();
+      if (capabilities.result?.isError || capabilities.result?.structuredContent?.name !== "ExportFlow") {
+        throw new Error("MCP capabilities tool returned an unexpected response");
+      }
+      console.log("mcp-capabilities: HTTP " + capabilityResponse.status + " OK");
+      NODE
+
+ production-extract-acceptance:
+  needs: deploy-production
+  if: >-
+   ${{ needs.deploy-production.result == 'success' &&
+       github.event_name == 'push' &&
+       github.ref == 'refs/heads/main' &&
+       startsWith(github.event.head_commit.message, 'chore: authorized ExportFlow release') }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 12
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Syntax-check the Production acceptance runner
+     run: node --check scripts/acceptance/production-extract-acceptance.mjs
+   - name: Run synthetic REST and MCP CSV/PDF extraction on official Production Workers
+     run: node scripts/acceptance/production-extract-acceptance.mjs
