@@ -132,7 +132,6 @@ export async function extractOfficeDocument(input, options = {}) {
 
   try {
     const ast = await OfficeParser.parseOffice(bytes, {
-      ...(expectedFormat ? { fileType: expectedFormat } : {}),
       extractAttachments: false,
       ocr: false,
       includeRawContent: false,
