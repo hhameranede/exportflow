@@ -44,6 +44,7 @@ const child = spawn(executable, [
 ], {
   cwd: process.cwd(),
   stdio: ["ignore", "pipe", "pipe"],
+  detached: process.platform !== "win32",
 });
 
 child.stdout.on("data", (chunk) => {
@@ -55,6 +56,40 @@ child.stderr.on("data", (chunk) => {
 child.once("error", (error) => {
   spawnError = error;
 });
+
+function signalWranglerTree(signal) {
+  if (process.platform !== "win32" && child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
+}
+
+function isWranglerProcessGroupAlive() {
+  if (process.platform === "win32" || !child.pid) return false;
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+async function waitForWranglerExit(timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  return Promise.race([
+    once(child, "exit").then(() => true),
+    delay(timeoutMs).then(() => false),
+  ]);
+}
 
 let healthResponse;
 let lastError;
@@ -114,8 +149,24 @@ try {
   assert.equal(result.xlsxSheetCount, 1);
   console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser DOCX/XLSX)");
 } finally {
-  if (!spawnError && child.exitCode === null && child.signalCode === null) {
-    child.kill("SIGTERM");
-    await Promise.race([once(child, "exit"), delay(5_000)]);
+  if (!spawnError && child.pid) {
+    if (process.platform === "win32") {
+      if (child.exitCode === null && child.signalCode === null) {
+        signalWranglerTree("SIGTERM");
+        if (!(await waitForWranglerExit(5_000))) {
+          signalWranglerTree("SIGKILL");
+          await waitForWranglerExit(1_000);
+        }
+      }
+    } else if (child.exitCode === null || child.signalCode === null || isWranglerProcessGroupAlive()) {
+      // Wrangler starts workerd/esbuild descendants. Stop the whole detached process
+      // group so those grandchildren cannot keep the CI step alive after PASS.
+      signalWranglerTree("SIGTERM");
+      const parentExited = await waitForWranglerExit(5_000);
+      if (!parentExited || isWranglerProcessGroupAlive()) {
+        signalWranglerTree("SIGKILL");
+        if (!parentExited) await waitForWranglerExit(1_000);
+      }
+    }
   }
 }
