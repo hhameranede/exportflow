@@ -53,9 +53,9 @@ test("office parser refuses non-ZIP input, empty input and oversized documents b
   );
 });
 
-test("office parser rejects unsupported Open XML packages rather than treating them as XLSX or DOCX", async () => {
+test("office parser rejects a generic ZIP archive rather than treating it as XLSX or DOCX", async () => {
   await assert.rejects(
     extractOfficeDocument(new Uint8Array([0x50, 0x4b, 0x03, 0x04])),
-    (error) => error instanceof OfficeDocumentParserError && error.code === "ZIP_TRUNCATED",
+    (error) => error instanceof OfficeDocumentParserError && error.code === "UNSUPPORTED_OFFICE_FORMAT",
   );
 });

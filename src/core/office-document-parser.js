@@ -68,6 +68,21 @@ function normalizeOfficeFailure(error) {
     if (typeof current.code === "string" && /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_|OFFICE_)[A-Z0-9_]{2,64}$/.test(current.code)) {
       return current.code;
     }
+    const message = typeof current.message === "string" ? current.message.toLowerCase() : "";
+    if (message.includes("missing its required 'word/document.xml' part") ||
+        message.includes("missing its required 'xl/workbook.xml' part")) {
+      return "OFFICE_FORMAT_MISMATCH";
+    }
+    if (message.includes("currently supports docx") || message.includes("supports docx, pptx")) {
+      return "UNSUPPORTED_OFFICE_FORMAT";
+    }
+    if (message.includes("zip_truncated") || message.includes("unexpected end of zip") ||
+        message.includes("truncated zip") || message.includes("end of central directory")) {
+      return "ZIP_TRUNCATED";
+    }
+    if (message.includes("zip_no_entries_found") || message.includes("no entries found")) {
+      return "ZIP_NO_ENTRIES_FOUND";
+    }
     if (current.name === "AbortError") return "OFFICE_PARSE_ABORTED";
     if (current.cause) pending.push(current.cause);
     if (current.originalError) pending.push(current.originalError);
@@ -154,7 +169,7 @@ export async function extractOfficeDocument(input, options = {}) {
     const renderedText = typeof rendered?.value === "string" ? rendered.value : "";
     const sheetNames = format === "xlsx" ? getSheetNames(ast) : [];
     const rawText = format === "xlsx" && sheetNames.length
-      ? "Sheets: " + sheetNames.join(", ") + "\\n" + renderedText
+      ? "Sheets: " + sheetNames.join(", ") + "\n" + renderedText
       : renderedText;
     if (!rawText.trim()) {
       throw new OfficeDocumentParserError("OFFICE_NO_TEXT", "No extractable text was found in the Office document.", 422);
