@@ -85,10 +85,17 @@ function isWranglerProcessGroupAlive() {
 
 async function waitForWranglerExit(timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return true;
-  return Promise.race([
-    once(child, "exit").then(() => true),
-    delay(timeoutMs).then(() => false),
-  ]);
+  let timeoutId;
+  try {
+    return await Promise.race([
+      once(child, "exit").then(() => true),
+      new Promise((resolve) => {
+        timeoutId = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 let healthResponse;
@@ -158,7 +165,7 @@ try {
           await waitForWranglerExit(1_000);
         }
       }
-    } else if (child.exitCode === null || child.signalCode === null || isWranglerProcessGroupAlive()) {
+    } else if ((child.exitCode === null && child.signalCode === null) || isWranglerProcessGroupAlive()) {
       // Wrangler starts workerd/esbuild descendants. Stop the whole detached process
       // group so those grandchildren cannot keep the CI step alive after PASS.
       signalWranglerTree("SIGTERM");
