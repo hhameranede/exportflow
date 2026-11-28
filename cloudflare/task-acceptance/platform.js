@@ -70,7 +70,7 @@ function createImageOnlyPdf() {
   ]);
 }
 
-const PDF_FIXTURE_TEXT = "ExportFlow live PDF Acceptance fixture: bounded text and source provenance verified.";
+const PDF_FIXTURE_TEXT = "ExportFlow PDF acceptance fixture verified.";
 const validPdf = createSyntheticPdf([PDF_FIXTURE_TEXT]);
 const PDF_FIXTURES = new Map([
   ["text", { bytes: validPdf, contentType: "application/pdf" }],
