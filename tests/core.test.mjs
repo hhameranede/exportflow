@@ -8,6 +8,7 @@ import { SearchAdapterError, createSearchAdapter } from "../src/core/search.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
 import { normalizeResult } from "../src/core/result.js";
+import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 import { registerAdapter, getAdapterCatalog, executeAdapter } from "../src/core/adapters.js";
 import {
   FetchAdapterError,
@@ -244,6 +245,28 @@ test("fetch returns bounded text and leaves Cloudflare default cache policy unse
   assert.equal(result.finalUrl, "https://example.com/page");
   assert.equal(result.cacheStatus, "HIT");
   assert.equal(receipts[0].cacheStatus, "HIT");
+});
+
+test("fetch advertises CSV for both text and Extract requests", async () => {
+  for (const responseMode of ["text", "extract"]) {
+    let accept = "";
+    const result = await fetchPublicResource("https://example.com/resource.csv", {
+      responseMode,
+      fetchImpl: async (_url, init) => {
+        accept = init.headers.accept;
+        return response("ok", {
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      },
+    });
+
+    assert.equal(result.ok, true, responseMode);
+    assert.ok(accept.includes("text/csv"), responseMode);
+    if (responseMode === "extract") {
+      assert.ok(accept.includes("application/pdf"));
+      assert.ok(accept.includes("application/octet-stream"));
+    }
+  }
 });
 
 test("fetch accepts the supported public text media types", async () => {
@@ -536,6 +559,52 @@ test("fetch rejects binary response types", async () => {
       fetchImpl: async () => response("binary", { headers: { "content-type": "application/octet-stream" } }),
     }),
     (error) => error instanceof FetchAdapterError && error.code === "UNSUPPORTED_CONTENT_TYPE",
+  );
+});
+test("fetch returns bounded PDF bytes only in explicit Extract response mode", async () => {
+  const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  let requestHeaders;
+  const result = await fetchPublicResource("https://example.com/file.pdf", {
+    responseMode: "extract",
+    maxBytes: bytes.byteLength,
+    fetchImpl: async (_url, init) => {
+      requestHeaders = init.headers;
+      return response(bytes, {
+        headers: {
+          "content-type": "application/pdf",
+          "content-length": String(bytes.byteLength),
+        },
+      });
+    },
+  });
+  assert.deepEqual(result.bodyBytes, bytes);
+  assert.equal(result.bytes, bytes.byteLength);
+  assert.equal(result.body, undefined);
+  assert.ok(requestHeaders.accept.includes("application/pdf"));
+});
+
+test("Extract response mode rejects declared and streamed PDF bodies above its byte ceiling", async () => {
+  await assert.rejects(
+    fetchPublicResource("https://example.com/declared.pdf", {
+      responseMode: "extract",
+      maxBytes: 4,
+      fetchImpl: async () => response(new Uint8Array([1, 2, 3, 4, 5]), {
+        headers: { "content-type": "application/pdf", "content-length": "5" },
+      }),
+    }),
+    (error) => error instanceof FetchAdapterError &&
+      error.code === "RESPONSE_TOO_LARGE" && error.httpStatus === 413,
+  );
+  await assert.rejects(
+    fetchPublicResource("https://example.com/streamed.pdf", {
+      responseMode: "extract",
+      maxBytes: 4,
+      fetchImpl: async () => response(new Uint8Array([1, 2, 3, 4, 5]), {
+        headers: { "content-type": "application/pdf" },
+      }),
+    }),
+    (error) => error instanceof FetchAdapterError &&
+      error.code === "RESPONSE_TOO_LARGE" && error.httpStatus === 413,
   );
 });
 
@@ -1567,4 +1636,341 @@ test("default research pipeline performs search, static fetch and deterministic 
   assert.equal(task.result.data.rendering, "static-http-only");
   assert.equal(calls.length, 2);
   assert.deepEqual(calls.map((call) => call.cache), ["no-store", "no-store"]);
+});
+
+
+test("structured extraction keeps its existing response unchanged by default", async () => {
+  const result = await extractStructuredData(
+    {
+      url: "https://example.com/article",
+      schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+    },
+    {
+      fetchResource: async (url) => ({
+        status: 200,
+        finalUrl: url,
+        contentType: "text/html; charset=utf-8",
+        body: "<html><head><title>Existing contract</title></head><body><article><p>" + "Static content. ".repeat(40) + "</p></article></body></html>",
+        bytes: 500,
+        retrievedAt: "2026-11-27T00:00:00.000Z",
+      }),
+    },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.fields.title, "Existing contract");
+  assert.equal(Object.hasOwn(result.data, "article"), false);
+  assert.equal(result.sources[0].evidence.some((item) => item.type === "article_text"), false);
+});
+
+test("structured extraction adds optional Readability article text without changing field evidence", async () => {
+  const articleText = "ExportFlow retrieves public web resources through bounded HTTP requests. ".repeat(30);
+  const result = await extractStructuredData(
+    {
+      url: "https://example.com/news/story",
+      includeArticle: true,
+      schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+    },
+    {
+      fetchResource: async (url) => ({
+        status: 200,
+        finalUrl: url,
+        contentType: "text/html; charset=utf-8",
+        body: "<html lang='en'><head><title>Article contract</title><meta property='og:site_name' content='Example News'></head><body><article><h1>Article contract</h1><p>" + articleText + "</p><p>" + articleText + "</p></article></body></html>",
+        bytes: 1_200,
+        retrievedAt: "2026-11-27T00:00:00.000Z",
+      }),
+    },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.fields.title, "Article contract");
+  assert.equal(result.data.article.status, "succeeded");
+  assert.equal(result.data.article.method, "mozilla-readability");
+  assert.match(result.data.article.textContent, /bounded HTTP requests/);
+  assert.ok(result.data.article.textContent.length <= 20_000);
+  assert.equal(result.sources[0].evidence.some((item) => item.type === "article_text"), true);
+  assert.equal(result.sources[0].evidence.some((item) => item.type === "extracted_field"), true);
+});
+
+test("optional article parsing degrades without failing structured fields when HTML exceeds the parser cap", async () => {
+  const result = await extractStructuredData(
+    {
+      url: "https://example.com/large",
+      includeArticle: true,
+      schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+    },
+    {
+      fetchResource: async (url) => ({
+        status: 200,
+        finalUrl: url,
+        contentType: "text/html; charset=utf-8",
+        body: "<html><head><title>Still extractable</title></head><body>" + "x".repeat(270_000) + "</body></html>",
+        bytes: 270_100,
+        retrievedAt: "2026-11-27T00:00:00.000Z",
+      }),
+    },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.fields.title, "Still extractable");
+  assert.equal(result.data.article.status, "unavailable");
+  assert.equal(result.data.article.code, "INPUT_TOO_LARGE");
+  assert.ok(result.warnings.some((warning) => warning.includes("Article text was unavailable")));
+});
+
+test("article mode is not applicable to JSON and invalid includeArticle fails before retrieval", async () => {
+  const jsonResult = await extractStructuredData(
+    {
+      url: "https://api.example.com/item",
+      includeArticle: true,
+      schema: { type: "object", properties: { sku: { type: "string" } } },
+    },
+    {
+      fetchResource: async (url) => ({
+        status: 200,
+        finalUrl: url,
+        contentType: "application/json",
+        body: '{"sku":"SKU-123"}',
+        bytes: 15,
+        retrievedAt: "2026-11-27T00:00:00.000Z",
+      }),
+    },
+  );
+  assert.equal(jsonResult.status, "succeeded");
+  assert.deepEqual(jsonResult.data.article, { status: "not_applicable", method: "mozilla-readability" });
+
+  let calls = 0;
+  await assert.rejects(
+    extractStructuredData({
+      url: "https://example.com/",
+      includeArticle: "yes",
+      schema: { type: "object", properties: { title: { type: "string" } } },
+    }, { fetchResource: async () => { calls += 1; return {}; } }),
+    (error) => error instanceof ExtractionError && error.code === "INVALID_INCLUDE_ARTICLE",
+  );
+  assert.equal(calls, 0);
+});
+
+test("task executor passes the explicit article option only to Extract", async () => {
+  let received;
+  const schema = { type: "object", properties: { title: { type: "string" } } };
+  const task = await executeWebTask(
+    { goal: "Extract article", url: "https://example.com/article", operation: "extract", schema, includeArticle: true },
+    {
+      idFactory: () => "task-extract-article",
+      executeAdapter: async (_id, input) => {
+        received = input;
+        return { status: "succeeded", data: { fields: { title: "Example" }, article: { status: "succeeded" } }, sources: [], warnings: [] };
+      },
+    },
+  );
+  assert.equal(task.state, "succeeded");
+  assert.equal(received.includeArticle, true);
+
+  const invalid = await executeWebTask(
+    { goal: "Fetch", url: "https://example.com/", operation: "fetch", includeArticle: true },
+    { idFactory: () => "task-invalid-article", executeAdapter: async () => { throw new Error("must not execute"); } },
+  );
+  assert.equal(invalid.errors[0].code, "INVALID_TASK");
+});
+
+
+test("Extract preserves downloaded bytes for non-2xx PDF responses", async () => {
+  const bodyBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  const result = await extractStructuredData({
+    url: "https://example.com/missing.pdf",
+    schema: {
+      type: "object",
+      properties: { text: { type: "string", "x-source": "pdf:text" } },
+    },
+  }, {
+    fetchResource: async () => ({
+      status: 404,
+      contentType: "application/pdf",
+      bodyBytes,
+      bytes: bodyBytes.byteLength,
+      finalUrl: "https://example.com/missing.pdf",
+      retrievedAt: "2026-11-28T14:00:00.000Z",
+    }),
+  });
+
+  assert.equal(result.status, "failed");
+  assert.equal(result.data.httpStatus, 404);
+  assert.equal(result.data.bytes, bodyBytes.byteLength);
+});
+
+test("CSV parser and schema failures retain downloaded response bytes", async () => {
+  const malformedCsv = 'name\n"unterminated';
+  const malformedBytes = new TextEncoder().encode(malformedCsv);
+  const fetchResource = async () => ({
+    status: 200,
+    contentType: "text/csv; charset=utf-8",
+    body: malformedCsv,
+    bytes: malformedBytes.byteLength,
+    finalUrl: "https://example.com/data.csv",
+    retrievedAt: "2026-11-28T14:00:00.000Z",
+  });
+  const csvArraySchema = {
+    type: "object",
+    properties: { names: { type: "array", items: { type: "string" }, "x-source": "csv:name" } },
+  };
+
+  await assert.rejects(
+    extractStructuredData({ url: "https://example.com/data.csv", schema: csvArraySchema }, { fetchResource }),
+    (error) => error instanceof ExtractionError &&
+      error.code === "CSV_MALFORMED_QUOTES" &&
+      error.responseBytes === malformedBytes.byteLength,
+  );
+
+  const validCsv = "name\nExportFlow";
+  const validBytes = new TextEncoder().encode(validCsv);
+  await assert.rejects(
+    extractStructuredData({
+      url: "https://example.com/data.csv",
+      schema: {
+        type: "object",
+        properties: { name: { type: "string", "x-source": "csv:name" } },
+      },
+    }, {
+      fetchResource: async () => ({
+        status: 200,
+        contentType: "text/csv; charset=utf-8",
+        body: validCsv,
+        bytes: validBytes.byteLength,
+        finalUrl: "https://example.com/data.csv",
+        retrievedAt: "2026-11-28T14:00:00.000Z",
+      }),
+    }),
+    (error) => error instanceof ExtractionError &&
+      error.code === "CSV_ARRAY_FIELD_REQUIRED" &&
+      error.responseBytes === validBytes.byteLength,
+  );
+});
+
+test("CSV parser failures retain downloaded bytes in task usage", async () => {
+  const malformedCsv = 'name\n"unterminated';
+  const expectedBytes = new TextEncoder().encode(malformedCsv).byteLength;
+  const task = await executeWebTask(
+    {
+      goal: "Account for downloaded CSV bytes after parser failure",
+      operation: "extract",
+      url: "https://example.com/data.csv",
+      schema: {
+        type: "object",
+        properties: { names: { type: "array", items: { type: "string" }, "x-source": "csv:name" } },
+      },
+    },
+    {
+      idFactory: () => "task-csv-failure-0001",
+      fetchImpl: async () => new Response(malformedCsv, {
+        status: 200,
+        headers: { "content-type": "text/csv; charset=utf-8" },
+      }),
+    },
+  );
+
+  assert.equal(task.state, "failed");
+  assert.equal(task.errors[0].code, "CSV_MALFORMED_QUOTES");
+  assert.equal(task.usage.responseBytes, expectedBytes);
+});
+
+test("task usage accounts for PDF inputBytes on successful and failed extraction results", async () => {
+  for (const status of ["succeeded", "failed"]) {
+    const task = await executeWebTask(
+      { goal: "Account for downloaded PDF bytes", operation: "extract", url: "https://example.com/report.pdf" },
+      {
+        idFactory: () => "task-pdf-usage-0001",
+        executeAdapter: async () => ({
+          status,
+          data: { format: "pdf", inputBytes: 8_192 },
+          sources: [],
+          warnings: [],
+        }),
+      },
+    );
+    assert.equal(task.state, status);
+    assert.equal(task.usage.responseBytes, 8_192);
+  }
+});
+
+test("task usage preserves downloaded PDF bytes when parsing throws after fetch", async () => {
+  const parserError = Object.assign(new Error("PDF parser failed"), {
+    code: "PDF_PARSE_FAILED",
+    responseBytes: 4_096,
+  });
+  const task = await executeWebTask(
+    { goal: "Account for failed PDF parsing", operation: "extract", url: "https://example.com/broken.pdf" },
+    {
+      idFactory: () => "task-pdf-failure-01",
+      executeAdapter: async () => { throw parserError; },
+    },
+  );
+  assert.equal(task.state, "failed");
+  assert.equal(task.errors[0].code, "PDF_PARSE_FAILED");
+  assert.equal(task.usage.responseBytes, 4_096);
+});
+
+
+test("PDF parser failures retain the byte count of the downloaded response", async () => {
+  const malformedPdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  await assert.rejects(
+    extractStructuredData({
+      url: "https://example.com/malformed.pdf",
+      schema: {
+        type: "object",
+        properties: { text: { type: "string", "x-source": "pdf:text" } },
+      },
+    }, {
+      fetchResource: async () => ({
+        status: 200,
+        contentType: "application/pdf",
+        bodyBytes: malformedPdf,
+        bytes: 8_192,
+        finalUrl: "https://example.com/malformed.pdf",
+        retrievedAt: "2026-11-28T14:00:00.000Z",
+      }),
+    }),
+    (error) => error instanceof ExtractionError &&
+      error.code === "PDF_PARSE_FAILED" &&
+      error.responseBytes === 8_192,
+  );
+});
+
+
+test("PDF task usage accounts for actual fetched bytes on success and parser failure", async () => {
+  const schema = {
+    type: "object",
+    properties: { text: { type: "string", "x-source": "pdf:text" } },
+    required: ["text"],
+  };
+  const validPdf = createSyntheticPdf(["ExportFlow task usage integration fixture"]);
+  const successful = await executeWebTask(
+    { goal: "Extract a valid PDF and account for bytes", operation: "extract", url: "https://example.com/valid.pdf", schema },
+    {
+      idFactory: () => "task-pdf-actual-success",
+      fetchImpl: async () => new Response(validPdf, {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    },
+  );
+
+  assert.equal(successful.state, "succeeded");
+  assert.equal(successful.result.data.format, "pdf");
+  assert.equal(successful.result.data.inputBytes, validPdf.byteLength);
+  assert.equal(successful.usage.responseBytes, validPdf.byteLength);
+
+  const malformedPdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+  const failed = await executeWebTask(
+    { goal: "Fail parsing a fetched PDF and account for bytes", operation: "extract", url: "https://example.com/malformed.pdf", schema },
+    {
+      idFactory: () => "task-pdf-actual-failure",
+      fetchImpl: async () => new Response(malformedPdf, {
+        status: 200,
+        headers: { "content-type": "application/pdf" },
+      }),
+    },
+  );
+
+  assert.equal(failed.state, "failed");
+  assert.equal(failed.errors[0].code, "PDF_PARSE_FAILED");
+  assert.equal(failed.usage.responseBytes, malformedPdf.byteLength);
 });
