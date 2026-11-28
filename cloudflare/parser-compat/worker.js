@@ -2,6 +2,8 @@ import {
   extractReadableArticle,
   parseCsvText,
 } from "../../src/core/open-source-parsers.js";
+import { extractOfficeDocument } from "../../src/core/office-document-parser.js";
+import { syntheticDocx, syntheticXlsx } from "../../tests/fixtures/synthetic-office-documents.mjs";
 
 const repeatedText = [
   "ExportFlow validates public HTTP content before bounded extraction. ",
@@ -17,6 +19,10 @@ const article = extractReadableArticle(
   { url: "https://parser-fixture.invalid/article" }
 );
 const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
+const [docx, xlsx] = await Promise.all([
+  extractOfficeDocument(syntheticDocx, { expectedFormat: "docx" }),
+  extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx" }),
+]);
 
 export default {
   async fetch() {
@@ -27,6 +33,11 @@ export default {
       articleHasExpectedText: article.textContent.includes("bounded extraction"),
       csvMethod: csv.method,
       csvRows: csv.rowCount,
+      docxFormat: docx.format,
+      docxHasExpectedText: docx.text.includes("ExportFlow DOCX fixture"),
+      xlsxFormat: xlsx.format,
+      xlsxHasExpectedText: xlsx.text.includes("Inventory") && xlsx.text.includes("0012"),
+      xlsxSheetCount: xlsx.sheetCount,
     });
   },
 };

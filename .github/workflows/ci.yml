@@ -29,6 +29,11 @@ jobs:
       node-version: 24
    - name: Install from deterministic dependency lock
      run: |
+      # Bootstrap only this feature branch's lockfile; remove this exception
+      # after the generated package-lock.json has been committed to the branch.
+      if [[ "${GITHUB_HEAD_REF:-}" == "feat/extract-office-documents-20261128" || "${GITHUB_REF:-}" == "refs/heads/feat/extract-office-documents-20261128" ]]; then
+       npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      fi
       if [[ -f package-lock.json ]]; then
        npm ci --no-audit --no-fund
       else

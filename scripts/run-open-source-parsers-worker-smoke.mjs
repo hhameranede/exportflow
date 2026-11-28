@@ -49,7 +49,12 @@ try {
   assert.equal(result.articleHasExpectedText, true);
   assert.equal(result.csvMethod, "papaparse");
   assert.equal(result.csvRows, 2);
-  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse)");
+  assert.equal(result.docxFormat, "docx");
+  assert.equal(result.docxHasExpectedText, true);
+  assert.equal(result.xlsxFormat, "xlsx");
+  assert.equal(result.xlsxHasExpectedText, true);
+  assert.equal(result.xlsxSheetCount, 1);
+  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser DOCX/XLSX)");
 } finally {
   if (child.exitCode === null && child.signalCode === null) {
     child.kill("SIGTERM");
