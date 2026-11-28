@@ -15,11 +15,12 @@ export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
 });
 
 export class OfficeDocumentParserError extends Error {
-  constructor(code, message, httpStatus = 422) {
+  constructor(code, message, httpStatus = 422, cause = null) {
     super(message);
     this.name = "OfficeDocumentParserError";
     this.code = code;
     this.httpStatus = httpStatus;
+    if (cause) this.cause = cause;
   }
 }
 
@@ -36,25 +37,42 @@ export function isOfficeZipContainer(value) {
      (bytes[2] === 0x07 && bytes[3] === 0x08));
 }
 
-function countSheets(ast) {
-  if (!Array.isArray(ast?.content)) return 0;
-  const pending = [...ast.content];
-  let sheets = 0;
+function getSheetNames(ast) {
+  if (!Array.isArray(ast?.content)) return [];
+  const pending = [...ast.content].reverse();
+  const names = [];
   let visited = 0;
   while (pending.length && visited < OFFICE_DOCUMENT_LIMITS.maxXmlElements) {
     const node = pending.pop();
     visited += 1;
     if (!node || typeof node !== "object") continue;
-    if (node.type === "sheet") sheets += 1;
-    if (Array.isArray(node.children)) pending.push(...node.children);
+    if (node.type === "sheet" && typeof node.metadata?.sheetName === "string" && node.metadata.sheetName.trim()) {
+      names.push(node.metadata.sheetName.trim());
+    }
+    if (Array.isArray(node.children)) {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) pending.push(node.children[index]);
+    }
   }
-  return sheets;
+  return [...new Set(names)];
 }
 
 function normalizeOfficeFailure(error) {
-  const issueCode = error?.officeIssue?.code;
-  if (typeof issueCode === "string" && /^[A-Z0-9_]{2,64}$/.test(issueCode)) return issueCode;
-  if (error?.name === "AbortError") return "OFFICE_PARSE_ABORTED";
+  const pending = [error];
+  const seen = new Set();
+  while (pending.length && seen.size < 16) {
+    const current = pending.shift();
+    if (!current || (typeof current !== "object" && typeof current !== "function") || seen.has(current)) continue;
+    seen.add(current);
+    const issueCode = current.officeIssue?.code;
+    if (typeof issueCode === "string" && /^[A-Z0-9_]{2,64}$/.test(issueCode)) return issueCode;
+    if (typeof current.code === "string" && /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_|OFFICE_)[A-Z0-9_]{2,64}$/.test(current.code)) {
+      return current.code;
+    }
+    if (current.name === "AbortError") return "OFFICE_PARSE_ABORTED";
+    if (current.cause) pending.push(current.cause);
+    if (current.originalError) pending.push(current.originalError);
+    if (Array.isArray(current.errors)) pending.push(...current.errors);
+  }
   return "OFFICE_PARSE_FAILED";
 }
 
@@ -99,6 +117,7 @@ export async function extractOfficeDocument(input, options = {}) {
 
   try {
     const ast = await OfficeParser.parseOffice(bytes, {
+      ...(expectedFormat ? { fileType: expectedFormat } : {}),
       extractAttachments: false,
       ocr: false,
       includeRawContent: false,
@@ -132,7 +151,11 @@ export async function extractOfficeDocument(input, options = {}) {
       includeImages: false,
       textConfig: { preserveLayout: false, renderNotes: true },
     });
-    const rawText = typeof rendered?.value === "string" ? rendered.value : "";
+    const renderedText = typeof rendered?.value === "string" ? rendered.value : "";
+    const sheetNames = format === "xlsx" ? getSheetNames(ast) : [];
+    const rawText = format === "xlsx" && sheetNames.length
+      ? "Sheets: " + sheetNames.join(", ") + "\\n" + renderedText
+      : renderedText;
     if (!rawText.trim()) {
       throw new OfficeDocumentParserError("OFFICE_NO_TEXT", "No extractable text was found in the Office document.", 422);
     }
@@ -143,7 +166,7 @@ export async function extractOfficeDocument(input, options = {}) {
       text: rawText.slice(0, OFFICE_DOCUMENT_LIMITS.maxOutputCharacters),
       characters: rawText.length,
       truncated: rawText.length > OFFICE_DOCUMENT_LIMITS.maxOutputCharacters,
-      sheetCount: format === "xlsx" ? countSheets(ast) : null,
+      sheetCount: format === "xlsx" ? sheetNames.length : null,
       warningCount: Array.isArray(ast.warnings) ? ast.warnings.length : 0,
     };
   } catch (error) {
@@ -151,7 +174,7 @@ export async function extractOfficeDocument(input, options = {}) {
     if (callerCancelled) throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
     if (timedOut) throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
     const code = normalizeOfficeFailure(error);
-    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", 422);
+    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", 422, error);
   } finally {
     clearTimeout(timer);
     if (options.signal) options.signal.removeEventListener("abort", onCallerAbort);
