@@ -152,6 +152,8 @@ console.log("Missing required dependencies: " + missingRequiredDependencies.leng
 console.log("Missing license metadata: " + missingLicenseMetadata.length);
 console.log("Missing license files: " + missingLicenseFiles.length);
 console.log("Missing SEE LICENSE IN files: " + missingExplicitLicenseFiles.length);
+if (missingLicenseFiles.length) console.log("Packages without a detected license file: " + JSON.stringify(missingLicenseFiles.map(({package: name, license}) => ({package: name, license}))));
+if (missingExplicitLicenseFiles.length) console.log("Packages with missing explicit license files: " + JSON.stringify(missingExplicitLicenseFiles));
 if (missingRequiredDependencies.length || missingLicenseMetadata.length || missingLicenseFiles.length || missingExplicitLicenseFiles.length) {
   process.exitCode = 1;
 }
