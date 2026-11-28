@@ -30,7 +30,21 @@ function readManifest(packageJsonPath) {
   return { manifest, license };
 }
 
-function findLicenseFiles(packageDirectory) {
+const documentedLicenseOverrides = new Map([
+  ["@napi-rs/canvas-linux-x64-gnu@1.2.1", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["@tokenizer/token@0.3.0", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["file-type@22.3.0", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["is-url@1.2.4", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["ms@2.1.3", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["tr46@0.0.3", "docs/licenses/officeparser-transitive-MIT.md"],
+  ["uint8array-extras@1.6.0", "docs/licenses/officeparser-transitive-MIT.md"],
+]);
+
+function findLicenseFiles(packageDirectory, packageKey) {
+  const documentedSource = documentedLicenseOverrides.get(packageKey);
+  if (documentedSource && existsSync(join(repositoryRoot, documentedSource))) {
+    return ["repository:" + documentedSource];
+  }
   const candidates = [
     "LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "LICENCE.txt",
     "COPYING", "COPYING.md", "COPYING.txt", "NOTICE", "NOTICE.md", "NOTICE.txt",
@@ -61,7 +75,7 @@ function visit(name, fromDirectory, parent, required = true) {
   const packageName = manifest.name || name;
   const version = manifest.version || null;
   const key = packageName + "@" + (version || "unknown");
-  const licenseFiles = findLicenseFiles(packageDirectory);
+  const licenseFiles = findLicenseFiles(packageDirectory, key);
   const seeLicense = /^SEE LICENSE IN (.+)$/i.exec(license);
   const explicitLicenseFile = seeLicense ? seeLicense[1].trim() : null;
 
