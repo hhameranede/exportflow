@@ -249,9 +249,10 @@ jobs:
   if: >-
    ${{ (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
-        github.ref == 'refs/heads/feat/p0-request-only-fetch-20261125') ||
+        github.ref == 'refs/heads/fix/pdf-extract-usage-accounting-restacked-20261128') ||
        (github.event_name == 'pull_request' &&
-        github.event.pull_request.number == 142) }}
+        (github.event.pull_request.number == 142 ||
+         github.event.pull_request.number == 162)) }}
   runs-on: ubuntu-latest
   env:
    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
@@ -266,15 +267,22 @@ jobs:
      env:
       EVENT_NAME: ${{ github.event_name }}
       RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
-      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]] || [[ "$subject" == "acceptance: run isolated P0 Stage 1 acceptance"* ]]; then
+      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
-       echo "The isolated P0 Acceptance run is explicitly enabled for this invocation."
+       echo "Manual isolated Acceptance run explicitly enabled."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "162" && "$subject" == "acceptance: run isolated durable Task acceptance for PR #162"* ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "One-time durable Task Acceptance approved for PR #162."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "142" && "$subject" == "acceptance: run isolated P0 Stage 1 acceptance"* ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "One-time P0 Stage 1 Acceptance approved for PR #142."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
-       echo "Skipping Acceptance deployment; this PR commit is not the one-time acceptance trigger."
+       echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
       fi
    - uses: actions/setup-node@v4
      if: steps.acceptance-gate.outputs.run == 'true'
