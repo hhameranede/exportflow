@@ -279,7 +279,7 @@ jobs:
        echo "One-time durable Task Acceptance approved for PR #162."
       elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "162" && "$subject" == "acceptance: run isolated PDF Extract acceptance for PR #162"* ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
-       echo "One-time PDF Extract Acceptance approved for PR #162."
+       echo "One-time PDF Extract Acceptance approved for PR #162 using isolated D1 and public CC0 PDF fixtures."
       elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "142" && "$subject" == "acceptance: run isolated P0 Stage 1 acceptance"* ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "One-time P0 Stage 1 Acceptance approved for PR #142."
