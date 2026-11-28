@@ -17,8 +17,8 @@ function appendTail(current, chunk) {
 
 function redactDiagnostics(value) {
   return value
-    .replace(/(CLOUDFLARE_API_TOKEN|CF_API_TOKEN|API[_ -]?KEY|ACCESS[_ -]?TOKEN)(\s*[:=]\s*)[^\s]+/gi, "$1$2[redacted]")
-    .replace(/(Authorization:\s*Bearer\s+)[^\s]+/gi, "$1[redacted]");
+    .replace(/(CLOUDFLARE_API_TOKEN|CF_API_TOKEN|API[_ -]?KEY|ACCESS[_ -]?TOKEN)(\\s*[:=]\\s*)[^\\s]+/gi, "$1$2[redacted]")
+    .replace(/(Authorization:\\s*Bearer\\s+)[^\\s]+/gi, "$1[redacted]");
 }
 
 function diagnosticDetails() {
@@ -27,7 +27,7 @@ function diagnosticDetails() {
     redactDiagnostics(stdoutTail || "<empty>"),
     "Wrangler stderr (tail):",
     redactDiagnostics(stderrTail || "<empty>"),
-  ].join("\n");
+  ].join("\\n");
 }
 
 const child = spawn(executable, [
@@ -56,39 +56,52 @@ child.once("error", (error) => {
   spawnError = error;
 });
 
-let response;
+let healthResponse;
 let lastError;
 try {
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (spawnError) {
-      throw new Error("Unable to start Wrangler local runtime: " + spawnError.message + "\n" + diagnosticDetails());
+      throw new Error("Unable to start Wrangler local runtime: " + spawnError.message + "\\n" + diagnosticDetails());
     }
     if (child.exitCode !== null) {
-      throw new Error("Wrangler local runtime exited before becoming ready (code " + child.exitCode + ").\n" + diagnosticDetails());
+      throw new Error("Wrangler local runtime exited before becoming ready (code " + child.exitCode + ").\\n" + diagnosticDetails());
     }
     if (child.signalCode !== null) {
-      throw new Error("Wrangler local runtime was terminated before becoming ready (signal " + child.signalCode + ").\n" + diagnosticDetails());
+      throw new Error("Wrangler local runtime was terminated before becoming ready (signal " + child.signalCode + ").\\n" + diagnosticDetails());
     }
     try {
-      response = await fetch(origin + "/health", { signal: AbortSignal.timeout(1_000) });
-      if (response.ok) break;
-      lastError = new Error("Local Worker returned HTTP " + response.status + ".");
+      healthResponse = await fetch(origin + "/health", { signal: AbortSignal.timeout(1_000) });
+      if (healthResponse.ok) break;
+      lastError = new Error("Local Worker returned HTTP " + healthResponse.status + ".");
     } catch (error) {
       lastError = error;
     }
     await delay(1_000);
   }
 
-  if (!response?.ok) {
+  if (!healthResponse?.ok) {
     throw new Error(
       "Local Workers runtime did not become ready: " +
       String(lastError || "unknown error") +
-      "\n" +
+      "\\n" +
       diagnosticDetails()
     );
   }
 
-  const result = await response.json();
+  const health = await healthResponse.json();
+  assert.equal(health.status, "ok");
+
+  let parseResponse;
+  try {
+    parseResponse = await fetch(origin + "/parse", { signal: AbortSignal.timeout(10_000) });
+  } catch (error) {
+    throw new Error("Local Worker parser request failed: " + String(error) + "\\n" + diagnosticDetails());
+  }
+  if (!parseResponse.ok) {
+    throw new Error("Local Worker parser request returned HTTP " + parseResponse.status + ".\\n" + diagnosticDetails());
+  }
+
+  const result = await parseResponse.json();
   assert.equal(result.status, "ok");
   assert.equal(result.articleStatus, "succeeded");
   assert.equal(result.articleHasExpectedText, true);

@@ -12,9 +12,17 @@ const repeatedText = [
 ].join("").repeat(5);
 
 export default {
-  async fetch() {
-    // Workers forbids timers and other asynchronous work during module initialization.
-    // Run parser work inside the request handler, which matches the production execution path.
+  async fetch(request) {
+    const pathname = new URL(request.url).pathname;
+
+    // Keep runtime readiness independent from parsers with request-scoped timers.
+    if (pathname === "/health") {
+      return Response.json({ status: "ok" });
+    }
+    if (pathname !== "/parse") {
+      return new Response("Not found", { status: 404 });
+    }
+
     const article = extractReadableArticle(
       "<!doctype html><html lang='en'><head><title>Worker parser fixture</title></head>" +
         "<body><article><h1>Worker parser fixture</h1><p>" +
