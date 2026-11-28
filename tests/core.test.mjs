@@ -247,6 +247,28 @@ test("fetch returns bounded text and leaves Cloudflare default cache policy unse
   assert.equal(receipts[0].cacheStatus, "HIT");
 });
 
+test("fetch advertises CSV for both text and Extract requests", async () => {
+  for (const responseMode of ["text", "extract"]) {
+    let accept = "";
+    const result = await fetchPublicResource("https://example.com/resource.csv", {
+      responseMode,
+      fetchImpl: async (_url, init) => {
+        accept = init.headers.accept;
+        return response("ok", {
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      },
+    });
+
+    assert.equal(result.ok, true, responseMode);
+    assert.ok(accept.includes("text/csv"), responseMode);
+    if (responseMode === "extract") {
+      assert.ok(accept.includes("application/pdf"));
+      assert.ok(accept.includes("application/octet-stream"));
+    }
+  }
+});
+
 test("fetch accepts the supported public text media types", async () => {
   const contentTypes = [
     "text/html; charset=utf-8",

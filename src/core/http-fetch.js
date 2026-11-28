@@ -363,8 +363,8 @@ export async function fetchPublicResource(input, options = {}) {
           signal: controller.signal,
           headers: {
             accept: responseMode === "extract"
-              ? "text/html,application/xhtml+xml,application/json,application/xml,text/plain;q=0.9,application/pdf,application/octet-stream;q=0.8"
-              : "text/html,application/xhtml+xml,application/json,application/xml,text/plain;q=0.9",
+              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf,application/octet-stream;q=0.8"
+              : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             ...(typeof options.userAgent === "string" && options.userAgent.length <= 200
               ? { "user-agent": options.userAgent }
               : {}),
