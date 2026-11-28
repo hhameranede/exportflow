@@ -243,7 +243,7 @@ jobs:
   needs: test
   # Explicit one-time opt-in; PR #164 uses a dedicated D1 + two dedicated Acceptance Workers only.
   if: >-
-   \${{ (github.event_name == 'workflow_dispatch' &&
+   ${{ (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
         github.ref == 'refs/heads/fix/pdf-extract-usage-accounting-restacked-20261128') ||
        (github.event_name == 'pull_request' &&
@@ -253,18 +253,18 @@ jobs:
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
-   CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
    CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
   steps:
    - uses: actions/checkout@v4
      with:
-      ref: \${{ github.event.pull_request.head.sha || github.sha }}
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
    - name: Gate the one-time approved Acceptance run
      id: acceptance-gate
      env:
-      EVENT_NAME: \${{ github.event_name }}
-      RUN_ACCEPTANCE: \${{ inputs.run_acceptance }}
-      PR_NUMBER: \${{ github.event.pull_request.number }}
+      EVENT_NAME: ${{ github.event_name }}
+      RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
@@ -344,7 +344,7 @@ jobs:
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      BASELINE_LATEST: \${{ steps.acceptance-baseline.outputs.platform_latest }}
+      BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.platform_latest }}
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/office-platform-upload.log"
@@ -374,7 +374,7 @@ jobs:
      id: mcp-upload
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      BASELINE_LATEST: \${{ steps.acceptance-baseline.outputs.mcp_latest }}
+      BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.mcp_latest }}
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/office-mcp-upload.log"
@@ -403,16 +403,16 @@ jobs:
    - name: Deploy candidate Platform to isolated Acceptance only
      id: deploy-platform
      if: steps.acceptance-gate.outputs.run == 'true'
-     run: npx --yes wrangler@4 versions deploy "\${{ steps.platform-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+     run: npx --yes wrangler@4 versions deploy "${{ steps.platform-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Deploy candidate MCP to isolated Acceptance only
      id: deploy-mcp
      if: steps.acceptance-gate.outputs.run == 'true'
-     run: npx --yes wrangler@4 versions deploy "\${{ steps.mcp-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
+     run: npx --yes wrangler@4 versions deploy "${{ steps.mcp-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
    - name: Verify candidate versions are serving on isolated Acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      PLATFORM_VERSION: \${{ steps.platform-upload.outputs.version_id }}
-      MCP_VERSION: \${{ steps.mcp-upload.outputs.version_id }}
+      PLATFORM_VERSION: ${{ steps.platform-upload.outputs.version_id }}
+      MCP_VERSION: ${{ steps.mcp-upload.outputs.version_id }}
      run: |
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
@@ -437,12 +437,12 @@ jobs:
      id: seed-acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: \${{ github.event.pull_request.head.sha }}
+      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: \${{ github.event.pull_request.head.sha }}
+      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
@@ -450,8 +450,8 @@ jobs:
    - name: Restore the original isolated Acceptance Worker versions and verify rollback
      if: always() && steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-baseline.outputs.platform_active != '' && steps.acceptance-baseline.outputs.mcp_active != ''
      env:
-      PLATFORM_VERSION: \${{ steps.acceptance-baseline.outputs.platform_active }}
-      MCP_VERSION: \${{ steps.acceptance-baseline.outputs.mcp_active }}
+      PLATFORM_VERSION: ${{ steps.acceptance-baseline.outputs.platform_active }}
+      MCP_VERSION: ${{ steps.acceptance-baseline.outputs.mcp_active }}
      run: |
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
