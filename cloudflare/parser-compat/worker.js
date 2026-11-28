@@ -11,21 +11,23 @@ const repeatedText = [
   "The Workers runtime must support the imported DOM parser and article extractor. ",
 ].join("").repeat(5);
 
-const article = extractReadableArticle(
-  "<!doctype html><html lang='en'><head><title>Worker parser fixture</title></head>" +
-    "<body><article><h1>Worker parser fixture</h1><p>" +
-    repeatedText +
-    "</p><p>" + repeatedText + "</p></article></body></html>",
-  { url: "https://parser-fixture.invalid/article" }
-);
-const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
-const [docx, xlsx] = await Promise.all([
-  extractOfficeDocument(syntheticDocx, { expectedFormat: "docx" }),
-  extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx" }),
-]);
-
 export default {
   async fetch() {
+    // Workers forbids timers and other asynchronous work during module initialization.
+    // Run parser work inside the request handler, which matches the production execution path.
+    const article = extractReadableArticle(
+      "<!doctype html><html lang='en'><head><title>Worker parser fixture</title></head>" +
+        "<body><article><h1>Worker parser fixture</h1><p>" +
+        repeatedText +
+        "</p><p>" + repeatedText + "</p></article></body></html>",
+      { url: "https://parser-fixture.invalid/article" }
+    );
+    const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
+    const [docx, xlsx] = await Promise.all([
+      extractOfficeDocument(syntheticDocx, { expectedFormat: "docx" }),
+      extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx" }),
+    ]);
+
     return Response.json({
       status: "ok",
       articleStatus: article.status,
