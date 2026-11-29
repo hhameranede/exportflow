@@ -145,19 +145,34 @@ async function seedSyntheticTenant() {
 
 let lastTenantRequestAt = 0;
 async function tenantFetch(url, init, label) {
-  const waitMs = Math.max(0, 3_000 - (Date.now() - lastTenantRequestAt));
-  if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
-  lastTenantRequestAt = Date.now();
-  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(45_000) });
-  const text = await response.text();
-  let body;
-  try { body = JSON.parse(text); }
-  catch { throw new Error(label + " returned non-JSON HTTP " + response.status + "."); }
-  if (!response.ok) {
-    const message = body?.error?.message || body?.message || body?.error || "request failed";
-    throw new Error(label + " returned HTTP " + response.status + ": " + String(message).slice(0, 300));
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const waitMs = Math.max(0, 6_000 - (Date.now() - lastTenantRequestAt));
+    if (waitMs > 0) await new Promise(resolve => setTimeout(resolve, waitMs));
+    lastTenantRequestAt = Date.now();
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(45_000) });
+    const text = await response.text();
+    let body;
+    try { body = JSON.parse(text); }
+    catch { throw new Error(label + " returned non-JSON HTTP " + response.status + "."); }
+    if (response.status === 429 && attempt < 2) {
+      const headerDelay = Number(response.headers.get("retry-after"));
+      const bodyDelay = Number(body?.retryAfterSec ?? body?.error?.retryAfterSec);
+      const retrySeconds = Number.isFinite(headerDelay) && headerDelay > 0
+        ? headerDelay
+        : Number.isFinite(bodyDelay) && bodyDelay > 0 ? bodyDelay : 15 * (attempt + 1);
+      const delayMs = Math.min(90_000, Math.max(5_000, retrySeconds * 1_000));
+      console.log(label + " received HTTP 429 before acceptance; honoring Retry-After and retrying with the same idempotency key.");
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      continue;
+    }
+    if (!response.ok) {
+      const diagnostic = body?.error ?? body?.message ?? body;
+      throw new Error(label + " returned HTTP " + response.status + ": " +
+        (typeof diagnostic === "string" ? diagnostic : JSON.stringify(diagnostic)).slice(0, 500));
+    }
+    return body;
   }
-  return body;
+  throw new Error(label + " remained rate-limited after bounded idempotent retries.");
 }
 
 function createIdempotencyKey(label) {
@@ -208,18 +223,38 @@ async function mcpCall(label, name, args) {
   return task;
 }
 
-async function restTaskStatus(taskId) {
-  return tenantFetch(PLATFORM_URL + "/api/v1/tasks/" + encodeURIComponent(taskId), {
-    headers: { authorization: "Bearer " + rawKey, accept: "application/json" },
-  }, "REST Task status");
-}
-
 async function waitForTerminalTask(taskId, label) {
   const deadline = Date.now() + 90_000;
-  let task;
+  const terminalStates = new Set(["partial", "succeeded", "failed", "cancelled", "expired", "unsupported"]);
   do {
-    task = await restTaskStatus(taskId);
-    if (!["accepted", "running"].includes(task.state)) return task;
+    const rows = await d1(
+      "SELECT task_id,state,response_json,error_code,created_at,started_at,completed_at " +
+      "FROM tasks WHERE tenant_id = " + sql(tenantId) + " AND task_id = " + sql(taskId) + " LIMIT 1",
+    );
+    const row = rows[0];
+    if (!row) throw new Error(label + " Task must remain present in its run-scoped Synthetic Tenant.");
+    if (terminalStates.has(row.state)) {
+      let task;
+      try { task = JSON.parse(row.response_json); }
+      catch {
+        throw new Error(label + " reached " + row.state + " without a readable stored Task response (" +
+          String(row.error_code || "no error code") + ").");
+      }
+      if (!task || typeof task !== "object" || Array.isArray(task)) {
+        throw new Error(label + " stored Task response must be an object.");
+      }
+      task.id = row.task_id;
+      task.state = row.state;
+      task.timestamps = {
+        createdAt: row.created_at,
+        startedAt: row.started_at,
+        completedAt: row.completed_at,
+      };
+      return task;
+    }
+    if (!["accepted", "running"].includes(row.state)) {
+      throw new Error(label + " entered unexpected Task state " + String(row.state) + ".");
+    }
     await new Promise(resolve => setTimeout(resolve, 1_000));
   } while (Date.now() < deadline);
   throw new Error(label + " Task " + taskId + " did not reach a terminal state.");
