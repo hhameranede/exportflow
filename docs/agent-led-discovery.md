@@ -14,22 +14,22 @@ Do not ask ExportFlow to repeat discovery when the Agent already has suitable UR
 
 | Situation | Operation |
 | --- | --- |
-| URL is known and the Agent needs raw normalized page content | \`web_fetch\` |
-| URL is known and the Agent needs explicit structured fields | \`web_extract\` |
-| Relevant URLs on one site are unknown | \`web_map\` on a seed URL; select returned same-origin URLs |
-| Several linked pages on one site need bounded retrieval | \`web_crawl\` |
-| Agent lacks its own search/discovery capability | Optional \`web_search\` fallback for Wikipedia, OpenAlex, or Crossref |
-| Agent explicitly wants selected-source discovery + extraction in one operation | Existing \`web_research\` fallback |
+| URL is known and the Agent needs raw normalized page content | `web_fetch` |
+| URL is known and the Agent needs explicit structured fields | `web_extract` |
+| Relevant URLs on one site are unknown | `web_map` on a seed URL; select returned same-origin URLs |
+| Several linked pages on one site need bounded retrieval | `web_crawl` |
+| Agent lacks its own search/discovery capability | Optional `web_search` fallback for Wikipedia, OpenAlex, or Crossref |
+| Agent explicitly wants selected-source discovery + extraction in one operation | Existing `web_research` fallback |
 
-The current \`web_research\` implementation requires \`query\` plus a selected source and runs Search → Fetch → Extract. It does **not** accept an array of Agent-supplied URLs. For multiple unrelated URLs, call \`web_extract\` separately for each URL and preserve the URL/result pairing. A batch URL-array Research contract is future work and must not be described as implemented.
+The current `web_research` implementation requires `query` plus a selected source and runs Search → Fetch → Extract. It does **not** accept an array of Agent-supplied URLs. For multiple unrelated URLs, call `web_extract` separately for each URL and preserve the URL/result pairing. A batch URL-array Research contract is future work and must not be described as implemented.
 
 ## MCP examples
 
-The MCP endpoint path is \`/mcp\`. After authentication and initialization, the Agent can call URL-first tools through JSON-RPC \`tools/call\`.
+The MCP endpoint path is `/mcp`. After authentication and initialization, the Agent can call URL-first tools through JSON-RPC `tools/call`.
 
 ### Extract fields from a page found by the Agent
 
-\`\`\`json
+```json
 {
   "jsonrpc": "2.0",
   "id": 1,
@@ -49,11 +49,11 @@ The MCP endpoint path is \`/mcp\`. After authentication and initialization, the 
     }
   }
 }
-\`\`\`
+```
 
 ### Discover same-origin pages before extracting
 
-\`\`\`json
+```json
 {
   "jsonrpc": "2.0",
   "id": 2,
@@ -66,22 +66,22 @@ The MCP endpoint path is \`/mcp\`. After authentication and initialization, the 
     }
   }
 }
-\`\`\`
+```
 
-The Agent should select only returned URLs relevant to the task, then issue bounded \`web_extract\` calls. The current MCP bounds are at most 15 URLs for Map, and at most 3 pages at depth 1 for Crawl.
+The Agent should select only returned URLs relevant to the task, then issue bounded `web_extract` calls. The current MCP bounds are at most 15 URLs for Map, and at most 3 pages at depth 1 for Crawl.
 
 ## REST example
 
-Submit a URL-first Extract task to \`POST /api/v1/tasks\` using a tenant API key with the \`tasks:extract\` scope. The REST body must use \`Content-Type: application/json\`.
+Submit a URL-first Extract task to `POST /api/v1/tasks` using a tenant API key with the `tasks:extract` scope. The REST body must use `Content-Type: application/json`.
 
-\`\`\`http
+```http
 POST /api/v1/tasks
 Authorization: Bearer YOUR_EXPORTFLOW_API_KEY
 Content-Type: application/json
 Idempotency-Key: agent-extract-example-0001
-\`\`\`
+```
 
-\`\`\`json
+```json
 {
   "goal": "Extract the title and description from the page found during Agent discovery",
   "operation": "extract",
@@ -95,9 +95,9 @@ Idempotency-Key: agent-extract-example-0001
     }
   }
 }
-\`\`\`
+```
 
-The task submission returns a durable task record. Read its result at \`GET /api/v1/tasks/{taskId}\` with a key that has \`tasks:read\`. The task record contains state, usage metadata, result data, source URLs, and evidence. Respect terminal states such as \`partial\`, \`failed\`, or \`unsupported\`; do not treat an HTTP 200 task-submission response as proof that extraction succeeded.
+The task submission returns a durable task record. Read its result at `GET /api/v1/tasks/{taskId}` with a key that has `tasks:read`. The task record contains state, usage metadata, result data, source URLs, and evidence. Respect terminal states such as `partial`, `failed`, or `unsupported`; do not treat an HTTP 200 task-submission response as proof that extraction succeeded.
 
 ## Limits and security contract
 
