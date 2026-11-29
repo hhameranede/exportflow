@@ -30,6 +30,23 @@ The authenticated REST Task API and MCP surface define six bounded operations:
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
+## Recommended workflow: Agent-led Discovery, ExportFlow-led Execution
+
+The primary integration pattern is:
+
+`AI Agent Search / Discovery → candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
+
+The calling Agent is responsible for finding relevant pages using its own available search/discovery capability. It then passes the selected URL(s) to ExportFlow. ExportFlow does not need to repeat the Agent's search: it validates each URL against the public-web egress policy, performs the bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. The Agent remains responsible for comparing sources and composing the final answer.
+
+- For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
+- For a site whose relevant pages are not known, call `web_map` on a seed URL, then select URLs from its same-origin results.
+- For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
+- For multiple unrelated candidate URLs, have the Agent submit separate bounded `web_extract` calls and keep each result associated with its source URL. There is no batch URL-array Research contract at this revision.
+- Use `web_search` only when the Agent needs ExportFlow's optional dataset-specific fallback (Wikipedia, OpenAlex, Crossref). It is not a general web search engine.
+- `web_research` remains the existing selected-source Search → Fetch → Extract workflow. It does not currently accept Agent-supplied URL arrays.
+
+See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
+
 ## Durable task lifecycle
 
 The shared D1-backed task lifecycle is Production-enabled for REST and MCP. It provides tenant-scoped task records, idempotency, quota reservation, append-only lifecycle events, and task-status reads. Production smoke acceptance exercised the real Workers and D1 path with synthetic tenants and cleaned up the run-scoped data afterward.
@@ -52,7 +69,7 @@ The application policy is paired with Cloudflare Workers' native outbound Fetch 
 
 ## Extraction boundary
 
-Structured extraction supports static HTML/JSON metadata, JSON-LD, declared schema paths, optional Mozilla Readability article text, bounded CSV, and text-layer PDF extraction. For HTML, set `includeArticle: true` to add bounded article text and parser provenance without changing structured field values; JSON and CSV responses report article extraction as not applicable. For CSV, declare selected columns as arrays of strings and map them with `x-source: "csv:Column Name"`; values (including leading zeroes and formula-looking text) remain strings and formulas are never executed. CSV is capped at 256 KiB, 1,000 rows, 100 columns, and 256 characters per header. For PDF, declare a string property with `x-source: "pdf:text"`; the parser accepts only bounded binary PDF responses (1 MiB, 10 pages, 65,536 output characters, 5-second parser deadline), validates the PDF signature, and reports files without a text layer without performing OCR. Google Sheets integrations and private Sheets OAuth are permanently out of scope; generic HTTP Fetch is not Google Sheets integration. DOCX and XLSX require separate parser implementations and acceptance matrices before being advertised.
+Structured extraction supports static HTML/JSON metadata, JSON-LD, declared schema paths, optional Mozilla Readability article text, bounded CSV, text-layer PDF, DOCX and XLSX extraction according to the current parser implementation. For HTML, set `includeArticle: true` to add bounded article text and parser provenance without changing structured field values; JSON and CSV responses report article extraction as not applicable. For CSV, declare selected columns as arrays of strings and map them with `x-source: "csv:Column Name"`; values (including leading zeroes and formula-looking text) remain strings and formulas are never executed. CSV is capped at 256 KiB, 1,000 rows, 100 columns, and 256 characters per header. For PDF, declare a string property with `x-source: "pdf:text"`; the parser accepts only bounded binary PDF responses (1 MiB, 10 pages, 65,536 output characters, 5-second parser deadline), validates the PDF signature, and reports files without a text layer without performing OCR. Google Sheets integrations and private Sheets OAuth are permanently out of scope; generic HTTP Fetch is not Google Sheets integration.
 
 ## Development
 
