@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ExportFlow Deterministic Article Fixture</title>
+  <meta property="og:title" content="ExportFlow Deterministic Article Fixture">
+  <meta name="description" content="An original, static fixture used to validate bounded article extraction.">
+</head>
+<body>
+  <header>
+    <nav aria-label="Primary navigation"><a href="/">Home</a><a href="/docs">Documentation</a></nav>
+  </header>
+  <main>
+    <article>
+      <header>
+        <h1>ExportFlow Deterministic Article Fixture</h1>
+        <p class="byline">ExportFlow Test Corpus</p>
+      </header>
+      <p>This original article fixture exists to make production acceptance repeatable. It is served from the exact Git commit under test, so the extracted content does not depend on a third-party publisher changing its page, blocking automated requests, or returning a different response during a release.</p>
+      <p>The extraction pipeline first retrieves a bounded public HTTP response, parses the document without executing page scripts, and then selects the article text using the Mozilla Readability parser. The result preserves the selected source URL and attaches evidence that identifies the article extraction method, status, and character count.</p>
+      <p>A deterministic acceptance check should validate the behavior ExportFlow owns. It should not turn a temporary upstream rate limit, bot challenge, site redesign, or network interruption into a false regression of the extraction engine. Live Search and Research provider checks remain separate because those capabilities specifically depend on external discovery services.</p>
+      <p>This fixture contains enough meaningful prose to exercise the parser's minimum article threshold while remaining small, static, and safe for repeated automated tests. The expected heading and article text are stable markers that the acceptance runner can verify across the REST and MCP interfaces.</p>
+    </article>
+  </main>
+  <footer><p>Fixture for automated tests only.</p></footer>
+</body>
+</html>
