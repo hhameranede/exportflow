@@ -59,6 +59,15 @@ const timestamp = new Date().toISOString();
 const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"];
 const reports = [];
 
+let lastTenantRequestAt = 0;
+async function waitForTenantRequestSlot() {
+  const intervalMs = 1_100;
+  const waitMs = Math.max(0, intervalMs - (Date.now() - lastTenantRequestAt));
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  lastTenantRequestAt = Date.now();
+}
+
+
 function sql(value) {
   return "'" + String(value).replaceAll("'", "''") + "'";
 }
@@ -167,6 +176,7 @@ async function seedSyntheticTenant() {
 }
 
 async function restSubmit(label, url, schema) {
+  await waitForTenantRequestSlot();
   const response = await fetch(platformUrl + "/api/v1/tasks", {
     method: "POST",
     headers: {
@@ -189,6 +199,7 @@ async function restSubmit(label, url, schema) {
 }
 
 async function mcpCall(id, name, args) {
+  await waitForTenantRequestSlot();
   const response = await fetch(mcpUrl, {
     method: "POST",
     headers: {
@@ -211,6 +222,7 @@ async function mcpCall(id, name, args) {
 }
 
 async function restTaskStatus(taskId) {
+  await waitForTenantRequestSlot();
   const response = await fetch(
     platformUrl + "/api/v1/tasks/" + encodeURIComponent(taskId),
     {
@@ -408,6 +420,7 @@ async function testOffice(format, filename, fieldName, expectedText, schema, req
 
 
 async function restSubmitOperation(label, operation, args) {
+  await waitForTenantRequestSlot();
   const response = await fetch(platformUrl + "/api/v1/tasks", {
     method: "POST",
     headers: {
