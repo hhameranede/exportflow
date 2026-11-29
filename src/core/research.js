@@ -212,8 +212,10 @@ export function createResearchPipeline({
           fetched = await runAdapter("http.fetch.v1", {
             url: target.href,
             cacheMode: validated.cacheMode,
+          }, {
+            ...(signal ? { signal } : {}),
             userAgent: "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)",
-          }, signal ? { signal } : {});
+          });
           throwIfCancelled();
         } catch (error) {
           if (error?.code === "TASK_CANCELLED" || signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
