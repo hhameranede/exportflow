@@ -25,8 +25,8 @@ The authenticated REST Task API and MCP surface define six bounded operations:
 | Map | Same-origin discovery from robots.txt, sitemaps, and static page links | Bounded URL count; no JavaScript execution |
 | Crawl | Bounded same-origin static-page crawl | Public MCP contract: up to 3 pages and depth 1 |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | CSV: 256 KiB, 1,000 rows, 100 columns; PDF: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
-| Search | Explicitly selected public datasets | Wikipedia, OpenAlex, or Crossref; not general whole-web search |
-| Research | Primary: 1–3 Agent-supplied URLs → bounded Fetch → deterministic Extract. Fallback: selected-source Search → Fetch → Extract. | At most 3 candidate URLs; tries candidates in order and selects the strongest result; static HTTP only |
+| Dataset Search | Explicitly selected public datasets | Wikipedia, OpenAlex, or Crossref records only; not website discovery or whole-web search |
+| Research | 1–3 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
@@ -36,14 +36,14 @@ The primary integration pattern is:
 
 `AI Agent Search / Discovery → candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
 
-The calling Agent is responsible for finding relevant pages using its own available search/discovery capability. It then passes the selected URL(s) to ExportFlow. ExportFlow does not need to repeat the Agent's search: it validates each URL against the public-web egress policy, performs the bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. The Agent remains responsible for comparing sources and composing the final answer.
+The calling Agent or user is responsible for finding relevant websites and supplying the URL(s). ExportFlow does not search the public web, discover websites, or find URLs from a natural-language query. It validates supplied URLs under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. If no URL is available, the Agent must use its own search capability or ask the user for one. The Agent remains responsible for comparing sources and composing the final answer.
 
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
-- For a site whose relevant pages are not known, call `web_map` on a seed URL, then select URLs from its same-origin results.
+- For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
 - For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow fetches candidates in order, stops once the required fields are satisfied, and returns the strongest candidate with per-source attempts and evidence. It does not merge fields across separate URLs; use independent `web_extract` calls when every source must be retained.
-- Use `web_search` only when the Agent needs ExportFlow's optional dataset-specific fallback (Wikipedia, OpenAlex, Crossref). It is not a general web search engine.
-- `web_research` supports both modes: Agent-supplied `urls` (primary) or legacy `query + source` discovery (optional fallback).
+- `web_search` is a separate, explicit dataset lookup for Wikipedia, OpenAlex, or Crossref records. It does not discover websites or replace the Agent's web search.
+- `web_research` is URL-only: it requires 1–3 URLs supplied by the Agent/user plus an extraction schema. There is no query-based website discovery or Search fallback.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 
