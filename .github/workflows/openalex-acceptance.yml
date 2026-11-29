@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   openalex-acceptance:
+    concurrency:
+      group: exportflow-task-acceptance-shared-resources
+      cancel-in-progress: false
     if: ${{ github.event_name == 'pull_request' && github.head_ref == 'acceptance/openalex-rest-mcp-20261129' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
