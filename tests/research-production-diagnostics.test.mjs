@@ -87,7 +87,7 @@ test("Research preserves a safe HTTP status from a thrown Fetch adapter error", 
     query: "Example",
     source: "wikipedia",
     candidateLimit: 1,
-    schema: { fields: [{ name: "title", type: "string" }], required: ["title"] },
+    schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
   assert.equal(result.data.attempts[0].httpStatus, 502);
 });
