@@ -56,6 +56,8 @@ jobs:
    - name: Audit production dependency tree (high severity and above)
      run: npm audit --omit=dev --audit-level=high
    - name: Inventory transitive licenses for parser dependencies
+     env:
+      PARSER_AUDIT_EXTRA_ROOTS: defuddle
      run: node scripts/audit-parser-dependency-licenses.mjs "$RUNNER_TEMP/parser-runtime-licenses.json"
    - name: Upload deterministic dependency lock and license inventory
      if: always()
