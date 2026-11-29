@@ -369,7 +369,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       <div class="ef-doc-body">
         <div class="ef-status-banner">
           ${statusBadgeHtml("available", t)}
-          <span>The current mainline release exposes six bounded static-web operations: Fetch, Map, Crawl, Extract, Search, and Research through REST and MCP. Execution is request-first over public HTTP(S). The Durable Task lifecycle, idempotency, and status reads are merged and Production-verified.</span>
+          <span>REST and MCP expose bounded web execution tools. The caller or AI Agent must supply public URLs: ExportFlow does not search the open web or discover websites. It performs Fetch, same-origin Map/Crawl, structured Extract, and returns evidence. web_search is limited to Wikipedia, OpenAlex, or Crossref dataset lookup.</span>
         </div>
 
         <section id="dev-auth" class="ef-doc-section">
@@ -402,18 +402,18 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                   <td>Required intent description echoed on task envelope.</td>
                 </tr>
                 <tr>
-                  <td><code>url</code></td>
-                  <td>Required for Fetch, Map, Crawl, and Extract</td>
-                  <td>Public HTTP/HTTPS destination checked by the egress policy; IP literals, localhost, private suffixes, credentials, and non-default ports are rejected.</td>
+                  <td><code>url</code> / <code>urls</code></td>
+                  <td>Required for Fetch, Map, Crawl, Extract and Research</td>
+                  <td>Caller-supplied public HTTP(S) destination(s), checked by the egress policy. Research accepts 1–3 URLs. ExportFlow does not discover websites or search the open web.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>search</code>, <code>research</code></td>
-                  <td>Six bounded static-web operations are implemented in the mainline REST/MCP release. Search and Research use <code>query</code> plus a supported <code>source</code>, not a destination URL.</td>
+                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. Search is separate and only queries Wikipedia, OpenAlex, or Crossref datasets.</td>
                 </tr>
                 <tr>
                   <td><code>query</code>, <code>source</code>, <code>schema</code></td>
-                  <td>Search/Research use a 1–1,024 character query and one supported source (<code>wikipedia</code>, <code>openalex</code>, or <code>crossref</code>). Extract/Research require a supported JSON schema.</td>
+                  <td>Only Search uses a 1–1,024 character query and a selected dataset source (<code>wikipedia</code>, <code>openalex</code>, or <code>crossref</code>). Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
                   <td><code>limits</code></td>
