@@ -139,6 +139,8 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
   assert.deepEqual(body.tools, ["exportflow_capabilities", "web_task_status", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
+  assert.match(body.discoveryPolicy, /Caller-supplied public URLs only/);
+  assert.match(body.note, /Supply a public HTTP\(S\) URL/);
   assert.equal(calls.tasks.length, 0);
 });
 
@@ -164,6 +166,8 @@ test("MCP initialize negotiates a supported protocol version", async () => {
   assert.equal(body.result.protocolVersion, "2025-11-25");
   assert.equal(body.result.serverInfo.name, "ExportFlow");
   assert.equal(body.result.serverInfo.version, "0.5.0-preview");
+  assert.match(body.result.instructions, /does NOT search the open web/i);
+  assert.match(body.result.instructions, /MUST supply 1–3 exact public HTTP\(S\) URLs/i);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://chatgpt.com");
 });
 
@@ -653,19 +657,21 @@ test("web_search maps the selected public source to shared task execution with i
   assert.deepEqual(calls.limits, [{ key: "203.0.113.47", delta: 2 }]);
 });
 
-test("web_research requires its own scope and passes source and schema", async () => {
+test("web_research requires caller-supplied URLs and forwards them without Search", async () => {
   const { worker, env, calls } = makeWorker({ taskResult: { id: "task_research_123", state: "succeeded" } });
+  const urls = ["https://example.org/research"];
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_research", arguments: { query: "public APIs", source: "crossref", schema, candidateLimit: 2, cacheMode: "default" },
+    name: "web_research", arguments: { urls, schema, cacheMode: "default" },
   }), { headers: { "cf-connecting-ip": "203.0.113.48", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.result.isError, undefined);
   assert.equal(calls.tasks[0].input.operation, "research");
-  assert.equal(calls.tasks[0].input.source, "crossref");
+  assert.deepEqual(calls.tasks[0].input.urls, urls);
+  assert.equal(calls.tasks[0].input.query, undefined);
+  assert.equal(calls.tasks[0].input.source, undefined);
   assert.deepEqual(calls.tasks[0].input.schema, schema);
-  assert.equal(calls.tasks[0].input.cacheMode, "default");
   assert.equal(calls.auth[0].requiredScope, "tasks:research");
   assert.deepEqual(calls.limits, [{ key: "203.0.113.48", delta: 5 }]);
 });
@@ -833,8 +839,9 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
 
   assert.equal(researchTool.inputSchema.properties.urls.type, "array");
   assert.equal(researchTool.inputSchema.properties.urls.maxItems, 3);
-  assert.deepEqual(researchTool.inputSchema.required, ["schema"]);
-  assert.equal(researchTool.inputSchema.oneOf.length, 2);
+  assert.deepEqual(researchTool.inputSchema.required, ["urls", "schema"]);
+  assert.equal(researchTool.inputSchema.properties.query, undefined);
+  assert.equal(researchTool.inputSchema.properties.source, undefined);
 
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research", arguments: { urls, schema, cacheMode: "default" },
