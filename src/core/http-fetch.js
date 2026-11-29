@@ -382,7 +382,7 @@ export async function fetchPublicResource(input, options = {}) {
             "user-agent": typeof options.userAgent === "string" &&
               options.userAgent.trim().length > 0 &&
               options.userAgent.length <= 200 &&
-              !/[\\r\\n]/.test(options.userAgent)
+              !/[\r\n]/.test(options.userAgent)
               ? options.userAgent.trim()
               : DEFAULT_EXPORTFLOW_USER_AGENT,
           },
