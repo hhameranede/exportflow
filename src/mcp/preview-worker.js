@@ -127,7 +127,16 @@ const TOOL_DEFINITIONS = Object.freeze([
     inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query", "source"], additionalProperties: false } },
   { name: "web_research", title: "Research and extract from public sources",
     description: "Extracts structured evidence from up to three Agent-discovered public URLs, or optionally discovers candidates from Wikipedia, OpenAlex, or Crossref. Supplied URLs are revalidated. JavaScript rendering is not supported. Requires tasks:research.",
-    inputSchema: { type: "object", properties: { urls: RESEARCH_URLS_SCHEMA, query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, schema: SCHEMA_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, candidateLimit: { type: "integer", minimum: 1, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["schema"], additionalProperties: false } },
+    inputSchema: {
+      type: "object",
+      properties: { urls: RESEARCH_URLS_SCHEMA, query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, schema: SCHEMA_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, candidateLimit: { type: "integer", minimum: 1, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } },
+      required: ["schema"],
+      oneOf: [
+        { required: ["urls"], not: { anyOf: [{ required: ["query"] }, { required: ["source"] }] } },
+        { required: ["query", "source"], not: { required: ["urls"] } },
+      ],
+      additionalProperties: false,
+    } },
 ]);
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
