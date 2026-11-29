@@ -43,6 +43,13 @@ const xlsxSchema = {
 };
 const officeFixtureBase = "https://raw.githubusercontent.com/hhameranede/exportflow/";
 
+function acceptanceFixtureUrl(filename) {
+  const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
+  assert.match(fixtureRef, /^[0-9a-f]{40}$/i,
+    "Production acceptance fixture ref must be the exact workflow commit SHA.");
+  return officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+}
+
 const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
   .replace(/[^a-zA-Z0-9_-]/g, "_")
   .slice(0, 40);
@@ -395,9 +402,7 @@ function verifyOffice(task, transport, { format, fieldName, expectedText, url })
 }
 
 async function testOffice(format, filename, fieldName, expectedText, schema, requestId) {
-  const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
-  assert.match(fixtureRef, /^[0-9a-f]{40}$/i, "Production Office fixture ref must be the exact workflow commit SHA.");
-  const url = officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+  const url = acceptanceFixtureUrl(filename);
 
   const restCreated = await restSubmit(format, url, schema);
   const restTask = await waitForTerminalTask(restCreated.id);
@@ -584,6 +589,7 @@ async function runUnifiedCapabilityAcceptance() {
       "MCP capabilities catalog is missing " + name + ".");
   }
 
+  const articleFixtureUrl = acceptanceFixtureUrl("acceptance-article.html");
   const cases = [
     ["fetch", "web_fetch", { url: "https://example.com/" }],
     ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
@@ -593,7 +599,7 @@ async function runUnifiedCapabilityAcceptance() {
       schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
     }],
     ["extract", "web_extract", {
-      url: "https://en.wikipedia.org/wiki/Ada_Lovelace",
+      url: articleFixtureUrl,
       schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
       includeArticle: true,
     }],
