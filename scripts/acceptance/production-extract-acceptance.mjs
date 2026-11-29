@@ -512,7 +512,7 @@ async function runUnifiedPair(operation, tool, args, requestId) {
 async function runUnifiedCapabilityAcceptance() {
   const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
   assert.equal(capabilities?.name, "ExportFlow", "MCP capabilities tool must identify ExportFlow.");
-  assert.ok(Array.isArray(capabilities?.adapters) && capabilities.adapters.length > 0,
+  assert.ok(Array.isArray(capabilities?.adapterCatalog) && capabilities.adapterCatalog.length > 0,
     "MCP capabilities must expose the live adapter catalog.");
 
   const cases = [
