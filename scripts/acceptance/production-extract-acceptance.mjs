@@ -521,7 +521,7 @@ async function main() {
     await testOffice("xlsx", "acceptance-office-sample.xlsx", "workbook", "Inventory", xlsxSchema, 4001);
 
     console.log(JSON.stringify({
-      acceptance: "production-rest-mcp-csv-pdf-extract",
+      acceptance: "production-rest-mcp-csv-pdf-docx-xlsx-extract",
       status: "passed",
       workers: { platform: platformUrl, mcp: mcpUrl },
       transports: ["REST", "MCP"],
