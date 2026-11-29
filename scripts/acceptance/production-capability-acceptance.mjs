@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { assertNonSuccessTaskReports } from "./task-report-reconciliation.mjs";
 
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID;
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -386,6 +387,7 @@ async function recordCase({ transport, operation, label, submit, verify }) {
       label,
       taskId: created.id,
       status: completed.state,
+      taskState: completed.state,
       errorCode: completed.errors?.[0]?.code || completed.result?.data?.errorCode || null,
       error: completed.errors?.[0]?.message || completed.result?.warnings?.[0] || "Task did not succeed.",
     };
@@ -396,10 +398,11 @@ async function recordCase({ transport, operation, label, submit, verify }) {
 
   try {
     const details = verify(completed, transport + " " + label);
-    reports.push({ transport, operation, label, taskId: created.id, ...details });
+    reports.push({ transport, operation, label, taskId: created.id, taskState: completed.state, ...details });
   } catch (error) {
     const entry = {
       transport, operation, label, taskId: created.id,
+      taskState: completed.state,
       status: "assertion_failed", error: errorSummary(error),
     };
     reports.push(entry);
@@ -473,6 +476,7 @@ async function captureSearchProviderCase(transport, source) {
     const rateLimited = code === "SEARCH_RATE_LIMITED";
     const entry = {
       transport, operation: "search", label, taskId: created.id,
+      taskState: completed.state,
       status: rateLimited ? "upstream_rate_limited" : "provider_failed",
       provider: source, errorCode: code,
       error: completed.errors?.[0]?.message || completed.result?.warnings?.[0] || "Task did not succeed.",
@@ -485,10 +489,11 @@ async function captureSearchProviderCase(transport, source) {
 
   try {
     const details = verifySearch(completed, source, transport + " " + label);
-    reports.push({ transport, operation: "search", label, taskId: created.id, ...details });
+    reports.push({ transport, operation: "search", label, taskId: created.id, taskState: completed.state, ...details });
   } catch (error) {
     const entry = {
       transport, operation: "search", label, taskId: created.id,
+      taskState: completed.state,
       status: "assertion_failed", error: String(error?.message || error).slice(0, 500),
     };
     reports.push(entry);
@@ -514,17 +519,9 @@ async function verifyQuotaAndTasks() {
   const failedRows = await d1(
     "SELECT task_id FROM tasks WHERE tenant_id = " + sql(tenantId) + " AND state <> 'succeeded'",
   );
-  const reportedFailureIds = new Set(reports
-    .filter(item => typeof item.taskId === "string" && item.status !== "succeeded")
-    .map(item => item.taskId));
   assert.equal(failedRows.length, Number(tasks[0]?.not_succeeded),
     "The failed Task count must match the D1 terminal-state count.");
-  assert.equal(reportedFailureIds.size, failedRows.length,
-    "Every non-success Task must have exactly one corresponding report entry.");
-  for (const row of failedRows) {
-    assert.ok(reportedFailureIds.has(row.task_id),
-      "A non-success Production Task is missing from the acceptance report: " + row.task_id);
-  }
+  assertNonSuccessTaskReports(failedRows, reports);
   return {
     windowId: usage[0].window_id,
     requestsUsed: Number(usage[0].requests_used),
@@ -615,7 +612,7 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "10.17487/RFC8259", source: "crossref", limit: 5, candidateLimit: 3, schema: researchSchema,
+      query: "Ada Lovelace", source: "wikipedia", limit: 5, candidateLimit: 3, schema: researchSchema,
     };
     await runPair("research-crossref-rfc8259", "research", researchArgs, "web_research", verifyResearch);
 

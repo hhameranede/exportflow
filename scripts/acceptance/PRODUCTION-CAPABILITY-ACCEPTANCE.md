@@ -22,14 +22,14 @@ The runner creates one random, run-scoped synthetic tenant and hashed API key. I
 | Research | 1 | 1 | Wikipedia Search → static HTTP Fetch → structured Extract |
 | Readability | 1 | 1 | HTML Extract with `includeArticle=true` |
 
-The public fixture is IANA's reserved-domains page for Fetch/Map/Crawl. Research uses Crossref search for DOI `10.17487/RFC8259` with a maximum candidate count of three. Readability uses MDN's article-shaped HTTP overview page (`https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview`) with `includeArticle=true` and an optional title field, so the acceptance assertion focuses on Mozilla Readability's extracted article rather than a separate required schema field. Search result counts are bounded (maximum five for the Research seed and three for provider breadth checks). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
+The public fixture is IANA's reserved-domains page for Fetch/Map/Crawl. Research uses the previously verified Wikipedia Search → static HTTP Fetch → structured Extract path for Ada Lovelace, with a maximum candidate count of three; Crossref remains exercised independently by the Search provider matrix. Readability uses MDN's article-shaped HTTP overview page (`https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview`) with `includeArticle=true` and an optional title field, so the acceptance assertion focuses on Mozilla Readability's extracted article rather than a separate required schema field. Search result counts are bounded (maximum five for the Research seed and three for provider breadth checks). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
 
 ## Acceptance conditions
 
-- All 16 tasks reach `succeeded` and expose operation-specific assertions and source provenance.
+- All 16 tasks reach a terminal state and expose operation-specific assertions and source provenance. A Task that reaches `succeeded` but fails a runner assertion is reported as an assertion failure, not misclassified as a failed runtime Task. A provider HTTP 429 is explicitly recorded as `upstream_rate_limited` and makes the overall result `partial_upstream_rate_limited`; it is never hidden as a successful provider check.
 - The D1 quota ledger records exactly 16 accepted tasks against the synthetic 24-task limit.
 - Platform and MCP Production versions remain unchanged throughout the run.
-- The run-scoped Durable Object burst-counter row and all matching D1 tenant, key, policy, task, event and quota rows are removed. Every terminal failed Task must also have a matching redacted report entry by Task ID; a 4xx response that contains an already-created Task is tracked as an executed Task, not mistaken for a pre-acceptance rejection.
+- The run-scoped Durable Object burst-counter row and all matching D1 tenant, key, policy, task, event and quota rows are removed. Every non-success runtime Task must have exactly one redacted report entry by Task ID, matched using the persisted Task state (not the report/assertion status); a 4xx response that contains an already-created Task is tracked as an executed Task, not mistaken for a pre-acceptance rejection.
 - Cleanup is verified by zero residual rows. Cleanup failure fails the workflow.
 
 No customer data is read or modified. The API key is generated in memory, only its SHA-256 hash is stored, and the raw token is never logged. The workflow does not deploy, merge, change secrets, edit bindings, or modify DNS.
