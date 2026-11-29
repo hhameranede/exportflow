@@ -74,3 +74,33 @@ test("task diagnostics emit only allow-listed reasons and warning codes", () => 
     assert.equal(serialized.includes(secret), false, "diagnostic must not contain " + secret);
   }
 });
+
+
+test("Extract failure diagnostics retain the safe upstream HTTP status and classify its warning", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_extract_403",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    result: {
+      status: "failed",
+      data: {
+        httpStatus: 403,
+        url: "https://example.org/private/path?token=must-not-leak",
+      },
+      warnings: ["Source returned HTTP 403; extraction was not attempted."],
+      sources: [{
+        url: "https://example.org/private/path?token=must-not-leak",
+        evidence: [{ type: "http_response", status: 403 }],
+      }],
+    },
+    usage: { responseBytes: 126 },
+  });
+
+  assert.equal(summary.adapterId, "web.extract.v1");
+  assert.equal(summary.data.httpStatus, 403);
+  assert.deepEqual(summary.warningCodes, ["UPSTREAM_HTTP_ERROR"]);
+  assert.equal(summary.responseBytes, 126);
+  const serialized = JSON.stringify(summary);
+  assert.equal(serialized.includes("/private/path"), false);
+  assert.equal(serialized.includes("token=must-not-leak"), false);
+});

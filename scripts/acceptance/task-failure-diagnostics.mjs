@@ -4,8 +4,8 @@ const ALLOWED = Object.freeze({
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
   httpStatus: new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]),
-  errorCode: new Set(["RESEARCH_FAILED", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
-  adapter: new Set(["web.research.v1", "web.search.v1", "http.fetch.v1"]),
+  errorCode: new Set(["RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
+  adapter: new Set(["web.research.v1", "web.search.v1", "web.extract.v1", "web.map.v1", "web.crawl.v1", "http.fetch.v1"]),
   evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
   reason: new Set([
     "URL_NOT_ALLOWED",
@@ -27,6 +27,13 @@ const ALLOWED = Object.freeze({
 
 function enumValue(value, allowed) {
   return typeof value === "string" && allowed.has(value) ? value : null;
+}
+
+function warningCode(value) {
+  if (typeof value !== "string") return null;
+  const match = /^Source returned HTTP (\d{3}); extraction was not attempted\.$/.exec(value);
+  if (match && ALLOWED.httpStatus.has(Number(match[1]))) return "UPSTREAM_HTTP_ERROR";
+  return ALLOWED.warning.get(value) || null;
 }
 
 function safeIdentifier(value) {
@@ -77,13 +84,16 @@ export function summarizeTaskFailure(task) {
       provider: enumValue(data.provider, ALLOWED.provider),
       selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
       fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
+      httpStatus: Number.isInteger(data.httpStatus) && ALLOWED.httpStatus.has(data.httpStatus)
+        ? data.httpStatus
+        : null,
       missingFieldsCount: Array.isArray(data.missingFields) ? data.missingFields.length : 0,
       missingRequiredCount: Array.isArray(data.missingRequired) ? data.missingRequired.length : 0,
       attempts,
       rendering: data.rendering === "static-http-only" ? data.rendering : null,
     },
     warningCount: rawWarnings.length,
-    warningCodes: [...new Set(rawWarnings.map((warning) => ALLOWED.warning.get(warning)).filter(Boolean))].slice(0, 8),
+    warningCodes: [...new Set(rawWarnings.map(warningCode).filter(Boolean))].slice(0, 8),
     sources: Array.isArray(task?.result?.sources)
       ? task.result.sources.slice(0, 5).map((source) => ({
           url: sanitizeDiagnosticUrl(source?.url),

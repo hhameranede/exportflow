@@ -1,6 +1,6 @@
 import { normalizeResult } from "./result.js";
 import { executeAdapter } from "./adapters.js";
-import { validatePublicHttpUrl } from "./http-fetch.js";
+import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fetch.js";
 import { extractFromStructuredSources, validateExtractionSchema } from "./extract.js";
 
 export const RESEARCH_PIPELINE_LIMITS = Object.freeze({
@@ -214,7 +214,7 @@ export function createResearchPipeline({
             cacheMode: validated.cacheMode,
           }, {
             ...(signal ? { signal } : {}),
-            userAgent: "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)",
+            userAgent: DEFAULT_EXPORTFLOW_USER_AGENT,
           });
           throwIfCancelled();
         } catch (error) {

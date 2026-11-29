@@ -4,9 +4,8 @@ import { createResearchPipeline } from "../src/core/research.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { createSearchAdapter } from "../src/core/search.js";
 import { executeAdapter } from "../src/core/adapters.js";
+import { DEFAULT_EXPORTFLOW_USER_AGENT } from "../src/core/http-fetch.js";
 import { summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
-
-const EXPORTFLOW_USER_AGENT = "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)";
 
 test("Wikipedia search results use canonical encoded article paths", async () => {
   const search = createSearchAdapter({
@@ -30,7 +29,7 @@ test("HTTP Fetch adapter forwards the Research User-Agent to the upstream reques
   const result = await executeAdapter("http.fetch.v1", {
     url: "https://example.org/article",
   }, {
-    userAgent: EXPORTFLOW_USER_AGENT,
+    userAgent: DEFAULT_EXPORTFLOW_USER_AGENT,
     fetchImpl: async (_input, init) => {
       observedUserAgent = new Headers(init.headers).get("user-agent");
       return new Response("<html><title>Example</title></html>", {
@@ -40,7 +39,7 @@ test("HTTP Fetch adapter forwards the Research User-Agent to the upstream reques
     },
   });
   assert.equal(result.status, "succeeded");
-  assert.equal(observedUserAgent, EXPORTFLOW_USER_AGENT);
+  assert.equal(observedUserAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
 });
 
 test("Research forwards the identifiable User-Agent and retains failed HTTP status", async () => {
@@ -65,7 +64,7 @@ test("Research forwards the identifiable User-Agent and retains failed HTTP stat
     candidateLimit: 1,
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
-  assert.equal(fetchOptions.userAgent, EXPORTFLOW_USER_AGENT);
+  assert.equal(fetchOptions.userAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
   assert.equal(result.status, "failed");
   assert.equal(result.data.attempts[0].httpStatus, 403);
 });
@@ -223,4 +222,47 @@ test("failed-task diagnostics retain only explicitly allow-listed HTTP status va
   assert.equal(summary.data.attempts[0].httpStatus, 403);
   assert.equal(summary.data.attempts[1].httpStatus, null);
   assert.equal(JSON.stringify(summary).includes("token=secret"), false);
+});
+
+
+test("direct Extract uses the shared ExportFlow User-Agent and extracts a deterministic readable article", async () => {
+  let observedUserAgent;
+  const html = `<!doctype html>
+<html lang="en">
+<head><title>ExportFlow Direct Extract Fixture</title></head>
+<body><main><article>
+<h1>ExportFlow Direct Extract Fixture</h1>
+<p>This deterministic article provides meaningful body text for testing the direct structured extraction path. The fixture is returned by an injected HTTP response and does not depend on an external website or an unstable network service.</p>
+<p>The Fetch adapter must send the product's identifiable User-Agent when a task uses direct Extract. Extract must also pass its injected fetch implementation to the bounded HTTP layer so the same path can be verified without making a real network request.</p>
+<p>Mozilla Readability should select this article rather than the surrounding page chrome. The result must contain more than two hundred characters and include article provenance, demonstrating that REST and MCP can rely on the same deterministic parser behavior.</p>
+</article></main></body></html>`;
+  const task = await executeWebTask({
+    goal: "Extract a deterministic article fixture",
+    operation: "extract",
+    url: "https://example.org/article",
+    includeArticle: true,
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: ["title"],
+    },
+  }, {
+    idFactory: () => "extract-article-ua-0001",
+    fetchImpl: async (_input, init) => {
+      observedUserAgent = new Headers(init.headers).get("user-agent");
+      return new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    },
+  });
+
+  assert.equal(observedUserAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
+  assert.equal(task.state, "succeeded");
+  assert.equal(task.result.data.fields.title, "ExportFlow Direct Extract Fixture");
+  assert.equal(task.result.data.article.status, "succeeded");
+  assert.ok(task.result.data.article.textContent.length > 200);
+  assert.ok(task.result.sources[0].evidence.some((item) =>
+    item.type === "article_text" && item.method === "mozilla-readability"
+  ));
 });
