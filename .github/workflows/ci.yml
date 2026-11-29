@@ -18,6 +18,11 @@ on:
     type: boolean
     required: true
     default: false
+   production_acceptance_only:
+    description: "Run synthetic REST/MCP extraction acceptance against the already-deployed Production Workers; never deploy"
+    type: boolean
+    required: true
+    default: false
  push:
   branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-20261127, feat/p0-csv-readability-reconcile-20261128]
  pull_request:
@@ -746,4 +751,76 @@ jobs:
    - name: Syntax-check the Production acceptance runner
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run synthetic REST and MCP CSV/PDF extraction on official Production Workers
+     run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ production-extract-acceptance-only:
+  needs: test
+  if: >-
+   ${{ github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       inputs.production_acceptance_only == true }}
+  concurrency:
+   group: exportflow-production-extract-acceptance-only
+   cancel-in-progress: false
+  runs-on: ubuntu-latest
+  timeout-minutes: 15
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+   EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.sha }}
+   EXPECTED_PLATFORM_VERSION: 25d2e9dc-484a-47c6-bcaa-130189af38c5
+   EXPECTED_MCP_VERSION: 37d4f130-b5ed-4641-ba3b-9f47448ce5c9
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Verify this is the explicit Production-only dispatch
+     env:
+      EVENT_NAME: ${{ github.event_name }}
+      REF: ${{ github.ref }}
+      ACCEPTANCE_ONLY: ${{ inputs.production_acceptance_only }}
+     run: |
+      set -euo pipefail
+      [[ "$EVENT_NAME" == "workflow_dispatch" ]]
+      [[ "$REF" == "refs/heads/main" ]]
+      [[ "$ACCEPTANCE_ONLY" == "true" ]]
+      [[ -n "$CLOUDFLARE_API_TOKEN" ]]
+      echo "Production acceptance-only gate passed; no deployment command is part of this job."
+   - name: Verify official Production Workers are still on the audited versions
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const expected = [
+        ["exportflow-platform", process.env.EXPECTED_PLATFORM_VERSION],
+        ["exportflow-mcp-preview", process.env.EXPECTED_MCP_VERSION],
+      ];
+      assert.ok(account && token, "Cloudflare read credentials are required.");
+      for (const [worker, expectedVersion] of expected) {
+        const url = "https://api.cloudflare.com/client/v4/accounts/" + account +
+          "/workers/scripts/" + worker + "/deployments?per_page=1";
+        const response = await fetch(url, {
+          headers: { authorization: "Bearer " + token, accept: "application/json" },
+          signal: AbortSignal.timeout(15000),
+        });
+        const payload = await response.json();
+        assert.equal(response.ok, true, worker + " deployment read failed with HTTP " + response.status);
+        assert.equal(payload?.success, true, worker + " deployment read was not successful");
+        const active = payload.result?.deployments?.[0]?.versions ?? [];
+        assert.equal(active.length, 1, worker + " must have exactly one active version");
+        assert.equal(active[0].percentage, 100, worker + " must route 100% to one version");
+        assert.equal(active[0].version_id, expectedVersion,
+          worker + " changed since this acceptance-only workflow was reviewed; refusing to test an unreviewed version");
+        console.log(worker + ": expected audited version active at 100%");
+      }
+      NODE
+   - name: Syntax-check the Production acceptance runner
+     run: node --check scripts/acceptance/production-extract-acceptance.mjs
+   - name: Run synthetic REST and MCP CSV/PDF/DOCX/XLSX acceptance against current Production
      run: node scripts/acceptance/production-extract-acceptance.mjs
