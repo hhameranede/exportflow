@@ -95,6 +95,12 @@ const READ_ONLY_ANNOTATIONS = Object.freeze({
 
 const SEARCH_SOURCE_SCHEMA = { type: "string", enum: ["wikipedia", "openalex", "crossref"] };
 const QUERY_SCHEMA = { type: "string", minLength: 1, maxLength: 1024 };
+const RESEARCH_URLS_SCHEMA = {
+  type: "array",
+  minItems: 1,
+  maxItems: 3,
+  items: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH },
+};
 const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
 const SCHEMA_SCHEMA = { type: "object", additionalProperties: true };
 const TOOL_DEFINITIONS = Object.freeze([
@@ -120,8 +126,8 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Searches one selected public dataset: Wikipedia (encyclopedic), OpenAlex (scholarly works; optional server-side API key), or Crossref (DOI metadata). Not a whole-web search engine. Requires tasks:search.",
     inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query", "source"], additionalProperties: false } },
   { name: "web_research", title: "Research and extract from public sources",
-    description: "Runs selected-source search, bounded static HTTP fetch, and deterministic schema extraction. JavaScript rendering is not supported. Requires tasks:research.",
-    inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, schema: SCHEMA_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, candidateLimit: { type: "integer", minimum: 1, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query", "source", "schema"], additionalProperties: false } },
+    description: "Extracts structured evidence from up to three Agent-discovered public URLs, or optionally discovers candidates from Wikipedia, OpenAlex, or Crossref. Supplied URLs are revalidated. JavaScript rendering is not supported. Requires tasks:research.",
+    inputSchema: { type: "object", properties: { urls: RESEARCH_URLS_SCHEMA, query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, schema: SCHEMA_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, candidateLimit: { type: "integer", minimum: 1, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["schema"], additionalProperties: false } },
 ]);
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
@@ -200,7 +206,7 @@ function validateToolArguments(name, args) {
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "source", "limit", "cacheMode", "idempotencyKey"],
-    web_research: ["query", "source", "schema", "limit", "candidateLimit", "cacheMode", "idempotencyKey"],
+    web_research: ["urls", "query", "source", "schema", "limit", "candidateLimit", "cacheMode", "idempotencyKey"],
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
@@ -209,10 +215,21 @@ function validateToolArguments(name, args) {
   if (["web_fetch", "web_map", "web_crawl", "web_extract"].includes(name) && !isValidHttpUrl(args.url)) return "url must be a valid credential-free HTTP(S) URL.";
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
-  if (["web_search", "web_research"].includes(name)) {
+  if (name === "web_search" || (name === "web_research" && args.urls === undefined)) {
     if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 1024) return "query must contain 1 to 1024 characters.";
     if (!["wikipedia", "openalex", "crossref"].includes(args.source)) return "source must be wikipedia, openalex, or crossref.";
     if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+  }
+  if (name === "web_research" && args.urls !== undefined) {
+    if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > 3) return "urls must contain between 1 and 3 public HTTP(S) URLs.";
+    if (args.query !== undefined || args.source !== undefined || args.limit !== undefined || args.candidateLimit !== undefined) return "choose either urls or query/source Research, not both.";
+    const normalized = [];
+    for (const value of args.urls) {
+      if (!isValidHttpUrl(value)) return "every urls item must be a valid public HTTP(S) URL.";
+      const href = new globalThis.URL(value).href;
+      if (normalized.includes(href)) return "urls must not contain duplicate destinations.";
+      normalized.push(href);
+    }
   }
   if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 15)) return "maxUrls must be an integer from 1 to 15.";
   if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 3)) return "maxPages must be an integer from 1 to 3.";
@@ -339,7 +356,9 @@ export function createExportFlowPreviewWorker({
       web_crawl: `Crawl bounded public pages starting at ${args.url}`,
       web_extract: `Extract structured fields from ${args.url}`,
       web_search: `Search the ${args.source} public dataset for ${args.query}`,
-      web_research: `Research ${args.query} in ${args.source} and extract structured evidence`,
+      web_research: Array.isArray(args.urls)
+        ? "Research Agent-discovered public URLs and extract structured evidence"
+        : `Research ${args.query} in ${args.source} and extract structured evidence`,
     })[name];
     const input = { goal, operation };
     if (args.url) input.url = args.url;
@@ -350,11 +369,18 @@ export function createExportFlowPreviewWorker({
     }
     if (name === "web_extract" || name === "web_research") input.schema = args.schema;
     if (name === "web_extract" && args.includeArticle === true) input.includeArticle = true;
-    if (name === "web_search" || name === "web_research") {
+    if (name === "web_search") {
       input.query = args.query; input.source = args.source;
       if (args.limit !== undefined) input.limit = args.limit;
     }
-    if (name === "web_research" && args.candidateLimit !== undefined) input.candidateLimit = args.candidateLimit;
+    if (name === "web_research") {
+      if (Array.isArray(args.urls)) input.urls = args.urls;
+      else {
+        input.query = args.query; input.source = args.source;
+        if (args.limit !== undefined) input.limit = args.limit;
+        if (args.candidateLimit !== undefined) input.candidateLimit = args.candidateLimit;
+      }
+    }
     if (args.cacheMode !== undefined) input.cacheMode = args.cacheMode;
 
     const outcome = await executeDurableTask({
