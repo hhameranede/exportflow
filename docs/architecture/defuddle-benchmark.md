@@ -23,6 +23,23 @@ Compare the pinned MIT package `defuddle@0.19.13` with the existing `@mozilla/re
 5. Static directory/listing page.
 6. JavaScript-only dashboard shell with a marker that must never appear because scripts are not executed.
 
+## Preliminary Workerd results — first CI run
+
+The initial benchmark run completed successfully in local Workerd on all six fixtures. This proves compatibility with the current test bundle and Worker flags, not Production performance or extraction superiority.
+
+- Editorial article: 160 words; preserved one image, one table and one SVG; JSON-LD type `NewsArticle`.
+- Product page: 58 words; preserved one image and one table; JSON-LD type `Product`.
+- Technical documentation: 104 words; preserved one table and two code/pre blocks.
+- Arabic RTL article: 107 words.
+- Directory/listing page: only 12 words from Defuddle, while the Readability baseline returned 443 characters. This is a material candidate gap; per-parser phrase checks were added for every listing entry.
+- JavaScript-only shell: the script-only marker was not executed or extracted. Defuddle returned a short static shell result; Readability correctly classified it as no article.
+
+The compatibility bundle was 10,041,598 bytes with Defuddle versus 9,469,272 bytes in the previous main-branch baseline run (+572,326 bytes, approximately +6.04%). This is the isolated parser-compatibility bundle, not the Platform/MCP Production bundle.
+
+Recorded parser timings (12–39 ms in the initial fixtures) are local wall-clock measurements from `performance.now()`, not Cloudflare CPU-time measurements. Cloudflare's Free plan currently has a 10 ms per-request CPU limit; actual CPU time must be read from Worker invocation logs or a target-runtime profile. Do not treat local wall-clock numbers as proof that the candidate fits the Free CPU budget.
+
+A follow-up CI run adds per-parser required-content checks, more structural counters (image alt text, figure captions, table headers/rows and ARIA labels), explicit wall-clock labeling, and the compatibility bundle byte count.
+
 ## Adoption gate
 
 Do not adopt Defuddle in Production unless the benchmark proves:
