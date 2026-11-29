@@ -687,6 +687,8 @@ export async function extractStructuredData(input, options = {}) {
     maxRedirects: options.maxRedirects ?? 3,
     responseMode: "extract",
     cacheMode: input.cacheMode ?? options.cacheMode ?? "default",
+    ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
+    ...(typeof options.userAgent === "string" ? { userAgent: options.userAgent } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
     ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
   });
