@@ -130,6 +130,9 @@ jobs:
      run: node scripts/acceptance/rbndr-dns-preflight.mjs
 
  run-stage1-fetch-corpus:
+  concurrency:
+   group: exportflow-task-acceptance-shared-resources
+   cancel-in-progress: false
   if: >-
    ${{ (github.event_name == 'push' &&
         github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127' &&
@@ -247,6 +250,9 @@ jobs:
       console.log("remote-cloudflare-parser-runtime: PASS (LinkeDOM + Readability + PapaParse)");
       NODE
  deploy-acceptance:
+  concurrency:
+   group: exportflow-task-acceptance-shared-resources
+   cancel-in-progress: false
   needs: test
   # Explicit one-time opt-in; PR #164 uses a dedicated D1 + two dedicated Acceptance Workers only.
   if: >-
