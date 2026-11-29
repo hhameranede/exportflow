@@ -26,6 +26,22 @@ const pdfSchema = {
   required: ["content"],
 };
 
+const docxSchema = {
+  type: "object",
+  properties: {
+    content: { type: "string", "x-source": "docx:text" },
+  },
+  required: ["content"],
+};
+const xlsxSchema = {
+  type: "object",
+  properties: {
+    workbook: { type: "string", "x-source": "xlsx:text" },
+  },
+  required: ["workbook"],
+};
+const officeFixtureBase = "https://raw.githubusercontent.com/hhameranede/exportflow/";
+
 const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
   .replace(/[^a-zA-Z0-9_-]/g, "_")
   .slice(0, 40);
@@ -324,6 +340,72 @@ async function testMcp(label, url, schema, verifier, requestId) {
   reports.push(report);
 }
 
+function verifyOffice(task, transport, { format, fieldName, expectedText, url }) {
+  assert.equal(task.state, "succeeded", transport + " " + format.toUpperCase() + " Task state.");
+  assert.equal(task.result?.status, "succeeded", transport + " " + format.toUpperCase() + " result state.");
+  const data = task.result.data;
+  assert.equal(data?.format, format);
+  assert.equal(data?.parser, "officeparser");
+  assert.equal(data?.parserVersion, "8.9.0");
+  assert.equal(data?.url, url);
+  assert.equal(data?.truncated, false);
+  assert.ok(Number.isSafeInteger(data?.inputBytes) && data.inputBytes > 0);
+  assert.ok(Number.isSafeInteger(task.usage?.responseBytes) && task.usage.responseBytes > 0);
+  assert.equal(task.usage.responseBytes, data.inputBytes);
+  const extractedText = data.fields?.[fieldName];
+  assert.equal(typeof extractedText, "string");
+  assert.ok(extractedText.includes(expectedText), transport + " extracted Office text must contain its fixture marker.");
+  assert.ok(data.fieldEvidence?.some((item) =>
+    item.field === fieldName && item.sourceType === format && item.path === "text" && item.url === url
+  ), transport + " field-level Office provenance.");
+  const source = task.result.sources?.find((item) => item.url === url);
+  assert.ok(source, transport + " Office source provenance URL.");
+  assert.ok(source.evidence?.some((item) =>
+    item.type === "office_document" && item.format === format &&
+    item.parser === "officeparser" && item.parserVersion === "8.9.0"
+  ), transport + " Office parser provenance.");
+  assert.ok(source.evidence?.some((item) =>
+    item.type === "extracted_field" && item.field === fieldName && item.sourceType === format
+  ), transport + " extracted-field provenance.");
+  if (format === "xlsx") {
+    assert.equal(data.sheetCount, 1);
+    assert.ok(extractedText.includes("Inventory"));
+    assert.ok(extractedText.includes("0012"));
+    assert.ok(extractedText.includes("0003"));
+  }
+  assertUsageAndSource(task, transport + " " + format.toUpperCase());
+  return {
+    transport, format, taskId: task.id, parser: data.parser, parserVersion: data.parserVersion,
+    inputBytes: data.inputBytes, observedResponseBytes: task.usage.responseBytes,
+    sheetCount: data.sheetCount ?? null, textVerified: true, provenanceVerified: true,
+  };
+}
+
+async function testOffice(format, filename, fieldName, expectedText, schema, requestId) {
+  const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
+  assert.match(fixtureRef, /^[0-9a-f]{40}$/i, "Production Office fixture ref must be the exact workflow commit SHA.");
+  const url = officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+
+  const restCreated = await restSubmit(format, url, schema);
+  const restTask = await waitForTerminalTask(restCreated.id);
+  const restReport = verifyOffice(restTask, "REST", { format, fieldName, expectedText, url });
+  assert.equal(restReport.taskId, restCreated.id);
+  reports.push(restReport);
+
+  const mcpCreated = await mcpCall(requestId, "web_extract", {
+    url, schema, idempotencyKey: createTaskKey("mcp-" + format),
+  });
+  assert.ok(typeof mcpCreated?.id === "string", "MCP " + format.toUpperCase() + " must return a durable Task id.");
+  const mcpTask = await waitForTerminalTask(mcpCreated.id);
+  const mcpReport = verifyOffice(mcpTask, "MCP→REST", { format, fieldName, expectedText, url });
+  assert.equal(mcpReport.taskId, mcpCreated.id);
+  reports.push(mcpReport);
+
+  const mcpStatus = await mcpCall(requestId + 100, "web_task_status", { taskId: mcpCreated.id });
+  assert.equal(mcpStatus?.id, mcpCreated.id, "MCP Task status must resolve the same Office Task.");
+  reports.push(verifyOffice(mcpStatus, "MCP status", { format, fieldName, expectedText, url }));
+}
+
 async function cleanupSyntheticBurstLimiter() {
   // Each authenticated Production request also creates one persistent SQLite
   // counter row in a Durable Object keyed from this synthetic tenant. Clear
@@ -435,13 +517,15 @@ async function main() {
     await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);
     await testRest("pdf", pdfUrl, pdfSchema, verifyPdf);
     await testMcp("pdf", pdfUrl, pdfSchema, verifyPdf, 2001);
+    await testOffice("docx", "acceptance-office-sample.docx", "content", "ExportFlow DOCX fixture", docxSchema, 3001);
+    await testOffice("xlsx", "acceptance-office-sample.xlsx", "workbook", "Inventory", xlsxSchema, 4001);
 
     console.log(JSON.stringify({
-      acceptance: "production-rest-mcp-csv-pdf-extract",
+      acceptance: "production-rest-mcp-csv-pdf-docx-xlsx-extract",
       status: "passed",
       workers: { platform: platformUrl, mcp: mcpUrl },
       transports: ["REST", "MCP"],
-      formats: ["CSV", "PDF"],
+      formats: ["CSV", "PDF", "DOCX", "XLSX"],
       reports,
       syntheticData: "one run-scoped tenant; SHA-256 key hash only; no customer data",
     }, null, 2));
