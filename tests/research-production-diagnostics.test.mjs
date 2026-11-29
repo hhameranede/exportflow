@@ -28,8 +28,8 @@ test("HTTP Fetch adapter forwards the Research User-Agent to the upstream reques
   let observedUserAgent;
   const result = await executeAdapter("http.fetch.v1", {
     url: "https://example.org/article",
-    userAgent: EXPORTFLOW_USER_AGENT,
   }, {
+    userAgent: EXPORTFLOW_USER_AGENT,
     fetchImpl: async (_input, init) => {
       observedUserAgent = new Headers(init.headers).get("user-agent");
       return new Response("<html><title>Example</title></html>", {
@@ -43,7 +43,7 @@ test("HTTP Fetch adapter forwards the Research User-Agent to the upstream reques
 });
 
 test("Research forwards the identifiable User-Agent and retains failed HTTP status", async () => {
-  let fetchInput;
+  let fetchOptions;
   const pipeline = createResearchPipeline({
     searchAdapter: {
       execute: async () => ({
@@ -53,8 +53,8 @@ test("Research forwards the identifiable User-Agent and retains failed HTTP stat
         warnings: [],
       }),
     },
-    runAdapter: async (_id, input) => {
-      fetchInput = input;
+    runAdapter: async (_id, _input, options) => {
+      fetchOptions = options;
       return { status: "failed", data: { status: 403, httpStatus: 403 } };
     },
   });
@@ -64,7 +64,7 @@ test("Research forwards the identifiable User-Agent and retains failed HTTP stat
     candidateLimit: 1,
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
-  assert.equal(fetchInput.userAgent, EXPORTFLOW_USER_AGENT);
+  assert.equal(fetchOptions.userAgent, EXPORTFLOW_USER_AGENT);
   assert.equal(result.status, "failed");
   assert.equal(result.data.attempts[0].httpStatus, 403);
 });
