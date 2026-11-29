@@ -72,13 +72,9 @@ function canonicalTaskInput(input) {
     try { value.url = new URL(value.url).href; } catch { /* Contract validation reports invalid URLs upstream. */ }
   }
   if (typeof value.query === "string") value.query = value.query.trim();
-  if (value.operation === "search" || value.operation === "research") {
-    value.limit = value.limit ?? 5;
-  } else {
-    delete value.limit;
-  }
-  if (value.operation === "research") value.candidateLimit = value.candidateLimit ?? 2;
-  else delete value.candidateLimit;
+  if (value.operation === "search") value.limit = value.limit ?? 5;
+  else delete value.limit;
+  delete value.candidateLimit;
   if (value.operation === "fetch") value.limits = value.limits || {};
   else delete value.limits;
   return stableValue(value);
