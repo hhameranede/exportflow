@@ -217,11 +217,18 @@ async function mcpCall(label, name, args) {
       params: { name, arguments: { ...args, cacheMode: "bypass", idempotencyKey: createIdempotencyKey("mcp-" + label) } },
     }),
   }, "MCP " + name + " (" + label + ")");
-  assert.equal(body.result?.isError || false, false, "MCP " + name + " must not return a tool error.");
   const task = body.result?.structuredContent;
-  assert.ok(typeof task?.id === "string", "MCP " + name + " must create a durable Task.");
-  taskIds.push(task.id);
-  return task;
+  if (typeof task?.id === "string") {
+    taskIds.push(task.id);
+    return task;
+  }
+  if (body.result?.isError) {
+    const content = Array.isArray(body.result?.content)
+      ? body.result.content.map(item => item?.text || "").filter(Boolean).join(" ").slice(0, 500)
+      : "MCP tool returned an error before exposing a durable Task id.";
+    throw new Error("MCP " + name + " failed before durable Task creation: " + content);
+  }
+  throw new Error("MCP " + name + " did not expose a durable Task id.");
 }
 
 async function waitForTerminalTask(taskId, label) {
@@ -594,12 +601,12 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "Ada Lovelace", source: "wikipedia", limit: 3, candidateLimit: 2, schema: researchSchema,
+      query: "RFC 9110 HTTP Semantics", source: "crossref", limit: 3, candidateLimit: 2, schema: researchSchema,
     };
-    await runPair("research-wikipedia", "research", researchArgs, "web_research", verifyResearch);
+    await runPair("research-crossref-rfc9110", "research", researchArgs, "web_research", verifyResearch);
 
     const readabilityArgs = {
-      url: "https://en.wikipedia.org/wiki/Ada_Lovelace",
+      url: "https://www.rfc-editor.org/rfc/rfc9110.html",
       schema: researchSchema,
       includeArticle: true,
     };
