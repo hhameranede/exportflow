@@ -62,7 +62,7 @@ test("Research forwards the identifiable User-Agent and retains failed HTTP stat
     query: "Example",
     source: "wikipedia",
     candidateLimit: 1,
-    schema: { fields: [{ name: "title", type: "string" }], required: ["title"] },
+    schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
   assert.equal(fetchInput.userAgent, EXPORTFLOW_USER_AGENT);
   assert.equal(result.status, "failed");
