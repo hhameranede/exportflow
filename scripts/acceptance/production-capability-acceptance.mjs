@@ -155,6 +155,9 @@ async function tenantFetch(url, init, label) {
     let body;
     try { body = JSON.parse(text); }
     catch { throw new Error(label + " returned non-JSON HTTP " + response.status + "."); }
+    const terminalTaskResponse = body && typeof body.id === "string" &&
+      ["accepted", "running", "partial", "succeeded", "failed", "cancelled", "expired", "unsupported"].includes(body.state);
+    if (response.status === 429 && terminalTaskResponse) return body;
     if (response.status === 429 && attempt < 2) {
       const headerDelay = Number(response.headers.get("retry-after"));
       const bodyDelay = Number(body?.retryAfterSec ?? body?.error?.retryAfterSec);
