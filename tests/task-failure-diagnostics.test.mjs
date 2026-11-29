@@ -61,7 +61,10 @@ test("task diagnostics emit only allow-listed reasons and warning codes", () => 
   assert.equal(summary.data.attempts[0].url, "https://example.org");
   assert.equal(summary.data.attempts[1].reason, null);
   assert.equal(summary.data.attempts[1].stage, null);
-  assert.deepEqual(summary.data.attempts[1].missingRequired, []);
+  assert.equal(summary.data.attempts[1].missingRequiredCount, 1);
+  assert.equal(summary.data.missingFieldsCount, 2);
+  assert.equal(summary.data.missingRequiredCount, 1);
+  assert.deepEqual(summary.errorCodes, ["RESEARCH_FAILED"]);
   assert.deepEqual(summary.warningCodes, ["SEARCH_NO_USABLE_URLS"]);
   assert.equal(summary.warningCount, 2);
   assert.equal(summary.sources[0].url, "https://example.org");
