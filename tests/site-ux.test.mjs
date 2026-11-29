@@ -14,10 +14,10 @@ async function fetchHtml(path) {
   return response.text();
 }
 
-test("FAQ is included in the marketing routes and renders seven accessible disclosures", async () => {
+test("FAQ is included in the marketing routes and renders eight accessible disclosures", async () => {
   assert.ok(MARKETING_PATHS.includes("/faq"));
   const html = await fetchHtml("/faq");
-  assert.equal((html.match(/data-faq-item/g) || []).length, 7);
+  assert.equal((html.match(/data-faq-item/g) || []).length, 8);
   assert.match(html, /<details[^>]*open/);
   assert.match(html, /aria-label="Frequently asked questions"/);
   assert.match(html, /public REST Task contract/i);
