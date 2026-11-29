@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -505,6 +506,9 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
 async function runUnifiedPair(operation, tool, args, requestId) {
   const restCreated = await restSubmitOperation(operation + "-" + (args.source || "default"), operation, args);
   const restTask = await waitForTerminalTask(restCreated.id);
+  if (restTask.state === "failed" || restTask.result?.status === "failed") {
+    console.error("Unified Production Acceptance task diagnostic: " + JSON.stringify(summarizeTaskFailure(restTask)));
+  }
   const restReport = verifyUnifiedTask(operation, restTask, "REST", args);
   assert.equal(restReport.taskId, restCreated.id);
   reports.push(restReport);
@@ -513,6 +517,9 @@ async function runUnifiedPair(operation, tool, args, requestId) {
   const mcpCreated = await mcpCall(requestId, tool, mcpArgs);
   assert.ok(typeof mcpCreated?.id === "string", "MCP " + tool + " must return a durable Task id.");
   const mcpTask = await waitForTerminalTask(mcpCreated.id);
+  if (mcpTask.state === "failed" || mcpTask.result?.status === "failed") {
+    console.error("Unified Production Acceptance task diagnostic: " + JSON.stringify(summarizeTaskFailure(mcpTask)));
+  }
   const mcpReport = verifyUnifiedTask(operation, mcpTask, "MCP", args);
   assert.equal(mcpReport.taskId, mcpCreated.id);
   reports.push(mcpReport);

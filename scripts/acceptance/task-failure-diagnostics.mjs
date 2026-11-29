@@ -1,0 +1,93 @@
+const ALLOWED = Object.freeze({
+  state: new Set(["accepted", "running", "succeeded", "partial", "failed", "cancelled"]),
+  operation: new Set(["fetch", "map", "crawl", "search", "research", "extract"]),
+  stage: new Set(["fetch", "fetch-extract"]),
+  status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
+  errorCode: new Set(["RESEARCH_FAILED", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
+  adapter: new Set(["web.research.v1", "web.search.v1", "http.fetch.v1"]),
+  evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
+  reason: new Set([
+    "URL_NOT_ALLOWED",
+    "UPSTREAM_FETCH_FAILED",
+    "FETCH_NOT_SUCCESSFUL",
+    "FINAL_URL_NOT_ALLOWED",
+  ]),
+  provider: new Set(["wikipedia", "openalex", "crossref"]),
+  warning: new Map([
+    ["Search returned no usable URLs; Fetch and Extract were not attempted.", "SEARCH_NO_USABLE_URLS"],
+    ["No search result could be fetched and extracted successfully.", "NO_CANDIDATE_FETCHED"],
+    ["Some requested fields were absent from static HTML/JSON; JavaScript rendering is not supported.", "STATIC_FIELDS_MISSING"],
+    ["Fetch adapter returned no text body for extraction.", "FETCH_NO_TEXT_BODY"],
+    ["Fetched JSON could not be parsed for extraction.", "JSON_PARSE_FAILED"],
+    ["Fetched HTML could not be parsed for extraction.", "HTML_PARSE_FAILED"],
+    ["Fetched content type is not supported by the deterministic extractor.", "UNSUPPORTED_CONTENT_TYPE"],
+  ]),
+});
+
+function enumValue(value, allowed) {
+  return typeof value === "string" && allowed.has(value) ? value : null;
+}
+
+function safeIdentifier(value) {
+  return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/.test(value)
+    ? value
+    : null;
+}
+
+export function sanitizeDiagnosticUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function summarizeTaskFailure(task) {
+  const data = task?.result?.data && typeof task.result.data === "object"
+    ? task.result.data
+    : {};
+  const attempts = Array.isArray(data.attempts)
+    ? data.attempts.slice(0, 5).map((attempt) => ({
+        url: sanitizeDiagnosticUrl(attempt?.url),
+        stage: enumValue(attempt?.stage, ALLOWED.stage),
+        status: enumValue(attempt?.status, ALLOWED.status),
+        reason: enumValue(attempt?.reason, ALLOWED.reason),
+        fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
+        missingRequiredCount: Array.isArray(attempt?.missingRequired) ? attempt.missingRequired.length : 0,
+      }))
+    : [];
+  const rawWarnings = Array.isArray(task?.result?.warnings) ? task.result.warnings : [];
+  return {
+    taskId: typeof task?.id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(task.id) ? task.id : null,
+    state: enumValue(task?.state, ALLOWED.state),
+    operation: enumValue(task?.execution?.operation, ALLOWED.operation),
+    adapterId: enumValue(task?.execution?.adapterId, ALLOWED.adapter),
+    resultStatus: enumValue(task?.result?.status, ALLOWED.state),
+    errorCodes: Array.isArray(task?.errors)
+      ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
+      : [],
+    data: {
+      provider: enumValue(data.provider, ALLOWED.provider),
+      selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
+      fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
+      missingFieldsCount: Array.isArray(data.missingFields) ? data.missingFields.length : 0,
+      missingRequiredCount: Array.isArray(data.missingRequired) ? data.missingRequired.length : 0,
+      attempts,
+      rendering: data.rendering === "static-http-only" ? data.rendering : null,
+    },
+    warningCount: rawWarnings.length,
+    warningCodes: [...new Set(rawWarnings.map((warning) => ALLOWED.warning.get(warning)).filter(Boolean))].slice(0, 8),
+    sources: Array.isArray(task?.result?.sources)
+      ? task.result.sources.slice(0, 5).map((source) => ({
+          url: sanitizeDiagnosticUrl(source?.url),
+          evidenceTypes: Array.isArray(source?.evidence)
+            ? source.evidence.slice(0, 12).map((item) => enumValue(item?.type, ALLOWED.evidence)).filter(Boolean)
+            : [],
+        }))
+      : [],
+    responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
+  };
+}
