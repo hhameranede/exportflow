@@ -232,8 +232,8 @@ export function createResearchPipeline({
             stage: "fetch",
             status: "failed",
             reason: "FETCH_NOT_SUCCESSFUL",
-            httpStatus: Number.isInteger(fetched.data?.httpStatus ?? fetched.data?.status)
-              ? (fetched.data.httpStatus ?? fetched.data.status)
+            httpStatus: Number.isInteger(fetched?.data?.httpStatus ?? fetched?.data?.status)
+              ? (fetched?.data?.httpStatus ?? fetched?.data?.status)
               : null,
           });
           continue;
