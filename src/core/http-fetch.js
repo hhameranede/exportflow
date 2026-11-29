@@ -465,6 +465,7 @@ export async function fetchPublicResource(input, options = {}) {
           finalUrl: currentUrl.href,
           redirects: redirectChain,
           retrievedAt,
+          retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
         };
       }
 
@@ -503,6 +504,7 @@ export async function fetchPublicResource(input, options = {}) {
         finalUrl: currentUrl.href,
         redirects: redirectChain,
         retrievedAt,
+        retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
       };
       } catch (error) {
         if (!receiptEmitted) {

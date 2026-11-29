@@ -117,7 +117,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Extracts explicit fields from public static HTML, JSON, bounded CSV, or bounded PDF text. For PDF, map a string field with x-source pdf:text; input is capped at 1 MiB, 10 pages, 65,536 output characters, and a 5-second parser deadline. Scanned PDFs without a text layer are not OCR-processed. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance; JSON and CSV report article text as not applicable. Map CSV columns with x-source csv:Column Name and array-of-string fields; values and formula-looking cells remain text. Missing fields are not guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
   { name: "web_search", title: "Search a selected public dataset",
-    description: "Searches one selected no-key source: Wikipedia (encyclopedic), OpenAlex (scholarly works), or Crossref (DOI metadata). Not a whole-web search engine. Requires tasks:search.",
+    description: "Searches one selected public dataset: Wikipedia (encyclopedic), OpenAlex (scholarly works; optional server-side API key), or Crossref (DOI metadata). Not a whole-web search engine. Requires tasks:search.",
     inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query", "source"], additionalProperties: false } },
   { name: "web_research", title: "Research and extract from public sources",
     description: "Runs selected-source search, bounded static HTTP fetch, and deterministic schema extraction. JavaScript rendering is not supported. Requires tasks:research.",
@@ -364,6 +364,7 @@ export function createExportFlowPreviewWorker({
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,
       executeTask: executeWebTask,
+      executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY },
     });
     if (!outcome.ok) {
       return toolContent({

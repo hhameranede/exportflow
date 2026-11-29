@@ -3,6 +3,9 @@ import { normalizeResult } from "./result.js";
 
 export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref"]);
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
+const OPENALEX_DEFAULT_RETRY_MS = 1_000;
+const OPENALEX_MAX_AUTO_RETRY_MS = 3_000;
+const OPENALEX_MAX_RETRIES = 1;
 
 export class SearchAdapterError extends Error {
   constructor(code, message, httpStatus = 502) {
@@ -16,7 +19,7 @@ function clean(value, max = 500) {
     : "";
 }
 
-function endpointFor(source, query, limit) {
+function endpointFor(source, query, limit, openAlexApiKey = "") {
   const endpoint = new URL(source === "wikipedia" ? "https://en.wikipedia.org/w/api.php"
     : source === "openalex" ? "https://api.openalex.org/works" : "https://api.crossref.org/works");
   if (source === "wikipedia") {
@@ -24,6 +27,9 @@ function endpointFor(source, query, limit) {
   } else if (source === "openalex") {
     endpoint.searchParams.set("search", query); endpoint.searchParams.set("per_page", String(limit));
     endpoint.searchParams.set("select", "id,doi,title,publication_year,primary_location,best_oa_location,cited_by_count");
+    if (typeof openAlexApiKey === "string" && openAlexApiKey.trim() && openAlexApiKey.length <= 512) {
+      endpoint.searchParams.set("api_key", openAlexApiKey.trim());
+    }
   } else {
     endpoint.searchParams.set("query", query); endpoint.searchParams.set("rows", String(limit));
     endpoint.searchParams.set("select", "DOI,title,URL,published-print,published-online,type,container-title");
@@ -95,12 +101,43 @@ async function waitForCrossrefSlot(run, signal) {
   }
 }
 
-export function createSearchAdapter({ fetchResource = fetchPublicResource, now = () => new Date().toISOString() } = {}) {
+async function waitForRetry(delayMs, signal) {
+  if (signal?.aborted) throw new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
+  await new Promise((resolve, reject) => {
+    let timer;
+    const onAbort = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      reject(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function fetchOpenAlexWithRetry(run, signal, sleep) {
+  let retries = 0;
+  while (true) {
+    const response = await run();
+    if (response.status !== 429 || retries >= OPENALEX_MAX_RETRIES) return response;
+    const retryAfterMs = Number.isSafeInteger(response.retryAfterMs) && response.retryAfterMs >= 0
+      ? response.retryAfterMs
+      : OPENALEX_DEFAULT_RETRY_MS;
+    if (retryAfterMs > OPENALEX_MAX_AUTO_RETRY_MS) return response;
+    await sleep(retryAfterMs, signal);
+    retries += 1;
+  }
+}
+
+export function createSearchAdapter({ fetchResource = fetchPublicResource, now = () => new Date().toISOString(), sleep = waitForRetry } = {}) {
   return Object.freeze({
     id: "web.search.v1", family: "web",
     capabilities: ["source-search", "wikipedia-search", "openalex-works-search", "crossref-works-search"],
     authMode: "none", limits: { maxQueryLength: 1024, maxResults: 10 },
-    restrictions: ["public-no-key-endpoints-only", "source-must-be-selected", "not-general-web-search", "result-urls-revalidated", "untrusted-search-results", "no-paid-search-provider"],
+    restrictions: ["public-dataset-endpoints-only", "optional-openalex-api-key-secret-binding", "source-must-be-selected", "not-general-web-search", "result-urls-revalidated", "untrusted-search-results", "no-paid-search-provider"],
     async execute(input = {}, options = {}) {
       const signal = options.signal || input.signal;
       if (signal?.aborted) throw new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
@@ -110,7 +147,8 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
       if (!query || query.length > 1024) throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
       if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref.", 400);
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
-      const endpoint = endpointFor(source, query, limit);
+      const openAlexApiKey = typeof options.openAlexApiKey === "string" ? options.openAlexApiKey.trim() : "";
+      const endpoint = endpointFor(source, query, limit, openAlexApiKey);
       validatePublicHttpUrl(endpoint.href);
       const performFetch = () => fetchResource(endpoint.href, {
         maxBytes: SEARCH_LIMITS.maxResponseBytes, timeoutMs: 8_000, maxRedirects: 1,
@@ -118,10 +156,18 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
         userAgent: "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)", signal,
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
       });
-      const response = source === "crossref"
-        ? await waitForCrossrefSlot(performFetch, signal)
-        : await performFetch();
-      if (response.status === 429) throw new SearchAdapterError("SEARCH_RATE_LIMITED", "The selected public search source rate-limited this request. Retry later.", 429);
+      const response = source === "openalex"
+        ? await fetchOpenAlexWithRetry(performFetch, signal, sleep)
+        : source === "crossref"
+          ? await waitForCrossrefSlot(performFetch, signal)
+          : await performFetch();
+      if (response.status === 429) {
+        throw new SearchAdapterError(
+          "SEARCH_RATE_LIMITED",
+          "The selected public search source remained rate-limited after bounded retry. Retry later; OpenAlex deployments may configure a server-side API key for a higher daily budget.",
+          429,
+        );
+      }
       if (!response.ok) throw new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "The selected public search source returned HTTP " + response.status + ".", 502);
       let payload;
       try { payload = JSON.parse(response.body); } catch { throw new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "The selected public search source returned invalid JSON."); }
