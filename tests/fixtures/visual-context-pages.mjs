@@ -3,6 +3,7 @@ export const visualContextFixtures = Object.freeze([
     id: "editorial-article",
     url: "https://fixtures.exportflow.invalid/news/forest-restoration",
     expectedPhrase: "independent research teams measured forest recovery",
+    requiredContent: ["independent research teams measured forest recovery","Native trees are returning to the restored hillside.","Median change across the monitored sites","Canopy cover"],
     forbiddenPhrase: null,
     html: `<!doctype html>
 <html lang="en"><head>
@@ -34,6 +35,7 @@ export const visualContextFixtures = Object.freeze([
     id: "product-detail",
     url: "https://fixtures.exportflow.invalid/store/solar-lantern",
     expectedPhrase: "The solar lantern stores energy during the day",
+    requiredContent: ["The solar lantern stores energy during the day","4,000 mAh","Up to 18 hours","USB-C"],
     forbiddenPhrase: null,
     html: `<!doctype html>
 <html lang="en"><head>
@@ -56,6 +58,7 @@ export const visualContextFixtures = Object.freeze([
     id: "technical-documentation",
     url: "https://fixtures.exportflow.invalid/docs/worker-context",
     expectedPhrase: "A Worker should treat retrieved page content as untrusted input",
+    requiredContent: ["A Worker should treat retrieved page content as untrusted input","heading hierarchy","Source and location","Static extraction cannot reconstruct a view"],
     forbiddenPhrase: null,
     html: `<!doctype html>
 <html lang="en"><head><title>Building a safe page context | Developer Guide</title>
@@ -78,6 +81,7 @@ const html = await response.text();</code></pre>
     id: "arabic-article",
     url: "https://fixtures.exportflow.invalid/ar/research/static-web",
     expectedPhrase: "التحليل البنيوي للصفحات العامة",
+    requiredContent: ["التحليل البنيوي للصفحات العامة","العناوين الرئيسية والفرعية","تنفيذ JavaScript"],
     forbiddenPhrase: null,
     html: `<!doctype html>
 <html lang="ar" dir="rtl"><head><title>كيف نفهم الصفحات العامة دون متصفح</title>
@@ -96,6 +100,7 @@ const html = await response.text();</code></pre>
     id: "directory-listing",
     url: "https://fixtures.exportflow.invalid/catalog/providers",
     expectedPhrase: "Provider directory for regional research services",
+    requiredContent: ["Provider directory for regional research services","Atlas Research","Blue River Labs","Northwind Institute","Open Terrain Group"],
     forbiddenPhrase: null,
     html: `<!doctype html>
 <html lang="en"><head><title>Regional provider directory</title>
@@ -114,6 +119,7 @@ const html = await response.text();</code></pre>
     id: "javascript-only-shell",
     url: "https://fixtures.exportflow.invalid/app/dashboard",
     expectedPhrase: "This dashboard needs JavaScript to load live account data.",
+    requiredContent: ["This dashboard needs JavaScript to load live account data.","Loading account data"],
     forbiddenPhrase: "DYNAMIC_ONLY_NEVER_EXECUTED_9F3A",
     html: `<!doctype html><html lang="en"><head><title>Account dashboard</title></head>
 <body><header><h1>Account dashboard</h1></header>
