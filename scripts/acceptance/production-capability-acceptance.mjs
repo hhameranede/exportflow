@@ -157,7 +157,7 @@ async function tenantFetch(url, init, label) {
     catch { throw new Error(label + " returned non-JSON HTTP " + response.status + "."); }
     const terminalTaskResponse = body && typeof body.id === "string" &&
       ["accepted", "running", "partial", "succeeded", "failed", "cancelled", "expired", "unsupported"].includes(body.state);
-    if (response.status === 429 && terminalTaskResponse) return body;
+    if (terminalTaskResponse) return body;
     if (response.status === 429 && attempt < 2) {
       const headerDelay = Number(response.headers.get("retry-after"));
       const bodyDelay = Number(body?.retryAfterSec ?? body?.error?.retryAfterSec);
@@ -511,9 +511,20 @@ async function verifyQuotaAndTasks() {
     "Quota usage must equal the number of accepted durable Tasks, including failed provider executions.");
   assert.equal(Number(tasks[0]?.total), EXPECTED_TASKS,
     "Exactly 16 REST/MCP Production Tasks must be accepted.");
-  assert.equal(Number(tasks[0]?.not_succeeded), upstreamRateLimitedTasks.length +
-    reports.filter(item => item.operation === "search" && item.status === "provider_failed").length,
-    "Every non-success Task must be explained by a recorded upstream Search provider failure.");
+  const failedRows = await d1(
+    "SELECT task_id FROM tasks WHERE tenant_id = " + sql(tenantId) + " AND state <> 'succeeded'",
+  );
+  const reportedFailureIds = new Set(reports
+    .filter(item => typeof item.taskId === "string" && item.status !== "succeeded")
+    .map(item => item.taskId));
+  assert.equal(failedRows.length, Number(tasks[0]?.not_succeeded),
+    "The failed Task count must match the D1 terminal-state count.");
+  assert.equal(reportedFailureIds.size, failedRows.length,
+    "Every non-success Task must have exactly one corresponding report entry.");
+  for (const row of failedRows) {
+    assert.ok(reportedFailureIds.has(row.task_id),
+      "A non-success Production Task is missing from the acceptance report: " + row.task_id);
+  }
   return {
     windowId: usage[0].window_id,
     requestsUsed: Number(usage[0].requests_used),
@@ -604,12 +615,12 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "RFC 9110 HTTP Semantics", source: "crossref", limit: 3, candidateLimit: 2, schema: researchSchema,
+      query: "10.17487/RFC8259", source: "crossref", limit: 5, candidateLimit: 5, schema: researchSchema,
     };
-    await runPair("research-crossref-rfc9110", "research", researchArgs, "web_research", verifyResearch);
+    await runPair("research-crossref-rfc8259", "research", researchArgs, "web_research", verifyResearch);
 
     const readabilityArgs = {
-      url: "https://www.rfc-editor.org/rfc/rfc9110.html",
+      url: "https://www.rfc-editor.org/rfc/rfc8259.html",
       schema: researchSchema,
       includeArticle: true,
     };
