@@ -502,9 +502,48 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
   };
 }
 
+function summarizeTaskFailure(task) {
+  const data = task?.result?.data && typeof task.result.data === "object"
+    ? task.result.data
+    : {};
+  const allowedDataKeys = [
+    "errorCode", "query", "provider", "selectedUrl", "selectedTitle",
+    "fetchStatus", "missingFields", "missingRequired", "attempts", "rendering",
+  ];
+  const safeData = Object.fromEntries(
+    allowedDataKeys
+      .filter((key) => data[key] !== undefined)
+      .map((key) => [key, data[key]]),
+  );
+  return {
+    taskId: task?.id || null,
+    state: task?.state || null,
+    operation: task?.execution?.operation || null,
+    adapterId: task?.execution?.adapterId || null,
+    resultStatus: task?.result?.status || null,
+    errors: Array.isArray(task?.errors)
+      ? task.errors.slice(0, 5).map((item) => ({ code: item?.code || null, message: item?.message || null }))
+      : [],
+    data: safeData,
+    warnings: Array.isArray(task?.result?.warnings) ? task.result.warnings.slice(0, 8) : [],
+    sources: Array.isArray(task?.result?.sources)
+      ? task.result.sources.slice(0, 5).map((source) => ({
+          url: source?.url || null,
+          evidenceTypes: Array.isArray(source?.evidence)
+            ? source.evidence.slice(0, 12).map((item) => item?.type || null)
+            : [],
+        }))
+      : [],
+    responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
+  };
+}
+
 async function runUnifiedPair(operation, tool, args, requestId) {
   const restCreated = await restSubmitOperation(operation + "-" + (args.source || "default"), operation, args);
   const restTask = await waitForTerminalTask(restCreated.id);
+  if (restTask.state === "failed" || restTask.result?.status === "failed") {
+    console.error("Unified Production Acceptance task diagnostic: " + JSON.stringify(summarizeTaskFailure(restTask)));
+  }
   const restReport = verifyUnifiedTask(operation, restTask, "REST", args);
   assert.equal(restReport.taskId, restCreated.id);
   reports.push(restReport);
