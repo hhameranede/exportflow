@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ExportFlow Production Readability Acceptance Article</title>
+<meta name="description" content="A deterministic article fixture for bounded Readability acceptance.">
+</head>
+<body>
+<header><nav><a href="#home">Home</a><a href="#about">About</a><a href="#contact">Contact</a></nav></header>
+<main><article>
+<h1>ExportFlow Production Readability Acceptance Article</h1>
+<p>This is a deterministic public fixture used to verify the optional Mozilla Readability extraction path in ExportFlow. The fixture is intentionally static HTML and contains no scripts, trackers, external resources, forms, or user information. It is published in the repository so that each acceptance run can pin the exact source bytes to its own workflow commit.</p>
+<p>The bounded public-web execution layer retrieves this page using a normal HTTP request, then parses the already-fetched HTML without opening a browser, executing JavaScript, or making secondary network requests. The implementation keeps request boundaries explicit and rejects private-network destinations before following any redirect. The resulting article text is capped by the configured parser limits.</p>
+<p>The ExportFlow production Readability acceptance marker confirms that the article body, rather than navigation labels or unrelated page chrome, was extracted from the expected fixture. The parser output is bounded by the configured input and text limits, and the task retains source provenance and observed response-byte accounting.</p>
+<p>This acceptance fixture is synthetic and contains no customer data. It exists only to exercise the optional includeArticle path alongside ordinary structured field extraction. A successful result must identify the Mozilla Readability method and return the expected article marker in its extracted text. The page remains static HTML and does not ask the Worker to execute page scripts or perform browser automation.</p>
+</article></main>
+<footer><a href="#privacy">Privacy</a></footer>
+</body>
+</html>
