@@ -24,9 +24,9 @@ The authenticated REST Task API and MCP surface define six bounded operations:
 | Fetch | Public HTTP(S) GET with response normalization and provenance | 1 MiB body, 8 s upstream timeout, up to 3 redirects |
 | Map | Same-origin discovery from robots.txt, sitemaps, and static page links | Bounded URL count; no JavaScript execution |
 | Crawl | Bounded same-origin static-page crawl | Public MCP contract: up to 3 pages and depth 1 |
-| Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV columns, bounded PDF text, and optional Mozilla Readability article text (`includeArticle: true`) | CSV: 256 KiB, 1,000 rows, 100 columns; PDF: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
+| Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | CSV: 256 KiB, 1,000 rows, 100 columns; PDF: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
 | Search | Explicitly selected public datasets | Wikipedia, OpenAlex, or Crossref; not general whole-web search |
-| Research | Search → bounded Fetch → deterministic Extract | Up to 3 candidate URLs; static HTTP only |
+| Research | Primary: 1–3 Agent-supplied URLs → bounded Fetch → deterministic Extract. Fallback: selected-source Search → Fetch → Extract. | At most 3 candidate URLs; tries candidates in order and selects the strongest result; static HTTP only |
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
@@ -41,9 +41,9 @@ The calling Agent is responsible for finding relevant pages using its own availa
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For a site whose relevant pages are not known, call `web_map` on a seed URL, then select URLs from its same-origin results.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
-- For multiple unrelated candidate URLs, have the Agent submit separate bounded `web_extract` calls and keep each result associated with its source URL. There is no batch URL-array Research contract at this revision.
+- For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow fetches candidates in order, stops once the required fields are satisfied, and returns the strongest candidate with per-source attempts and evidence. It does not merge fields across separate URLs; use independent `web_extract` calls when every source must be retained.
 - Use `web_search` only when the Agent needs ExportFlow's optional dataset-specific fallback (Wikipedia, OpenAlex, Crossref). It is not a general web search engine.
-- `web_research` remains the existing selected-source Search → Fetch → Extract workflow. It does not currently accept Agent-supplied URL arrays.
+- `web_research` supports both modes: Agent-supplied `urls` (primary) or legacy `query + source` discovery (optional fallback).
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 
