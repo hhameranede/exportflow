@@ -80,6 +80,17 @@ function runVisualContextFixture(fixture) {
     maxTextCharacters: 20_000,
   });
   const readabilityText = readability.textContent || "";
+  const requiredContent = Array.isArray(fixture.requiredContent)
+    ? fixture.requiredContent
+    : (fixture.expectedPhrase ? [fixture.expectedPhrase] : []);
+  const defuddleRequiredContent = requiredContent.map((phrase) => ({
+    phrase,
+    found: text.includes(phrase),
+  }));
+  const readabilityRequiredContent = requiredContent.map((phrase) => ({
+    phrase,
+    found: readabilityText.includes(phrase),
+  }));
   const defuddleExpectedPhraseFound = fixture.expectedPhrase
     ? text.includes(fixture.expectedPhrase)
     : null;
@@ -113,11 +124,18 @@ function runVisualContextFixture(fixture) {
       image: result.image || null,
       wordCount: Number(result.wordCount || 0),
       contentCharacters: content.length,
-      parseElapsedMs,
+      parseWallTimeMs: parseElapsedMs,
       reportedParseTimeMs: Number(result.parseTime || 0),
+      timingNote: "Local Workerd wall-clock timing; not Cloudflare per-invocation CPU time.",
+      requiredContent: defuddleRequiredContent,
       metadataTagCount: Array.isArray(result.metaTags) ? result.metaTags.length : 0,
       schemaTypes,
       ...features,
+      imageAltCount: (content.match(/<img\\b[^>]*\\balt=/gi) || []).length,
+      figureCaptionCount: (content.match(/<figcaption\\b/gi) || []).length,
+      ariaLabelCount: (content.match(/\\baria-label=/gi) || []).length,
+      tableRowCount: (content.match(/<tr\\b/gi) || []).length,
+      tableHeaderCount: (content.match(/<th\\b/gi) || []).length,
       expectedPhraseFound: defuddleExpectedPhraseFound,
       forbiddenPhraseAbsent: defuddleForbiddenPhraseAbsent,
     },
@@ -127,6 +145,7 @@ function runVisualContextFixture(fixture) {
       language: readability.language || null,
       characters: readabilityText.length,
       expectedPhraseFound: readabilityExpectedPhraseFound,
+      requiredContent: readabilityRequiredContent,
       forbiddenPhraseAbsent: readabilityForbiddenPhraseAbsent,
     },
   };
