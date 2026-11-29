@@ -320,3 +320,23 @@ test("URL-first Research extracts Agent-supplied URLs without calling Search", a
   assert.ok(result.sources[0].evidence.some((item) => item.type === "agent_supplied_url" && item.rank === 1));
   assert.ok(result.sources[0].evidence.some((item) => item.type === "http_response"));
 });
+
+test("executeWebTask rejects urls on non-Research operations before any adapter call", async () => {
+  const calls = [];
+  const task = await executeWebTask({
+    goal: "Fetch a public page",
+    operation: "fetch",
+    url: "https://example.org/",
+    urls: ["https://example.net/"],
+  }, {
+    idFactory: () => "invalid-url-mode-0001",
+    executeAdapter: async (...args) => {
+      calls.push(args);
+      throw new Error("adapter must not run");
+    },
+  });
+
+  assert.equal(task.state, "failed");
+  assert.equal(task.errors[0].code, "INVALID_TASK");
+  assert.equal(calls.length, 0);
+});
