@@ -19,6 +19,9 @@ export const HTTP_FETCH_LIMITS = Object.freeze({
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+export const DEFAULT_EXPORTFLOW_USER_AGENT =
+  "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)";
+
 function monotonicNow() {
   const read = globalThis.performance?.now;
   if (typeof read === "function") {
@@ -376,9 +379,12 @@ export async function fetchPublicResource(input, options = {}) {
             accept: responseMode === "extract"
               ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream;q=0.8"
               : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
-            ...(typeof options.userAgent === "string" && options.userAgent.length <= 200
-              ? { "user-agent": options.userAgent }
-              : {}),
+            "user-agent": typeof options.userAgent === "string" &&
+              options.userAgent.trim().length > 0 &&
+              options.userAgent.length <= 200 &&
+              !/[\\r\\n]/.test(options.userAgent)
+              ? options.userAgent.trim()
+              : DEFAULT_EXPORTFLOW_USER_AGENT,
           },
         });
       } catch {
