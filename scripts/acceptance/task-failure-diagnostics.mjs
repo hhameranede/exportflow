@@ -3,6 +3,9 @@ const ALLOWED = Object.freeze({
   operation: new Set(["fetch", "map", "crawl", "search", "research", "extract"]),
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
+  errorCode: new Set(["RESEARCH_FAILED", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
+  adapter: new Set(["web.research.v1", "web.search.v1", "http.fetch.v1"]),
+  evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
   reason: new Set([
     "URL_NOT_ALLOWED",
     "UPSTREAM_FETCH_FAILED",
@@ -53,9 +56,7 @@ export function summarizeTaskFailure(task) {
         status: enumValue(attempt?.status, ALLOWED.status),
         reason: enumValue(attempt?.reason, ALLOWED.reason),
         fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
-        missingRequired: Array.isArray(attempt?.missingRequired)
-          ? attempt.missingRequired.slice(0, 20).map(safeIdentifier).filter(Boolean)
-          : [],
+        missingRequiredCount: Array.isArray(attempt?.missingRequired) ? attempt.missingRequired.length : 0,
       }))
     : [];
   const rawWarnings = Array.isArray(task?.result?.warnings) ? task.result.warnings : [];
@@ -63,21 +64,17 @@ export function summarizeTaskFailure(task) {
     taskId: typeof task?.id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(task.id) ? task.id : null,
     state: enumValue(task?.state, ALLOWED.state),
     operation: enumValue(task?.execution?.operation, ALLOWED.operation),
-    adapterId: safeIdentifier(task?.execution?.adapterId),
+    adapterId: enumValue(task?.execution?.adapterId, ALLOWED.adapter),
     resultStatus: enumValue(task?.result?.status, ALLOWED.state),
     errorCodes: Array.isArray(task?.errors)
-      ? task.errors.slice(0, 5).map((item) => safeIdentifier(item?.code)).filter(Boolean)
+      ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
       : [],
     data: {
       provider: enumValue(data.provider, ALLOWED.provider),
       selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
       fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
-      missingFields: Array.isArray(data.missingFields)
-        ? data.missingFields.slice(0, 20).map(safeIdentifier).filter(Boolean)
-        : [],
-      missingRequired: Array.isArray(data.missingRequired)
-        ? data.missingRequired.slice(0, 20).map(safeIdentifier).filter(Boolean)
-        : [],
+      missingFieldsCount: Array.isArray(data.missingFields) ? data.missingFields.length : 0,
+      missingRequiredCount: Array.isArray(data.missingRequired) ? data.missingRequired.length : 0,
       attempts,
       rendering: data.rendering === "static-http-only" ? data.rendering : null,
     },
@@ -87,7 +84,7 @@ export function summarizeTaskFailure(task) {
       ? task.result.sources.slice(0, 5).map((source) => ({
           url: sanitizeDiagnosticUrl(source?.url),
           evidenceTypes: Array.isArray(source?.evidence)
-            ? source.evidence.slice(0, 12).map((item) => safeIdentifier(item?.type)).filter(Boolean)
+            ? source.evidence.slice(0, 12).map((item) => enumValue(item?.type, ALLOWED.evidence)).filter(Boolean)
             : [],
         }))
       : [],
