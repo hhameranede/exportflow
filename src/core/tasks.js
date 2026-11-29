@@ -283,7 +283,6 @@ export async function executeWebTask(input, options = {}) {
       }),
     };
     const researchAdapterDefault = createResearchPipeline({
-      searchAdapter,
       runAdapter: (adapterId, adapterInput, adapterOptions = {}) => runAdapter(adapterId, adapterInput, {
         ...adapterOptions,
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
