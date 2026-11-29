@@ -266,6 +266,7 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.openAlexApiKey === "string" && options.openAlexApiKey.trim()
           ? { openAlexApiKey: options.openAlexApiKey }
           : {}),
+        onUsageReceipt: observeUsageReceipt,
       }),
     };
     const researchAdapterDefault = createResearchPipeline({
@@ -273,6 +274,7 @@ export async function executeWebTask(input, options = {}) {
       runAdapter: (adapterId, adapterInput, adapterOptions = {}) => runAdapter(adapterId, adapterInput, {
         ...adapterOptions,
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
+        onUsageReceipt: observeUsageReceipt,
       }),
     });
 
@@ -329,7 +331,14 @@ export async function executeWebTask(input, options = {}) {
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "required_or_optional_fields_missing" }));
       else events.push(event("task.failed", completedAt, { reason: "research_failed" }));
       return buildTask({
-        id, goal, state, execution, createdAt, startedAt, completedAt, events, result,
+        id, goal, state, execution, createdAt, startedAt, completedAt, events,
+        usage: {
+          durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+          requestsAttempted: usageReceiptCount,
+          responseBytes: observedResponseBytes,
+          cost: null,
+        },
+        result,
       });
     }
 
@@ -359,7 +368,14 @@ export async function executeWebTask(input, options = {}) {
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
       return buildTask({
-        id, goal, state, execution, createdAt, startedAt, completedAt, events, result,
+        id, goal, state, execution, createdAt, startedAt, completedAt, events,
+        usage: {
+          durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+          requestsAttempted: usageReceiptCount,
+          responseBytes: observedResponseBytes,
+          cost: null,
+        },
+        result,
       });
     }
 
