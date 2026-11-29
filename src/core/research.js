@@ -155,11 +155,11 @@ function extractFetchedContent(fetchResult, schema, url) {
 
 
 /**
- * Creates a local, bounded Search -> Fetch -> Extract workflow.
+ * Creates bounded Research from Agent-supplied URLs or selected-source Search.
  *
- * Search sources are explicit public datasets; only validated result URLs
- * are passed to bounded HTTP Fetch. JavaScript rendering and browser escalation
- * are not part of this pipeline.
+ * Agent URLs are the primary discovery input; Search remains an optional
+ * selected-public-dataset fallback. Every candidate is revalidated before
+ * bounded HTTP Fetch. JavaScript rendering and browser escalation are excluded.
  */
 export function createResearchPipeline({
   searchAdapter,
@@ -176,7 +176,8 @@ export function createResearchPipeline({
     },
     restrictions: [
       "internal-only",
-      "search-fetch-extract",
+      "agent-supplied-urls",
+      "optional-selected-source-search",
       "bounded-candidates",
       "search-descriptions-untrusted",
       "result-urls-revalidated",
