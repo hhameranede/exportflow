@@ -823,3 +823,49 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
     fixture.close();
   }
 });
+
+test("web_research accepts Agent-supplied URLs and forwards them without Search arguments", async () => {
+  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_agent_research_123", state: "succeeded" } });
+  const urls = ["https://example.org/a", "https://example.net/b"];
+  const schema = { type: "object", properties: { title: { type: "string" } } };
+  const listed = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
+  const researchTool = (await listed.json()).result.tools.find((tool) => tool.name === "web_research");
+
+  assert.equal(researchTool.inputSchema.properties.urls.type, "array");
+  assert.equal(researchTool.inputSchema.properties.urls.maxItems, 3);
+  assert.deepEqual(researchTool.inputSchema.required, ["schema"]);
+
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_research", arguments: { urls, schema, cacheMode: "default" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.49", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, undefined);
+  assert.equal(calls.tasks[0].input.operation, "research");
+  assert.deepEqual(calls.tasks[0].input.urls, urls);
+  assert.equal(calls.tasks[0].input.query, undefined);
+  assert.equal(calls.tasks[0].input.source, undefined);
+  assert.deepEqual(calls.tasks[0].input.schema, schema);
+  assert.equal(calls.auth[0].requiredScope, "tasks:research");
+});
+
+test("web_research rejects unsafe or mixed Agent URL arguments before rate limiting", async () => {
+  const { worker, env, calls } = makeWorker();
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_research",
+    arguments: {
+      urls: ["https://example.org/a", "http://127.0.0.1/admin"],
+      query: "must not be mixed",
+      source: "wikipedia",
+      schema: { type: "object", properties: { title: { type: "string" } } },
+    },
+  })), env);
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, true);
+  assert.equal(body.result.structuredContent.error, "invalid_arguments");
+  assert.equal(calls.limits.length, 0);
+  assert.equal(calls.tasks.length, 0);
+});
