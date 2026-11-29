@@ -54,7 +54,8 @@ export function summarizeTaskFailure(task) {
         reason: enumValue(attempt?.reason, ALLOWED.reason),
         fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
         missingRequired: Array.isArray(attempt?.missingRequired)
-          ? attempt.missingRequired.slice(0, 20).map(safeIdentifier).filter(Boolean),
+          ? attempt.missingRequired.slice(0, 20).map(safeIdentifier).filter(Boolean)
+          : [],
       }))
     : [];
   const rawWarnings = Array.isArray(task?.result?.warnings) ? task.result.warnings : [];
