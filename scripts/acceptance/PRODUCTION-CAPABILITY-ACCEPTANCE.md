@@ -7,7 +7,7 @@ This is a one-purpose, isolated acceptance run for the audited Production releas
 - Git base: `744265b6a80be9c518fe746caf9f50bd848129fb`
 - Platform Worker: version 27 at 100% Production traffic
 - MCP Worker: version 12 at 100% Production traffic
-- The runner reads both current Cloudflare deployments before execution and again after the final task. It fails closed if either target has changed.
+- The runner reads both current Cloudflare deployments before execution and again after the final task. It fails closed if either target has changed. The isolated workflow fetches full Git history so its base-commit guard can validate the audited main SHA.
 
 ## Bounded workload
 
