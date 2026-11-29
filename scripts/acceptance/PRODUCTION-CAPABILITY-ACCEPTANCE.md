@@ -22,14 +22,14 @@ The runner creates one random, run-scoped synthetic tenant and hashed API key. I
 | Research | 1 | 1 | Wikipedia Search → static HTTP Fetch → structured Extract |
 | Readability | 1 | 1 | HTML Extract with `includeArticle=true` |
 
-The public fixtures are IANA's reserved-domains page for Fetch/Map/Crawl and Wikipedia's Ada Lovelace page for Research/Readability. Search queries are intentionally small (three results maximum per request). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
+The public fixture is IANA's reserved-domains page for Fetch/Map/Crawl. Research uses Crossref search for DOI `10.17487/RFC8259`; Readability uses the smaller official RFC 8259 HTML page (`https://www.rfc-editor.org/rfc/rfc8259.html`) with `includeArticle=true`. Search result counts are bounded (maximum five for the Research seed and three for provider breadth checks). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
 
 ## Acceptance conditions
 
 - All 16 tasks reach `succeeded` and expose operation-specific assertions and source provenance.
 - The D1 quota ledger records exactly 16 accepted tasks against the synthetic 24-task limit.
 - Platform and MCP Production versions remain unchanged throughout the run.
-- The run-scoped Durable Object burst-counter row and all matching D1 tenant, key, policy, task, event and quota rows are removed.
+- The run-scoped Durable Object burst-counter row and all matching D1 tenant, key, policy, task, event and quota rows are removed. Every terminal failed Task must also have a matching redacted report entry by Task ID; a 4xx response that contains an already-created Task is tracked as an executed Task, not mistaken for a pre-acceptance rejection.
 - Cleanup is verified by zero residual rows. Cleanup failure fails the workflow.
 
 No customer data is read or modified. The API key is generated in memory, only its SHA-256 hash is stored, and the raw token is never logged. The workflow does not deploy, merge, change secrets, edit bindings, or modify DNS.
