@@ -33,6 +33,17 @@ function normalizeReceiptContentType(contentType) {
   return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime) ? mime : null;
 }
 
+function parseRetryAfterMs(value, now = Date.now()) {
+  const header = String(value || "").trim();
+  if (!header) return null;
+  if (/^\d+(?:\.\d+)?$/.test(header)) {
+    const milliseconds = Math.ceil(Number(header) * 1_000);
+    return Number.isSafeInteger(milliseconds) ? milliseconds : null;
+  }
+  const retryAt = Date.parse(header);
+  return Number.isFinite(retryAt) ? Math.max(0, retryAt - now) : null;
+}
+
 function normalizeCacheStatus(value) {
   const status = String(value || "").trim().toUpperCase();
   return /^[A-Z_]{2,24}$/.test(status) ? status : null;
@@ -465,6 +476,7 @@ export async function fetchPublicResource(input, options = {}) {
           finalUrl: currentUrl.href,
           redirects: redirectChain,
           retrievedAt,
+        retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
         };
       }
 
@@ -503,6 +515,7 @@ export async function fetchPublicResource(input, options = {}) {
         finalUrl: currentUrl.href,
         redirects: redirectChain,
         retrievedAt,
+      retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
       };
       } catch (error) {
         if (!receiptEmitted) {
