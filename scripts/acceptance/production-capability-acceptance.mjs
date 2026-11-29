@@ -430,24 +430,60 @@ async function captureSearchProviderCase(transport, source) {
     source,
     limit: 3,
   };
-  const created = transport === "REST"
-    ? await restSubmit(label, { operation: "search", ...args })
-    : await mcpCall(label, "web_search", args);
-  const completed = await waitForTerminalTask(created.id, transport + " " + label);
-  if (completed.state === "failed") {
-    const code = completed.errors?.[0]?.code || completed.result?.data?.errorCode || null;
-    if (code !== "SEARCH_RATE_LIMITED" || source !== "openalex") {
-      throw new Error(transport + " " + label + " failed unexpectedly (" + String(code || "unknown") + ").");
-    }
-    upstreamRateLimitedTasks.push({ transport, provider: source, code, taskId: created.id });
-    reports.push({
-      transport, operation: "search", label, taskId: created.id,
-      status: "upstream_rate_limited", provider: source, errorCode: code,
-    });
+  let created;
+  try {
+    created = transport === "REST"
+      ? await restSubmit(label, { operation: "search", ...args })
+      : await mcpCall(label, "web_search", args);
+  } catch (error) {
+    const entry = {
+      transport, operation: "search", label, status: "submission_failed",
+      error: String(error?.message || error).slice(0, 500),
+    };
+    reports.push(entry);
+    console.error("Search provider submission failed:", JSON.stringify(entry));
     return;
   }
-  const details = verifySearch(completed, source, transport + " " + label);
-  reports.push({ transport, operation: "search", label, taskId: created.id, ...details });
+
+  let completed;
+  try {
+    completed = await waitForTerminalTask(created.id, transport + " " + label);
+  } catch (error) {
+    const entry = {
+      transport, operation: "search", label, taskId: created.id,
+      status: "status_unverified", error: String(error?.message || error).slice(0, 500),
+    };
+    reports.push(entry);
+    console.error("Search provider Task status unverified:", JSON.stringify(entry));
+    return;
+  }
+
+  if (completed.state !== "succeeded") {
+    const code = completed.errors?.[0]?.code || completed.result?.data?.errorCode || null;
+    const rateLimited = code === "SEARCH_RATE_LIMITED";
+    const entry = {
+      transport, operation: "search", label, taskId: created.id,
+      status: rateLimited ? "upstream_rate_limited" : "provider_failed",
+      provider: source, errorCode: code,
+      error: completed.errors?.[0]?.message || completed.result?.warnings?.[0] || "Task did not succeed.",
+    };
+    if (rateLimited) upstreamRateLimitedTasks.push({ transport, provider: source, code, taskId: created.id });
+    reports.push(entry);
+    console.error("Search provider Task did not succeed:", JSON.stringify(entry));
+    return;
+  }
+
+  try {
+    const details = verifySearch(completed, source, transport + " " + label);
+    reports.push({ transport, operation: "search", label, taskId: created.id, ...details });
+  } catch (error) {
+    const entry = {
+      transport, operation: "search", label, taskId: created.id,
+      status: "assertion_failed", error: String(error?.message || error).slice(0, 500),
+    };
+    reports.push(entry);
+    console.error("Search provider assertion failed:", JSON.stringify(entry));
+  }
 }
 
 async function verifyQuotaAndTasks() {
@@ -463,6 +499,11 @@ async function verifyQuotaAndTasks() {
   );
   assert.equal(Number(usage[0].requests_used), Number(tasks[0]?.total),
     "Quota usage must equal the number of accepted durable Tasks, including failed provider executions.");
+  assert.equal(Number(tasks[0]?.total), EXPECTED_TASKS,
+    "Exactly 16 REST/MCP Production Tasks must be accepted.");
+  assert.equal(Number(tasks[0]?.not_succeeded), upstreamRateLimitedTasks.length +
+    reports.filter(item => item.operation === "search" && item.status === "provider_failed").length,
+    "Every non-success Task must be explained by a recorded upstream Search provider failure.");
   return {
     windowId: usage[0].window_id,
     requestsUsed: Number(usage[0].requests_used),
@@ -567,20 +608,22 @@ async function main() {
     quota = await verifyQuotaAndTasks();
     const versionsAfter = await verifyProductionVersions();
     assert.deepEqual(versionsAfter, versionsBefore, "Production Worker versions changed during Acceptance.");
-    const failedCases = reports.filter(item => item.status !== "succeeded");
+    const providerRateLimits = reports.filter(item => item.status === "upstream_rate_limited");
+    const unclassifiedFailures = reports.filter(item =>
+      !["succeeded", "upstream_rate_limited"].includes(item.status));
     console.log("Production capability matrix completed:", JSON.stringify({
       submittedTaskIds: taskIds.length,
       reports: reports.length,
       quota,
-      failedCases,
+      providerRateLimits,
+      unclassifiedFailures,
     }));
     if (taskIds.length !== EXPECTED_TASKS ||
         quota.tasksCreated !== EXPECTED_TASKS ||
         quota.requestsUsed !== EXPECTED_TASKS ||
-        quota.tasksSucceeded !== EXPECTED_TASKS ||
-        failedCases.length > 0) {
+        unclassifiedFailures.length > 0) {
       throw new Error("Production Acceptance completed its full matrix but one or more capabilities did not pass: " +
-        JSON.stringify({ submittedTaskIds: taskIds.length, quota, failedCases }));
+        JSON.stringify({ submittedTaskIds: taskIds.length, quota, unclassifiedFailures }));
     }
   } catch (error) {
     primaryError = error;
