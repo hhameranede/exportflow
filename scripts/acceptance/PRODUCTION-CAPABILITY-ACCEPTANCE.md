@@ -22,7 +22,7 @@ The runner creates one random, run-scoped synthetic tenant and hashed API key. I
 | Research | 1 | 1 | Wikipedia Search → static HTTP Fetch → structured Extract |
 | Readability | 1 | 1 | HTML Extract with `includeArticle=true` |
 
-The public fixture is IANA's reserved-domains page for Fetch/Map/Crawl. Research uses Crossref search for DOI `10.17487/RFC8259`; Readability uses the smaller official RFC 8259 HTML page (`https://www.rfc-editor.org/rfc/rfc8259.html`) with `includeArticle=true`. Search result counts are bounded (maximum five for the Research seed and three for provider breadth checks). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
+The public fixture is IANA's reserved-domains page for Fetch/Map/Crawl. Research uses Crossref search for DOI `10.17487/RFC8259` with a maximum candidate count of three. Readability uses MDN's article-shaped HTTP overview page (`https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview`) with `includeArticle=true` and an optional title field, so the acceptance assertion focuses on Mozilla Readability's extracted article rather than a separate required schema field. Search result counts are bounded (maximum five for the Research seed and three for provider breadth checks). All task requests use `cacheMode=bypass` to exercise the live provider/HTTP path.
 
 ## Acceptance conditions
 
