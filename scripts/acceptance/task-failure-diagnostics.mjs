@@ -3,6 +3,7 @@ const ALLOWED = Object.freeze({
   operation: new Set(["fetch", "map", "crawl", "search", "research", "extract"]),
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
+  httpStatus: new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]),
   errorCode: new Set(["RESEARCH_FAILED", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
   adapter: new Set(["web.research.v1", "web.search.v1", "http.fetch.v1"]),
   evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
@@ -55,6 +56,9 @@ export function summarizeTaskFailure(task) {
         stage: enumValue(attempt?.stage, ALLOWED.stage),
         status: enumValue(attempt?.status, ALLOWED.status),
         reason: enumValue(attempt?.reason, ALLOWED.reason),
+        httpStatus: Number.isInteger(attempt?.httpStatus) && ALLOWED.httpStatus.has(attempt.httpStatus)
+          ? attempt.httpStatus
+          : null,
         fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
         missingRequiredCount: Array.isArray(attempt?.missingRequired) ? attempt.missingRequired.length : 0,
       }))

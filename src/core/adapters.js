@@ -74,6 +74,7 @@ registerAdapter({
     if (input.maxBytes !== undefined) fetchOptions.maxBytes = input.maxBytes;
     if (input.maxRedirects !== undefined) fetchOptions.maxRedirects = input.maxRedirects;
     if (input.cacheMode !== undefined) fetchOptions.cacheMode = input.cacheMode;
+    if (typeof options?.userAgent === "string" && options.userAgent.length <= 200) fetchOptions.userAgent = options.userAgent;
     if (typeof options?.fetchImpl === "function") fetchOptions.fetchImpl = options.fetchImpl;
     if (options?.signal) fetchOptions.signal = options.signal;
     if (typeof options?.onUsageReceipt === "function") fetchOptions.onUsageReceipt = options.onUsageReceipt;

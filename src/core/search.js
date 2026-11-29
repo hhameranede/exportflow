@@ -42,7 +42,7 @@ function normalizeResults(source, payload) {
   if (source === "wikipedia") {
     if (!Array.isArray(payload?.query?.search)) throw new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "Wikipedia returned an unexpected response.");
     return payload.query.search.map((row, i) => ({
-      rank: i + 1, title: clean(row.title, 300), url: "https://en.wikipedia.org/?curid=" + encodeURIComponent(String(row.pageid)),
+      rank: i + 1, title: clean(row.title, 300), url: "https://en.wikipedia.org/wiki/" + encodeURIComponent(String(row.title || "").replace(/ /g, "_")),
       description: clean(row.snippet, 700), source, sourceId: String(row.pageid),
     })).filter((r) => r.title && Number.isSafeInteger(Number(r.sourceId)));
   }
