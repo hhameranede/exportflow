@@ -19,13 +19,49 @@ Do not ask ExportFlow to repeat discovery when the Agent already has suitable UR
 | Relevant URLs on one site are unknown | `web_map` on a seed URL; select returned same-origin URLs |
 | Several linked pages on one site need bounded retrieval | `web_crawl` |
 | Agent lacks its own search/discovery capability | Optional `web_search` fallback for Wikipedia, OpenAlex, or Crossref |
-| Agent explicitly wants selected-source discovery + extraction in one operation | Existing `web_research` fallback |
+| Agent has 1–3 candidate URLs and wants one task to choose/extract the strongest match | `web_research` with `urls` |
+| Agent has no candidate URLs and needs ExportFlow's limited source discovery | `web_research` with `query` + `source` fallback |
 
-The current `web_research` implementation requires `query` plus a selected source and runs Search → Fetch → Extract. It does **not** accept an array of Agent-supplied URLs. For multiple unrelated URLs, call `web_extract` separately for each URL and preserve the URL/result pairing. A batch URL-array Research contract is future work and must not be described as implemented.
+`web_research` now supports two mutually exclusive input modes:
+- **Agent URL mode (primary):** supply `urls` with 1–3 public HTTP(S) URLs and a schema. It skips internal Search, revalidates every URL, fetches candidates in order, and stops when all required fields are satisfied. The result selects the strongest candidate and includes per-candidate attempts/evidence. It does not merge fields from different URLs.
+- **Selected-source fallback:** supply `query` + `source` (Wikipedia, OpenAlex, or Crossref) to preserve the previous Search → Fetch → Extract behavior.
+
+When every source needs an independent result, use separate `web_extract` calls instead of candidate selection.
 
 ## MCP examples
 
 The MCP endpoint path is `/mcp`. After authentication and initialization, the Agent can call URL-first tools through JSON-RPC `tools/call`.
+
+### Research over URLs discovered by the Agent
+
+Use the Agent's own search results as candidate URLs. ExportFlow skips its internal Search adapter in this mode.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 3,
+  "method": "tools/call",
+  "params": {
+    "name": "web_research",
+    "arguments": {
+      "urls": [
+        "https://example.com/about",
+        "https://example.org/company"
+      ],
+      "schema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "x-source": "page:title" },
+          "description": { "type": "string", "x-source": "meta:description" }
+        },
+        "required": ["title"]
+      }
+    }
+  }
+}
+```
+
+The tool accepts at most three URLs. Candidates are tried in order and the pipeline stops once required fields are satisfied; otherwise it returns the strongest candidate attempted. This is candidate selection, not cross-page field aggregation.
 
 ### Extract fields from a page found by the Agent
 
@@ -99,6 +135,36 @@ Idempotency-Key: agent-extract-example-0001
 
 The task submission returns a durable task record. Read its result at `GET /api/v1/tasks/{taskId}` with a key that has `tasks:read`. The task record contains state, usage metadata, result data, source URLs, and evidence. Respect terminal states such as `partial`, `failed`, or `unsupported`; do not treat an HTTP 200 task-submission response as proof that extraction succeeded.
 
+### Research using URLs discovered by the Agent
+
+```http
+POST /api/v1/tasks
+Authorization: Bearer YOUR_EXPORTFLOW_API_KEY
+Content-Type: application/json
+Idempotency-Key: agent-url-research-0001
+```
+
+```json
+{
+  "goal": "Extract company details from pages found by Agent discovery",
+  "operation": "research",
+  "urls": [
+    "https://example.com/about",
+    "https://example.org/company"
+  ],
+  "schema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string", "x-source": "page:title" },
+      "description": { "type": "string", "x-source": "meta:description" }
+    },
+    "required": ["title"]
+  }
+}
+```
+
+The REST and MCP contract is identical. The request accepts 1–3 URLs; every candidate is revalidated and only bounded public HTTP requests are issued. The result reports `discoveryMode: "agent_supplied_urls"`, selected URL, attempts, field evidence, and task usage. It does not combine values from multiple candidates.
+
 ## Limits and security contract
 
 - Only eligible public HTTP(S) URLs are accepted. All Agent-supplied URLs are untrusted and are revalidated before network access; redirects and discovered destinations are also checked.
@@ -115,6 +181,7 @@ The task submission returns a durable task record. Read its result at `GET /api/
 Before treating this as a customer-ready path, verify on the intended target runtime:
 
 - [ ] REST and MCP URL-first Extract return equivalent schema fields and source evidence for a deterministic public fixture.
+- [ ] REST and MCP URL-first Research accept 1–3 candidate URLs without invoking the internal Search provider; invalid/private/duplicate URLs are rejected.
 - [ ] Agent-supplied unsafe/private URLs and unsafe redirect destinations are rejected before outbound access.
 - [ ] Map obeys robots and same-origin defaults; Crawl respects pages/depth/byte/time limits and returns explicit partial results.
 - [ ] Extract behavior is verified per supported HTML/JSON/CSV/PDF/DOCX/XLSX format, with unsupported/malformed inputs reported accurately.
