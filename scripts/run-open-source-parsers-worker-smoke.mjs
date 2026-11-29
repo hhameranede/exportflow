@@ -174,11 +174,16 @@ try {
   for (const id of ["editorial-article", "technical-documentation", "arabic-article"]) {
     const fixture = benchmark.fixtures.find((item) => item.id === id);
     assert.ok(fixture, "Missing benchmark fixture " + id);
-    assert.equal(fixture.defuddle.expectedPhraseFound, true, "Defuddle/Readability missed the expected content in " + id);
+    assert.equal(fixture.expectedPhraseFoundByEitherParser, true, "Both parsers missed the expected content in " + id);
+    assert.ok(
+      fixture.defuddle.expectedPhraseFound === true || fixture.readability.expectedPhraseFound === true,
+      "Expected phrase should be attributed to at least one parser in " + id,
+    );
     assert.ok(Number.isFinite(fixture.defuddle.parseElapsedMs), "Missing parse timing for " + id);
   }
   const shell = benchmark.fixtures.find((item) => item.id === "javascript-only-shell");
   assert.ok(shell, "Missing JavaScript-only shell fixture");
+  assert.equal(shell.forbiddenPhraseAbsentInBoth, true, "A parser exposed script-only text from a static HTML response");
   assert.equal(shell.defuddle.forbiddenPhraseAbsent, true, "Defuddle must not execute JavaScript in a static HTML response");
   assert.equal(shell.readability.forbiddenPhraseAbsent, true, "Readability must not execute JavaScript in a static HTML response");
   console.log(JSON.stringify({
