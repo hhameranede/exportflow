@@ -8,7 +8,7 @@ export const TASK_REQUEST_LIMITS = Object.freeze({
 });
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
-  "goal", "url", "operation", "query", "source", "limit", "candidateLimit",
+  "goal", "url", "urls", "operation", "query", "source", "limit", "candidateLimit",
   "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
@@ -171,6 +171,7 @@ export function validateTaskRequest(payload) {
   const operation = payload.operation === undefined ? "fetch" : payload.operation;
   if (typeof operation !== "string" || !KNOWN_OPERATIONS.has(operation)) throw new TaskContractError("UNSUPPORTED_OPERATION", "Unsupported task operation.", 400);
   const queryOperation = operation === "search" || operation === "research";
+  const researchUsesUrls = operation === "research" && payload.urls !== undefined;
   if (payload.includeArticle !== undefined && typeof payload.includeArticle !== "boolean") {
     throw new TaskContractError("INVALID_INCLUDE_ARTICLE", "includeArticle must be a boolean.", 400);
   }
@@ -178,13 +179,37 @@ export function validateTaskRequest(payload) {
     throw new TaskContractError("INVALID_TASK", "includeArticle is only supported for extract.", 400);
   }
   let url;
+  let urls;
   if (!queryOperation) {
     try { url = validatePublicHttpUrl(payload.url).href; }
     catch (error) { throw new TaskContractError(error?.code || "URL_NOT_ALLOWED", error?.message || "Destination URL is not allowed.", 400); }
-    if (payload.query !== undefined || payload.source !== undefined || payload.limit !== undefined || payload.candidateLimit !== undefined) {
+    if (payload.urls !== undefined || payload.query !== undefined || payload.source !== undefined || payload.limit !== undefined || payload.candidateLimit !== undefined) {
       throw new TaskContractError("INVALID_TASK", "Search-only properties are not allowed for URL operations.", 400);
     }
+  } else if (researchUsesUrls) {
+    if (payload.url !== undefined || payload.query !== undefined || payload.source !== undefined ||
+        payload.limit !== undefined || payload.candidateLimit !== undefined) {
+      throw new TaskContractError("INVALID_TASK", "URL-first Research accepts urls instead of query/source search properties.", 400);
+    }
+    if (!Array.isArray(payload.urls) || payload.urls.length < 1 || payload.urls.length > 3) {
+      throw new TaskContractError("INVALID_URLS", "Research urls must contain between 1 and 3 public HTTP(S) URLs.", 400);
+    }
+    const seen = new Set();
+    urls = payload.urls.map((candidate) => {
+      if (typeof candidate !== "string" || candidate.length > 2_048) {
+        throw new TaskContractError("INVALID_URLS", "Each Research URL must be a string up to 2048 characters.", 400);
+      }
+      let normalized;
+      try { normalized = validatePublicHttpUrl(candidate).href; }
+      catch (error) { throw new TaskContractError(error?.code || "URL_NOT_ALLOWED", error?.message || "Research URL is not allowed.", 400); }
+      if (seen.has(normalized)) {
+        throw new TaskContractError("INVALID_URLS", "Research urls must not contain duplicate destinations.", 400);
+      }
+      seen.add(normalized);
+      return normalized;
+    });
   } else {
+    if (payload.urls !== undefined) throw new TaskContractError("INVALID_TASK", "urls are only supported for URL-first Research.", 400);
     if (payload.url !== undefined) throw new TaskContractError("INVALID_TASK", "Search and research tasks do not accept a URL.", 400);
     if (typeof payload.query !== "string" || !payload.query.trim() || payload.query.length > 1024) throw new TaskContractError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
     if (!["wikipedia", "openalex", "crossref"].includes(payload.source)) throw new TaskContractError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref as the source.", 400);
@@ -229,8 +254,9 @@ export function validateTaskRequest(payload) {
   }
   return {
     goal: payload.goal.trim(), operation, ...(url ? { url } : {}),
-    ...(queryOperation ? { query: payload.query.trim(), source: payload.source, limit } : {}),
-    ...(operation === "research" ? { candidateLimit, schema } : {}),
+    ...(queryOperation && !researchUsesUrls ? { query: payload.query.trim(), source: payload.source, limit } : {}),
+    ...(researchUsesUrls ? { urls } : {}),
+    ...(operation === "research" ? { ...(researchUsesUrls ? {} : { candidateLimit }), schema } : {}),
     ...(operation === "extract" ? { schema, ...(payload.includeArticle === true ? { includeArticle: true } : {}) } : {}),
     ...(maxUrls !== undefined ? { maxUrls } : {}),
     ...(maxPages !== undefined ? { maxPages } : {}),
