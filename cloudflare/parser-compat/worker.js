@@ -80,16 +80,28 @@ function runVisualContextFixture(fixture) {
     maxTextCharacters: 20_000,
   });
   const readabilityText = readability.textContent || "";
-  const expectedPhraseFound = fixture.expectedPhrase
-    ? text.includes(fixture.expectedPhrase) || readabilityText.includes(fixture.expectedPhrase)
+  const defuddleExpectedPhraseFound = fixture.expectedPhrase
+    ? text.includes(fixture.expectedPhrase)
     : null;
-  const forbiddenPhraseAbsent = fixture.forbiddenPhrase
-    ? !text.includes(fixture.forbiddenPhrase) && !readabilityText.includes(fixture.forbiddenPhrase)
+  const readabilityExpectedPhraseFound = fixture.expectedPhrase
+    ? readabilityText.includes(fixture.expectedPhrase)
+    : null;
+  const defuddleForbiddenPhraseAbsent = fixture.forbiddenPhrase
+    ? !text.includes(fixture.forbiddenPhrase)
+    : null;
+  const readabilityForbiddenPhraseAbsent = fixture.forbiddenPhrase
+    ? !readabilityText.includes(fixture.forbiddenPhrase)
     : null;
 
   return {
     id: fixture.id,
     sourceUrl: fixture.url,
+    expectedPhraseFoundByEitherParser: fixture.expectedPhrase
+      ? defuddleExpectedPhraseFound || readabilityExpectedPhraseFound
+      : null,
+    forbiddenPhraseAbsentInBoth: fixture.forbiddenPhrase
+      ? defuddleForbiddenPhraseAbsent && readabilityForbiddenPhraseAbsent
+      : null,
     defuddle: {
       status: Number(result.wordCount || 0) > 0 ? "succeeded" : "no_content",
       title: result.title || null,
@@ -106,16 +118,16 @@ function runVisualContextFixture(fixture) {
       metadataTagCount: Array.isArray(result.metaTags) ? result.metaTags.length : 0,
       schemaTypes,
       ...features,
-      expectedPhraseFound,
-      forbiddenPhraseAbsent,
+      expectedPhraseFound: defuddleExpectedPhraseFound,
+      forbiddenPhraseAbsent: defuddleForbiddenPhraseAbsent,
     },
     readability: {
       status: readability.status,
       title: readability.title || null,
       language: readability.language || null,
       characters: readabilityText.length,
-      expectedPhraseFound: fixture.expectedPhrase ? readabilityText.includes(fixture.expectedPhrase) : null,
-      forbiddenPhraseAbsent: fixture.forbiddenPhrase ? !readabilityText.includes(fixture.forbiddenPhrase) : null,
+      expectedPhraseFound: readabilityExpectedPhraseFound,
+      forbiddenPhraseAbsent: readabilityForbiddenPhraseAbsent,
     },
   };
 }
