@@ -21,22 +21,52 @@ function validateInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
-  if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024) {
-    throw new ResearchPipelineError("INVALID_QUERY", "Research query must contain 1 to 1024 characters.");
-  }
-  if (!["wikipedia", "openalex", "crossref"].includes(input.source)) {
-    throw new ResearchPipelineError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref as the research source.");
+  const usesSuppliedUrls = input.urls !== undefined;
+  let query;
+  let source;
+  let urls;
+  let candidateLimit;
+  if (usesSuppliedUrls) {
+    if (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined) {
+      throw new ResearchPipelineError("INVALID_INPUT", "URL-first Research accepts urls instead of query/source search properties.");
+    }
+    if (!Array.isArray(input.urls) || input.urls.length < 1 ||
+        input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
+      throw new ResearchPipelineError("INVALID_URLS", "Research urls must contain between 1 and 3 public HTTP(S) URLs.");
+    }
+    const seen = new Set();
+    urls = input.urls.map((candidate) => {
+      if (typeof candidate !== "string" || candidate.length > 2_048) {
+        throw new ResearchPipelineError("INVALID_URLS", "Each Research URL must be a string up to 2048 characters.");
+      }
+      let normalized;
+      try { normalized = validatePublicHttpUrl(candidate).href; }
+      catch { throw new ResearchPipelineError("URL_NOT_ALLOWED", "A supplied Research URL is not allowed by the public-web egress policy."); }
+      if (seen.has(normalized)) throw new ResearchPipelineError("INVALID_URLS", "Research urls must not contain duplicate destinations.");
+      seen.add(normalized);
+      return normalized;
+    });
+    candidateLimit = urls.length;
+  } else {
+    if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024) {
+      throw new ResearchPipelineError("INVALID_QUERY", "Research query must contain 1 to 1024 characters.");
+    }
+    if (!["wikipedia", "openalex", "crossref"].includes(input.source)) {
+      throw new ResearchPipelineError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref as the research source.");
+    }
+    query = input.query.trim();
+    source = input.source;
+    candidateLimit = input.candidateLimit === undefined
+      ? RESEARCH_PIPELINE_LIMITS.defaultCandidates
+      : input.candidateLimit;
+    if (!Number.isInteger(candidateLimit) || candidateLimit < 1 ||
+        candidateLimit > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
+      throw new ResearchPipelineError("INVALID_LIMIT", "Candidate limit must be between 1 and 3.");
+    }
   }
   const cacheMode = input.cacheMode === undefined ? "default" : input.cacheMode;
   if (!["default", "bypass"].includes(cacheMode)) {
     throw new ResearchPipelineError("INVALID_CACHE_MODE", "cacheMode must be 'default' or 'bypass'.");
-  }
-  const candidateLimit = input.candidateLimit === undefined
-    ? RESEARCH_PIPELINE_LIMITS.defaultCandidates
-    : input.candidateLimit;
-  if (!Number.isInteger(candidateLimit) || candidateLimit < 1 ||
-      candidateLimit > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
-    throw new ResearchPipelineError("INVALID_LIMIT", "Candidate limit must be between 1 and 3.");
   }
   if (!input.schema || typeof input.schema !== "object" || Array.isArray(input.schema)) {
     throw new ResearchPipelineError("INVALID_SCHEMA", "A structured extraction schema is required.");
@@ -48,10 +78,10 @@ function validateInput(input) {
     throw new ResearchPipelineError("INVALID_SCHEMA", "Research schema failed validation.", 400);
   }
   return {
-    query: input.query.trim(),
-    source: input.source,
+    ...(usesSuppliedUrls ? { urls, discoveryMode: "agent_supplied_urls" } : {
+      query, source, limit: input.limit, discoveryMode: "selected_source_search",
+    }),
     cacheMode,
-    limit: input.limit,
     candidateLimit,
     schema,
     rawSchema: input.schema,
@@ -161,27 +191,33 @@ export function createResearchPipeline({
         if (signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
       };
       throwIfCancelled();
-      if (!searchAdapter || typeof searchAdapter.execute !== "function") {
-        throw new ResearchPipelineError("SEARCH_UNAVAILABLE", "Search adapter is not configured.", 503);
+      let searchResult = null;
+      let candidates;
+      if (validated.urls) {
+        candidates = validated.urls.map((url) => ({ url, title: null }));
+      } else {
+        if (!searchAdapter || typeof searchAdapter.execute !== "function") {
+          throw new ResearchPipelineError("SEARCH_UNAVAILABLE", "Search adapter is not configured.", 503);
+        }
+        searchResult = await searchAdapter.execute({
+          query: validated.query,
+          source: validated.source,
+          cacheMode: validated.cacheMode,
+          limit: Math.min(validated.limit ?? 5, 10),
+          ...(signal ? { signal } : {}),
+        });
+        throwIfCancelled();
+        candidates = Array.isArray(searchResult.data?.results)
+          ? searchResult.data.results.slice(0, validated.candidateLimit)
+          : [];
       }
-
-      const searchResult = await searchAdapter.execute({
-        query: validated.query,
-        source: validated.source,
-        cacheMode: validated.cacheMode,
-        limit: Math.min(validated.limit ?? 5, 10),
-        ...(signal ? { signal } : {}),
-      });
-      throwIfCancelled();
-      const candidates = Array.isArray(searchResult.data?.results)
-        ? searchResult.data.results.slice(0, validated.candidateLimit)
-        : [];
 
       if (!candidates.length) {
         return normalizeResult({
           status: "failed",
           data: {
-            query: validated.query,
+            query: validated.query || null,
+            discoveryMode: validated.discoveryMode,
             selectedUrl: null,
             fields: {},
             attempts: [],
@@ -189,12 +225,12 @@ export function createResearchPipeline({
             missingRequired: validated.schema.required,
           },
           sources: [],
-          warnings: [...(searchResult.warnings || []), "Search returned no usable URLs; Fetch and Extract were not attempted."],
+          warnings: [...(searchResult?.warnings || []), "No usable URLs were available; Fetch and Extract were not attempted."],
         });
       }
 
       const attempts = [];
-      const warnings = [...(searchResult.warnings || [])];
+      const warnings = [...(searchResult?.warnings || [])];
       let best = null;
 
       for (const candidate of candidates) {
@@ -293,9 +329,14 @@ export function createResearchPipeline({
         });
       }
 
-      const searchSource = (searchResult.sources || []).find((source) => source.url === best.candidate.url);
+      const searchSource = searchResult
+        ? (searchResult.sources || []).find((source) => source.url === best.candidate.url)
+        : null;
+      const discoveryEvidence = validated.urls
+        ? [{ type: "agent_supplied_url", rank: candidates.indexOf(best.candidate) + 1 }]
+        : (searchSource?.evidence || []);
       const evidence = [
-        ...(searchSource?.evidence || []),
+        ...discoveryEvidence,
         ...(best.fetched.sources?.[0]?.evidence || []),
         ...best.extracted.fieldEvidence.map((field) => ({
           type: "extracted_field",
@@ -310,10 +351,11 @@ export function createResearchPipeline({
       return normalizeResult({
         status,
         data: {
-          query: validated.query,
-          provider: searchResult.data?.provider || null,
-          searchRequestId: searchResult.data?.requestId || null,
-          searchResultCount: searchResult.data?.resultCount ?? candidates.length,
+          query: validated.query || null,
+          discoveryMode: validated.discoveryMode,
+          provider: searchResult?.data?.provider || null,
+          searchRequestId: searchResult?.data?.requestId || null,
+          searchResultCount: searchResult?.data?.resultCount ?? candidates.length,
           selectedUrl: best.finalUrl,
           selectedTitle: best.candidate.title || null,
           fetchStatus: best.fetched.data.status,
