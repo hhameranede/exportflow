@@ -500,6 +500,53 @@ jobs:
       await restore("exportflow-task-platform-acceptance-20261124", process.env.PLATFORM_VERSION, "cloudflare/task-acceptance/platform.wrangler.toml");
       console.log("Rollback verified: both isolated Acceptance Workers restored to their exact pre-test versions.");
       NODE
+ openalex-live-smoke:
+  if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 167 && github.event.pull_request.head.repo.full_name == github.repository }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 3
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Verify authenticated OpenAlex Works access without exposing the key
+     env:
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+     run: |
+      node --input-type=module <<'NODE'
+      const key = process.env.OPENALEX_API_KEY;
+      if (!key || key.length > 512 || /[\r\n]/.test(key)) {
+        throw new Error("OPENALEX_API_KEY is missing or invalid.");
+      }
+      const endpoint = new URL("https://api.openalex.org/works");
+      endpoint.searchParams.set("search", "climate change");
+      endpoint.searchParams.set("per_page", "1");
+      endpoint.searchParams.set("select", "id,title");
+      endpoint.searchParams.set("api_key", key);
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          headers: { accept: "application/json", "user-agent": "ExportFlow-OpenAlex-CI/1.0" },
+        });
+      } catch {
+        throw new Error("OpenAlex request failed before an HTTP response; URL and credentials withheld.");
+      }
+      if (!response.ok) {
+        throw new Error("OpenAlex authenticated request failed with HTTP " + response.status + "; credentials and response body withheld.");
+      }
+      let payload;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("OpenAlex returned invalid JSON; response body withheld.");
+      }
+      if (!Array.isArray(payload?.results) || !payload.results[0]?.id) {
+        throw new Error("OpenAlex returned no valid Works result.");
+      }
+      console.log("OpenAlex live smoke passed: authenticated Works search returned a valid result.");
+      NODE
+
  deploy-production:
   needs: test
   if: >-
@@ -523,16 +570,69 @@ jobs:
        echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
        exit 1
       fi
+   - name: Verify OpenAlex access and prepare deployment secret file
+     env:
+      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+     shell: bash
+     run: |
+      set -euo pipefail
+      secret_file="$RUNNER_TEMP/exportflow-openalex-secrets.json"
+      umask 077
+      node --input-type=module - "$secret_file" <<'NODE'
+      import { chmodSync, writeFileSync } from "node:fs";
+      const key = process.env.OPENALEX_API_KEY;
+      if (!key || key.length > 512 || /[\r\n]/.test(key)) {
+        throw new Error("OPENALEX_API_KEY is missing or invalid.");
+      }
+      const endpoint = new URL("https://api.openalex.org/works");
+      endpoint.searchParams.set("search", "climate change");
+      endpoint.searchParams.set("per_page", "1");
+      endpoint.searchParams.set("select", "id,title");
+      endpoint.searchParams.set("api_key", key);
+      let response;
+      try {
+        response = await fetch(endpoint, {
+          headers: { accept: "application/json", "user-agent": "ExportFlow-Production-Release/1.0" },
+        });
+      } catch {
+        throw new Error("OpenAlex release preflight failed before an HTTP response; URL and credentials withheld.");
+      }
+      if (!response.ok) {
+        throw new Error("OpenAlex release preflight failed with HTTP " + response.status + "; credentials and response body withheld.");
+      }
+      let payload;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("OpenAlex release preflight returned invalid JSON; response body withheld.");
+      }
+      if (!Array.isArray(payload?.results) || !payload.results[0]?.id) {
+        throw new Error("OpenAlex release preflight returned no valid Works result.");
+      }
+      const path = process.argv[2];
+      writeFileSync(path, JSON.stringify({ OPENALEX_API_KEY: key }), { mode: 0o600, flag: "wx" });
+      chmodSync(path, 0o600);
+      NODE
+      echo "OPENALEX_SECRETS_FILE=$secret_file" >> "$GITHUB_ENV"
+      echo "OpenAlex authenticated preflight passed; temporary deployment secret file prepared."
    - name: Deploy official ExportFlow Platform Worker
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-     run: npx --yes wrangler@4 deploy --config wrangler.toml
+     run: npx --yes wrangler@4 deploy --config wrangler.toml --secrets-file "$OPENALEX_SECRETS_FILE"
    - name: Deploy official ExportFlow MCP Worker
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-     run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml
+     run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml --secrets-file "$OPENALEX_SECRETS_FILE"
+   - name: Remove temporary OpenAlex secret file
+     if: always()
+     shell: bash
+     run: |
+      if [[ -n "${OPENALEX_SECRETS_FILE:-}" && -f "${OPENALEX_SECRETS_FILE}" ]]; then
+       rm -f -- "$OPENALEX_SECRETS_FILE"
+       echo "Temporary OpenAlex secret file removed."
+      fi
    - name: Read-only production smoke checks
      run: |
       node --input-type=module <<'NODE'
