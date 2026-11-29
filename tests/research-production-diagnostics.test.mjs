@@ -281,7 +281,7 @@ test("URL-first Research extracts Agent-supplied URLs without calling Search", a
   assert.equal(calls[0].userAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
   assert.equal(result.status, "succeeded");
   assert.equal(result.data.discoveryMode, "agent_supplied_urls");
-  assert.equal(result.data.provider, null);
+  assert.equal(result.data.provider, undefined);
   assert.equal(result.data.fields.title, "Agent discovered title");
   assert.equal(result.sources[0].url, url);
   assert.ok(result.sources[0].evidence.some((item) => item.type === "agent_supplied_url" && item.rank === 1));
