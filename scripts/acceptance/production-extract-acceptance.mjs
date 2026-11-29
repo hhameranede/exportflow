@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -499,70 +500,6 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     responseBytes: task.usage.responseBytes,
     ...(operation === "search" ? { provider: args.source, resultCount: data.results.length } : {}),
     ...(operation === "extract" && args.includeArticle ? { readability: data.article.status, articleCharacters: data.article.textContent.length } : {}),
-  };
-}
-
-function sanitizeDiagnosticUrl(value) {
-  if (typeof value !== "string" || !value) return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    return url.origin + url.pathname.slice(0, 300);
-  } catch {
-    return null;
-  }
-}
-
-function summarizeTaskFailure(task) {
-  const data = task?.result?.data && typeof task.result.data === "object"
-    ? task.result.data
-    : {};
-  const attempts = Array.isArray(data.attempts)
-    ? data.attempts.slice(0, 5).map((attempt) => ({
-        url: sanitizeDiagnosticUrl(attempt?.url),
-        stage: typeof attempt?.stage === "string" ? attempt.stage.slice(0, 40) : null,
-        status: typeof attempt?.status === "string" ? attempt.status.slice(0, 40) : null,
-        reason: typeof attempt?.reason === "string" ? attempt.reason.slice(0, 80) : null,
-        fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
-        missingRequired: Array.isArray(attempt?.missingRequired)
-          ? attempt.missingRequired.slice(0, 20).map((field) => String(field).slice(0, 80))
-          : [],
-      }))
-    : [];
-  return {
-    taskId: task?.id || null,
-    state: task?.state || null,
-    operation: task?.execution?.operation || null,
-    adapterId: task?.execution?.adapterId || null,
-    resultStatus: task?.result?.status || null,
-    errorCodes: Array.isArray(task?.errors)
-      ? task.errors.slice(0, 5).map((item) => String(item?.code || "UNKNOWN").slice(0, 80))
-      : [],
-    data: {
-      provider: typeof data.provider === "string" ? data.provider.slice(0, 80) : null,
-      selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
-      fetchStatus: typeof data.fetchStatus === "string" ? data.fetchStatus.slice(0, 40) : null,
-      missingFields: Array.isArray(data.missingFields)
-        ? data.missingFields.slice(0, 20).map((field) => String(field).slice(0, 80))
-        : [],
-      missingRequired: Array.isArray(data.missingRequired)
-        ? data.missingRequired.slice(0, 20).map((field) => String(field).slice(0, 80))
-        : [],
-      attempts,
-      rendering: typeof data.rendering === "string" ? data.rendering.slice(0, 40) : null,
-    },
-    warnings: Array.isArray(task?.result?.warnings)
-      ? task.result.warnings.slice(0, 8).map((warning) => String(warning).slice(0, 180))
-      : [],
-    sources: Array.isArray(task?.result?.sources)
-      ? task.result.sources.slice(0, 5).map((source) => ({
-          url: sanitizeDiagnosticUrl(source?.url),
-          evidenceTypes: Array.isArray(source?.evidence)
-            ? source.evidence.slice(0, 12).map((item) => String(item?.type || "unknown").slice(0, 60))
-            : [],
-        }))
-      : [],
-    responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
   };
 }
 
