@@ -240,6 +240,9 @@ export async function executeWebTask(input, options = {}) {
     if (!["fetch", "map", "crawl", "extract", "search", "research"].includes(operation)) {
       throw Object.assign(new TypeError("Unsupported task operation."), { code: "UNSUPPORTED_OPERATION" });
     }
+    if (input.urls !== undefined && operation !== "research") {
+      throw Object.assign(new TypeError("urls is only supported for Research."), { code: "INVALID_TASK" });
+    }
     const queryOperation = operation === "search" || operation === "research";
     if (input.includeArticle !== undefined && typeof input.includeArticle !== "boolean") {
       throw Object.assign(new TypeError("includeArticle must be a boolean."), { code: "INVALID_INCLUDE_ARTICLE" });
