@@ -281,15 +281,15 @@ function verifySearch(task, source, label) {
 
 function verifyResearch(task, label) {
   const data = successfulTask(task, label);
-  assert.equal(data.provider, "wikipedia", label + " provider.");
+  assert.ok(Number.isInteger(data.searchResultCount) && data.searchResultCount > 0, label + " must report Search candidates.");
   assert.equal(data.rendering, "static-http-only", label + " must remain request-only static HTTP.");
   assert.ok(typeof data.selectedUrl === "string" && data.selectedUrl.startsWith("https://"), label + " must identify the selected source.");
   assert.ok(typeof data.fields?.title === "string" && data.fields.title.length > 0, label + " must extract the requested title.");
-  assert.ok(task.result.sources[0]?.evidence?.some(e => e.type === "public_search_result" && e.provider === "wikipedia"),
-    label + " must preserve Search evidence.");
+  const searchEvidence = task.result.sources[0]?.evidence?.find(e => e.type === "public_search_result");
+  assert.equal(searchEvidence?.provider, "wikipedia", label + " must preserve the selected Search provider.");
   assert.ok(task.result.sources[0]?.evidence?.some(e => e.type === "extracted_field" && e.field === "title"),
     label + " must preserve extraction field provenance.");
-  return { status: task.state, provider: data.provider, title: data.fields.title, selectedUrl: data.selectedUrl, rendering: data.rendering };
+  return { status: task.state, searchProvider: searchEvidence.provider, title: data.fields.title, selectedUrl: data.selectedUrl, rendering: data.rendering };
 }
 
 function verifyReadability(task, label) {
@@ -378,6 +378,7 @@ async function cleanupSyntheticBurstLimiter() {
     },
     "Synthetic Durable Object cleanup",
   );
+  if (result.notFound) return { objectExisted: false, counterRowsRemaining: 0 };
   const rows = result.payload.result?.results || [];
   const remaining = Number(rows[1]?.rows?.[0]?.[0] ?? NaN);
   assert.equal(remaining, 0, "Synthetic tenant Durable Object counter must be empty.");
