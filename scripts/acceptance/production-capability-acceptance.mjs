@@ -612,7 +612,7 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "10.17487/RFC2606", source: "crossref", limit: 3, candidateLimit: 3, schema: researchSchema,
+      query: "Reserved Top Level DNS Names RFC 2606", source: "crossref", limit: 5, candidateLimit: 3, schema: researchSchema,
     };
     await runPair("research-crossref-rfc2606", "research", researchArgs, "web_research", verifyResearch);
 

@@ -408,6 +408,8 @@ function resolveFieldValue(field, nodes, metadata, page) {
     }
 
     if (value === undefined || value === null) continue;
+    // Empty metadata strings are not extracted values and must not shadow later sources.
+    if (typeof value === "string" && value.trim().length === 0) continue;
     const normalized = field.type === "array"
       ? normalizeArray(value, field.itemType)
       : coerceScalar(value, field.type);
