@@ -56,8 +56,17 @@ const keyHash = createHash("sha256")
   .update("exportflow-api-key-v1:" + rawKey)
   .digest("hex");
 const timestamp = new Date().toISOString();
-const scopes = ["tasks:extract", "tasks:read"];
+const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"];
 const reports = [];
+
+let lastTenantRequestAt = 0;
+async function waitForTenantRequestSlot() {
+  const intervalMs = 1_100;
+  const waitMs = Math.max(0, intervalMs - (Date.now() - lastTenantRequestAt));
+  if (waitMs > 0) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  lastTenantRequestAt = Date.now();
+}
+
 
 function sql(value) {
   return "'" + String(value).replaceAll("'", "''") + "'";
@@ -137,8 +146,8 @@ async function seedSyntheticTenant() {
       [
         sql(planCode),
         sql("daily"),
-        "8",
-        sql("production-extract-acceptance-v1"),
+        "40",
+        sql("production-unified-capability-acceptance-v1"),
         sql("active"),
         sql(timestamp),
         sql(timestamp),
@@ -167,6 +176,7 @@ async function seedSyntheticTenant() {
 }
 
 async function restSubmit(label, url, schema) {
+  await waitForTenantRequestSlot();
   const response = await fetch(platformUrl + "/api/v1/tasks", {
     method: "POST",
     headers: {
@@ -189,6 +199,7 @@ async function restSubmit(label, url, schema) {
 }
 
 async function mcpCall(id, name, args) {
+  await waitForTenantRequestSlot();
   const response = await fetch(mcpUrl, {
     method: "POST",
     headers: {
@@ -211,6 +222,7 @@ async function mcpCall(id, name, args) {
 }
 
 async function restTaskStatus(taskId) {
+  await waitForTenantRequestSlot();
   const response = await fetch(
     platformUrl + "/api/v1/tasks/" + encodeURIComponent(taskId),
     {
@@ -406,6 +418,204 @@ async function testOffice(format, filename, fieldName, expectedText, schema, req
   reports.push(verifyOffice(mcpStatus, "MCP status", { format, fieldName, expectedText, url }));
 }
 
+
+async function restSubmitOperation(label, operation, args) {
+  await waitForTenantRequestSlot();
+  const response = await fetch(platformUrl + "/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json",
+      "idempotency-key": createTaskKey("rest-" + label),
+    },
+    body: JSON.stringify({
+      goal: "Unified Production Acceptance: " + label,
+      operation,
+      ...args,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const task = await readJson(response, "REST " + label);
+  assert.ok(typeof task.id === "string", "REST " + label + " must return a durable Task id.");
+  return task;
+}
+
+function verifyUnifiedTask(operation, task, transport, args = {}) {
+  assert.ok(task && typeof task === "object", transport + " " + operation + " must return a Task.");
+  assert.equal(task.execution?.operation, operation, transport + " " + operation + " persisted operation.");
+  assert.ok(["succeeded", "partial"].includes(task.state),
+    transport + " " + operation + " terminal state: " + String(task.state));
+  assert.ok(["succeeded", "partial"].includes(task.result?.status),
+    transport + " " + operation + " result status.");
+  const data = task.result?.data || {};
+  const sources = task.result?.sources || [];
+  assert.ok(Array.isArray(sources) && sources.length > 0,
+    transport + " " + operation + " must retain source provenance.");
+
+  if (operation === "fetch") {
+    assert.equal(data.httpStatus, 200);
+    assert.ok(typeof data.body === "string" && data.body.includes("Example Domain"));
+  } else if (operation === "map") {
+    assert.equal(data.origin, "https://example.com");
+    assert.equal(data.homepage?.status, 200);
+    assert.ok(Array.isArray(data.urls) && data.urls.length <= (args.maxUrls || 5));
+    for (const item of data.urls) assert.equal(new URL(item.url).origin, data.origin);
+  } else if (operation === "crawl") {
+    assert.equal(data.origin, "https://example.com");
+    assert.ok(Array.isArray(data.pages) && data.pages.length > 0);
+    assert.ok(data.pages.length <= (args.maxPages || 3));
+    for (const page of data.pages) assert.equal(new URL(page.url).origin, data.origin);
+    assert.ok(Number.isSafeInteger(data.totalBytes) && data.totalBytes <= 1_048_576);
+  } else if (operation === "search") {
+    assert.equal(data.source, args.source, transport + " Search provider mismatch.");
+    assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
+      data.results.length <= (args.limit || 3), transport + " Search must return bounded results.");
+    assert.ok(sources.some((item) => item.evidence?.some((evidence) =>
+      evidence.type === "public_search_result" && evidence.provider === args.source)),
+      transport + " Search provider provenance missing.");
+  } else if (operation === "research") {
+    assert.equal(data.rendering, "static-http-only");
+    assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
+    assert.ok(data.fields && Object.keys(data.fields).length > 0);
+    const evidence = sources.flatMap((item) => item.evidence || []);
+    for (const type of ["public_search_result", "http_response", "extracted_field"]) {
+      assert.ok(evidence.some((item) => item.type === type), "Research missing " + type + " provenance.");
+    }
+  } else if (operation === "extract" && args.includeArticle === true) {
+    assert.equal(data.article?.status, "succeeded",
+      transport + " Readability article extraction must succeed; got " + String(data.article?.status));
+    assert.ok(typeof data.article.textContent === "string" && data.article.textContent.length > 200);
+    assert.ok(sources.some((item) => item.evidence?.some((evidence) =>
+      evidence.type === "article_text" && evidence.method === "mozilla-readability")),
+      transport + " Readability provenance missing.");
+  }
+
+  assert.ok(Number.isSafeInteger(task.usage?.responseBytes) && task.usage.responseBytes > 0,
+    transport + " " + operation + " must report observed upstream bytes.");
+  return {
+    operation, transport, taskId: task.id, state: task.state,
+    resultStatus: task.result.status, sourceCount: sources.length,
+    responseBytes: task.usage.responseBytes,
+    ...(operation === "search" ? { provider: args.source, resultCount: data.results.length } : {}),
+    ...(operation === "extract" && args.includeArticle ? { readability: data.article.status, articleCharacters: data.article.textContent.length } : {}),
+  };
+}
+
+async function runUnifiedPair(operation, tool, args, requestId) {
+  const restCreated = await restSubmitOperation(operation + "-" + (args.source || "default"), operation, args);
+  const restTask = await waitForTerminalTask(restCreated.id);
+  const restReport = verifyUnifiedTask(operation, restTask, "REST", args);
+  assert.equal(restReport.taskId, restCreated.id);
+  reports.push(restReport);
+
+  const mcpArgs = { ...args, idempotencyKey: createTaskKey("mcp-" + operation + "-" + (args.source || "default")) };
+  const mcpCreated = await mcpCall(requestId, tool, mcpArgs);
+  assert.ok(typeof mcpCreated?.id === "string", "MCP " + tool + " must return a durable Task id.");
+  const mcpTask = await waitForTerminalTask(mcpCreated.id);
+  const mcpReport = verifyUnifiedTask(operation, mcpTask, "MCP", args);
+  assert.equal(mcpReport.taskId, mcpCreated.id);
+  reports.push(mcpReport);
+
+  const status = await mcpCall(requestId + 100, "web_task_status", { taskId: mcpCreated.id });
+  assert.equal(status?.id, mcpCreated.id, "MCP status must resolve the same " + operation + " Task.");
+  assert.equal(status?.state, mcpTask.state);
+}
+
+async function runUnifiedCapabilityAcceptance() {
+  const initializeResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 6999,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "exportflow-unified-production-acceptance", version: "1.0.0" },
+      },
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const initialized = await readJson(initializeResponse, "MCP initialize");
+  assert.equal(initialized.result?.serverInfo?.name, "ExportFlow");
+  assert.equal(initialized.result?.protocolVersion, "2025-11-25");
+
+  const listResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7000, method: "tools/list", params: {} }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const listed = await readJson(listResponse, "MCP tools/list");
+  const toolNames = listed.result?.tools?.map((tool) => tool.name) || [];
+  const expectedTools = [
+    "exportflow_capabilities", "web_task_status", "web_fetch", "web_map",
+    "web_crawl", "web_extract", "web_search", "web_research",
+  ];
+  for (const name of expectedTools) {
+    assert.ok(toolNames.includes(name), "MCP tools/list is missing " + name + ".");
+  }
+
+  const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
+  assert.equal(capabilities?.name, "ExportFlow", "MCP capabilities tool must identify ExportFlow.");
+  assert.ok(Array.isArray(capabilities?.adapterCatalog) && capabilities.adapterCatalog.length > 0,
+    "MCP capabilities must expose the live adapter catalog.");
+  for (const name of expectedTools) {
+    assert.ok(capabilities.availableTools?.includes(name),
+      "MCP capabilities catalog is missing " + name + ".");
+  }
+
+  const cases = [
+    ["fetch", "web_fetch", { url: "https://example.com/" }],
+    ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
+    ["crawl", "web_crawl", { url: "https://example.com/", maxPages: 2, maxDepth: 1 }],
+    ["research", "web_research", {
+      query: "Ada Lovelace", source: "wikipedia", limit: 3, candidateLimit: 1,
+      schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+    }],
+    ["extract", "web_extract", {
+      url: "https://en.wikipedia.org/wiki/Ada_Lovelace",
+      schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      includeArticle: true,
+    }],
+  ];
+  let requestId = 7100;
+  for (const [operation, tool, args] of cases) {
+    await runUnifiedPair(operation, tool, args, requestId);
+    requestId += 10;
+  }
+
+  for (const provider of ["wikipedia", "openalex", "crossref"]) {
+    await runUnifiedPair("search", "web_search", {
+      query: provider === "wikipedia" ? "Ada Lovelace" : "climate change",
+      source: provider,
+      limit: 3,
+    }, requestId);
+    requestId += 10;
+  }
+
+  console.log("Unified Production capability acceptance passed: " + JSON.stringify({
+    operations: ["fetch", "map", "crawl", "extract+readability", "research", "search"],
+    searchProviders: ["wikipedia", "openalex", "crossref"],
+    transports: ["REST", "MCP"],
+    capabilityCatalog: "verified",
+    operationTaskProofs: reports.filter((item) => ["fetch", "map", "crawl", "research", "search"].includes(item.operation) ||
+      (item.operation === "extract" && item.readability)).length,
+  }));
+}
+
 async function cleanupSyntheticBurstLimiter() {
   // Each authenticated Production request also creates one persistent SQLite
   // counter row in a Durable Object keyed from this synthetic tenant. Clear
@@ -511,8 +721,9 @@ async function main() {
   let primaryError = null;
   try {
     await seedSyntheticTenant();
-    console.log("Seeded one run-scoped synthetic Production tenant and API key (raw key withheld).");
+    console.log("Seeded one run-scoped synthetic Production tenant with all task scopes; API key value withheld.");
 
+    await runUnifiedCapabilityAcceptance();
     await testRest("csv", csvUrl, csvSchema, verifyCsv);
     await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);
     await testRest("pdf", pdfUrl, pdfSchema, verifyPdf);
@@ -521,10 +732,11 @@ async function main() {
     await testOffice("xlsx", "acceptance-office-sample.xlsx", "workbook", "Inventory", xlsxSchema, 4001);
 
     console.log(JSON.stringify({
-      acceptance: "production-rest-mcp-csv-pdf-docx-xlsx-extract",
+      acceptance: "production-unified-rest-mcp-all-capabilities-and-csv-pdf-docx-xlsx-extract",
       status: "passed",
       workers: { platform: platformUrl, mcp: mcpUrl },
       transports: ["REST", "MCP"],
+      capabilities: ["fetch", "map", "crawl", "extract", "readability", "search:wikipedia", "search:openalex", "search:crossref", "research", "task_status", "capabilities"],
       formats: ["CSV", "PDF", "DOCX", "XLSX"],
       reports,
       syntheticData: "one run-scoped tenant; SHA-256 key hash only; no customer data",
