@@ -50,6 +50,8 @@ jobs:
       retention-days: 7
    - run: npm test
    - run: npm run check
+   - name: Syntax-check the Production REST and MCP Extract acceptance runner before any release
+     run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
      timeout-minutes: 3
      run: node scripts/run-pdf-parser-worker-smoke.mjs
