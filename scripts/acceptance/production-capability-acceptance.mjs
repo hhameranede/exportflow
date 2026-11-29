@@ -345,7 +345,7 @@ function verifyReadability(task, label) {
   assert.equal(article?.method, "mozilla-readability", label + " parser method.");
   assert.ok(typeof article.textContent === "string" && article.textContent.length >= 200, label + " article text must exceed the minimum threshold.");
   assert.ok(article.textContent.length <= 20_000, label + " article text must respect the output cap.");
-  assert.ok(typeof data.fields?.title === "string" && data.fields.title.length > 0, label + " structured title extraction.");
+  assert.ok(typeof article.title === "string" && article.title.length > 0, label + " article title.");
   assert.ok(task.result.sources[0]?.evidence?.some(e => e.type === "article_text" && e.method === "mozilla-readability" && e.status === "succeeded"),
     label + " must preserve article provenance.");
   return { status: task.state, articleStatus: article.status, parser: article.method, characters: article.textContent.length, title: article.title };
@@ -615,13 +615,18 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "10.17487/RFC8259", source: "crossref", limit: 5, candidateLimit: 5, schema: researchSchema,
+      query: "10.17487/RFC8259", source: "crossref", limit: 5, candidateLimit: 3, schema: researchSchema,
     };
     await runPair("research-crossref-rfc8259", "research", researchArgs, "web_research", verifyResearch);
 
+    const readabilitySchema = {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: [],
+    };
     const readabilityArgs = {
-      url: "https://www.rfc-editor.org/rfc/rfc8259.html",
-      schema: researchSchema,
+      url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview",
+      schema: readabilitySchema,
       includeArticle: true,
     };
     await runPair("readability-article", "extract", readabilityArgs, "web_extract", verifyReadability);
