@@ -36,7 +36,7 @@ function normalizeReceiptContentType(contentType) {
 function parseRetryAfterMs(value, now = Date.now()) {
   const header = String(value || "").trim();
   if (!header) return null;
-  if (/^\\d+(?:\\.\\d+)?$/.test(header)) {
+  if (/^\d+(?:\.\d+)?$/.test(header)) {
     const milliseconds = Math.ceil(Number(header) * 1_000);
     return Number.isSafeInteger(milliseconds) ? milliseconds : null;
   }
