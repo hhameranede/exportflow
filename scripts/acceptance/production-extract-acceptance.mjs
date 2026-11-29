@@ -523,10 +523,35 @@ async function runUnifiedPair(operation, tool, args, requestId) {
 }
 
 async function runUnifiedCapabilityAcceptance() {
+  const listResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 7000, method: "tools/list", params: {} }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const listed = await readJson(listResponse, "MCP tools/list");
+  const toolNames = listed.result?.tools?.map((tool) => tool.name) || [];
+  const expectedTools = [
+    "exportflow_capabilities", "web_task_status", "web_fetch", "web_map",
+    "web_crawl", "web_extract", "web_search", "web_research",
+  ];
+  for (const name of expectedTools) {
+    assert.ok(toolNames.includes(name), "MCP tools/list is missing " + name + ".");
+  }
+
   const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
   assert.equal(capabilities?.name, "ExportFlow", "MCP capabilities tool must identify ExportFlow.");
   assert.ok(Array.isArray(capabilities?.adapterCatalog) && capabilities.adapterCatalog.length > 0,
     "MCP capabilities must expose the live adapter catalog.");
+  for (const name of expectedTools) {
+    assert.ok(capabilities.availableTools?.includes(name),
+      "MCP capabilities catalog is missing " + name + ".");
+  }
 
   const cases = [
     ["fetch", "web_fetch", { url: "https://example.com/" }],
