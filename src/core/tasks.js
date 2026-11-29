@@ -7,7 +7,7 @@ import { createResearchPipeline } from "./research.js";
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
 const ALLOWED_TASK_INPUT_KEYS = new Set([
-  "goal", "url", "operation", "query", "source", "limit", "candidateLimit",
+  "goal", "url", "urls", "operation", "query", "source", "limit", "candidateLimit",
   "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
@@ -249,7 +249,8 @@ export async function executeWebTask(input, options = {}) {
     }
     const url = queryOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
-    if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
+    const researchUsesUrls = operation === "research" && input.urls !== undefined;
+    if (queryOperation && !researchUsesUrls && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
       throw Object.assign(new TypeError("Search query must contain 1 to 1024 characters."), { code: "INVALID_QUERY" });
     }
     const route = chooseExecutionPath();
@@ -313,6 +314,7 @@ export async function executeWebTask(input, options = {}) {
         (signal) => researchAdapter.execute({
           query: input.query,
           source: input.source,
+          urls: input.urls,
           cacheMode: input.cacheMode,
           schema: input.schema,
           limit: input.limit,
