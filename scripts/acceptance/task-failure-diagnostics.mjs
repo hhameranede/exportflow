@@ -31,7 +31,7 @@ function enumValue(value, allowed) {
 
 function warningCode(value) {
   if (typeof value !== "string") return null;
-  const match = /^Source returned HTTP (\\d{3}); extraction was not attempted\\.$/.exec(value);
+  const match = /^Source returned HTTP (\d{3}); extraction was not attempted\.$/.exec(value);
   if (match && ALLOWED.httpStatus.has(Number(match[1]))) return "UPSTREAM_HTTP_ERROR";
   return ALLOWED.warning.get(value) || null;
 }
