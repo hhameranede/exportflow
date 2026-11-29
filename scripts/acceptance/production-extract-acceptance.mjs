@@ -502,35 +502,63 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
   };
 }
 
+function sanitizeDiagnosticUrl(value) {
+  if (typeof value !== "string" || !value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin + url.pathname.slice(0, 300);
+  } catch {
+    return null;
+  }
+}
+
 function summarizeTaskFailure(task) {
   const data = task?.result?.data && typeof task.result.data === "object"
     ? task.result.data
     : {};
-  const allowedDataKeys = [
-    "errorCode", "query", "provider", "selectedUrl", "selectedTitle",
-    "fetchStatus", "missingFields", "missingRequired", "attempts", "rendering",
-  ];
-  const safeData = Object.fromEntries(
-    allowedDataKeys
-      .filter((key) => data[key] !== undefined)
-      .map((key) => [key, data[key]]),
-  );
+  const attempts = Array.isArray(data.attempts)
+    ? data.attempts.slice(0, 5).map((attempt) => ({
+        url: sanitizeDiagnosticUrl(attempt?.url),
+        stage: typeof attempt?.stage === "string" ? attempt.stage.slice(0, 40) : null,
+        status: typeof attempt?.status === "string" ? attempt.status.slice(0, 40) : null,
+        reason: typeof attempt?.reason === "string" ? attempt.reason.slice(0, 80) : null,
+        fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
+        missingRequired: Array.isArray(attempt?.missingRequired)
+          ? attempt.missingRequired.slice(0, 20).map((field) => String(field).slice(0, 80))
+          : [],
+      }))
+    : [];
   return {
     taskId: task?.id || null,
     state: task?.state || null,
     operation: task?.execution?.operation || null,
     adapterId: task?.execution?.adapterId || null,
     resultStatus: task?.result?.status || null,
-    errors: Array.isArray(task?.errors)
-      ? task.errors.slice(0, 5).map((item) => ({ code: item?.code || null, message: item?.message || null }))
+    errorCodes: Array.isArray(task?.errors)
+      ? task.errors.slice(0, 5).map((item) => String(item?.code || "UNKNOWN").slice(0, 80))
       : [],
-    data: safeData,
-    warnings: Array.isArray(task?.result?.warnings) ? task.result.warnings.slice(0, 8) : [],
+    data: {
+      provider: typeof data.provider === "string" ? data.provider.slice(0, 80) : null,
+      selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
+      fetchStatus: typeof data.fetchStatus === "string" ? data.fetchStatus.slice(0, 40) : null,
+      missingFields: Array.isArray(data.missingFields)
+        ? data.missingFields.slice(0, 20).map((field) => String(field).slice(0, 80))
+        : [],
+      missingRequired: Array.isArray(data.missingRequired)
+        ? data.missingRequired.slice(0, 20).map((field) => String(field).slice(0, 80))
+        : [],
+      attempts,
+      rendering: typeof data.rendering === "string" ? data.rendering.slice(0, 40) : null,
+    },
+    warnings: Array.isArray(task?.result?.warnings)
+      ? task.result.warnings.slice(0, 8).map((warning) => String(warning).slice(0, 180))
+      : [],
     sources: Array.isArray(task?.result?.sources)
       ? task.result.sources.slice(0, 5).map((source) => ({
-          url: source?.url || null,
+          url: sanitizeDiagnosticUrl(source?.url),
           evidenceTypes: Array.isArray(source?.evidence)
-            ? source.evidence.slice(0, 12).map((item) => item?.type || null)
+            ? source.evidence.slice(0, 12).map((item) => String(item?.type || "unknown").slice(0, 60))
             : [],
         }))
       : [],
