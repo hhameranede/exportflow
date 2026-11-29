@@ -154,7 +154,54 @@ try {
   assert.equal(result.xlsxFormat, "xlsx");
   assert.equal(result.xlsxHasExpectedText, true);
   assert.equal(result.xlsxSheetCount, 1);
-  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser DOCX/XLSX)");
+  let benchmarkResponse;
+  try {
+    benchmarkResponse = await fetch(origin + "/benchmark", { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    throw new Error("Local Worker Defuddle benchmark request failed: " + String(error) + "\\n" + diagnosticDetails());
+  }
+  if (!benchmarkResponse.ok) {
+    throw new Error("Local Worker Defuddle benchmark returned HTTP " + benchmarkResponse.status + ".\\n" + diagnosticDetails());
+  }
+  const benchmark = await benchmarkResponse.json();
+  assert.equal(benchmark.status, "ok");
+  assert.equal(benchmark.candidate.package, "defuddle");
+  assert.equal(benchmark.candidate.version, "0.19.13");
+  assert.equal(benchmark.candidate.license, "MIT");
+  assert.equal(benchmark.candidate.useAsync, false);
+  assert.equal(benchmark.runtime.includes("no nodejs_compat"), true);
+  assert.equal(benchmark.fixtures.length, 6);
+  for (const id of ["editorial-article", "technical-documentation", "arabic-article"]) {
+    const fixture = benchmark.fixtures.find((item) => item.id === id);
+    assert.ok(fixture, "Missing benchmark fixture " + id);
+    assert.equal(fixture.defuddle.expectedPhraseFound, true, "Defuddle/Readability missed the expected content in " + id);
+    assert.ok(Number.isFinite(fixture.defuddle.parseElapsedMs), "Missing parse timing for " + id);
+  }
+  const shell = benchmark.fixtures.find((item) => item.id === "javascript-only-shell");
+  assert.ok(shell, "Missing JavaScript-only shell fixture");
+  assert.equal(shell.defuddle.forbiddenPhraseAbsent, true, "Defuddle must not execute JavaScript in a static HTML response");
+  assert.equal(shell.readability.forbiddenPhraseAbsent, true, "Readability must not execute JavaScript in a static HTML response");
+  console.log(JSON.stringify({
+    status: "Defuddle Workerd benchmark PASS",
+    runtime: benchmark.runtime,
+    fixtureCount: benchmark.fixtures.length,
+    results: benchmark.fixtures.map((item) => ({
+      id: item.id,
+      defuddle: {
+        status: item.defuddle.status,
+        wordCount: item.defuddle.wordCount,
+        parseElapsedMs: item.defuddle.parseElapsedMs,
+        headingCount: item.defuddle.headingCount,
+        imageCount: item.defuddle.imageCount,
+        tableCount: item.defuddle.tableCount,
+        svgCount: item.defuddle.svgCount,
+        codeBlockCount: item.defuddle.codeBlockCount,
+        schemaTypes: item.defuddle.schemaTypes,
+      },
+      readability: { status: item.readability.status, characters: item.readability.characters },
+    })),
+  }, null, 2));
+  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser + Defuddle benchmark)");
 } finally {
   if (!spawnError && child.pid) {
     if (process.platform === "win32") {
