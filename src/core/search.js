@@ -155,6 +155,7 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
         cacheMode: input.cacheMode === "bypass" ? "bypass" : "default",
         userAgent: "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)", signal,
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
+        ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
       });
       const response = source === "openalex"
         ? await fetchOpenAlexWithRetry(performFetch, signal, sleep)

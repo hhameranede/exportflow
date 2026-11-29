@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createResearchPipeline } from "../src/core/research.js";
+import { executeWebTask } from "../src/core/tasks.js";
 import { createSearchAdapter } from "../src/core/search.js";
 import { executeAdapter } from "../src/core/adapters.js";
 import { summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
@@ -90,6 +91,117 @@ test("Research preserves a safe HTTP status from a thrown Fetch adapter error", 
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
   assert.equal(result.data.attempts[0].httpStatus, 502);
+});
+
+
+
+test("Search adapter forwards observed-byte receipts to its underlying HTTP Fetch", async () => {
+  let observedReceipt;
+  const search = createSearchAdapter({
+    fetchResource: async (_url, options) => {
+      options.onUsageReceipt?.({ responseBodyBytesRead: 123 });
+      return {
+        ok: true,
+        status: 200,
+        body: JSON.stringify({
+          query: { search: [{ pageid: 456, title: "Receipt fixture", snippet: "usage" }] },
+        }),
+        retrievedAt: "2026-11-29T00:00:00.000Z",
+      };
+    },
+  });
+  const result = await search.execute(
+    { query: "Receipt fixture", source: "wikipedia", limit: 1 },
+    { onUsageReceipt: (receipt) => { observedReceipt = receipt; } },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(observedReceipt, { responseBodyBytesRead: 123 });
+});
+
+test("Research Tasks aggregate observed bytes from Search and candidate Fetch", async () => {
+  const calls = [];
+  const articleUrl = "https://example.org/research-usage-fixture";
+  const task = await executeWebTask({
+    goal: "Measure Research upstream bytes",
+    operation: "research",
+    query: "research usage fixture",
+    source: "wikipedia",
+    candidateLimit: 1,
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: ["title"],
+    },
+  }, {
+    idFactory: () => "research-usage-0001",
+    executeAdapter: async (adapterId, input, options) => {
+      assert.equal(typeof options.onUsageReceipt, "function", adapterId + " must receive the usage observer.");
+      calls.push(adapterId);
+      if (adapterId === "web.search.v1") {
+        options.onUsageReceipt({ responseBodyBytesRead: 123 });
+        return {
+          status: "succeeded",
+          data: { provider: "wikipedia", results: [{ title: "Usage fixture", url: articleUrl }] },
+          sources: [{
+            url: articleUrl,
+            evidence: [{ type: "public_search_result", provider: "wikipedia" }],
+          }],
+          warnings: [],
+        };
+      }
+      assert.equal(adapterId, "http.fetch.v1");
+      options.onUsageReceipt({ responseBodyBytesRead: 456 });
+      return {
+        status: "succeeded",
+        data: {
+          status: 200,
+          httpStatus: 200,
+          contentType: "text/html; charset=utf-8",
+          body: "<html><head><title>Usage fixture</title></head><body><main>Static research fixture</main></body></html>",
+          finalUrl: input.url,
+        },
+        sources: [{
+          url: input.url,
+          evidence: [{ type: "http_response", status: 200, bytes: 456 }],
+        }],
+        warnings: [],
+      };
+    },
+  });
+  assert.deepEqual(calls, ["web.search.v1", "http.fetch.v1"]);
+  assert.equal(task.state, "succeeded");
+  assert.equal(task.usage.requestsAttempted, 2);
+  assert.equal(task.usage.responseBytes, 579);
+  assert.equal(task.result.data.fields.title, "Usage fixture");
+});
+
+test("Search Tasks report observed response bytes and request counts", async () => {
+  const task = await executeWebTask({
+    goal: "Measure Search upstream bytes",
+    operation: "search",
+    query: "search usage fixture",
+    source: "wikipedia",
+    limit: 1,
+  }, {
+    idFactory: () => "search-usage-0001",
+    executeAdapter: async (adapterId, _input, options) => {
+      assert.equal(adapterId, "web.search.v1");
+      assert.equal(typeof options.onUsageReceipt, "function");
+      options.onUsageReceipt({ responseBodyBytesRead: 234 });
+      return {
+        status: "succeeded",
+        data: { provider: "wikipedia", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
+        sources: [{
+          url: "https://example.org/search-usage",
+          evidence: [{ type: "public_search_result", provider: "wikipedia" }],
+        }],
+        warnings: [],
+      };
+    },
+  });
+  assert.equal(task.state, "succeeded");
+  assert.equal(task.usage.requestsAttempted, 1);
+  assert.equal(task.usage.responseBytes, 234);
 });
 
 test("failed-task diagnostics retain only explicitly allow-listed HTTP status values", () => {
