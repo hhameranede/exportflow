@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -154,7 +155,116 @@ try {
   assert.equal(result.xlsxFormat, "xlsx");
   assert.equal(result.xlsxHasExpectedText, true);
   assert.equal(result.xlsxSheetCount, 1);
-  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser DOCX/XLSX)");
+  let benchmarkResponse;
+  try {
+    benchmarkResponse = await fetch(origin + "/benchmark", { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    throw new Error("Local Worker Defuddle benchmark request failed: " + String(error) + "\\n" + diagnosticDetails());
+  }
+  if (!benchmarkResponse.ok) {
+    throw new Error("Local Worker Defuddle benchmark returned HTTP " + benchmarkResponse.status + ".\\n" + diagnosticDetails());
+  }
+  const benchmark = await benchmarkResponse.json();
+  assert.equal(benchmark.status, "ok");
+  assert.equal(benchmark.candidate.package, "defuddle");
+  assert.equal(benchmark.candidate.version, "0.19.13");
+  assert.equal(benchmark.candidate.license, "MIT");
+  assert.equal(benchmark.candidate.useAsync, false);
+  assert.equal(benchmark.runtime.includes("no nodejs_compat"), true);
+  assert.equal(benchmark.fixtures.length, 6);
+  const diagnosticFixtureIds = [
+    "editorial-article",
+    "product-detail",
+    "technical-documentation",
+    "arabic-article",
+    "directory-listing",
+    "javascript-only-shell",
+  ];
+  for (const id of diagnosticFixtureIds) {
+    const fixture = benchmark.fixtures.find((item) => item.id === id);
+    assert.ok(fixture, "Missing benchmark fixture " + id);
+    assert.ok(Number.isFinite(fixture.defuddle.parseWallTimeMs), "Missing local wall-clock timing for " + id);
+    for (const parser of ["defuddle", "readability"]) {
+      const diagnostics = fixture[parser].requiredContent;
+      assert.ok(Array.isArray(diagnostics) && diagnostics.length > 0, "Missing " + parser + " content diagnostics for " + id);
+      assert.ok(
+        diagnostics.every((item) => typeof item.phrase === "string" && item.phrase.length > 0 && typeof item.found === "boolean"),
+        "Malformed per-parser content diagnostics for " + id,
+      );
+    }
+  }
+  for (const id of ["editorial-article", "product-detail", "technical-documentation", "arabic-article"]) {
+    const fixture = benchmark.fixtures.find((item) => item.id === id);
+    assert.ok(
+      fixture.defuddle.requiredContent.every((item) => item.found),
+      "Defuddle missed required article/product/documentation content in " + id,
+    );
+    assert.ok(
+      fixture.readability.requiredContent.every((item) => item.found),
+      "Readability missed required article/product/documentation content in " + id,
+    );
+  }
+  const listing = benchmark.fixtures.find((item) => item.id === "directory-listing");
+  assert.equal(listing.readability.requiredContent.length, 5, "Listing fixture must test all five directory signals");
+  assert.ok(
+    listing.readability.requiredContent.every((item) => item.found),
+    "Readability fallback must retain every required directory/listing signal",
+  );
+  const shell = benchmark.fixtures.find((item) => item.id === "javascript-only-shell");
+  assert.ok(shell, "Missing JavaScript-only shell fixture");
+  assert.equal(shell.forbiddenPhraseAbsentInBoth, true, "A parser exposed script-only text from a static HTML response");
+  assert.equal(shell.defuddle.forbiddenPhraseAbsent, true, "Defuddle must not execute JavaScript in a static HTML response");
+  assert.equal(shell.readability.forbiddenPhraseAbsent, true, "Readability must not execute JavaScript in a static HTML response");
+  const parserBundleBytes = statSync("dist/parser-compat/worker.js").size;
+  console.log(JSON.stringify({
+    status: "Defuddle Workerd benchmark PASS",
+    runtime: benchmark.runtime,
+    cpuTimeMeasured: false,
+    cpuTimingNote: "performance.now() is local wall-clock timing; use Cloudflare Worker invocation logs for actual CPU time.",
+    parserCompatibilityBundleBytes: parserBundleBytes,
+    fixtureCount: benchmark.fixtures.length,
+    results: benchmark.fixtures.map((item) => ({
+      id: item.id,
+      defuddle: {
+        status: item.defuddle.status,
+        wordCount: item.defuddle.wordCount,
+        parseWallTimeMs: item.defuddle.parseWallTimeMs,
+        requiredContent: item.defuddle.requiredContent,
+        metadata: {
+          title: item.defuddle.title,
+          author: item.defuddle.author,
+          description: item.defuddle.description,
+          language: item.defuddle.language,
+          published: item.defuddle.published,
+          image: item.defuddle.image,
+          metadataTagCount: item.defuddle.metadataTagCount,
+        },
+        preservedStructure: {
+          headingCount: item.defuddle.headingCount,
+          imageCount: item.defuddle.imageCount,
+          imageAltCount: item.defuddle.imageAltCount,
+          figureCaptionCount: item.defuddle.figureCaptionCount,
+          tableCount: item.defuddle.tableCount,
+          tableRowCount: item.defuddle.tableRowCount,
+          tableHeaderCount: item.defuddle.tableHeaderCount,
+          svgCount: item.defuddle.svgCount,
+          ariaLabelCount: item.defuddle.ariaLabelCount,
+          codeBlockCount: item.defuddle.codeBlockCount,
+        },
+        imageCount: item.defuddle.imageCount,
+        tableCount: item.defuddle.tableCount,
+        svgCount: item.defuddle.svgCount,
+        codeBlockCount: item.defuddle.codeBlockCount,
+        schemaTypes: item.defuddle.schemaTypes,
+      },
+      readability: {
+        status: item.readability.status,
+        characters: item.readability.characters,
+        requiredContent: item.readability.requiredContent,
+      },
+    })),
+  }, null, 2));
+  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser + Defuddle benchmark)");
 } finally {
   if (!spawnError && child.pid) {
     if (process.platform === "win32") {

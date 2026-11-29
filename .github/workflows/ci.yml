@@ -39,9 +39,25 @@ jobs:
       node-version: 24
    - name: Install dependencies from the committed lockfile
      run: npm ci --no-audit --no-fund
+   - name: Install pinned Defuddle benchmark candidate outside product dependencies
+     run: |
+      set -euo pipefail
+      npm install --prefix "$RUNNER_TEMP/defuddle-benchmark" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund defuddle@0.19.13
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { readFileSync } from "node:fs";
+      const packageJson = JSON.parse(readFileSync(process.env.RUNNER_TEMP + "/defuddle-benchmark/node_modules/defuddle/package.json", "utf8"));
+      assert.equal(packageJson.name, "defuddle");
+      assert.equal(packageJson.version, "0.19.13");
+      assert.equal(packageJson.license, "MIT");
+      console.log("Defuddle benchmark candidate pinned: " + packageJson.version + " (" + packageJson.license + "); installed only under RUNNER_TEMP.");
+      NODE
+      ln -s "$RUNNER_TEMP/defuddle-benchmark/node_modules/defuddle" "$GITHUB_WORKSPACE/node_modules/defuddle"
    - name: Audit production dependency tree (high severity and above)
      run: npm audit --omit=dev --audit-level=high
    - name: Inventory transitive licenses for parser dependencies
+     env:
+      PARSER_AUDIT_EXTRA_ROOTS: defuddle
      run: node scripts/audit-parser-dependency-licenses.mjs "$RUNNER_TEMP/parser-runtime-licenses.json"
    - name: Upload deterministic dependency lock and license inventory
      if: always()
