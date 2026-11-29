@@ -55,6 +55,9 @@ export function summarizeTaskFailure(task) {
         stage: enumValue(attempt?.stage, ALLOWED.stage),
         status: enumValue(attempt?.status, ALLOWED.status),
         reason: enumValue(attempt?.reason, ALLOWED.reason),
+        httpStatus: Number.isInteger(attempt?.httpStatus) && new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]).has(attempt.httpStatus)
+          ? attempt.httpStatus
+          : null,
         fieldsFound: Number.isSafeInteger(attempt?.fieldsFound) ? attempt.fieldsFound : null,
         missingRequiredCount: Array.isArray(attempt?.missingRequired) ? attempt.missingRequired.length : 0,
       }))
