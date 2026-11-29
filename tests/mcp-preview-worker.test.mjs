@@ -834,6 +834,7 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
   assert.equal(researchTool.inputSchema.properties.urls.type, "array");
   assert.equal(researchTool.inputSchema.properties.urls.maxItems, 3);
   assert.deepEqual(researchTool.inputSchema.required, ["schema"]);
+  assert.equal(researchTool.inputSchema.oneOf.length, 2);
 
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research", arguments: { urls, schema, cacheMode: "default" },
@@ -852,13 +853,14 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
 
 test("web_research rejects unsafe or mixed Agent URL arguments before rate limiting", async () => {
   const { worker, env, calls } = makeWorker();
+  const schema = { type: "object", properties: { title: { type: "string" } } };
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research",
     arguments: {
       urls: ["https://example.org/a", "http://127.0.0.1/admin"],
       query: "must not be mixed",
       source: "wikipedia",
-      schema: { type: "object", properties: { title: { type: "string" } } },
+      schema,
     },
   })), env);
   const body = await response.json();
@@ -866,6 +868,13 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
   assert.equal(response.status, 200);
   assert.equal(body.result.isError, true);
   assert.equal(body.result.structuredContent.error, "invalid_arguments");
+
+  const unsafeOnly = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_research",
+    arguments: { urls: ["http://127.0.0.1/admin"], schema },
+  })), env);
+  const unsafeBody = await unsafeOnly.json();
+  assert.equal(unsafeBody.result.structuredContent.error, "invalid_arguments");
   assert.equal(calls.limits.length, 0);
   assert.equal(calls.tasks.length, 0);
 });
