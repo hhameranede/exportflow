@@ -9,6 +9,7 @@ import { ResearchPipelineError, createResearchPipeline } from "../src/core/resea
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
 import { normalizeResult } from "../src/core/result.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
+import { syntheticDocx, syntheticXlsx } from "./fixtures/synthetic-office-documents.mjs";
 import { registerAdapter, getAdapterCatalog, executeAdapter } from "../src/core/adapters.js";
 import {
   FetchAdapterError,
@@ -581,6 +582,60 @@ test("fetch returns bounded PDF bytes only in explicit Extract response mode", a
   assert.equal(result.bytes, bytes.byteLength);
   assert.equal(result.body, undefined);
   assert.ok(requestHeaders.accept.includes("application/pdf"));
+});
+
+test("fetch returns bounded DOCX and XLSX bytes only in explicit Extract response mode", async () => {
+  const cases = [
+    {
+      name: "docx",
+      extension: "docx",
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      bytes: syntheticDocx,
+    },
+    {
+      name: "xlsx",
+      extension: "xlsx",
+      mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      bytes: syntheticXlsx,
+    },
+  ];
+  for (const item of cases) {
+    let requestHeaders;
+    const result = await fetchPublicResource("https://example.com/file." + item.extension, {
+      responseMode: "extract",
+      maxBytes: item.bytes.byteLength,
+      fetchImpl: async (_url, init) => {
+        requestHeaders = init.headers;
+        return response(item.bytes, {
+          headers: {
+            "content-type": item.mime,
+            "content-length": String(item.bytes.byteLength),
+          },
+        });
+      },
+    });
+    assert.deepEqual(result.bodyBytes, item.bytes, item.name);
+    assert.equal(result.bytes, item.bytes.byteLength, item.name);
+    assert.equal(result.body, undefined, item.name);
+    assert.ok(requestHeaders.accept.includes(item.mime), item.name);
+  }
+});
+
+test("Extract response mode rejects oversized Office document bodies before parsing", async () => {
+  await assert.rejects(
+    fetchPublicResource("https://example.com/large.xlsx", {
+      responseMode: "extract",
+      maxBytes: 4,
+      fetchImpl: async () => response(new Uint8Array([1, 2, 3, 4, 5]), {
+        headers: {
+          "content-type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "content-length": "5",
+        },
+      }),
+    }),
+    (error) => error instanceof FetchAdapterError &&
+      error.code === "RESPONSE_TOO_LARGE" && error.httpStatus === 413,
+  );
 });
 
 test("Extract response mode rejects declared and streamed PDF bodies above its byte ceiling", async () => {

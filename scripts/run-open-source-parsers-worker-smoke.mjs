@@ -6,6 +6,30 @@ import { setTimeout as delay } from "node:timers/promises";
 const port = Number(process.env.PARSER_COMPAT_PORT || 8789);
 const origin = "http://127.0.0.1:" + port;
 const executable = process.platform === "win32" ? "npx.cmd" : "npx";
+const diagnosticLimit = 16 * 1024;
+let stdoutTail = "";
+let stderrTail = "";
+let spawnError = null;
+
+function appendTail(current, chunk) {
+  return (current + chunk.toString()).slice(-diagnosticLimit);
+}
+
+function redactDiagnostics(value) {
+  return value
+    .replace(/(CLOUDFLARE_API_TOKEN|CF_API_TOKEN|API[_ -]?KEY|ACCESS[_ -]?TOKEN)(\s*[:=]\s*)[^\s]+/gi, "$1$2[redacted]")
+    .replace(/(Authorization:\s*Bearer\s+)[^\s]+/gi, "$1[redacted]");
+}
+
+function diagnosticDetails() {
+  return [
+    "Wrangler stdout (tail):",
+    redactDiagnostics(stdoutTail || "<empty>"),
+    "Wrangler stderr (tail):",
+    redactDiagnostics(stderrTail || "<empty>"),
+  ].join("\n");
+}
+
 const child = spawn(executable, [
   "--yes",
   "wrangler@4",
@@ -19,40 +43,137 @@ const child = spawn(executable, [
   "cloudflare/parser-compat/wrangler.toml",
 ], {
   cwd: process.cwd(),
-  stdio: "ignore",
+  stdio: ["ignore", "pipe", "pipe"],
+  detached: process.platform !== "win32",
 });
 
-let response;
+child.stdout.on("data", (chunk) => {
+  stdoutTail = appendTail(stdoutTail, chunk);
+});
+child.stderr.on("data", (chunk) => {
+  stderrTail = appendTail(stderrTail, chunk);
+});
+child.once("error", (error) => {
+  spawnError = error;
+});
+
+function signalWranglerTree(signal) {
+  if (process.platform !== "win32" && child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  try {
+    child.kill(signal);
+  } catch (error) {
+    if (error.code !== "ESRCH") throw error;
+  }
+}
+
+function isWranglerProcessGroupAlive() {
+  if (process.platform === "win32" || !child.pid) return false;
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+async function waitForWranglerExit(timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  let timeoutId;
+  try {
+    return await Promise.race([
+      once(child, "exit").then(() => true),
+      new Promise((resolve) => {
+        timeoutId = setTimeout(() => resolve(false), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
+let healthResponse;
 let lastError;
 try {
   for (let attempt = 0; attempt < 60; attempt += 1) {
+    if (spawnError) {
+      throw new Error("Unable to start Wrangler local runtime: " + spawnError.message + "\n" + diagnosticDetails());
+    }
     if (child.exitCode !== null) {
-      throw new Error("Wrangler local runtime exited before becoming ready (code " + child.exitCode + ").");
+      throw new Error("Wrangler local runtime exited before becoming ready (code " + child.exitCode + ").\n" + diagnosticDetails());
+    }
+    if (child.signalCode !== null) {
+      throw new Error("Wrangler local runtime was terminated before becoming ready (signal " + child.signalCode + ").\n" + diagnosticDetails());
     }
     try {
-      response = await fetch(origin + "/health", { signal: AbortSignal.timeout(1_000) });
-      if (response.ok) break;
-      lastError = new Error("Local Worker returned HTTP " + response.status + ".");
+      healthResponse = await fetch(origin + "/health", { signal: AbortSignal.timeout(1_000) });
+      if (healthResponse.ok) break;
+      lastError = new Error("Local Worker returned HTTP " + healthResponse.status + ".");
     } catch (error) {
       lastError = error;
     }
     await delay(1_000);
   }
 
-  if (!response?.ok) {
-    throw new Error("Local Workers runtime did not become ready: " + String(lastError || "unknown error"));
+  if (!healthResponse?.ok) {
+    throw new Error(
+      "Local Workers runtime did not become ready: " +
+      String(lastError || "unknown error") +
+      "\n" +
+      diagnosticDetails()
+    );
   }
 
-  const result = await response.json();
+  const health = await healthResponse.json();
+  assert.equal(health.status, "ok");
+
+  let parseResponse;
+  try {
+    parseResponse = await fetch(origin + "/parse", { signal: AbortSignal.timeout(10_000) });
+  } catch (error) {
+    throw new Error("Local Worker parser request failed: " + String(error) + "\n" + diagnosticDetails());
+  }
+  if (!parseResponse.ok) {
+    throw new Error("Local Worker parser request returned HTTP " + parseResponse.status + ".\n" + diagnosticDetails());
+  }
+
+  const result = await parseResponse.json();
   assert.equal(result.status, "ok");
   assert.equal(result.articleStatus, "succeeded");
   assert.equal(result.articleHasExpectedText, true);
   assert.equal(result.csvMethod, "papaparse");
   assert.equal(result.csvRows, 2);
-  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse)");
+  assert.equal(result.docxFormat, "docx");
+  assert.equal(result.docxHasExpectedText, true);
+  assert.equal(result.xlsxFormat, "xlsx");
+  assert.equal(result.xlsxHasExpectedText, true);
+  assert.equal(result.xlsxSheetCount, 1);
+  console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser DOCX/XLSX)");
 } finally {
-  if (child.exitCode === null && child.signalCode === null) {
-    child.kill("SIGTERM");
-    await Promise.race([once(child, "exit"), delay(5_000)]);
+  if (!spawnError && child.pid) {
+    if (process.platform === "win32") {
+      if (child.exitCode === null && child.signalCode === null) {
+        signalWranglerTree("SIGTERM");
+        if (!(await waitForWranglerExit(5_000))) {
+          signalWranglerTree("SIGKILL");
+          await waitForWranglerExit(1_000);
+        }
+      }
+    } else if ((child.exitCode === null && child.signalCode === null) || isWranglerProcessGroupAlive()) {
+      // Wrangler starts workerd/esbuild descendants. Stop the whole detached process
+      // group so those grandchildren cannot keep the CI step alive after PASS.
+      signalWranglerTree("SIGTERM");
+      const parentExited = await waitForWranglerExit(5_000);
+      if (!parentExited || isWranglerProcessGroupAlive()) {
+        signalWranglerTree("SIGKILL");
+        if (!parentExited) await waitForWranglerExit(1_000);
+      }
+    }
   }
 }

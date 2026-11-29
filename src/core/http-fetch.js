@@ -363,7 +363,7 @@ export async function fetchPublicResource(input, options = {}) {
           signal: controller.signal,
           headers: {
             accept: responseMode === "extract"
-              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf,application/octet-stream;q=0.8"
+              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream;q=0.8"
               : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             ...(typeof options.userAgent === "string" && options.userAgent.length <= 200
               ? { "user-agent": options.userAgent }
@@ -431,14 +431,18 @@ export async function fetchPublicResource(input, options = {}) {
 
       const contentType = response.headers.get("content-type") || "";
       const responseMime = String(contentType).split(";")[0].trim().toLowerCase();
-      const isPdfPayload = responseMode === "extract" &&
-        ["application/pdf", "application/octet-stream"].includes(responseMime);
-      if (response.body && !isTextContentType(contentType) && !isPdfPayload) {
+      const isBinaryExtractPayload = responseMode === "extract" && [
+        "application/pdf",
+        "application/octet-stream",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ].includes(responseMime);
+      if (response.body && !isTextContentType(contentType) && !isBinaryExtractPayload) {
         cancelBody(response);
-        throw new FetchAdapterError("UNSUPPORTED_CONTENT_TYPE", "Only text, HTML, JSON, and XML responses are supported.", 415);
+        throw new FetchAdapterError("UNSUPPORTED_CONTENT_TYPE", "Only text, HTML, JSON, XML, PDF, DOCX, and XLSX responses are supported.", 415);
       }
 
-      if (isPdfPayload) {
+      if (isBinaryExtractPayload) {
         const { bodyBytes, bytes } = await readBinaryBody(
           response,
           maxBytes,

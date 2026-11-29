@@ -452,3 +452,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+
+## Office parser transitive MIT notices — 28 November 2026
+
+The following pinned packages are part of the `officeparser@8.9.0` transitive dependency closure. Their npm tarballs did not all carry a separately named top-level license file; the license texts and attribution lines below were checked against the package metadata and the upstream source repositories on 28 November 2026. The checked-in companion file [`docs/licenses/officeparser-transitive-MIT.md`](./licenses/officeparser-transitive-MIT.md) preserves the full MIT grant and package-specific attribution lines.
+
+| Package | Version | Declared license | Verified source |
+|---|---:|---|---|
+| `@napi-rs/canvas-linux-x64-gnu` | `1.2.1` | MIT | `Brooooooklyn/canvas/LICENSE` (the parent workspace package) |
+| `@tokenizer/token` | `0.3.0` | MIT | `Borewit/tokenizer-token/README.md`, Licence section |
+| `file-type` | `22.3.0` | MIT | `sindresorhus/file-type/license` |
+| `is-url` | `1.2.4` | MIT | `segmentio/is-url/LICENSE-MIT` |
+| `ms` | `2.1.3` | MIT | `vercel/ms/license.md` |
+| `tr46` | `0.0.3` | MIT | `jsdom/tr46/LICENSE.md`, maintained project continuation by Sebastian Mayr |
+| `uint8array-extras` | `1.6.0` | MIT | `sindresorhus/uint8array-extras/license` |
+
+The shared MIT permission and disclaimer text is reproduced once in the companion file; all copyright/attribution lines for the individual packages are retained there. The other packages in the 52-package parser closure carry license files in their pinned npm packages and remain itemized in the generated SPDX inventory.

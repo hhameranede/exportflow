@@ -2,6 +2,7 @@ import { fetchPublicResource } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 import { CSV_PARSE_LIMITS, CSV_PARSER_VERSION, CsvParserError, parseCsvText } from "./csv-parser.js";
 import { extractPdfText, PDF_PARSE_LIMITS, PdfParserError } from "./pdf-parser.js";
+import { extractOfficeDocument, OFFICE_DOCUMENT_LIMITS, OfficeDocumentParserError, isOfficeZipContainer } from "./office-document-parser.js";
 
 export const EXTRACTION_LIMITS = Object.freeze({
   maxSchemaBytes: 16_384,
@@ -33,7 +34,12 @@ export class ExtractionError extends Error {
 
 const SUPPORTED_TYPES = new Set(["string", "number", "integer", "boolean", "object", "array"]);
 const CSV_MIME_TYPES = new Set(["text/csv"]);
-const PDF_MIME_TYPES = new Set(["application/pdf", "application/octet-stream"]);
+const PDF_MIME_TYPE = "application/pdf";
+const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
+const OFFICE_MIME_TYPES = new Map([
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+]);
 const DEFAULT_SOURCES = Object.freeze({
   title: ["meta:og:title", "meta:twitter:title", "page:title", "jsonld:headline", "jsonld:name"],
   name: ["jsonld:name", "jsonld:headline", "meta:og:site_name", "page:title"],
@@ -60,8 +66,8 @@ function validateSourcePath(source) {
   const colon = source.indexOf(":");
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
-  if (!["jsonld", "meta", "page", "csv", "pdf"].includes(prefix) || !path) {
-    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, or pdf:.");
+  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx"].includes(prefix) || !path) {
+    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, docx:, or xlsx:.");
   }
   if (prefix === "csv") {
     if (path.trim().length === 0 ||
@@ -75,6 +81,12 @@ function validateSourcePath(source) {
   if (prefix === "pdf") {
     if (path !== "text") {
       throw new ExtractionError("INVALID_SCHEMA", 'PDF x-source must be exactly "pdf:text".');
+    }
+    return { sourceType: prefix, path, source };
+  }
+  if (prefix === "docx" || prefix === "xlsx") {
+    if (path !== "text") {
+      throw new ExtractionError("INVALID_SCHEMA", prefix.toUpperCase() + ' x-source must be exactly "' + prefix + ':text".');
     }
     return { sourceType: prefix, path, source };
   }
@@ -586,6 +598,57 @@ function buildPdfExtracted({ parsed, url, contentType, schema }) {
   };
 }
 
+function buildOfficeExtracted({ parsed, url, contentType, schema }) {
+  const checkedSchema = validateExtractionSchema(schema);
+  const data = {};
+  const fieldEvidence = [];
+  const missingFields = [];
+  const missingRequired = [];
+
+  for (const field of checkedSchema.fields) {
+    const selectedSource = field.sources.find((source) => source.sourceType === parsed.format);
+    if (!selectedSource) {
+      missingFields.push(field.name);
+      if (field.required) missingRequired.push(field.name);
+      continue;
+    }
+    if (field.type !== "string") {
+      throw new ExtractionError(
+        "OFFICE_STRING_FIELD_REQUIRED",
+        "DOCX and XLSX text extraction fields must be declared as strings.",
+        422,
+      );
+    }
+    data[field.name] = parsed.text;
+    fieldEvidence.push({
+      field: field.name,
+      sourceType: parsed.format,
+      path: "text",
+      characters: parsed.text.length,
+      truncated: parsed.truncated,
+      ...(parsed.sheetCount !== null ? { sheetCount: parsed.sheetCount } : {}),
+      url,
+      contentType: contentType || null,
+    });
+  }
+
+  const warnings = [];
+  if (missingFields.length) warnings.push("Office document text was not mapped to these fields: " + missingFields.join(", ") + ".");
+  if (missingRequired.length) warnings.push("Required Office document fields are missing: " + missingRequired.join(", ") + ".");
+  if (parsed.truncated) warnings.push("Office document text was truncated at the configured output limit.");
+  if (parsed.warningCount > 0) warnings.push("The Office parser reported " + parsed.warningCount + " non-fatal document issue(s).");
+  const status = Object.keys(data).length === 0
+    ? "failed"
+    : (missingFields.length || missingRequired.length || parsed.truncated || parsed.warningCount > 0
+      ? "partial"
+      : "succeeded");
+
+  return {
+    status, data, fieldEvidence, missingFields, missingRequired, warnings,
+    schemaProperties: checkedSchema.fields.map((field) => field.name),
+  };
+}
+
 function safeCanonical(canonical, baseUrl) {
   try {
     const url = new URL(canonical, baseUrl);
@@ -656,12 +719,19 @@ export async function extractStructuredData(input, options = {}) {
   }
 
   const mime = String(response.contentType || "").split(";")[0].trim().toLowerCase();
-  if (PDF_MIME_TYPES.has(mime)) {
-    if (
-      mime === "application/octet-stream" &&
-      !(response.bodyBytes instanceof Uint8Array) &&
-      !(response.bodyBytes instanceof ArrayBuffer)
-    ) {
+  const responseBodyBytes = response.bodyBytes instanceof Uint8Array
+    ? response.bodyBytes
+    : response.bodyBytes instanceof ArrayBuffer
+      ? new Uint8Array(response.bodyBytes)
+      : null;
+  const hasPdfSignature = responseBodyBytes?.byteLength >= 5 &&
+    responseBodyBytes[0] === 0x25 && responseBodyBytes[1] === 0x50 &&
+    responseBodyBytes[2] === 0x44 && responseBodyBytes[3] === 0x46 &&
+    responseBodyBytes[4] === 0x2d;
+  const isPdfPayload = mime === PDF_MIME_TYPE ||
+    (mime === OCTET_STREAM_MIME_TYPE && hasPdfSignature);
+  if (isPdfPayload) {
+    if (mime === OCTET_STREAM_MIME_TYPE && !responseBodyBytes) {
       throw new ExtractionError(
         "UNSUPPORTED_CONTENT_TYPE",
         "Generic binary responses are not accepted as PDFs without a signature-checkable byte body.",
@@ -670,7 +740,7 @@ export async function extractStructuredData(input, options = {}) {
     }
     let parsedPdf;
     try {
-      parsedPdf = await extractPdfText(response.bodyBytes, { contentType: mime });
+      parsedPdf = await extractPdfText(responseBodyBytes, { contentType: mime });
     } catch (error) {
       if (error instanceof PdfParserError) {
         throw new ExtractionError(error.code, error.message, error.httpStatus, response.bytes);
@@ -741,6 +811,99 @@ export async function extractStructuredData(input, options = {}) {
       },
       sources: [pdfSource],
       warnings: extractedPdf.warnings,
+    });
+  }
+
+
+  const expectedOfficeFormat = OFFICE_MIME_TYPES.get(mime) || null;
+  const isOfficeCandidate = Boolean(expectedOfficeFormat) ||
+    (mime === OCTET_STREAM_MIME_TYPE && isOfficeZipContainer(responseBodyBytes));
+  if (isOfficeCandidate) {
+    if (!responseBodyBytes) {
+      throw new ExtractionError(
+        "OFFICE_INVALID_INPUT",
+        "DOCX and XLSX responses must contain a bounded binary document body.",
+        415,
+        response.bytes,
+      );
+    }
+    let parsedOffice;
+    try {
+      parsedOffice = await extractOfficeDocument(responseBodyBytes, {
+        expectedFormat: expectedOfficeFormat,
+        signal: options.signal,
+      });
+    } catch (error) {
+      if (error instanceof OfficeDocumentParserError) {
+        throw new ExtractionError(error.code, error.message, error.httpStatus, response.bytes);
+      }
+      throw attachResponseBytes(error, response.bytes);
+    }
+    let extractedOffice;
+    try {
+      extractedOffice = buildOfficeExtracted({
+        parsed: parsedOffice,
+        url: response.finalUrl || url,
+        contentType: response.contentType,
+        schema: input.schema,
+      });
+    } catch (error) {
+      throw attachResponseBytes(error, response.bytes);
+    }
+    const officeSource = {
+      url: response.finalUrl || url,
+      retrievedAt: response.retrievedAt,
+      title: null,
+      evidence: [
+        {
+          type: "http_response",
+          status: response.status,
+          contentType: response.contentType,
+          bytes: response.bytes,
+          cacheStatus: response.cacheStatus ?? null,
+        },
+        {
+          type: "office_document",
+          format: parsedOffice.format,
+          parser: parsedOffice.parser,
+          parserVersion: parsedOffice.parserVersion,
+          characters: parsedOffice.characters,
+          truncated: parsedOffice.truncated,
+          ...(parsedOffice.sheetCount !== null ? { sheetCount: parsedOffice.sheetCount } : {}),
+          warningCount: parsedOffice.warningCount,
+        },
+        ...extractedOffice.fieldEvidence.map((item) => ({
+          type: "extracted_field",
+          field: item.field,
+          sourceType: item.sourceType,
+          path: item.path,
+          characters: item.characters,
+          truncated: item.truncated,
+        })),
+      ],
+    };
+    return normalizeResult({
+      status: extractedOffice.status,
+      data: {
+        url: response.finalUrl || url,
+        httpStatus: response.status,
+        cacheStatus: response.cacheStatus ?? null,
+        format: parsedOffice.format,
+        parser: parsedOffice.parser,
+        parserVersion: parsedOffice.parserVersion,
+        inputBytes: response.bytes,
+        characters: parsedOffice.characters,
+        truncated: parsedOffice.truncated,
+        ...(parsedOffice.sheetCount !== null ? { sheetCount: parsedOffice.sheetCount } : {}),
+        fields: extractedOffice.data,
+        fieldEvidence: extractedOffice.fieldEvidence,
+        missingFields: extractedOffice.missingFields,
+        missingRequired: extractedOffice.missingRequired,
+        schemaProperties: extractedOffice.schemaProperties,
+        ...(includeArticle ? { article: { status: "not_applicable", method: "mozilla-readability" } } : {}),
+      },
+      sources: [officeSource],
+      warnings: extractedOffice.warnings,
     });
   }
 
@@ -947,7 +1110,7 @@ export async function extractStructuredData(input, options = {}) {
 export const extractAdapter = Object.freeze({
   id: "web.extract.v1",
   family: "web",
-  capabilities: ["structured-extraction", "jsonld", "metadata", "csv", "pdf-text", "readability-article-text", "field-evidence"],
+  capabilities: ["structured-extraction", "jsonld", "metadata", "csv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
   authMode: "none",
   limits: {
     maxSchemaBytes: EXTRACTION_LIMITS.maxSchemaBytes,
@@ -962,10 +1125,19 @@ export const extractAdapter = Object.freeze({
     maxPdfPages: PDF_PARSE_LIMITS.maxPages,
     maxPdfOutputCharacters: PDF_PARSE_LIMITS.maxOutputCharacters,
     maxPdfParseTimeMs: PDF_PARSE_LIMITS.maxParseTimeMs,
+    maxOfficeInputBytes: OFFICE_DOCUMENT_LIMITS.maxInputBytes,
+    maxOfficeUncompressedBytes: OFFICE_DOCUMENT_LIMITS.maxUncompressedBytes,
+    maxOfficeZipEntries: OFFICE_DOCUMENT_LIMITS.maxZipEntries,
+    maxOfficeTableCells: OFFICE_DOCUMENT_LIMITS.maxTableCells,
+    maxOfficeXmlElements: OFFICE_DOCUMENT_LIMITS.maxXmlElements,
+    maxOfficeOutputCharacters: OFFICE_DOCUMENT_LIMITS.maxOutputCharacters,
+    maxOfficeParseTimeMs: OFFICE_DOCUMENT_LIMITS.maxParseTimeMs,
   },
   restrictions: [
     "schema-driven-deterministic-extraction",
-    "html-json-csv-and-pdf-text-only",
+    "html-json-csv-pdf-and-docx-xlsx-text-only",
+    "office-openxml-only-no-macros-ocr-or-attachments",
+    "office-spreadsheet-formulas-are-never-executed",
     "pdf-text-only-no-ocr",
     "optional-readability-article-text-for-html-only",
     "csv-values-preserved-as-strings",
