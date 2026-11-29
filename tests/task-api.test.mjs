@@ -506,7 +506,7 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
     assert.equal(task.state, "succeeded");
     assert.equal(task.execution.adapterId, "web.research.v1");
     assert.equal(task.result.data.discoveryMode, "agent_supplied_urls");
-    assert.equal(task.result.data.provider, null);
+    assert.equal(task.result.data.provider, undefined);
     assert.equal(task.result.data.fields.title, "REST Agent URL fixture");
     assert.equal(task.usage.requestsAttempted, 1);
     assert.equal(task.result.sources[0].url, url);
