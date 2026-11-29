@@ -266,3 +266,57 @@ test("direct Extract uses the shared ExportFlow User-Agent and extracts a determ
     item.type === "article_text" && item.method === "mozilla-readability"
   ));
 });
+
+test("URL-first Research extracts Agent-supplied URLs without calling Search", async () => {
+  const calls = [];
+  let searchCalls = 0;
+  const url = "https://example.org/agent-discovered";
+  const pipeline = createResearchPipeline({
+    searchAdapter: {
+      execute: async () => {
+        searchCalls += 1;
+        throw new Error("URL-first Research must not invoke internal Search.");
+      },
+    },
+    runAdapter: async (adapterId, input, options) => {
+      calls.push({ adapterId, url: input.url, userAgent: options.userAgent });
+      return {
+        status: "succeeded",
+        data: {
+          status: 200,
+          httpStatus: 200,
+          contentType: "text/html; charset=utf-8",
+          body: "<html><head><title>Agent discovered title</title></head><body><main>Public fixture</main></body></html>",
+          finalUrl: input.url,
+        },
+        sources: [{
+          url: input.url,
+          evidence: [{ type: "http_response", status: 200, bytes: 99 }],
+        }],
+        warnings: [],
+      };
+    },
+  });
+
+  const result = await pipeline.execute({
+    urls: [url],
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: ["title"],
+    },
+  });
+
+  assert.equal(searchCalls, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].adapterId, "http.fetch.v1");
+  assert.equal(calls[0].url, url);
+  assert.equal(calls[0].userAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.discoveryMode, "agent_supplied_urls");
+  assert.equal(result.data.provider, null);
+  assert.equal(result.data.fields.title, "Agent discovered title");
+  assert.equal(result.sources[0].url, url);
+  assert.ok(result.sources[0].evidence.some((item) => item.type === "agent_supplied_url" && item.rank === 1));
+  assert.ok(result.sources[0].evidence.some((item) => item.type === "http_response"));
+});
