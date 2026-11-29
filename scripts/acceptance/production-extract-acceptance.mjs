@@ -552,6 +552,9 @@ async function runUnifiedPair(operation, tool, args, requestId) {
   const mcpCreated = await mcpCall(requestId, tool, mcpArgs);
   assert.ok(typeof mcpCreated?.id === "string", "MCP " + tool + " must return a durable Task id.");
   const mcpTask = await waitForTerminalTask(mcpCreated.id);
+  if (mcpTask.state === "failed" || mcpTask.result?.status === "failed") {
+    console.error("Unified Production Acceptance task diagnostic: " + JSON.stringify(summarizeTaskFailure(mcpTask)));
+  }
   const mcpReport = verifyUnifiedTask(operation, mcpTask, "MCP", args);
   assert.equal(mcpReport.taskId, mcpCreated.id);
   reports.push(mcpReport);
