@@ -1,0 +1,240 @@
+name: OpenAlex Isolated Acceptance
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: openalex-acceptance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  openalex-acceptance:
+    if: ${{ github.event_name == 'pull_request' && github.head_ref == 'acceptance/openalex-rest-mcp-20261129' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies from the committed lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify isolated Acceptance credentials
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+            echo "::error::Missing Cloudflare Actions credential."
+            exit 1
+          fi
+          if [[ -z "${OPENALEX_API_KEY:-}" || "${#OPENALEX_API_KEY}" -gt 512 || "$OPENALEX_API_KEY" == *$'\n'* || "$OPENALEX_API_KEY" == *$'\r'* ]]; then
+            echo "::error::OPENALEX_API_KEY is missing or invalid; value withheld."
+            exit 1
+          fi
+          echo "Isolated Acceptance credentials are present; secret values withheld."
+
+      - name: Snapshot exact active Acceptance Worker versions
+        id: baseline
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { appendFileSync } from "node:fs";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare credentials required.");
+          const headers = { authorization: "Bearer " + token, accept: "application/json" };
+          async function get(path) {
+            const response = await fetch("https://api.cloudflare.com/client/v4" + path, { headers });
+            const body = await response.json();
+            assert.equal(response.ok && body.success, true, "Cloudflare read failed.");
+            return body.result;
+          }
+          for (const [key, worker] of [
+            ["platform", "exportflow-task-platform-acceptance-20261124"],
+            ["mcp", "exportflow-task-mcp-acceptance-20261124"],
+          ]) {
+            const result = await get("/accounts/" + account + "/workers/scripts/" + worker + "/deployments?per_page=1");
+            const versions = result.deployments?.[0]?.versions ?? [];
+            assert.equal(versions.length, 1, worker + " must have exactly one active version.");
+            assert.equal(versions[0].percentage, 100, worker + " must serve exactly 100% from its active version.");
+            assert.ok(typeof versions[0].version_id === "string" && versions[0].version_id.length > 10);
+            appendFileSync(process.env.GITHUB_OUTPUT, key + "_version=" + versions[0].version_id + "\n", "utf8");
+            console.log(worker + " baseline active version recorded.");
+          }
+          NODE
+
+      - name: Verify authenticated OpenAlex access and prepare a temporary secret file
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          secret_file="$RUNNER_TEMP/exportflow-openalex-acceptance-secrets.json"
+          umask 077
+          node --input-type=module - "$secret_file" <<'NODE'
+          import assert from "node:assert/strict";
+          import { chmodSync, writeFileSync } from "node:fs";
+          const key = process.env.OPENALEX_API_KEY;
+          assert.ok(typeof key === "string" && key.length > 0 && key.length <= 512 && !/[\r\n]/.test(key),
+            "OPENALEX_API_KEY is missing or malformed; secret withheld.");
+          const endpoint = new URL("https://api.openalex.org/works");
+          endpoint.searchParams.set("search", "climate change");
+          endpoint.searchParams.set("per_page", "1");
+          endpoint.searchParams.set("select", "id,title");
+          endpoint.searchParams.set("api_key", key);
+          const response = await fetch(endpoint, {
+            headers: { accept: "application/json", "user-agent": "ExportFlow-OpenAlex-Acceptance/1.0" },
+            signal: AbortSignal.timeout(12000),
+          });
+          assert.equal(response.ok, true, "Authenticated OpenAlex Works preflight failed with HTTP " + response.status + "; details withheld.");
+          const payload = await response.json();
+          assert.ok(Array.isArray(payload?.results) && typeof payload.results[0]?.id === "string",
+            "OpenAlex Works preflight returned no valid result.");
+          writeFileSync(process.argv[2], JSON.stringify({ OPENALEX_API_KEY: key }), { mode: 0o600, flag: "wx" });
+          chmodSync(process.argv[2], 0o600);
+          console.log("Authenticated OpenAlex Works preflight passed; temporary secret file created with mode 0600.");
+          NODE
+
+      - name: Upload Platform Acceptance version with temporary OpenAlex secret
+        id: platform-upload
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml \
+            --secrets-file "$RUNNER_TEMP/exportflow-openalex-acceptance-secrets.json" \
+            --message "Temporary OpenAlex REST acceptance" --tag "openalex-rest-$GITHUB_RUN_ID"
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { appendFileSync } from "node:fs";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
+            "/workers/scripts/exportflow-task-platform-acceptance-20261124/versions?per_page=1";
+          const response = await fetch(url, { headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" } });
+          const body = await response.json();
+          assert.equal(response.ok && body.success, true, "Could not identify uploaded Platform version.");
+          const id = body.result?.items?.[0]?.id;
+          assert.ok(typeof id === "string" && id.length > 10, "Uploaded Platform version ID is missing.");
+          appendFileSync(process.env.GITHUB_OUTPUT, "version=" + id + "\n", "utf8");
+          console.log("Temporary Platform version uploaded; version ID recorded.");
+          NODE
+
+      - name: Upload MCP Acceptance version with temporary OpenAlex secret
+        id: mcp-upload
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/mcp.wrangler.toml \
+            --secrets-file "$RUNNER_TEMP/exportflow-openalex-acceptance-secrets.json" \
+            --message "Temporary OpenAlex MCP acceptance" --tag "openalex-mcp-$GITHUB_RUN_ID"
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { appendFileSync } from "node:fs";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
+            "/workers/scripts/exportflow-task-mcp-acceptance-20261124/versions?per_page=1";
+          const response = await fetch(url, { headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" } });
+          const body = await response.json();
+          assert.equal(response.ok && body.success, true, "Could not identify uploaded MCP version.");
+          const id = body.result?.items?.[0]?.id;
+          assert.ok(typeof id === "string" && id.length > 10, "Uploaded MCP version ID is missing.");
+          appendFileSync(process.env.GITHUB_OUTPUT, "version=" + id + "\n", "utf8");
+          console.log("Temporary MCP version uploaded; version ID recorded.");
+          NODE
+
+      - name: Deploy temporary Platform Acceptance version
+        if: steps.platform-upload.outputs.version != ''
+        run: npx --yes wrangler@4 versions deploy "${{ steps.platform-upload.outputs.version }}@100%" --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+
+      - name: Deploy temporary MCP Acceptance version
+        if: steps.mcp-upload.outputs.version != ''
+        run: npx --yes wrangler@4 versions deploy "${{ steps.mcp-upload.outputs.version }}@100%" --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
+
+      - name: Verify temporary Acceptance versions are serving
+        if: steps.platform-upload.outputs.version != '' && steps.mcp-upload.outputs.version != ''
+        env:
+          PLATFORM_VERSION: ${{ steps.platform-upload.outputs.version }}
+          MCP_VERSION: ${{ steps.mcp-upload.outputs.version }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+          for (const [worker, expected] of [
+            ["exportflow-task-platform-acceptance-20261124", process.env.PLATFORM_VERSION],
+            ["exportflow-task-mcp-acceptance-20261124", process.env.MCP_VERSION],
+          ]) {
+            const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
+              "/workers/scripts/" + worker + "/deployments?per_page=1", { headers });
+            const body = await response.json();
+            assert.equal(response.ok && body.success, true, worker + " deployment read failed.");
+            const active = body.result?.deployments?.[0]?.versions ?? [];
+            assert.equal(active.length, 1, worker + " must serve one active version.");
+            assert.equal(active[0].version_id, expected, worker + " candidate version mismatch.");
+            assert.equal(active[0].percentage, 100, worker + " candidate must serve 100%.");
+          }
+          console.log("Both isolated Acceptance Workers are serving the temporary OpenAlex-enabled versions.");
+          NODE
+
+      - name: Seed one synthetic OpenAlex Acceptance tenant and API key
+        run: node scripts/acceptance/openalex-runtime.mjs seed
+
+      - name: Run real OpenAlex Search through REST and MCP
+        run: node scripts/acceptance/openalex-runtime.mjs smoke
+
+      - name: Clean up synthetic OpenAlex Acceptance data
+        if: always()
+        run: node scripts/acceptance/openalex-runtime.mjs cleanup
+
+      - name: Restore the exact original Acceptance Worker versions
+        if: always() && steps.baseline.outputs.platform_version != '' && steps.baseline.outputs.mcp_version != ''
+        env:
+          PLATFORM_VERSION: ${{ steps.baseline.outputs.platform_version }}
+          MCP_VERSION: ${{ steps.baseline.outputs.mcp_version }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { spawnSync } from "node:child_process";
+          const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+          async function activeVersion(worker) {
+            const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
+              "/workers/scripts/" + worker + "/deployments?per_page=1", { headers });
+            const body = await response.json();
+            assert.equal(response.ok && body.success, true, worker + " deployment read failed.");
+            const versions = body.result?.deployments?.[0]?.versions ?? [];
+            assert.equal(versions.length, 1, worker + " must have one active version.");
+            assert.equal(versions[0].percentage, 100, worker + " must serve 100% from one version.");
+            return versions[0].version_id;
+          }
+          async function restore(worker, expected, config) {
+            const current = await activeVersion(worker);
+            if (current !== expected) {
+              const result = spawnSync("npx", ["--yes", "wrangler@4", "versions", "deploy", expected + "@100%",
+                "--config", config, "--yes"], { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 });
+              if (result.stdout) process.stdout.write(result.stdout);
+              if (result.stderr) process.stderr.write(result.stderr);
+              assert.equal(result.status, 0, worker + " rollback command failed.");
+            } else {
+              console.log(worker + " already serves its exact baseline version; rollback not needed.");
+            }
+            const actual = await activeVersion(worker);
+            assert.equal(actual, expected, worker + " must be restored to its exact baseline version.");
+          }
+          await restore("exportflow-task-mcp-acceptance-20261124", process.env.MCP_VERSION, "cloudflare/task-acceptance/mcp.wrangler.toml");
+          await restore("exportflow-task-platform-acceptance-20261124", process.env.PLATFORM_VERSION, "cloudflare/task-acceptance/platform.wrangler.toml");
+          console.log("Both isolated Acceptance Workers are restored to their exact pre-test versions.");
+          NODE
+
+      - name: Remove temporary OpenAlex secret file
+        if: always()
+        shell: bash
+        run: |
+          rm -f -- "$RUNNER_TEMP/exportflow-openalex-acceptance-secrets.json"
+          echo "Temporary OpenAlex secret file removed."
