@@ -32,6 +32,7 @@ const scopes = [
 ];
 const taskIds = [];
 const reports = [];
+const upstreamRateLimitedTasks = [];
 let ownsSyntheticIds = false;
 let primaryError = null;
 let cleanupResult = null;
@@ -422,6 +423,33 @@ async function runPair(label, operation, args, toolName, verify) {
   await runMcpCase(label, toolName, args, operation, verify);
 }
 
+async function captureSearchProviderCase(transport, source) {
+  const label = "search-" + source;
+  const args = {
+    query: source === "wikipedia" ? "Ada Lovelace" : "machine learning",
+    source,
+    limit: 3,
+  };
+  const created = transport === "REST"
+    ? await restSubmit(label, { operation: "search", ...args })
+    : await mcpCall(label, "web_search", args);
+  const completed = await waitForTerminalTask(created.id, transport + " " + label);
+  if (completed.state === "failed") {
+    const code = completed.errors?.[0]?.code || completed.result?.data?.errorCode || null;
+    if (code !== "SEARCH_RATE_LIMITED" || source !== "openalex") {
+      throw new Error(transport + " " + label + " failed unexpectedly (" + String(code || "unknown") + ").");
+    }
+    upstreamRateLimitedTasks.push({ transport, provider: source, code, taskId: created.id });
+    reports.push({
+      transport, operation: "search", label, taskId: created.id,
+      status: "upstream_rate_limited", provider: source, errorCode: code,
+    });
+    return;
+  }
+  const details = verifySearch(completed, source, transport + " " + label);
+  reports.push({ transport, operation: "search", label, taskId: created.id, ...details });
+}
+
 async function verifyQuotaAndTasks() {
   const usage = await d1(
     "SELECT window_id, requests_used, request_limit FROM tenant_request_usage WHERE tenant_id = " + sql(tenantId),
@@ -515,10 +543,8 @@ async function main() {
     await runPair("crawl-iana", "crawl", { url: siteUrl, maxPages: 3, maxDepth: 1 }, "web_crawl", verifyCrawl);
 
     for (const source of ["wikipedia", "openalex", "crossref"]) {
-      const query = source === "wikipedia" ? "Ada Lovelace" : "machine learning";
-      const args = { query, source, limit: 3 };
-      await runPair("search-" + source, "search", args, "web_search",
-        (task, label) => verifySearch(task, source, label));
+      await captureSearchProviderCase("REST", source);
+      await captureSearchProviderCase("MCP", source);
     }
 
     const researchSchema = {
@@ -579,11 +605,12 @@ async function main() {
 
   const report = {
     acceptance: "production-rest-mcp-fetch-map-crawl-search-research-readability",
-    status: primaryError ? "failed" : "passed",
+    status: primaryError ? "failed" : upstreamRateLimitedTasks.length ? "partial_upstream_rate_limited" : "passed",
     repositoryCommit: "744265b6a80be9c518fe746caf9f50bd848129fb",
     productionVersions: versionsBefore,
     expectedTasks: EXPECTED_TASKS,
     reports,
+    upstreamRateLimitedTasks,
     quota,
     syntheticData: "One run-scoped tenant, plan and hashed API key; no customer data; no raw API key logged or persisted.",
     cleanup: cleanupResult,
