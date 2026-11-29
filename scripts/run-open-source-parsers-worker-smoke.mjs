@@ -172,18 +172,44 @@ try {
   assert.equal(benchmark.candidate.useAsync, false);
   assert.equal(benchmark.runtime.includes("no nodejs_compat"), true);
   assert.equal(benchmark.fixtures.length, 6);
-  for (const id of ["editorial-article", "technical-documentation", "arabic-article"]) {
+  const diagnosticFixtureIds = [
+    "editorial-article",
+    "product-detail",
+    "technical-documentation",
+    "arabic-article",
+    "directory-listing",
+    "javascript-only-shell",
+  ];
+  for (const id of diagnosticFixtureIds) {
     const fixture = benchmark.fixtures.find((item) => item.id === id);
     assert.ok(fixture, "Missing benchmark fixture " + id);
-    assert.equal(fixture.expectedPhraseFoundByEitherParser, true, "Both parsers missed the expected content in " + id);
-    assert.ok(
-      fixture.defuddle.expectedPhraseFound === true || fixture.readability.expectedPhraseFound === true,
-      "Expected phrase should be attributed to at least one parser in " + id,
-    );
     assert.ok(Number.isFinite(fixture.defuddle.parseWallTimeMs), "Missing local wall-clock timing for " + id);
-    assert.ok(Array.isArray(fixture.defuddle.requiredContent), "Missing Defuddle content diagnostics for " + id);
-    assert.ok(Array.isArray(fixture.readability.requiredContent), "Missing Readability content diagnostics for " + id);
+    for (const parser of ["defuddle", "readability"]) {
+      const diagnostics = fixture[parser].requiredContent;
+      assert.ok(Array.isArray(diagnostics) && diagnostics.length > 0, "Missing " + parser + " content diagnostics for " + id);
+      assert.ok(
+        diagnostics.every((item) => typeof item.phrase === "string" && item.phrase.length > 0 && typeof item.found === "boolean"),
+        "Malformed per-parser content diagnostics for " + id,
+      );
+    }
   }
+  for (const id of ["editorial-article", "product-detail", "technical-documentation", "arabic-article"]) {
+    const fixture = benchmark.fixtures.find((item) => item.id === id);
+    assert.ok(
+      fixture.defuddle.requiredContent.every((item) => item.found),
+      "Defuddle missed required article/product/documentation content in " + id,
+    );
+    assert.ok(
+      fixture.readability.requiredContent.every((item) => item.found),
+      "Readability missed required article/product/documentation content in " + id,
+    );
+  }
+  const listing = benchmark.fixtures.find((item) => item.id === "directory-listing");
+  assert.equal(listing.readability.requiredContent.length, 5, "Listing fixture must test all five directory signals");
+  assert.ok(
+    listing.readability.requiredContent.every((item) => item.found),
+    "Readability fallback must retain every required directory/listing signal",
+  );
   const shell = benchmark.fixtures.find((item) => item.id === "javascript-only-shell");
   assert.ok(shell, "Missing JavaScript-only shell fixture");
   assert.equal(shell.forbiddenPhraseAbsentInBoth, true, "A parser exposed script-only text from a static HTML response");
