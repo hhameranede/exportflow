@@ -5,7 +5,12 @@ const repositoryRoot = process.cwd();
 const outputPath = process.argv[2]
   ? resolve(process.argv[2])
   : resolve(repositoryRoot, "parser-runtime-licenses.json");
-const roots = ["@mozilla/readability", "linkedom", "officeparser", "papaparse", "unpdf"];
+const productionRoots = ["@mozilla/readability", "linkedom", "officeparser", "papaparse", "unpdf"];
+const benchmarkRoots = (process.env.PARSER_AUDIT_EXTRA_ROOTS || "")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean);
+const roots = [...new Set([...productionRoots, ...benchmarkRoots])];
 
 function locatePackage(name, fromDirectory) {
   const segments = name.split("/");
