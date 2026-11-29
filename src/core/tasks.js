@@ -7,7 +7,7 @@ import { createResearchPipeline } from "./research.js";
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
 const ALLOWED_TASK_INPUT_KEYS = new Set([
-  "goal", "url", "urls", "operation", "query", "source", "limit", "candidateLimit",
+  "goal", "url", "urls", "operation", "query", "source", "limit",
   "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
@@ -243,17 +243,26 @@ export async function executeWebTask(input, options = {}) {
     if (input.urls !== undefined && operation !== "research") {
       throw Object.assign(new TypeError("urls is only supported for Research."), { code: "INVALID_TASK" });
     }
-    const queryOperation = operation === "search" || operation === "research";
+    const queryOperation = operation === "search";
+    const researchOperation = operation === "research";
     if (input.includeArticle !== undefined && typeof input.includeArticle !== "boolean") {
       throw Object.assign(new TypeError("includeArticle must be a boolean."), { code: "INVALID_INCLUDE_ARTICLE" });
     }
     if (input.includeArticle !== undefined && operation !== "extract") {
       throw Object.assign(new TypeError("includeArticle is only supported for extract."), { code: "INVALID_TASK" });
     }
-    const url = queryOperation ? null : validatePublicHttpUrl(input.url);
+    const url = queryOperation || researchOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
-    const researchUsesUrls = operation === "research" && input.urls !== undefined;
-    if (queryOperation && !researchUsesUrls && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
+    if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > 3)) {
+      throw Object.assign(new TypeError("Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites."), { code: "INVALID_URLS" });
+    }
+    if (researchOperation && (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined || input.url !== undefined)) {
+      throw Object.assign(new TypeError("Research accepts caller-supplied urls only; it does not search for websites."), { code: "INVALID_TASK" });
+    }
+    if (input.urls !== undefined && !researchOperation) {
+      throw Object.assign(new TypeError("urls is only supported for Research."), { code: "INVALID_TASK" });
+    }
+    if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
       throw Object.assign(new TypeError("Search query must contain 1 to 1024 characters."), { code: "INVALID_QUERY" });
     }
     const route = chooseExecutionPath();
@@ -315,13 +324,9 @@ export async function executeWebTask(input, options = {}) {
       execution.adapterId = researchAdapter.id || "web.research.v1";
       const result = await runWithTaskControls(
         (signal) => researchAdapter.execute({
-          query: input.query,
-          source: input.source,
           urls: input.urls,
           cacheMode: input.cacheMode,
           schema: input.schema,
-          limit: input.limit,
-          candidateLimit: input.candidateLimit,
           signal,
         }),
         controls,
