@@ -523,6 +523,30 @@ async function runUnifiedPair(operation, tool, args, requestId) {
 }
 
 async function runUnifiedCapabilityAcceptance() {
+  const initializeResponse = await fetch(mcpUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-11-25",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 6999,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "exportflow-unified-production-acceptance", version: "1.0.0" },
+      },
+    }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const initialized = await readJson(initializeResponse, "MCP initialize");
+  assert.equal(initialized.result?.serverInfo?.name, "ExportFlow");
+  assert.equal(initialized.result?.protocolVersion, "2025-11-25");
+
   const listResponse = await fetch(mcpUrl, {
     method: "POST",
     headers: {
