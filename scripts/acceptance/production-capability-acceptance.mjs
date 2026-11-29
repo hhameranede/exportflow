@@ -340,20 +340,80 @@ function verifyReadability(task, label) {
   return { status: task.state, articleStatus: article.status, parser: article.method, characters: article.textContent.length, title: article.title };
 }
 
+function errorSummary(error) {
+  return String(error?.message || error || "Unknown acceptance error").slice(0, 500);
+}
+
+async function recordCase({ transport, operation, label, submit, verify }) {
+  let created;
+  try {
+    created = await submit();
+  } catch (error) {
+    const entry = { transport, operation, label, status: "submission_failed", error: errorSummary(error) };
+    reports.push(entry);
+    console.error("Acceptance case submission failed:", JSON.stringify(entry));
+    return;
+  }
+
+  let completed;
+  try {
+    completed = await waitForTerminalTask(created.id, label);
+  } catch (error) {
+    const entry = {
+      transport, operation, label, taskId: created.id,
+      status: "status_unverified", error: errorSummary(error),
+    };
+    reports.push(entry);
+    console.error("Acceptance case status could not be verified:", JSON.stringify(entry));
+    return;
+  }
+
+  if (completed.state !== "succeeded") {
+    const entry = {
+      transport,
+      operation,
+      label,
+      taskId: created.id,
+      status: completed.state,
+      errorCode: completed.errors?.[0]?.code || completed.result?.data?.errorCode || null,
+      error: completed.errors?.[0]?.message || completed.result?.warnings?.[0] || "Task did not succeed.",
+    };
+    reports.push(entry);
+    console.error("Production capability Task did not succeed:", JSON.stringify(entry));
+    return;
+  }
+
+  try {
+    const details = verify(completed, transport + " " + label);
+    reports.push({ transport, operation, label, taskId: created.id, ...details });
+  } catch (error) {
+    const entry = {
+      transport, operation, label, taskId: created.id,
+      status: "assertion_failed", error: errorSummary(error),
+    };
+    reports.push(entry);
+    console.error("Production capability assertion failed:", JSON.stringify(entry));
+  }
+}
+
 async function runRestCase(label, payload, verify) {
-  const created = await restSubmit(label, payload);
-  const completed = await waitForTerminalTask(created.id, label);
-  const details = verify(completed, "REST " + label);
-  assert.equal(completed.id, created.id);
-  reports.push({ transport: "REST", operation: payload.operation, label, taskId: created.id, ...details });
+  await recordCase({
+    transport: "REST",
+    operation: payload.operation,
+    label,
+    submit: () => restSubmit(label, payload),
+    verify,
+  });
 }
 
 async function runMcpCase(label, toolName, args, operation, verify) {
-  const created = await mcpCall(label, toolName, args);
-  const completed = await waitForTerminalTask(created.id, label);
-  const details = verify(completed, "MCP " + label);
-  assert.equal(completed.id, created.id);
-  reports.push({ transport: "MCP", operation, label, taskId: created.id, ...details });
+  await recordCase({
+    transport: "MCP",
+    operation,
+    label,
+    submit: () => mcpCall(label, toolName, args),
+    verify,
+  });
 }
 
 async function runPair(label, operation, args, toolName, verify) {
@@ -367,16 +427,14 @@ async function verifyQuotaAndTasks() {
     "SELECT window_id, requests_used, request_limit FROM tenant_request_usage WHERE tenant_id = " + sql(tenantId),
   );
   assert.equal(usage.length, 1, "Synthetic tenant must have exactly one quota window.");
-  assert.equal(Number(usage[0].requests_used), EXPECTED_TASKS, "Quota usage must equal the number of accepted durable Tasks.");
   assert.equal(Number(usage[0].request_limit), QUOTA_LIMIT, "Synthetic tenant quota limit must remain bounded.");
   const tasks = await d1(
     "SELECT COUNT(*) AS total, SUM(CASE WHEN state='succeeded' THEN 1 ELSE 0 END) AS succeeded, " +
     "SUM(CASE WHEN state<>'succeeded' THEN 1 ELSE 0 END) AS not_succeeded " +
     "FROM tasks WHERE tenant_id = " + sql(tenantId),
   );
-  assert.equal(Number(tasks[0]?.total), EXPECTED_TASKS, "Exactly 16 Production Tasks must be created.");
-  assert.equal(Number(tasks[0]?.succeeded), EXPECTED_TASKS, "Every Production Task must succeed.");
-  assert.equal(Number(tasks[0]?.not_succeeded), 0, "No failed or non-terminal Production Tasks may remain.");
+  assert.equal(Number(usage[0].requests_used), Number(tasks[0]?.total),
+    "Quota usage must equal the number of accepted durable Tasks, including failed provider executions.");
   return {
     windowId: usage[0].window_id,
     requestsUsed: Number(usage[0].requests_used),
@@ -480,11 +538,24 @@ async function main() {
     };
     await runPair("readability-article", "extract", readabilityArgs, "web_extract", verifyReadability);
 
-    assert.equal(taskIds.length, EXPECTED_TASKS, "Exactly 16 unique REST/MCP Tasks must have been submitted.");
     quota = await verifyQuotaAndTasks();
     const versionsAfter = await verifyProductionVersions();
     assert.deepEqual(versionsAfter, versionsBefore, "Production Worker versions changed during Acceptance.");
-    console.log("Production task and quota assertions passed:", JSON.stringify(quota));
+    const failedCases = reports.filter(item => item.status !== "succeeded");
+    console.log("Production capability matrix completed:", JSON.stringify({
+      submittedTaskIds: taskIds.length,
+      reports: reports.length,
+      quota,
+      failedCases,
+    }));
+    if (taskIds.length !== EXPECTED_TASKS ||
+        quota.tasksCreated !== EXPECTED_TASKS ||
+        quota.requestsUsed !== EXPECTED_TASKS ||
+        quota.tasksSucceeded !== EXPECTED_TASKS ||
+        failedCases.length > 0) {
+      throw new Error("Production Acceptance completed its full matrix but one or more capabilities did not pass: " +
+        JSON.stringify({ submittedTaskIds: taskIds.length, quota, failedCases }));
+    }
   } catch (error) {
     primaryError = error;
   } finally {
