@@ -209,15 +209,33 @@ export function createResearchPipeline({
 
         let fetched;
         try {
-          fetched = await runAdapter("http.fetch.v1", { url: target.href, cacheMode: validated.cacheMode }, signal ? { signal } : {});
+          fetched = await runAdapter("http.fetch.v1", {
+            url: target.href,
+            cacheMode: validated.cacheMode,
+            userAgent: "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)",
+          }, signal ? { signal } : {});
           throwIfCancelled();
         } catch (error) {
           if (error?.code === "TASK_CANCELLED" || signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
-          attempts.push({ url: target.href, stage: "fetch", status: "failed", reason: "UPSTREAM_FETCH_FAILED" });
+          attempts.push({
+            url: target.href,
+            stage: "fetch",
+            status: "failed",
+            reason: "UPSTREAM_FETCH_FAILED",
+            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+          });
           continue;
         }
         if (!fetched || fetched.status !== "succeeded" || !fetched.data) {
-          attempts.push({ url: target.href, stage: "fetch", status: "failed", reason: "FETCH_NOT_SUCCESSFUL" });
+          attempts.push({
+            url: target.href,
+            stage: "fetch",
+            status: "failed",
+            reason: "FETCH_NOT_SUCCESSFUL",
+            httpStatus: Number.isInteger(fetched.data?.httpStatus ?? fetched.data?.status)
+              ? (fetched.data.httpStatus ?? fetched.data.status)
+              : null,
+          });
           continue;
         }
 
