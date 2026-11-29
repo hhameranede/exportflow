@@ -40,6 +40,27 @@ Recorded parser timings (12–39 ms in the initial fixtures) are local wall-cloc
 
 A follow-up CI run adds per-parser required-content checks, more structural counters (image alt text, figure captions, table headers/rows and ARIA labels), explicit wall-clock labeling, and the compatibility bundle byte count.
 
+## Follow-up Workerd results — CI run #46272609393
+
+The follow-up CI run completed successfully on 29 November 2026. This validates the isolated benchmark and existing regression suite, not Production adoption.
+
+- Editorial article: Defuddle extracted 160 words; all 4 required phrases were present in both Defuddle and Readability. Defuddle retained 1 heading, 1 image with alt text, 1 figure caption, 1 table (3 rows / 3 headers), 1 SVG and 1 ARIA label. Schema.org type: `NewsArticle`. Readability output: 1,111 characters.
+- Product detail: Defuddle extracted 58 words; all 4 required phrases were present in both parsers. It retained 2 headings, 1 image with alt text and 1 table (3 rows / 3 headers), and reported Schema.org type `Product`. Its lead-image metadata field was null even though an image element was retained. Readability output: 353 characters.
+- Technical documentation: Defuddle extracted 104 words; all 4 required phrases were present in both parsers. It retained 3 headings, 1 table (4 rows / 2 headers) and 2 code blocks. Readability output: 710 characters.
+- Arabic RTL article: Defuddle extracted 107 words; all 3 required Arabic phrases were present in both parsers. Readability output: 697 characters.
+- Directory/listing: Defuddle extracted only 12 words and matched just 1 of 5 required phrases. Readability matched all 5 and returned 443 characters. This remains a material weakness in the candidate; keep Readability as the reliable fallback for listings.
+- JavaScript-only shell: Defuddle returned 12 words of static fallback content; Readability returned `no_article` / 0 characters. The forbidden script-only marker was absent from both parsers. Neither parser executes the page's JavaScript or reconstructs its live dashboard state.
+
+Defuddle's local `performance.now()` measurements were 34, 12, 10, 11, 22 and 13 ms across the six fixtures. These are wall-clock timings, not Cloudflare CPU-time measurements; the run explicitly reports `cpuTimeMeasured: false`.
+
+The built isolated parser-compatibility bundle was 10,043,702 bytes, compared with 9,469,272 bytes in the previous main-branch baseline (+574,430 bytes / +6.07%). This is not the Production Platform or MCP bundle.
+
+The same CI run passed `npm test`, `npm run check`, the production-dependency audit, the 52-package parser license inventory (zero missing dependencies, license metadata or license files), all eleven Wrangler dry-run bundles and the local Workerd smoke. Full-site Chromium QA passed 630/630 route/viewport combinations across 289 routes, verified 374 same-origin links and reported zero failures. Deploy and Production-acceptance jobs were skipped.
+
+## Conclusion
+
+Keep `@mozilla/readability@0.6.0` + LinkeDOM + Cloudflare `HTMLRewriter` as the Production baseline. Defuddle demonstrates useful metadata and semantic-structure extraction on some fixtures, but the directory/listing regression and approximately 6.07% compatibility-bundle increase do not justify replacing or adding it to the customer-facing runtime. CPU suitability is still unverified. Any future adoption must be a separate reviewed change after representative real-world corpus testing and target-runtime CPU evidence.
+
 ## Adoption gate
 
 Do not adopt Defuddle in Production unless the benchmark proves:
