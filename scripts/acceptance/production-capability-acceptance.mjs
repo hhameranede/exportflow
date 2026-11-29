@@ -333,7 +333,7 @@ function verifyResearch(task, label) {
   assert.ok(typeof data.selectedUrl === "string" && data.selectedUrl.startsWith("https://"), label + " must identify the selected source.");
   assert.ok(typeof data.fields?.title === "string" && data.fields.title.length > 0, label + " must extract the requested title.");
   const searchEvidence = task.result.sources[0]?.evidence?.find(e => e.type === "public_search_result");
-  assert.equal(searchEvidence?.provider, "wikipedia", label + " must preserve the selected Search provider.");
+  assert.equal(searchEvidence?.provider, "crossref", label + " must preserve the selected Search provider.");
   assert.ok(task.result.sources[0]?.evidence?.some(e => e.type === "extracted_field" && e.field === "title"),
     label + " must preserve extraction field provenance.");
   return { status: task.state, searchProvider: searchEvidence.provider, title: data.fields.title, selectedUrl: data.selectedUrl, rendering: data.rendering };
@@ -612,9 +612,9 @@ async function main() {
       required: ["title"],
     };
     const researchArgs = {
-      query: "Ada Lovelace", source: "wikipedia", limit: 5, candidateLimit: 3, schema: researchSchema,
+      query: "10.17487/RFC2606", source: "crossref", limit: 3, candidateLimit: 3, schema: researchSchema,
     };
-    await runPair("research-crossref-rfc8259", "research", researchArgs, "web_research", verifyResearch);
+    await runPair("research-crossref-rfc2606", "research", researchArgs, "web_research", verifyResearch);
 
     const readabilitySchema = {
       type: "object",
