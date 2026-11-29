@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createResearchPipeline } from "../src/core/research.js";
 import { createSearchAdapter } from "../src/core/search.js";
+import { executeAdapter } from "../src/core/adapters.js";
 import { summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
 
 const EXPORTFLOW_USER_AGENT = "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)";
@@ -20,6 +21,25 @@ test("Wikipedia search results use canonical encoded article paths", async () =>
   const result = await search.execute({ query: "Alan Turing", source: "wikipedia", limit: 1 });
   assert.equal(result.status, "succeeded");
   assert.equal(result.data.results[0].url, "https://en.wikipedia.org/wiki/Alan_Turing");
+});
+
+
+test("HTTP Fetch adapter forwards the Research User-Agent to the upstream request", async () => {
+  let observedUserAgent;
+  const result = await executeAdapter("http.fetch.v1", {
+    url: "https://example.org/article",
+    userAgent: EXPORTFLOW_USER_AGENT,
+  }, {
+    fetchImpl: async (_input, init) => {
+      observedUserAgent = new Headers(init.headers).get("user-agent");
+      return new Response("<html><title>Example</title></html>", {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    },
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(observedUserAgent, EXPORTFLOW_USER_AGENT);
 });
 
 test("Research forwards the identifiable User-Agent and retains failed HTTP status", async () => {
