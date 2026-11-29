@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { statSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -179,31 +180,62 @@ try {
       fixture.defuddle.expectedPhraseFound === true || fixture.readability.expectedPhraseFound === true,
       "Expected phrase should be attributed to at least one parser in " + id,
     );
-    assert.ok(Number.isFinite(fixture.defuddle.parseElapsedMs), "Missing parse timing for " + id);
+    assert.ok(Number.isFinite(fixture.defuddle.parseWallTimeMs), "Missing local wall-clock timing for " + id);
+    assert.ok(Array.isArray(fixture.defuddle.requiredContent), "Missing Defuddle content diagnostics for " + id);
+    assert.ok(Array.isArray(fixture.readability.requiredContent), "Missing Readability content diagnostics for " + id);
   }
   const shell = benchmark.fixtures.find((item) => item.id === "javascript-only-shell");
   assert.ok(shell, "Missing JavaScript-only shell fixture");
   assert.equal(shell.forbiddenPhraseAbsentInBoth, true, "A parser exposed script-only text from a static HTML response");
   assert.equal(shell.defuddle.forbiddenPhraseAbsent, true, "Defuddle must not execute JavaScript in a static HTML response");
   assert.equal(shell.readability.forbiddenPhraseAbsent, true, "Readability must not execute JavaScript in a static HTML response");
+  const parserBundleBytes = statSync("dist/parser-compat/worker.js").size;
   console.log(JSON.stringify({
     status: "Defuddle Workerd benchmark PASS",
     runtime: benchmark.runtime,
+    cpuTimeMeasured: false,
+    cpuTimingNote: "performance.now() is local wall-clock timing; use Cloudflare Worker invocation logs for actual CPU time.",
+    parserCompatibilityBundleBytes: parserBundleBytes,
     fixtureCount: benchmark.fixtures.length,
     results: benchmark.fixtures.map((item) => ({
       id: item.id,
       defuddle: {
         status: item.defuddle.status,
         wordCount: item.defuddle.wordCount,
-        parseElapsedMs: item.defuddle.parseElapsedMs,
-        headingCount: item.defuddle.headingCount,
+        parseWallTimeMs: item.defuddle.parseWallTimeMs,
+        requiredContent: item.defuddle.requiredContent,
+        metadata: {
+          title: item.defuddle.title,
+          author: item.defuddle.author,
+          description: item.defuddle.description,
+          language: item.defuddle.language,
+          published: item.defuddle.published,
+          image: item.defuddle.image,
+          metadataTagCount: item.defuddle.metadataTagCount,
+        },
+        preservedStructure: {
+          headingCount: item.defuddle.headingCount,
+          imageCount: item.defuddle.imageCount,
+          imageAltCount: item.defuddle.imageAltCount,
+          figureCaptionCount: item.defuddle.figureCaptionCount,
+          tableCount: item.defuddle.tableCount,
+          tableRowCount: item.defuddle.tableRowCount,
+          tableHeaderCount: item.defuddle.tableHeaderCount,
+          svgCount: item.defuddle.svgCount,
+          ariaLabelCount: item.defuddle.ariaLabelCount,
+          codeBlockCount: item.defuddle.codeBlockCount,
+        },
         imageCount: item.defuddle.imageCount,
         tableCount: item.defuddle.tableCount,
         svgCount: item.defuddle.svgCount,
         codeBlockCount: item.defuddle.codeBlockCount,
         schemaTypes: item.defuddle.schemaTypes,
       },
-      readability: { status: item.readability.status, characters: item.readability.characters },
+      readability: {
+        status: item.readability.status,
+        characters: item.readability.characters,
+        requiredContent: item.readability.requiredContent,
+      },
     })),
   }, null, 2));
   console.log("local-workers-parser-runtime: PASS (LinkeDOM + Readability + PapaParse + officeparser + Defuddle benchmark)");
