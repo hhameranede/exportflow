@@ -1,6 +1,5 @@
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
-import { createMcpProtectedRequestHandler } from "@better-auth/mcp";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -500,6 +499,7 @@ export function createExportFlowPreviewWorker({
       }
 
       const serviceJwksFetch = createAuthServiceJwksFetcher(env, oauthEndpoints.jwksUrl);
+      const { createMcpProtectedRequestHandler } = await import("@better-auth/mcp");
       const protectedHandler = createMcpProtectedRequestHandler({
         issuer: oauthEndpoints.issuer,
         audience: oauthEndpoints.resource,
