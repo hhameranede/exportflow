@@ -77,7 +77,7 @@ async function verifyArticleFixture(url) {
     "Production article fixture must be served as text/html; got " + (mime || "missing Content-Type") + ".");
   const html = await response.text();
   assert.ok(html.length >= 200, "Production article fixture body is unexpectedly short.");
-  assert.match(html, /<article\\b/i, "Production article fixture is missing its article element.");
+  assert.match(html, /<article\b/i, "Production article fixture is missing its article element.");
   assert.match(html, /ExportFlow Deterministic Article Fixture/,
     "Production article fixture marker is missing.");
   console.log("Production article fixture preflight passed: HTTP " + response.status +
