@@ -48,6 +48,7 @@ test("extracts ExportFlow response bytes and HTTP evidence without retaining unr
   assert.equal(parsed.text, "Example Domain");
   assert.equal(parsed.httpStatus, 200);
   assert.equal(parsed.responseBytes, 123);
+  assert.equal(parsed.contentBytes, Buffer.byteLength("<h1>Example Domain</h1>", "utf8"));
   assert.equal(parsed.sourceUrl, "https://example.com/");
 });
 
@@ -62,6 +63,7 @@ test("extracts Firecrawl Markdown and provider metadata", () => {
   assert.equal(parsed.text, "Example Domain Illustrative examples.");
   assert.equal(parsed.httpStatus, 200);
   assert.equal(parsed.responseBytes, 80);
+  assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain\\n\\nIllustrative examples.", "utf8"));
   assert.equal(parsed.sourceUrl, "https://example.com/");
 });
 
@@ -108,4 +110,13 @@ test("filters Map and Crawl URLs to the seed origin and deduplicates them", () =
   assert.equal(result.count, 2);
   assert.equal(result.outOfScopeCount, 3);
   assert.equal(result.invalidCount, 1);
+});
+
+test("does not mislabel returned Markdown size as an upstream response-byte measurement", () => {
+  const parsed = extractFirecrawlScrapeResult({
+    success: true,
+    data: { markdown: "# Example Domain", metadata: { statusCode: 200, sourceURL: "https://example.com/" } },
+  });
+  assert.equal(parsed.responseBytes, null);
+  assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain", "utf8"));
 });
