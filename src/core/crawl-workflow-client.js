@@ -41,7 +41,15 @@ export async function ensureCrawlWorkflow(binding, { taskId, tenantId, input } =
       throw Object.assign(new Error("The Crawl Workflow status could not be verified."), { code: "CRAWL_WORKFLOW_START_FAILED" });
     }
     if (["errored", "terminated"].includes(status?.status)) {
-      throw Object.assign(new Error("The existing Crawl Workflow is terminal and cannot be restarted safely."), { code: "CRAWL_WORKFLOW_TERMINAL" });
+      if (typeof existing.restart !== "function") {
+        throw Object.assign(new Error("The existing Crawl Workflow cannot be restarted by this runtime."), { code: "CRAWL_WORKFLOW_TERMINAL" });
+      }
+      try {
+        await existing.restart();
+      } catch {
+        throw Object.assign(new Error("The existing Crawl Workflow could not be restarted from its durable D1 checkpoint."), { code: "CRAWL_WORKFLOW_RESTART_FAILED" });
+      }
+      return { created: false, id: taskId, status: "restarted" };
     }
     return { created: false, id: taskId, status: status?.status || "unknown" };
   }
