@@ -77,7 +77,7 @@ export function parseXmlDocument(xml, options = {}) {
   if (inputBytes > XML_DOCUMENT_LIMITS.maxInputBytes) {
     throw new XmlDocumentParserError("XML_INPUT_TOO_LARGE", "XML document exceeds the 1 MiB input limit.", 413);
   }
-  if (/<!\\s*(?:DOCTYPE|ENTITY)\\b/i.test(xml)) {
+  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
     throw new XmlDocumentParserError("XML_DTD_UNSUPPORTED", "XML DTD and entity declarations are not supported.", 422);
   }
 
