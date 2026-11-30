@@ -244,7 +244,7 @@ async function persistCrawlTerminal({ db, tenantId, taskId, checkpoint, input, n
     db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
-      "revision = revision + 1 WHERE tenant_id = ?8 AND task_id = ?9 AND state = 'running'",
+      "revision = revision + 1 WHERE tenant_id = ?8 AND task_id = ?9 AND state IN ('accepted', 'running')",
     ).bind(
       finalState,
       completedAt,
