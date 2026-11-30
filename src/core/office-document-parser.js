@@ -1,6 +1,12 @@
-import { OfficeParser } from "officeparser/slim";
-
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
+
+// Keep the specifier variable-based so Wrangler can leave the large parser
+// as an external module. Node resolves from this source file; Workerd's module
+// registry exposes uploaded Worker modules under the /bundle URL root.
+const OFFICE_PARSER_MODULE_SPECIFIER =
+  typeof globalThis.WebSocketPair === "function"
+    ? "/bundle/node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+    : "../../node_modules/officeparser/dist/officeparser.browser.slim.mjs";
 
 export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
   maxInputBytes: 1_048_576,
@@ -141,24 +147,42 @@ export async function extractOfficeDocument(input, options = {}) {
   }, OFFICE_DOCUMENT_LIMITS.maxParseTimeMs);
 
   try {
+    // Load the Office parser only for DOCX/XLSX requests. A static import here
+    // executes its large dependency graph during every Worker isolate startup,
+    // including unrelated CSV, PDF, JSON and HTML tasks.
+    const officeParserModule = options.officeParser
+      ? Promise.resolve(options.officeParser)
+      : import(OFFICE_PARSER_MODULE_SPECIFIER);
+    const parsePromise = officeParserModule.then(({ OfficeParser }) => {
+      if (callerCancelled) {
+        throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
+      }
+      if (timedOut) {
+        throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
+      }
+      if (typeof OfficeParser?.parseOffice !== "function") {
+        throw new Error("officeparser/slim did not expose OfficeParser.parseOffice.");
+      }
+      return OfficeParser.parseOffice(bytes, {
+        extractAttachments: false,
+        ocr: false,
+        includeRawContent: false,
+        serializeRawContent: false,
+        ignoreInternalLinks: true,
+        ignorePageGeometry: true,
+        abortSignal: controller.signal,
+        decompressionLimits: {
+          maxUncompressedBytes: OFFICE_DOCUMENT_LIMITS.maxUncompressedBytes,
+          maxZipEntries: OFFICE_DOCUMENT_LIMITS.maxZipEntries,
+          maxTableCells: OFFICE_DOCUMENT_LIMITS.maxTableCells,
+          maxXmlElements: OFFICE_DOCUMENT_LIMITS.maxXmlElements,
+          maxRepeatedContent: OFFICE_DOCUMENT_LIMITS.maxRepeatedContent,
+          maxRawContentLength: OFFICE_DOCUMENT_LIMITS.maxRawContentLength,
+        },
+      });
+    });
     const ast = await Promise.race([
-      OfficeParser.parseOffice(bytes, {
-      extractAttachments: false,
-      ocr: false,
-      includeRawContent: false,
-      serializeRawContent: false,
-      ignoreInternalLinks: true,
-      ignorePageGeometry: true,
-      abortSignal: controller.signal,
-      decompressionLimits: {
-        maxUncompressedBytes: OFFICE_DOCUMENT_LIMITS.maxUncompressedBytes,
-        maxZipEntries: OFFICE_DOCUMENT_LIMITS.maxZipEntries,
-        maxTableCells: OFFICE_DOCUMENT_LIMITS.maxTableCells,
-        maxXmlElements: OFFICE_DOCUMENT_LIMITS.maxXmlElements,
-        maxRepeatedContent: OFFICE_DOCUMENT_LIMITS.maxRepeatedContent,
-        maxRawContentLength: OFFICE_DOCUMENT_LIMITS.maxRawContentLength,
-      },
-      }),
+      parsePromise,
       timeoutPromise,
       cancellationPromise,
     ]);

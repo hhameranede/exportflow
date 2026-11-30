@@ -1,4 +1,3 @@
-import { getAuthInstance, getAuthFeatureStatus } from "./auth-app.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./task-contract.js";
 import { chooseExecutionPath } from "./router.js";
 import { executeWebTask } from "./tasks.js";
@@ -114,6 +113,7 @@ async function ensureWorkspaceSchema(db) {
 }
 
 async function requireAuthenticatedSession(request, env) {
+  const { getAuthInstance, getAuthFeatureStatus } = await import("./auth-app.js");
   const status = getAuthFeatureStatus(env);
   if (!status.authConfigured) {
     return { ok: false, response: json({ error: { code: "AUTH_NOT_CONFIGURED", message: "Workspace authentication is not configured." } }, 503) };

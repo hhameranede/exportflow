@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { statSync } from "node:fs";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
@@ -215,7 +216,10 @@ try {
   assert.equal(shell.forbiddenPhraseAbsentInBoth, true, "A parser exposed script-only text from a static HTML response");
   assert.equal(shell.defuddle.forbiddenPhraseAbsent, true, "Defuddle must not execute JavaScript in a static HTML response");
   assert.equal(shell.readability.forbiddenPhraseAbsent, true, "Readability must not execute JavaScript in a static HTML response");
-  const parserBundleBytes = statSync("dist/parser-compat/worker.js").size;
+  const parserBundlePath = process.env.RUNNER_TEMP
+    ? join(process.env.RUNNER_TEMP, "exportflow-worker-bundles", "parser-compat", "worker.js")
+    : "dist/parser-compat/worker.js";
+  const parserBundleBytes = statSync(parserBundlePath).size;
   console.log(JSON.stringify({
     status: "Defuddle Workerd benchmark PASS",
     runtime: benchmark.runtime,

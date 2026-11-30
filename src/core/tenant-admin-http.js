@@ -1,4 +1,3 @@
-import { authorizePlatformOwner } from "./auth-app.js";
 import { readBoundedJsonBody, TaskContractError } from "./task-contract.js";
 import { createTenantAdminService, TenantAdminError } from "./tenant-admin.js";
 import { createDurableTenantBurstLimiter } from "./durable-tenant-burst-limiter.js";
@@ -151,8 +150,13 @@ export async function isTenantAdminSchemaReady(db) {
   }
 }
 
+async function authorizePlatformOwnerLazy(request, env) {
+  const { authorizePlatformOwner } = await import("./auth-app.js");
+  return authorizePlatformOwner(request, env);
+}
+
 export function createTenantAdminHttpHandler({
-  authorizeOwner = authorizePlatformOwner,
+  authorizeOwner = authorizePlatformOwnerLazy,
   serviceFactory = createTenantAdminService,
   adminRateLimiter = null,
   ownerStepUpService = createOwnerStepUpService(),

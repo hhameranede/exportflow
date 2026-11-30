@@ -1,5 +1,7 @@
 name = "exportflow-task-platform-acceptance-20261124"
 main = "platform.js"
+base_dir = "../.."
+find_additional_modules = true
 compatibility_date = "2026-11-22"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
@@ -31,3 +33,10 @@ redact_query_string = true
 enabled = true
 invocation_logs = true
 head_sampling_rate = 1
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]

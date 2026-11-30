@@ -637,6 +637,25 @@ test("OAuth unavailable page respects the strict Content Security Policy without
 });
 
 
+test("Worker routes every localized OAuth browser page through the auth handler before site fallback", async () => {
+  const worker = createWorker();
+  const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
+  const paths = ["/oauth/consent", "/oauth/select-tenant"];
+
+  for (const locale of locales) {
+    for (const path of paths) {
+      const response = await worker.fetch(
+        new Request("https://exportflow.me/" + locale + path),
+      );
+      assert.equal(response.status, 503, locale + path + " must reach the OAuth fail-closed handler");
+      const html = await response.text();
+      assert.match(html, new RegExp('<html lang="' + locale + '"'));
+      if (locale === "ar") assert.match(html, /<html lang="ar" dir="rtl">/);
+      assert.match(html, /Authorization unavailable/);
+    }
+  }
+});
+
 test("localized OAuth browser routes are handled by the OAuth fail-closed page", async () => {
   const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
   const paths = ["/oauth/consent", "/oauth/select-tenant"];
