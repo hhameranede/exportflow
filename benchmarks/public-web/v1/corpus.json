@@ -1,0 +1,91 @@
+{
+  "version": "1.0.0",
+  "title": "ExportFlow Public-Web Benchmark Corpus",
+  "createdAt": "2026-11-30",
+  "scope": {
+    "executionModel": "agent-led-discovery-request-first",
+    "sharedMode": "single-page HTTP scrape/fetch",
+    "javascriptExecution": false,
+    "browserInteraction": false,
+    "notes": "URLs are supplied explicitly to both providers. This corpus measures request-only retrieval, not whole-web discovery."
+  },
+  "mapCrawlSeed": {
+    "id": "example-domain",
+    "url": "https://example.com/",
+    "maxUrls": 15,
+    "maxPages": 3,
+    "maxDepth": 1
+  },
+  "cases": [
+    {
+      "id": "example-domain",
+      "class": "minimal-static-html",
+      "url": "https://example.com/",
+      "expectedMarkers": ["Example Domain", "illustrative examples"],
+      "minTextChars": 80
+    },
+    {
+      "id": "iana-example-domains",
+      "class": "standards-reference-html",
+      "url": "https://www.iana.org/help/example-domains",
+      "expectedMarkers": ["Example Domains", "IANA"],
+      "minTextChars": 300
+    },
+    {
+      "id": "httpbingo-html",
+      "class": "plain-html-content",
+      "url": "https://httpbingo.org/html",
+      "expectedMarkers": ["Herman Melville", "Moby Dick"],
+      "minTextChars": 300
+    },
+    {
+      "id": "mdn-http-overview",
+      "class": "developer-documentation",
+      "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview",
+      "expectedMarkers": ["HTTP", "request"],
+      "minTextChars": 500
+    },
+    {
+      "id": "github-rest-overview",
+      "class": "developer-documentation",
+      "url": "https://docs.github.com/en/rest/overview/resources-in-the-rest-api",
+      "expectedMarkers": ["REST API", "GitHub"],
+      "minTextChars": 500
+    },
+    {
+      "id": "cloudflare-workers",
+      "class": "platform-documentation",
+      "url": "https://developers.cloudflare.com/workers/",
+      "expectedMarkers": ["Cloudflare Workers", "JavaScript"],
+      "minTextChars": 500
+    },
+    {
+      "id": "rfc9110",
+      "class": "technical-standard",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "expectedMarkers": ["HTTP Semantics", "RFC 9110"],
+      "minTextChars": 1000
+    },
+    {
+      "id": "wikipedia-ada-lovelace",
+      "class": "encyclopedia",
+      "url": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+      "expectedMarkers": ["Ada Lovelace", "Charles Babbage"],
+      "minTextChars": 1000
+    },
+    {
+      "id": "wikipedia-fr-http",
+      "class": "multilingual-french",
+      "url": "https://fr.wikipedia.org/wiki/HTTP",
+      "expectedMarkers": ["HTTP", "protocole"],
+      "minTextChars": 500
+    }
+  ],
+  "excludedFromSharedScore": [
+    "javascript-only rendering",
+    "browser interaction",
+    "authenticated or paywalled pages",
+    "whole-web search and URL discovery",
+    "private or restricted destinations"
+  ]
+}
