@@ -9,6 +9,9 @@ const DEFAULT_CORPUS = resolve(__dirname, "../../benchmarks/public-web/v1/corpus
 const DEFAULT_EXPORTFLOW_BASE = "https://exportflow.me";
 const REQUEST_TIMEOUT_MS = 30_000;
 const TASK_WAIT_MS = 30_000;
+const MAX_MAP_PAGES = 15;
+const MAX_CRAWL_PAGES = 3;
+const MAX_CRAWL_DEPTH = 1;
 const TERMINAL_STATES = new Set(["partial", "succeeded", "failed", "cancelled", "expired", "unsupported"]);
 
 function asString(value) {
@@ -172,10 +175,14 @@ export function extractFirecrawlScrapeResult(payload) {
   };
 }
 
-export function estimateFirecrawlCredits(caseCount, mapPageLimit = 15, crawlPageLimit = 3) {
+export function estimateFirecrawlCredits(caseCount, mapPageLimit = MAX_MAP_PAGES, crawlPageLimit = MAX_CRAWL_PAGES) {
   if (!Number.isInteger(caseCount) || caseCount < 0) throw new TypeError("caseCount must be a non-negative integer.");
-  if (!Number.isInteger(mapPageLimit) || mapPageLimit < 1) throw new TypeError("mapPageLimit must be a positive integer.");
-  if (!Number.isInteger(crawlPageLimit) || crawlPageLimit < 1) throw new TypeError("crawlPageLimit must be a positive integer.");
+  if (!Number.isInteger(mapPageLimit) || mapPageLimit < 1 || mapPageLimit > MAX_MAP_PAGES) {
+    throw new TypeError("mapPageLimit must be between 1 and " + MAX_MAP_PAGES + ".");
+  }
+  if (!Number.isInteger(crawlPageLimit) || crawlPageLimit < 1 || crawlPageLimit > MAX_CRAWL_PAGES) {
+    throw new TypeError("crawlPageLimit must be between 1 and " + MAX_CRAWL_PAGES + ".");
+  }
   // Pricing basis: 1 credit per basic Scrape, Map and Crawl page.
   return caseCount + mapPageLimit + crawlPageLimit;
 }
@@ -626,7 +633,17 @@ async function main() {
   const firecrawlIntervalMs = integerEnv("FIRECRAWL_MIN_INTERVAL_MS", 1000, 0, 60_000);
   const corpus = await loadCorpus(process.env.BENCHMARK_CORPUS || DEFAULT_CORPUS, maxCases);
   const seed = corpus.mapCrawlSeed;
-  validateHttpsUrl(seed.url, "Map/Crawl seed");
+  if (!seed || typeof seed !== "object") throw new Error("Corpus must define a Map/Crawl seed.");
+  seed.url = validateHttpsUrl(seed.url, "Map/Crawl seed");
+  if (!Number.isInteger(seed.maxUrls) || seed.maxUrls < 1 || seed.maxUrls > MAX_MAP_PAGES) {
+    throw new Error("Map/Crawl seed maxUrls must be between 1 and " + MAX_MAP_PAGES + ".");
+  }
+  if (!Number.isInteger(seed.maxPages) || seed.maxPages < 1 || seed.maxPages > MAX_CRAWL_PAGES) {
+    throw new Error("Map/Crawl seed maxPages must be between 1 and " + MAX_CRAWL_PAGES + ".");
+  }
+  if (!Number.isInteger(seed.maxDepth) || seed.maxDepth < 0 || seed.maxDepth > MAX_CRAWL_DEPTH) {
+    throw new Error("Map/Crawl seed maxDepth must be between 0 and " + MAX_CRAWL_DEPTH + ".");
+  }
   const fetchImpl = globalThis.fetch.bind(globalThis);
   const runId = new Date().toISOString().replace(/[:.]/g, "-");
   const exportFlowApi = { baseUrl, apiKey: exportFlowApiKey };
