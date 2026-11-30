@@ -71,7 +71,9 @@ test("estimates a bounded Firecrawl run ceiling and rejects invalid inputs", () 
   assert.equal(estimateFirecrawlCredits(9, 15, 3), 27);
   assert.throws(() => estimateFirecrawlCredits(-1, 15, 3), /caseCount/);
   assert.throws(() => estimateFirecrawlCredits(9, 0, 3), /mapPageLimit/);
+  assert.throws(() => estimateFirecrawlCredits(9, 16, 3), /mapPageLimit/);
   assert.throws(() => estimateFirecrawlCredits(9, 15, 0), /crawlPageLimit/);
+  assert.throws(() => estimateFirecrawlCredits(9, 15, 4), /crawlPageLimit/);
 });
 
 test("summarizes execution, completeness and latency separately", () => {
