@@ -1,5 +1,7 @@
 name = "exportflow-auth-lab"
 main = "../../src/index.js"
+base_dir = "../.."
+find_additional_modules = true
 compatibility_date = "2026-11-17"
 workers_dev = false
 preview_urls = false
@@ -8,3 +10,10 @@ preview_urls = false
 binding = "AUTH_DB"
 database_name = "exportflow-auth-test-20261120"
 database_id = "4dbed731-1191-4ce6-8aec-4955e5082c77"
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]
