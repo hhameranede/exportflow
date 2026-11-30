@@ -299,13 +299,16 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       requestCount = count;
       parsed = extractExportFlowFetchResult(task);
       const markers = scoreExpectedMarkers(parsed.text, benchmarkCase.expectedMarkers);
+      const httpOk = parsed.httpStatus === null || (parsed.httpStatus >= 200 && parsed.httpStatus < 300);
+      const executionSuccess = parsed.state === "succeeded" && parsed.text.length > 0 && httpOk;
       return {
         provider,
         operation: "fetch",
         caseId: benchmarkCase.id,
         status: parsed.state,
-        executionSuccess: parsed.state === "succeeded" && parsed.text.length > 0,
-        contentComplete: parsed.state === "succeeded" && markers.complete,
+        executionSuccess,
+        contentComplete: executionSuccess && markers.complete && parsed.text.length >= benchmarkCase.minTextChars,
+        minimumTextChars: benchmarkCase.minTextChars,
         markerHits: markers.hits,
         markerCount: markers.total,
         markerRecall: markers.recall,
@@ -368,6 +371,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       markerCount: benchmarkCase.expectedMarkers.length,
       markerRecall: 0,
       missingMarkers: benchmarkCase.expectedMarkers,
+      minimumTextChars: benchmarkCase.minTextChars,
       durationMs: Math.round(performance.now() - startedAt),
       httpStatus: Number.isInteger(error?.status) ? error.status : null,
       responseBytes: null,
