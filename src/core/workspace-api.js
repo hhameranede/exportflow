@@ -1,4 +1,3 @@
-import { getAuthInstance, getAuthFeatureStatus } from "./auth-app.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./task-contract.js";
 import { chooseExecutionPath } from "./router.js";
 import { executeWebTask } from "./tasks.js";
