@@ -4,7 +4,15 @@ const ALLOWED = Object.freeze({
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
   httpStatus: new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]),
-  errorCode: new Set(["RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
+  errorCode: new Set([
+    "RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT",
+    "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT",
+    "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL",
+    "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNSUPPORTED_CONTENT_TYPE",
+    "UNSUPPORTED_CHARSET", "PDF_INVALID_SIGNATURE", "PDF_INVALID_DOCUMENT",
+    "INVALID_JSON_SOURCE", "CSV_ARRAY_FIELD_REQUIRED", "PDF_STRING_FIELD_REQUIRED",
+    "OFFICE_INVALID_INPUT", "UNKNOWN",
+  ]),
   adapter: new Set(["web.research.v1", "web.search.v1", "web.extract.v1", "web.map.v1", "web.crawl.v1", "http.fetch.v1"]),
   evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
   reason: new Set([
@@ -77,11 +85,15 @@ export function summarizeTaskFailure(task) {
     operation: enumValue(task?.execution?.operation, ALLOWED.operation),
     adapterId: enumValue(task?.execution?.adapterId, ALLOWED.adapter),
     resultStatus: enumValue(task?.result?.status, ALLOWED.state),
-    errorCodes: Array.isArray(task?.errors)
-      ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
-      : [],
+    errorCodes: [...new Set([
+      ...(Array.isArray(task?.errors)
+        ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
+        : []),
+      enumValue(data.errorCode, ALLOWED.errorCode),
+    ].filter(Boolean))].slice(0, 5),
     data: {
       provider: enumValue(data.provider, ALLOWED.provider),
+      requestedUrl: sanitizeDiagnosticUrl(data.requestedUrl),
       selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
       fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
       httpStatus: Number.isInteger(data.httpStatus) && ALLOWED.httpStatus.has(data.httpStatus)
