@@ -244,22 +244,35 @@ async function firecrawlRequest({ endpoint, apiKey, body, fetchImpl, label }) {
 
 async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, pollIntervalMs }) {
   const startedAt = performance.now();
-  const started = await firecrawlRequest({
-    endpoint: "/v2/crawl",
-    apiKey,
-    fetchImpl,
-    label: "Firecrawl Crawl start",
-    body: {
-      url: seed.url,
-      limit: maxPages,
-      maxDiscoveryDepth: maxDepth,
-      allowExternalLinks: false,
-      allowSubdomains: false,
-      ignoreQueryParameters: true,
-      sitemap: "include",
-      scrapeOptions: { formats: ["markdown"], onlyMainContent: true, maxAge: 0 },
-    },
-  });
+  let started;
+  try {
+    started = await firecrawlRequest({
+      endpoint: "/v2/crawl",
+      apiKey,
+      fetchImpl,
+      label: "Firecrawl Crawl start",
+      body: {
+        url: seed.url,
+        limit: maxPages,
+        maxDiscoveryDepth: maxDepth,
+        allowExternalLinks: false,
+        allowSubdomains: false,
+        ignoreQueryParameters: true,
+        sitemap: "include",
+        scrapeOptions: { formats: ["markdown"], onlyMainContent: true, maxAge: 0 },
+      },
+    });
+  } catch (error) {
+    return {
+      provider: "firecrawl",
+      operation: "crawl",
+      status: "failed",
+      durationMs: Math.round(performance.now() - startedAt),
+      error: safeError(error),
+      pageCount: 0,
+      estimatedCredits: null,
+    };
+  }
   if (!started.id) {
     return {
       provider: "firecrawl",
@@ -274,15 +287,27 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
 
   const deadline = Date.now() + 120_000;
   let payload = started;
-  while (Date.now() < deadline) {
-    const status = asString(payload.status).toLowerCase();
-    if (["completed", "failed", "cancelled"].includes(status)) break;
-    await wait(pollIntervalMs);
-    const response = await fetchImpl(new URL("/v2/crawl/" + encodeURIComponent(started.id), "https://api.firecrawl.dev"), {
-      headers: { authorization: "Bearer " + apiKey, accept: "application/json" },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    payload = await readJson(response, "Firecrawl Crawl status");
+  try {
+    while (Date.now() < deadline) {
+      const status = asString(payload.status).toLowerCase();
+      if (["completed", "failed", "cancelled"].includes(status)) break;
+      await wait(pollIntervalMs);
+      const response = await fetchImpl(new URL("/v2/crawl/" + encodeURIComponent(started.id), "https://api.firecrawl.dev"), {
+        headers: { authorization: "Bearer " + apiKey, accept: "application/json" },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+      payload = await readJson(response, "Firecrawl Crawl status");
+    }
+  } catch (error) {
+    return {
+      provider: "firecrawl",
+      operation: "crawl",
+      status: "failed",
+      durationMs: Math.round(performance.now() - startedAt),
+      pageCount: Array.isArray(payload.data) ? payload.data.length : 0,
+      estimatedCredits: null,
+      error: safeError(error),
+    };
   }
   const pages = Array.isArray(payload.data) ? payload.data : [];
   const completed = asString(payload.status).toLowerCase() === "completed";
