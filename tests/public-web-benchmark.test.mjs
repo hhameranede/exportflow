@@ -101,7 +101,7 @@ test("filters Map and Crawl URLs to the seed origin and deduplicates them", () =
     "https://other.example/path",
     "javascript:alert(1)",
     { url: "https://example.com/a#section" },
-    { url: "not a valid URL %" },
+    { url: "http://[::1" },
   ], "https://example.com/");
 
   assert.deepEqual(result.urls, ["https://example.com/a", "https://example.com/relative"]);
