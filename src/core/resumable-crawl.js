@@ -67,26 +67,56 @@ export async function loadCrawlCheckpoint({ db, tenantId, taskId } = {}) {
   ).bind(tenantId, taskId).first();
   if (!row) return null;
   try {
-    const value = JSON.parse(row.checkpoint_json);
-    return value && typeof value === "object" ? value : null;
+    const checkpoint = JSON.parse(row.checkpoint_json);
+    if (!checkpoint || typeof checkpoint !== "object") throw new Error("invalid");
+    const payloadRows = await db.prepare(
+      "SELECT payload_key, payload_text FROM task_crawl_payloads WHERE tenant_id = ?1 AND task_id = ?2",
+    ).bind(tenantId, taskId).all();
+    const payloads = new Map((payloadRows?.results || []).map((item) => [item.payload_key, item.payload_text]));
+    if (checkpoint.homepage) {
+      if (!payloads.has("homepage")) throw new Error("missing homepage payload");
+      checkpoint.homepage.body = payloads.get("homepage");
+    }
+    checkpoint.pages = (Array.isArray(checkpoint.pages) ? checkpoint.pages : []).map((page, index) => {
+      const key = "page:" + index;
+      if (!payloads.has(key)) throw new Error("missing page payload");
+      return { ...page, body: payloads.get(key) };
+    });
+    return checkpoint;
   } catch {
-    throw Object.assign(new Error("Saved Crawl checkpoint is invalid."), { code: "CRAWL_CHECKPOINT_INVALID" });
+    throw Object.assign(new Error("Saved Crawl checkpoint or payload is invalid."), { code: "CRAWL_CHECKPOINT_INVALID" });
   }
 }
 
 export async function saveCrawlCheckpoint({ db, tenantId, taskId, checkpoint, progressId, now = () => new Date().toISOString() } = {}) {
   const at = timestampValue(now);
-  const json = JSON.stringify(checkpoint);
+  const payloads = [];
+  let homepage = checkpoint.homepage;
+  if (homepage && typeof homepage.body === "string") {
+    payloads.push(["homepage", homepage.body]);
+    homepage = Object.fromEntries(Object.entries(homepage).filter(([key]) => key !== "body"));
+  }
+  const pages = (Array.isArray(checkpoint.pages) ? checkpoint.pages : []).map((page, index) => {
+    if (typeof page.body === "string") payloads.push(["page:" + index, page.body]);
+    return Object.fromEntries(Object.entries(page).filter(([key]) => key !== "body"));
+  });
+  for (const [key, body] of payloads) {
+    if (new TextEncoder().encode(body).byteLength > 262_144) {
+      throw Object.assign(new Error("A saved Crawl page body exceeded its per-page storage limit."), { code: "CRAWL_CHECKPOINT_TOO_LARGE" });
+    }
+  }
+  const storedCheckpoint = { ...checkpoint, homepage, pages };
+  const json = JSON.stringify(storedCheckpoint);
   const bytes = new TextEncoder().encode(json).byteLength;
   if (bytes > CHECKPOINT_MAX_BYTES) {
-    throw Object.assign(new Error("Crawl checkpoint exceeded its storage limit."), { code: "CRAWL_CHECKPOINT_TOO_LARGE" });
+    throw Object.assign(new Error("Crawl checkpoint metadata exceeded its storage limit."), { code: "CRAWL_CHECKPOINT_TOO_LARGE" });
   }
   const eventId = taskId + ":progress:" + String(progressId);
   const details = JSON.stringify({
     ...checkpointSummary(checkpoint),
     step: Number(progressId) || 0,
   });
-  await db.batch([
+  const statements = [
     db.prepare(
       "INSERT INTO task_crawl_checkpoints (task_id, tenant_id, checkpoint_json, updated_at) " +
       "SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (" +
@@ -104,7 +134,15 @@ export async function saveCrawlCheckpoint({ db, tenantId, taskId, checkpoint, pr
       "WHERE tenant_id = ?4 AND task_id = ?5 AND state = 'running' " +
       "ON CONFLICT (event_id) DO NOTHING",
     ).bind(eventId, at, details, tenantId, taskId),
-  ]);
+  ];
+  for (const [key, body] of payloads) {
+    statements.push(db.prepare(
+      "INSERT INTO task_crawl_payloads (task_id, tenant_id, payload_key, payload_text, updated_at) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5) " +
+      "ON CONFLICT (task_id, tenant_id, payload_key) DO UPDATE SET payload_text = excluded.payload_text, updated_at = excluded.updated_at",
+    ).bind(taskId, tenantId, key, body, at));
+  }
+  await db.batch(statements);
 }
 
 async function persistCrawlTerminal({ db, tenantId, taskId, checkpoint, input, now, stateOverride, errorCode } = {}) {
@@ -219,6 +257,9 @@ async function persistCrawlTerminal({ db, tenantId, taskId, checkpoint, input, n
     ),
     db.prepare(
       "DELETE FROM task_crawl_checkpoints WHERE tenant_id = ?1 AND task_id = ?2",
+    ).bind(tenantId, taskId),
+    db.prepare(
+      "DELETE FROM task_crawl_payloads WHERE tenant_id = ?1 AND task_id = ?2",
     ).bind(tenantId, taskId),
   ]);
   return getDurableTask({ db, tenantId, taskId, now });
