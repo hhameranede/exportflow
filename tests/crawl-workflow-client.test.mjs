@@ -51,3 +51,25 @@ test("idempotent Workflow retries recover an existing active instance", async ()
   });
   assert.deepEqual(result, { created: false, id: "task_crawl_client_002", status: "running" });
 });
+
+
+test("idempotent retries restart an errored Workflow on the same durable Task ID", async () => {
+  let restarted = false;
+  const binding = {
+    async create() { throw new Error("Instance ID already exists."); },
+    async get(id) {
+      assert.equal(id, "task_crawl_client_003");
+      return {
+        async status() { return { status: "errored" }; },
+        async restart() { restarted = true; },
+      };
+    },
+  };
+  const result = await ensureCrawlWorkflow(binding, {
+    taskId: "task_crawl_client_003",
+    tenantId: "tenant_alpha",
+    input: { operation: "crawl", url: "https://example.com/", maxPages: 3 },
+  });
+  assert.equal(restarted, true);
+  assert.deepEqual(result, { created: false, id: "task_crawl_client_003", status: "restarted" });
+});
