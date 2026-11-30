@@ -77,3 +77,9 @@ globs = [
   "node_modules/@standard-schema/**/*.mjs",
   "node_modules/@standard-schema/**/*.js"
 ]
+
+[[workflows]]
+name = "exportflow-crawl"
+binding = "EXPORTFLOW_CRAWL_WORKFLOW"
+class_name = "ExportFlowCrawlWorkflow"
+script_name = "exportflow-crawl-workflow"
