@@ -15,3 +15,22 @@ CREATE TABLE IF NOT EXISTS task_crawl_checkpoints (
 
 CREATE INDEX IF NOT EXISTS idx_task_crawl_checkpoints_tenant_updated
   ON task_crawl_checkpoints (tenant_id, updated_at);
+
+ 
+-- Keep fetched page bodies outside the workflow metadata checkpoint. Each
+-- response body is already capped by the shared Crawl page/total byte limits.
+CREATE TABLE IF NOT EXISTS task_crawl_payloads (
+  task_id TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  payload_key TEXT NOT NULL CHECK (length(payload_key) BETWEEN 1 AND 32),
+  payload_text TEXT NOT NULL CHECK (
+    length(CAST(payload_text AS BLOB)) <= 524288
+  ),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (task_id, tenant_id, payload_key),
+  FOREIGN KEY (task_id, tenant_id)
+    REFERENCES tasks(task_id, tenant_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_crawl_payloads_tenant_task
+  ON task_crawl_payloads (tenant_id, task_id);
