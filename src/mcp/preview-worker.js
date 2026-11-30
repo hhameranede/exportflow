@@ -1,5 +1,6 @@
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
+import { ensureCrawlWorkflow } from "../core/crawl-workflow-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -291,6 +292,7 @@ export function createExportFlowPreviewWorker({
   tenantRateLimiter,
   tenantBurstLimit,
   tenantBurstWindowMs,
+  startCrawlWorkflow,
 } = {}) {
   if (typeof executeWebTask !== "function") throw new TypeError("executeWebTask is required");
   if (typeof getAdapterCatalog !== "function") throw new TypeError("getAdapterCatalog must be a function");
@@ -391,6 +393,7 @@ export function createExportFlowPreviewWorker({
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,
       executeTask: executeWebTask,
+      startWorkflow: startCrawlWorkflow || (({ taskId, tenantId, input }) => ensureCrawlWorkflow(env?.EXPORTFLOW_CRAWL_WORKFLOW, { taskId, tenantId, input })),
       executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY },
     });
     if (!outcome.ok) {
