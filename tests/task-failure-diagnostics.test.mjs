@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeDiagnosticUrl, summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
+import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, sanitizeDiagnosticUrl, summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
 
 test("diagnostic URLs retain only HTTP(S) origins", () => {
   assert.equal(
@@ -130,4 +130,46 @@ test("Extract task failure diagnostics retain unsupported MIME codes and only th
   assert.equal(serialized.includes("help/example-domains"), false);
   assert.equal(serialized.includes("must-not-leak"), false);
   assert.equal(serialized.includes("text/plain."), false);
+});
+
+
+test("Production Platform contract guard accepts URL-first Research and rejects the retired contract", () => {
+  assert.equal(hasUrlFirstResearchPlatformContract({
+    lifecycle: ["validate-supplied-url", "retrieve", "extract", "return"],
+    discoveryPolicy: { researchRequiresSuppliedUrls: true },
+  }), true);
+  assert.equal(hasUrlFirstResearchPlatformContract({
+    lifecycle: ["discover", "retrieve", "extract", "return"],
+    discoveryPolicy: { researchRequiresSuppliedUrls: false },
+  }), false);
+  assert.equal(hasUrlFirstResearchPlatformContract({ lifecycle: [], discoveryPolicy: {} }), false);
+});
+
+test("Production MCP contract guard requires 1–3 supplied Research URLs and schema", () => {
+  const currentTool = {
+    name: "web_research",
+    inputSchema: {
+      type: "object",
+      properties: {
+        urls: { type: "array", minItems: 1, maxItems: 3, items: { type: "string", format: "uri" } },
+        schema: { type: "object" },
+        cacheMode: { type: "string" },
+      },
+      required: ["urls", "schema"],
+      additionalProperties: false,
+    },
+  };
+  assert.equal(isUrlFirstResearchMcpTool(currentTool), true);
+
+  const legacyTool = {
+    name: "web_research",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, source: { type: "string" } },
+      required: ["query", "source"],
+      additionalProperties: false,
+    },
+  };
+  assert.equal(isUrlFirstResearchMcpTool(legacyTool), false);
+  assert.equal(isUrlFirstResearchMcpTool({ name: "web_research", inputSchema: {} }), false);
 });

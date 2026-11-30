@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
+import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -109,6 +109,19 @@ async function d1(statement) {
     );
   }
   return payload.result?.[0]?.results ?? [];
+}
+
+async function verifyProductionPlatformResearchContract() {
+  const response = await fetch(platformUrl + "/api/v1/platform", {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const platform = await readJson(response, "Production Platform contract");
+  assert.ok(
+    hasUrlFirstResearchPlatformContract(platform),
+    "PRODUCTION_RESEARCH_CONTRACT_OUTDATED: Production Platform does not advertise the URL-first Research contract from current main. The active Worker predates the Agent-led Discovery contract. Refusing to seed a synthetic tenant or fall back to retired query/source input; deploy the reviewed URL-first Research runtime before rerunning Production acceptance.",
+  );
+  console.log("Production Platform URL-first Research contract verified.");
 }
 
 async function readJson(response, label) {
@@ -595,6 +608,11 @@ async function runUnifiedCapabilityAcceptance() {
   for (const name of expectedTools) {
     assert.ok(toolNames.includes(name), "MCP tools/list is missing " + name + ".");
   }
+  const researchTool = listed.result?.tools?.find((tool) => tool.name === "web_research");
+  assert.ok(
+    isUrlFirstResearchMcpTool(researchTool),
+    "PRODUCTION_RESEARCH_CONTRACT_OUTDATED: Production MCP web_research does not require 1–3 caller-supplied urls plus schema. Refusing to send a legacy query/source request or claim URL-first Research acceptance.",
+  );
 
   const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
   assert.equal(capabilities?.name, "ExportFlow", "MCP capabilities tool must identify ExportFlow.");
@@ -749,6 +767,10 @@ async function main() {
   if (process.env.GITHUB_ACTIONS === "true") {
     process.stdout.write("::add-mask::" + rawKey + "\n");
   }
+
+  // Verify the public REST contract before touching Production D1. This avoids
+  // creating synthetic test records when the active Worker predates URL-first Research.
+  await verifyProductionPlatformResearchContract();
 
   let primaryError = null;
   try {
