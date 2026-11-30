@@ -107,6 +107,8 @@ test("untrusted URL-fetch Workers do not bind VPC private networks", () => {
     ["tenant MCP acceptance", tenantMcpAcceptanceConfig],
     ["task Platform acceptance", taskPlatformAcceptanceConfig],
     ["task MCP acceptance", taskMcpAcceptanceConfig],
+    ["Production Crawl Workflow", crawlWorkflowConfig],
+    ["task Crawl Workflow acceptance", taskCrawlWorkflowAcceptanceConfig],
   ];
 
   for (const [name, config] of configurations) {
