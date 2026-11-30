@@ -175,6 +175,23 @@ export function extractFirecrawlScrapeResult(payload) {
   };
 }
 
+export function classifyFirecrawlCrawlResult(payload) {
+  const status = asString(payload?.status).toLowerCase();
+  const completed = status === "completed";
+  const hasMoreResults = typeof payload?.next === "string" && payload.next.trim().length > 0;
+  return {
+    status: completed && hasMoreResults
+      ? "completed_with_more_results"
+      : status || "incomplete",
+    completed,
+    hasMoreResults,
+    executionSuccess: completed && !hasMoreResults,
+    errorCode: hasMoreResults
+      ? "RESULT_PAGINATION_UNHANDLED"
+      : completed ? null : "CRAWL_NOT_COMPLETE",
+  };
+}
+
 export function estimateFirecrawlCredits(caseCount, mapPageLimit = MAX_MAP_PAGES, crawlPageLimit = MAX_CRAWL_PAGES) {
   if (!Number.isInteger(caseCount) || caseCount < 0) throw new TypeError("caseCount must be a non-negative integer.");
   if (!Number.isInteger(mapPageLimit) || mapPageLimit < 1 || mapPageLimit > MAX_MAP_PAGES) {
@@ -367,13 +384,14 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
     };
   }
   const pages = Array.isArray(payload.data) ? payload.data : [];
-  const completed = asString(payload.status).toLowerCase() === "completed";
+  const crawlResult = classifyFirecrawlCrawlResult(payload);
   const scoped = filterSameOriginUrls(pages, seed.url);
   return {
     provider: "firecrawl",
     operation: "crawl",
-    status: completed ? "completed" : asString(payload.status) || "incomplete",
-    executionSuccess: completed,
+    status: crawlResult.status,
+    executionSuccess: crawlResult.executionSuccess,
+    hasMoreResults: crawlResult.hasMoreResults,
     durationMs: Math.round(performance.now() - startedAt),
     count: scoped.count,
     pageCount: scoped.count,
@@ -382,10 +400,12 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
     invalidUrlCount: scoped.invalidCount,
     pageUrls: scoped.urls,
     limit: maxPages,
-    estimatedCredits: pages.length,
+    estimatedCredits: crawlResult.hasMoreResults ? null : pages.length,
     estimatedCreditCeiling: maxPages,
     requestCount,
-    error: completed ? null : { name: "BenchmarkOperationIncomplete", status: null, code: asString(payload.error?.code) || null },
+    error: crawlResult.errorCode
+      ? { name: "BenchmarkOperationIncomplete", status: null, code: crawlResult.errorCode }
+      : null,
   };
 }
 
