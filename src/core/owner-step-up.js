@@ -1,4 +1,14 @@
-import { authorizePlatformOwner, getAuthInstance } from "./auth-app.js";
+// Keep Better Auth out of the Worker startup graph. Owner verification is
+// requested only by the protected administrative routes below.
+async function getAuthInstanceLazy(env) {
+  const { getAuthInstance } = await import("./auth-app.js");
+  return getAuthInstance(env);
+}
+
+async function authorizePlatformOwnerLazy(request, env) {
+  const { authorizePlatformOwner } = await import("./auth-app.js");
+  return authorizePlatformOwner(request, env);
+}
 import { createRateLimiter } from "./auth.js";
 import { getClientRateLimitKey } from "./client-rate-limit.js";
 import { readBoundedJsonBody, TaskContractError } from "./task-contract.js";
@@ -156,7 +166,7 @@ function clearCookieHeader() {
  * BETTER_AUTH_SECRET and backed by a row in Better Auth's verification table.
  */
 export function createOwnerStepUpService({
-  authFactory = getAuthInstance,
+  authFactory = getAuthInstanceLazy,
   cryptoImpl = globalThis.crypto,
   now = () => Date.now(),
 } = {}) {
@@ -233,7 +243,7 @@ export function createOwnerStepUpService({
 
     let verified;
     try {
-      const auth = authFactory(env);
+      const auth = await authFactory(env);
       if (typeof auth?.api?.verifyTOTP !== "function") {
         await removeAttempt(authDb, attemptId, attemptIdentifier);
         return { allowed: false, error: "OWNER_MFA_NOT_CONFIGURED", status: 503 };
@@ -360,7 +370,7 @@ export function createOwnerStepUpService({
 const defaultService = createOwnerStepUpService();
 
 export function createOwnerStepUpHttpHandler({
-  authorizeOwner = authorizePlatformOwner,
+  authorizeOwner = authorizePlatformOwnerLazy,
   verifyCode = defaultService.verifyCode,
   rateLimiter = createRateLimiter({
     windowMs: RATE_LIMIT_WINDOW_MS,
