@@ -42,12 +42,46 @@ const xlsxSchema = {
   required: ["workbook"],
 };
 const officeFixtureBase = "https://raw.githubusercontent.com/hhameranede/exportflow/";
+const articleFixtureBase = "https://rawcdn.githack.com/hhameranede/exportflow/";
 
-function acceptanceFixtureUrl(filename) {
+function acceptanceFixtureRef() {
   const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
   assert.match(fixtureRef, /^[0-9a-f]{40}$/i,
     "Production acceptance fixture ref must be the exact workflow commit SHA.");
-  return officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+  return fixtureRef;
+}
+
+function acceptanceFixtureUrl(filename) {
+  return officeFixtureBase + acceptanceFixtureRef() + "/tests/fixtures/" + filename;
+}
+
+const articleFixtureUrl = articleFixtureBase + acceptanceFixtureRef() +
+  "/tests/fixtures/acceptance-article.html";
+
+async function verifyArticleFixture(url) {
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      accept: "text/html,application/xhtml+xml",
+      "user-agent": "ExportFlow-Production-Acceptance/1.0",
+    },
+    redirect: "error",
+    signal: AbortSignal.timeout(20_000),
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const mime = contentType.split(";")[0].trim().toLowerCase();
+  if (!response.ok) {
+    throw new Error("Production article fixture preflight returned HTTP " + response.status + ".");
+  }
+  assert.equal(mime, "text/html",
+    "Production article fixture must be served as text/html; got " + (mime || "missing Content-Type") + ".");
+  const html = await response.text();
+  assert.ok(html.length >= 200, "Production article fixture body is unexpectedly short.");
+  assert.match(html, /<article\\b/i, "Production article fixture is missing its article element.");
+  assert.match(html, /ExportFlow Deterministic Article Fixture/,
+    "Production article fixture marker is missing.");
+  console.log("Production article fixture preflight passed: HTTP " + response.status +
+    ", Content-Type " + mime + ", " + Buffer.byteLength(html, "utf8") + " bytes.");
 }
 
 const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
@@ -120,6 +154,12 @@ async function readJson(response, label) {
     throw new Error(label + " returned non-JSON HTTP " + response.status + ".");
   }
   if (!response.ok) {
+    if (typeof body?.id === "string" && body?.result && typeof body.result === "object") {
+      throw new Error(
+        label + " returned HTTP " + response.status + " with durable Task failure: " +
+          JSON.stringify(summarizeTaskFailure(body)),
+      );
+    }
     const safeMessage =
       body?.error?.message ||
       body?.message ||
@@ -590,7 +630,6 @@ async function runUnifiedCapabilityAcceptance() {
       "MCP capabilities catalog is missing " + name + ".");
   }
 
-  const articleFixtureUrl = acceptanceFixtureUrl("acceptance-article.html");
   const cases = [
     ["fetch", "web_fetch", { url: "https://example.com/" }],
     ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
@@ -734,6 +773,7 @@ async function main() {
 
   let primaryError = null;
   try {
+    await verifyArticleFixture(articleFixtureUrl);
     await seedSyntheticTenant();
     console.log("Seeded one run-scoped synthetic Production tenant with all task scopes; API key value withheld.");
 
