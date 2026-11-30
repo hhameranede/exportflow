@@ -264,6 +264,7 @@ export async function executeDurableTask({
   idempotencyKey,
   signal,
   executeTask,
+  startWorkflow,
   now = () => new Date().toISOString(),
   idFactory = makeId,
   taskTimeoutMs,
@@ -277,6 +278,9 @@ export async function executeDurableTask({
       !Number.isSafeInteger(identity.requestLimit) || identity.requestLimit < 1 ||
       !["daily", "monthly"].includes(identity.quotaPeriod)) {
     return { ok: false, httpStatus: 503, code: "AUTH_BACKEND_INVALID_RECORD", message: "Authenticated tenant identity is invalid." };
+  }
+  if (input?.operation === "crawl" && typeof startWorkflow !== "function") {
+    return { ok: false, httpStatus: 503, code: "CRAWL_WORKFLOW_UNAVAILABLE", message: "Background Crawl is not configured." };
   }
   if (!input || typeof input !== "object" || Array.isArray(input) ||
       typeof executeTask !== "function") {
@@ -314,7 +318,9 @@ export async function executeDurableTask({
   }
 
   const expiresAt = new Date(Date.parse(timestamp) + TASK_RESULT_RETENTION_MS).toISOString();
-  const leaseExpiresAt = new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
+  const leaseExpiresAt = input.operation === "crawl"
+    ? expiresAt
+    : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
 
   try {
     // Expired records are removed only for the authenticated tenant; their event rows cascade.
@@ -387,6 +393,27 @@ export async function executeDurableTask({
       return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Expired task retention cleanup is temporarily unavailable." };
     }
     return { ok: false, httpStatus: 410, code: "TASK_EXPIRED", message: "The task record or retained result has expired." };
+  }
+
+  if (row.operation === "crawl" && ["accepted", "running"].includes(row.state)) {
+    try {
+      await startWorkflow({
+        taskId: row.task_id,
+        tenantId: identity.tenantId,
+        input,
+      });
+    } catch {
+      return {
+        ok: false,
+        httpStatus: 503,
+        code: "CRAWL_WORKFLOW_START_FAILED",
+        message: "Background Crawl could not be started. Retry the same request with its original idempotency key.",
+      };
+    }
+    const active = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    return active.ok
+      ? { ok: true, task: active.task, quota: active.task.quota, replayed: !inserted, httpStatus: 202 }
+      : active;
   }
 
   if (row.state === "accepted" && row.lease_expires_at &&
