@@ -1,5 +1,7 @@
 name = "exportflow-mcp-acceptance-20261122"
 main = "./index.js"
+base_dir = "../.."
+find_additional_modules = true
 compatibility_date = "2026-11-22"
 workers_dev = true
 preview_urls = false
@@ -38,3 +40,10 @@ service = "exportflow-auth-acceptance-20261122"
 name = "TENANT_BURST_LIMITER"
 class_name = "TenantBurstRateLimiter"
 script_name = "exportflow-auth-acceptance-20261122"
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]
