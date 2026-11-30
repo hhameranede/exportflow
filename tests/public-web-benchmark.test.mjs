@@ -63,7 +63,7 @@ test("extracts Firecrawl Markdown and provider metadata", () => {
   assert.equal(parsed.text, "Example Domain Illustrative examples.");
   assert.equal(parsed.httpStatus, 200);
   assert.equal(parsed.responseBytes, 80);
-  assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain\\n\\nIllustrative examples.", "utf8"));
+  assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain\n\nIllustrative examples.", "utf8"));
   assert.equal(parsed.sourceUrl, "https://example.com/");
 });
 
