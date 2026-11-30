@@ -87,9 +87,9 @@ jobs:
        config="${entry#*:}"
        echo "::group::Local startup profile: $name ($config)"
        npx --yes wrangler@4 check startup --config "$config"
-       profile="$(find . -type f -name '*.cpuprofile' -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
-       if [[ -z "$profile" || ! -s "$profile" ]]; then
-        echo "::error::Wrangler did not produce a startup CPU profile for $name."
+       profile="worker-startup.cpuprofile"
+       if [[ ! -s "$profile" ]]; then
+        echo "::error::Wrangler did not produce $profile for $name."
         exit 1
        fi
        cp "$profile" "$profile_dir/$name.cpuprofile"
@@ -664,6 +664,29 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
      run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml --secrets-file "$OPENALEX_SECRETS_FILE"
+   - name: Capture Cloudflare startup CPU profiles from failed deploys
+     if: always()
+     shell: bash
+     run: |
+      set -euo pipefail
+      profile_dir="$RUNNER_TEMP/cloudflare-startup-profiles"
+      mkdir -p "$profile_dir"
+      index=0
+      if [[ -d .wrangler/tmp ]]; then
+       while IFS= read -r -d '' profile; do
+        index=$((index + 1))
+        cp "$profile" "$profile_dir/$index-$(basename "$profile")"
+       done < <(find .wrangler/tmp -type f -name '*.cpuprofile' -print0)
+      fi
+      echo "Captured $index Cloudflare startup CPU profile(s)."
+   - name: Upload Cloudflare startup CPU profiles
+     if: always()
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-cloudflare-startup-profiles-${{ github.sha }}
+      path: ${{ runner.temp }}/cloudflare-startup-profiles/*.cpuprofile
+      if-no-files-found: warn
+      retention-days: 3
    - name: Remove temporary OpenAlex secret file
      if: always()
      shell: bash
