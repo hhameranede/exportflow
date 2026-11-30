@@ -288,7 +288,8 @@ export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, s
     return await step.do("complete-crawl-task", async () => {
       const checkpoint = await loadCrawlCheckpoint({ db, tenantId, taskId });
       if (!checkpoint) throw Object.assign(new Error("Crawl checkpoint is missing before completion."), { code: "CRAWL_CHECKPOINT_MISSING" });
-      return completeDurableCrawlTask({ db, tenantId, taskId, checkpoint, input, now });
+      const completed = await completeDurableCrawlTask({ db, tenantId, taskId, checkpoint, input, now });
+      return { taskId, state: completed?.task?.state || "completed" };
     }, { retries: { limit: 3, delay: "2 seconds", backoff: "exponential" }, timeout: "20 seconds" });
   } catch (error) {
     return await step.do("record-crawl-failure", async () => {
