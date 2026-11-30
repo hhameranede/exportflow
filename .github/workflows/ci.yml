@@ -76,6 +76,35 @@ jobs:
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
      timeout-minutes: 3
      run: node scripts/run-pdf-parser-worker-smoke.mjs
+   - name: Profile Platform and MCP Worker startup (local diagnostic)
+     shell: bash
+     run: |
+      set -euo pipefail
+      profile_dir="$RUNNER_TEMP/worker-startup-profiles"
+      mkdir -p "$profile_dir"
+      for entry in "platform:wrangler.toml" "mcp:cloudflare/mcp/wrangler.toml"; do
+       name="${entry%%:*}"
+       config="${entry#*:}"
+       echo "::group::Local startup profile: $name ($config)"
+       npx --yes wrangler@4 check startup --config "$config"
+       profile="$(find . -type f -name '*.cpuprofile' -printf '%T@ %p\\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+       if [[ -z "$profile" || ! -s "$profile" ]]; then
+        echo "::error::Wrangler did not produce a startup CPU profile for $name."
+        exit 1
+       fi
+       cp "$profile" "$profile_dir/$name.cpuprofile"
+       echo "Saved $name startup profile from $profile"
+       echo "::endgroup::"
+      done
+   - name: Upload Platform and MCP startup CPU profiles
+     if: always()
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-worker-startup-profiles-${{ github.sha }}
+      path: ${{ runner.temp }}/worker-startup-profiles/*.cpuprofile
+      if-no-files-found: warn
+      retention-days: 3
+
    - name: Build isolated Auth Lab bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$GITHUB_WORKSPACE/dist/auth-lab" --config cloudflare/auth-lab/wrangler.toml
    - name: Build Platform Worker bundle (dry-run only)
