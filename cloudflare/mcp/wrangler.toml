@@ -36,7 +36,7 @@ globs = [
   "src/core/**/*.js",
   "src/site/**/*.js",
   "src/mcp/**/*.js",
-  "node_modules/officeparser/**/*.mjs",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs",
   "node_modules/@better-auth/**/*.mjs",
   "node_modules/@better-auth/**/*.js",
   "node_modules/better-auth/**/*.mjs",
