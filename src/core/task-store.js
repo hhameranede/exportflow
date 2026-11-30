@@ -412,7 +412,7 @@ export async function executeDurableTask({
     }
     const active = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return active.ok
-      ? { ok: true, task: active.task, quota: active.task.quota, replayed: !inserted, httpStatus: 202 }
+      ? { ok: true, task: active.task, quota: active.task.quota, replayed: !inserted, httpStatus: ["accepted", "running"].includes(active.task.state) ? 202 : 200 }
       : active;
   }
 
