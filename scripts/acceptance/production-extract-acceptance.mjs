@@ -120,13 +120,28 @@ async function readJson(response, label) {
     throw new Error(label + " returned non-JSON HTTP " + response.status + ".");
   }
   if (!response.ok) {
+    // Durable Task creation can return the Task itself with an operation-specific
+    // HTTP status (for example 415). Preserve its allow-listed failure details
+    // instead of reducing the response to the generic "request failed" fallback.
+    if (typeof body?.id === "string" && body?.execution && typeof body.execution === "object") {
+      const diagnostic = summarizeTaskFailure(body);
+      throw new Error(
+        label + " returned HTTP " + response.status + ": durable Task failure " +
+          JSON.stringify(diagnostic),
+      );
+    }
+    const safeCode = typeof body?.error?.code === "string" &&
+      /^[A-Z0-9_]{2,64}$/.test(body.error.code)
+      ? body.error.code
+      : null;
     const safeMessage =
       body?.error?.message ||
       body?.message ||
       body?.error ||
       "request failed";
     throw new Error(
-      label + " returned HTTP " + response.status + ": " +
+      label + " returned HTTP " + response.status +
+        (safeCode ? " (" + safeCode + ")" : "") + ": " +
         String(safeMessage).slice(0, 300),
     );
   }
@@ -590,7 +605,10 @@ async function runUnifiedCapabilityAcceptance() {
       "MCP capabilities catalog is missing " + name + ".");
   }
 
-  const articleFixtureUrl = acceptanceFixtureUrl("acceptance-article.html");
+  // IANA serves this stable documentation page as text/html. Do not use a
+  // .html file from GitHub Raw/jsDelivr here: both currently serve it as
+  // text/plain, which Extract correctly rejects with UNSUPPORTED_CONTENT_TYPE.
+  const articleFixtureUrl = "https://www.iana.org/help/example-domains";
   const cases = [
     ["fetch", "web_fetch", { url: "https://example.com/" }],
     ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
