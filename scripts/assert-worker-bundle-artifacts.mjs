@@ -39,8 +39,21 @@ for (const [bundle, entrypoint] of expected) {
     "Expected non-empty Worker entrypoint: " + path.relative(root, filename));
 }
 
-for (const bundle of ["platform", "mcp-preview"]) {
-  const entrypoint = await readFile(path.join(root, bundle, "index.js"), "utf8");
+const officeParserWorkers = [
+  ["auth-lab", "index.js"],
+  ["platform", "index.js"],
+  ["mcp-preview", "index.js"],
+  ["tenant-platform-acceptance", "tenant-platform.js"],
+  ["tenant-mcp-acceptance", "tenant-mcp.js"],
+  ["auth-acceptance", "index.js"],
+  ["mcp-acceptance", "index.js"],
+  ["task-platform-acceptance", "platform.js"],
+  ["task-mcp-acceptance", "mcp.js"],
+  ["parser-compat", "worker.js"],
+];
+
+for (const [bundle, entrypointName] of officeParserWorkers) {
+  const entrypoint = await readFile(path.join(root, bundle, entrypointName), "utf8");
   const helperModule = path.join(root, bundle, "src", "core", "office-document-parser.js");
   const helperSource = await readFile(helperModule, "utf8").catch(() => "");
   const officeModule = path.join(
