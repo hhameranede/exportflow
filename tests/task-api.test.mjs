@@ -548,7 +548,7 @@ test("REST Crawl returns 202 and uses the same idempotent Workflow instance", as
     const first = await firstResponse.json();
     assert.equal(firstResponse.status, 202);
     assert.equal(first.state, "accepted");
-    assert.equal(first.execution, undefined);
+    assert.equal(first.execution.operation, "crawl");
     assert.equal(starts.length, 1);
     assert.equal(starts[0].taskId, first.id);
 
