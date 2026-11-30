@@ -36,6 +36,10 @@ export function normalizeComparableText(value) {
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<[^>]+>/g, " ")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*|__|~~|[`*_]/g, "")
     .replace(/[\u200b-\u200d\ufeff]/g, " ")
     .replace(/\s+/g, " "))
     .trim();
