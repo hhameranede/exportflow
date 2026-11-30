@@ -142,7 +142,7 @@ export async function extractOfficeDocument(input, options = {}) {
     // Load the Office parser only for DOCX/XLSX requests. A static import here
     // executes its large dependency graph during every Worker isolate startup,
     // including unrelated CSV, PDF, JSON and HTML tasks.
-    const parsePromise = import("officeparser/slim").then(({ OfficeParser }) => {
+    const parsePromise = import("../../node_modules/officeparser/dist/officeparser.browser.slim.mjs").then(({ OfficeParser }) => {
       if (callerCancelled) {
         throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
       }
