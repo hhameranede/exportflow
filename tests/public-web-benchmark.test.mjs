@@ -1,0 +1,84 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  estimateFirecrawlCredits,
+  extractExportFlowFetchResult,
+  extractFirecrawlScrapeResult,
+  normalizeComparableText,
+  percentile,
+  scoreExpectedMarkers,
+  summarizePageResults,
+} from "../scripts/benchmark/public-web-benchmark.mjs";
+
+test("normalizes HTML and common entities to comparable text", () => {
+  assert.equal(
+    normalizeComparableText("<main><h1>HTTP &amp; APIs</h1><script>ignore()</script><p>REST&nbsp;API</p></main>"),
+    "HTTP & APIs REST API",
+  );
+});
+
+test("scores expected markers case-insensitively without hiding misses", () => {
+  const score = scoreExpectedMarkers("Example Domain — HTTP request", ["example domain", "HTTP", "missing"]);
+  assert.equal(score.hits, 2);
+  assert.equal(score.total, 3);
+  assert.equal(score.recall, 2 / 3);
+  assert.equal(score.complete, false);
+  assert.deepEqual(score.checks.filter((item) => !item.found).map((item) => item.marker), ["missing"]);
+});
+
+test("uses nearest-rank percentile with null for empty samples", () => {
+  assert.equal(percentile([], 0.95), null);
+  assert.equal(percentile([90, 10, 50, 30, 70], 0.50), 50);
+  assert.equal(percentile([90, 10, 50, 30, 70], 0.95), 90);
+});
+
+test("extracts ExportFlow response bytes and HTTP evidence without retaining unrelated payloads", () => {
+  const parsed = extractExportFlowFetchResult({
+    id: "task_12345678",
+    state: "succeeded",
+    result: {
+      data: { body: "<h1>Example Domain</h1>", httpStatus: 200 },
+      sources: [{ url: "https://example.com/", evidence: [{ type: "http_response", status: 200 }] }],
+    },
+    usage: { responseBytes: 123 },
+  });
+  assert.equal(parsed.state, "succeeded");
+  assert.equal(parsed.text, "Example Domain");
+  assert.equal(parsed.httpStatus, 200);
+  assert.equal(parsed.responseBytes, 123);
+  assert.equal(parsed.sourceUrl, "https://example.com/");
+});
+
+test("extracts Firecrawl Markdown and provider metadata", () => {
+  const parsed = extractFirecrawlScrapeResult({
+    success: true,
+    data: {
+      markdown: "# Example Domain\n\nIllustrative examples.",
+      metadata: { statusCode: 200, sourceURL: "https://example.com/", responseBytes: 80 },
+    },
+  });
+  assert.equal(parsed.text, "Example Domain Illustrative examples.");
+  assert.equal(parsed.httpStatus, 200);
+  assert.equal(parsed.responseBytes, 80);
+  assert.equal(parsed.sourceUrl, "https://example.com/");
+});
+
+test("estimates a bounded Firecrawl run ceiling and rejects invalid inputs", () => {
+  assert.equal(estimateFirecrawlCredits(9, 3), 13);
+  assert.throws(() => estimateFirecrawlCredits(-1, 3), /caseCount/);
+  assert.throws(() => estimateFirecrawlCredits(9, 0), /crawlPageLimit/);
+});
+
+test("summarizes execution, completeness and latency separately", () => {
+  const summary = summarizePageResults([
+    { executionSuccess: true, contentComplete: true, markerRecall: 1, durationMs: 100 },
+    { executionSuccess: true, contentComplete: false, markerRecall: 0.5, durationMs: 300 },
+    { executionSuccess: false, contentComplete: false, markerRecall: 0, durationMs: 200 },
+  ]);
+  assert.equal(summary.attempted, 3);
+  assert.equal(summary.executionSuccesses, 2);
+  assert.equal(summary.contentComplete, 1);
+  assert.equal(summary.meanMarkerRecall, 0.5);
+  assert.equal(summary.p50DurationMs, 200);
+  assert.equal(summary.p95DurationMs, 300);
+});
