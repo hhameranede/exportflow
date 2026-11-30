@@ -66,8 +66,8 @@ function validateSourcePath(source) {
   const colon = source.indexOf(":");
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
-  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx"].includes(prefix) || !path) {
-    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, docx:, or xlsx:.");
+  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "json", "xml", "txt"].includes(prefix) || !path) {
+    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, docx:, xlsx:, json:, xml:, or txt:.");
   }
   if (prefix === "csv") {
     if (path.trim().length === 0 ||
@@ -87,6 +87,24 @@ function validateSourcePath(source) {
   if (prefix === "docx" || prefix === "xlsx") {
     if (path !== "text") {
       throw new ExtractionError("INVALID_SCHEMA", prefix.toUpperCase() + ' x-source must be exactly "' + prefix + ':text".');
+    }
+    return { sourceType: prefix, path, source };
+  }
+  if (prefix === "txt") {
+    if (path !== "text") {
+      throw new ExtractionError("INVALID_SCHEMA", 'TXT x-source must be exactly "txt:text".');
+    }
+    return { sourceType: prefix, path, source };
+  }
+  if (prefix === "xml" || prefix === "json") {
+    const segments = path.split(".");
+    const segmentPattern = prefix === "xml"
+      ? /^(?:[A-Za-z_][A-Za-z0-9_.:-]{0,63}|@_[A-Za-z_][A-Za-z0-9_.:-]{0,61}|#text)$/
+      : /^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$/;
+    if (segments.length > 12 || segments.some((part) =>
+      !segmentPattern.test(part) || ["__proto__", "prototype", "constructor"].includes(part)
+    )) {
+      throw new ExtractionError("INVALID_SCHEMA", "x-source contains an invalid or unsafe " + prefix.toUpperCase() + " path segment.");
     }
     return { sourceType: prefix, path, source };
   }
@@ -152,13 +170,17 @@ export function validateExtractionSchema(schema) {
         sources.length > EXTRACTION_LIMITS.maxSourcesPerField) {
       throw new ExtractionError("INVALID_SCHEMA", "Each property must define between 1 and 8 source paths.");
     }
+    const validatedSources = sources.map(validateSourcePath);
+    if (validatedSources.some((source) => source.sourceType === "txt") && definition.type !== "string") {
+      throw new ExtractionError("TXT_STRING_FIELD_REQUIRED", "TXT text extraction fields must be declared as strings.", 422);
+    }
     fields.push({
       name,
       type: definition.type,
       itemType: definition.items?.type,
       required: required.includes(name),
       explicitSources: definition["x-source"] !== undefined,
-      sources: sources.map(validateSourcePath),
+      sources: validatedSources,
     });
   }
 
@@ -382,7 +404,22 @@ function resolveFieldValue(field, nodes, metadata, page) {
   for (const source of field.sources) {
     let value;
     let evidence;
-    if (source.sourceType === "jsonld") {
+    if (source.sourceType === "json") {
+      value = readPath(metadata.jsonDocument, source.path);
+      if (value !== undefined && value !== null) {
+        evidence = { field: field.name, sourceType: "json", path: source.path };
+      }
+    } else if (source.sourceType === "xml") {
+      value = readPath(metadata.xmlDocument, source.path);
+      if (value !== undefined && value !== null) {
+        evidence = { field: field.name, sourceType: "xml", path: source.path };
+      }
+    } else if (source.sourceType === "txt") {
+      value = source.path === "text" ? metadata.textDocument : undefined;
+      if (value !== undefined && value !== null) {
+        evidence = { field: field.name, sourceType: "txt", path: "text" };
+      }
+    } else if (source.sourceType === "jsonld") {
       for (const node of nodes) {
         value = readPath(node.value, source.path);
         if (value === undefined || value === null) continue;
@@ -984,26 +1021,70 @@ export async function extractStructuredData(input, options = {}) {
     });
   }
 
-  if (!["text/html", "application/xhtml+xml", "application/json", "application/ld+json"].includes(mime) &&
-      !mime.endsWith("+json")) {
-    throw new ExtractionError("UNSUPPORTED_CONTENT_TYPE", "Structured extraction currently supports HTML and JSON responses.", 415);
+  const isJsonDocument = mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json");
+  const isXmlDocument = mime === "application/xml" || mime === "text/xml" ||
+    (mime.endsWith("+xml") && mime !== "application/xhtml+xml");
+  const isPlainTextDocument = mime === "text/plain";
+  const isHtmlDocument = mime === "text/html" || mime === "application/xhtml+xml";
+  if (!isHtmlDocument && !isJsonDocument && !isXmlDocument && !isPlainTextDocument) {
+    throw new ExtractionError("UNSUPPORTED_CONTENT_TYPE", "Structured extraction supports HTML, JSON, XML, TXT and the supported document formats.", 415);
   }
 
   let metadata;
+  let format = "html";
   const warnings = [];
-  if (mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json")) {
+  if (isJsonDocument) {
     let parsed;
     try {
       parsed = JSON.parse(response.body);
     } catch {
       throw new ExtractionError("INVALID_JSON_SOURCE", "The source response was not valid JSON.", 502);
     }
+    format = "json";
     metadata = {
       title: null,
       canonical: null,
       meta: {},
+      jsonDocument: parsed,
       jsonLdBlocks: [JSON.stringify(parsed)],
     };
+  } else if (isXmlDocument) {
+    try {
+      const { parseXmlDocument } = await import("./xml-document-parser.js");
+      const parsed = parseXmlDocument(response.body);
+      format = "xml";
+      metadata = {
+        title: null,
+        canonical: null,
+        meta: {},
+        xmlDocument: parsed.document,
+        jsonLdBlocks: [],
+        xmlParse: parsed,
+      };
+    } catch (error) {
+      if (error?.code === "XML_DTD_UNSUPPORTED" ||
+          error?.code === "XML_INVALID_DOCUMENT" ||
+          error?.code === "XML_INPUT_TOO_LARGE" ||
+          error?.code === "XML_NODE_LIMIT" ||
+          error?.code === "XML_DEPTH_LIMIT" ||
+          error?.code === "XML_OUTPUT_TOO_LARGE") {
+        throw new ExtractionError(error.code, error.message, error.httpStatus || 422, response.bytes);
+      }
+      throw attachResponseBytes(error, response.bytes);
+    }
+  } else if (isPlainTextDocument) {
+    format = "txt";
+    const text = String(response.body || "");
+    const maxTextCharacters = 65_536;
+    metadata = {
+      title: null,
+      canonical: null,
+      meta: {},
+      jsonLdBlocks: [],
+      textDocument: text.slice(0, maxTextCharacters),
+      textTruncated: text.length > maxTextCharacters,
+    };
+    if (metadata.textTruncated) warnings.push("TXT content was truncated at the 65,536-character extraction limit.");
   } else {
     metadata = await parseHtmlMetadata(response.body);
   }
@@ -1037,7 +1118,7 @@ export async function extractStructuredData(input, options = {}) {
   ];
   let article;
   if (includeArticle) {
-    if (mime === "text/html" || mime === "application/xhtml+xml") {
+    if (isHtmlDocument) {
       try {
         const { extractReadableArticle } = await import("./readability-article.js");
         const parsedArticle = extractReadableArticle(response.body, {
@@ -1094,6 +1175,9 @@ export async function extractStructuredData(input, options = {}) {
       httpStatus: response.status,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
+      format,
+      ...(metadata.xmlParse ? { parser: "linkedom", rootElement: metadata.xmlParse.rootName, xmlNodes: metadata.xmlParse.nodeCount } : {}),
+      ...(metadata.textTruncated ? { truncated: true } : {}),
       fields: extracted.data,
       fieldEvidence: extracted.fieldEvidence,
       missingFields: extracted.missingFields,
@@ -1112,7 +1196,7 @@ export async function extractStructuredData(input, options = {}) {
 export const extractAdapter = Object.freeze({
   id: "web.extract.v1",
   family: "web",
-  capabilities: ["structured-extraction", "jsonld", "metadata", "csv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
+  capabilities: ["structured-extraction", "jsonld", "metadata", "txt-text", "json-document", "xml-document", "csv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
   authMode: "none",
   limits: {
     maxSchemaBytes: EXTRACTION_LIMITS.maxSchemaBytes,
@@ -1137,7 +1221,7 @@ export const extractAdapter = Object.freeze({
   },
   restrictions: [
     "schema-driven-deterministic-extraction",
-    "html-json-csv-pdf-and-docx-xlsx-text-only",
+    "html-json-xml-txt-csv-pdf-and-docx-xlsx-text-only",
     "office-openxml-only-no-macros-ocr-or-attachments",
     "office-spreadsheet-formulas-are-never-executed",
     "pdf-text-only-no-ocr",
