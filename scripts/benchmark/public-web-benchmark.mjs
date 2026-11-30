@@ -171,6 +171,16 @@ function wait(ms) {
   return new Promise((resolveWait) => setTimeout(resolveWait, ms));
 }
 
+function integerEnv(name, fallback, minimum, maximum) {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
+    throw new Error(name + " must be an integer between " + minimum + " and " + maximum + ".");
+  }
+  return value;
+}
+
 function validateHttpsUrl(value, label) {
   const parsed = new URL(value);
   if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
@@ -484,6 +494,9 @@ async function loadCorpus(path, maxCases) {
     if (!item.id || !Array.isArray(item.expectedMarkers) || item.expectedMarkers.length === 0) {
       throw new Error("Every corpus case needs an id and expectedMarkers.");
     }
+    if (!Number.isSafeInteger(item.minTextChars) || item.minTextChars < 1) {
+      throw new Error("Every corpus case needs a positive minTextChars value.");
+    }
     item.url = validateHttpsUrl(item.url, "Corpus case " + item.id);
   }
   parsed.cases = cases;
@@ -497,10 +510,10 @@ async function main() {
   if (baseUrl.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(baseUrl.hostname)) {
     throw new Error("EXPORTFLOW_API_BASE_URL must use HTTPS.");
   }
-  const maxCases = Math.max(1, Number.parseInt(process.env.BENCHMARK_MAX_CASES || "9", 10));
-  const pollIntervalMs = Math.max(250, Number.parseInt(process.env.FIRECRAWL_POLL_INTERVAL_MS || "1500", 10));
-  const exportFlowIntervalMs = Math.max(0, Number.parseInt(process.env.EXPORTFLOW_MIN_INTERVAL_MS || "2500", 10));
-  const firecrawlIntervalMs = Math.max(0, Number.parseInt(process.env.FIRECRAWL_MIN_INTERVAL_MS || "1000", 10));
+  const maxCases = integerEnv("BENCHMARK_MAX_CASES", 9, 1, 100);
+  const pollIntervalMs = integerEnv("FIRECRAWL_POLL_INTERVAL_MS", 1500, 250, 30_000);
+  const exportFlowIntervalMs = integerEnv("EXPORTFLOW_MIN_INTERVAL_MS", 2500, 0, 60_000);
+  const firecrawlIntervalMs = integerEnv("FIRECRAWL_MIN_INTERVAL_MS", 1000, 0, 60_000);
   const corpus = await loadCorpus(process.env.BENCHMARK_CORPUS || DEFAULT_CORPUS, maxCases);
   const seed = corpus.mapCrawlSeed;
   validateHttpsUrl(seed.url, "Map/Crawl seed");
@@ -521,7 +534,7 @@ async function main() {
   }
 
   const firecrawlApiKey = process.env.FIRECRAWL_API_KEY;
-  const firecrawlBudget = Math.max(0, Number.parseInt(process.env.FIRECRAWL_CREDIT_BUDGET || "0", 10));
+  const firecrawlBudget = integerEnv("FIRECRAWL_CREDIT_BUDGET", 0, 0, 1_000_000);
   const requiredFirecrawlBudget = estimateFirecrawlCredits(corpus.cases.length, seed.maxPages);
   let firecrawlSkippedReason = null;
   const operationResults = [];
