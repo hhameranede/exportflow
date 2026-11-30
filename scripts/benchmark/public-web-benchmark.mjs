@@ -148,6 +148,7 @@ export function extractExportFlowFetchResult(task) {
     text: normalizeComparableText(rawBody),
     httpStatus,
     responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
+    contentBytes: Buffer.byteLength(rawBody, "utf8"),
     sourceUrl: asString(sources[0]?.url) || null,
     errorCode: asString(task?.errors?.[0]?.code) || asString(data.errorCode) || null,
   };
@@ -162,9 +163,8 @@ export function extractFirecrawlScrapeResult(payload) {
     rawBody,
     text: normalizeComparableText(rawBody),
     httpStatus: Number.isInteger(metadata.statusCode) ? metadata.statusCode : null,
-    responseBytes: Number.isSafeInteger(metadata.responseBytes)
-      ? metadata.responseBytes
-      : Buffer.byteLength(rawBody, "utf8"),
+    responseBytes: Number.isSafeInteger(metadata.responseBytes) ? metadata.responseBytes : null,
+    contentBytes: Buffer.byteLength(rawBody, "utf8"),
     sourceUrl: asString(metadata.url) || asString(metadata.sourceURL) || null,
     errorCode: asString(payload?.error?.code) || null,
   };
@@ -415,6 +415,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
         durationMs: Math.round(performance.now() - startedAt),
         httpStatus: parsed.httpStatus,
         responseBytes: parsed.responseBytes,
+        contentBytes: parsed.contentBytes,
         normalizedTextChars: parsed.text.length,
         sourceUrl: parsed.sourceUrl,
         taskState: parsed.state,
@@ -478,6 +479,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       durationMs: Math.round(performance.now() - startedAt),
       httpStatus: Number.isInteger(error?.status) ? error.status : null,
       responseBytes: null,
+      contentBytes: 0,
       normalizedTextChars: 0,
       sourceUrl: benchmarkCase.url,
       error: safeError(error),
