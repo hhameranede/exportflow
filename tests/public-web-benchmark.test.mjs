@@ -125,3 +125,18 @@ test("does not mislabel returned Markdown size as an upstream response-byte meas
   assert.equal(parsed.responseBytes, null);
   assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain", "utf8"));
 });
+
+test("extracts upstream HTTP status from the Fetch result status field", () => {
+  const parsed = extractExportFlowFetchResult({
+    id: "task_12345678",
+    state: "failed",
+    result: {
+      data: { status: 404, body: "Not found" },
+      sources: [{ url: "https://example.com/missing" }],
+    },
+    usage: { responseBytes: 9 },
+  });
+  assert.equal(parsed.state, "failed");
+  assert.equal(parsed.httpStatus, 404);
+  assert.equal(parsed.text, "Not found");
+});
