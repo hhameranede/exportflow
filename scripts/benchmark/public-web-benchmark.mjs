@@ -139,9 +139,11 @@ export function extractExportFlowFetchResult(task) {
     ? data.httpStatus
     : Number.isInteger(data.statusCode)
       ? data.statusCode
-      : Number.isInteger(responseEvidence?.status)
-        ? responseEvidence.status
-        : null;
+      : Number.isInteger(data.status)
+        ? data.status
+        : Number.isInteger(responseEvidence?.status)
+          ? responseEvidence.status
+          : null;
   return {
     state: asString(task?.state) || "unknown",
     rawBody,
