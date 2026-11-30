@@ -161,7 +161,7 @@ export function extractExportFlowFetchResult(task) {
 
 export function extractFirecrawlScrapeResult(payload) {
   const data = payload?.data ?? {};
-  const rawBody = [data.markdown, data.content, data.html, data.rawHtml]
+  const rawBody = [data.rawHtml, data.html, data.markdown, data.content]
     .find((value) => typeof value === "string") ?? "";
   const metadata = data.metadata ?? payload?.metadata ?? {};
   return {
@@ -390,9 +390,10 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
 }
 
 async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minIntervalMs, idempotencyPrefix }) {
+  const pacingDelayMs = minIntervalMs;
+  if (pacingDelayMs > 0) await wait(pacingDelayMs);
   const startedAt = performance.now();
   try {
-    if (minIntervalMs > 0) await wait(minIntervalMs);
     let parsed;
     let requestCount = 0;
     if (provider === "exportflow") {
@@ -400,7 +401,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
         baseUrl: api.baseUrl,
         apiKey: api.apiKey,
         operation: "fetch",
-        input: { url: benchmarkCase.url },
+        input: { url: benchmarkCase.url, cacheMode: "bypass" },
         fetchImpl,
         idempotencyKey: idempotencyPrefix + "-" + benchmarkCase.id,
         onRequest: () => { requestCount += 1; },
@@ -423,6 +424,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
         markerRecall: markers.recall,
         missingMarkers: markers.checks.filter((item) => !item.found).map((item) => item.marker),
         durationMs: Math.round(performance.now() - startedAt),
+        pacingDelayMs,
         httpStatus: parsed.httpStatus,
         responseBytes: parsed.responseBytes,
         contentBytes: parsed.contentBytes,
@@ -443,8 +445,8 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       onRequest: () => { requestCount += 1; },
       body: {
         url: benchmarkCase.url,
-        formats: ["markdown"],
-        onlyMainContent: true,
+        formats: ["rawHtml"],
+        onlyMainContent: false,
         maxAge: 0,
       },
     });
@@ -487,6 +489,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       missingMarkers: benchmarkCase.expectedMarkers,
       minimumTextChars: benchmarkCase.minTextChars,
       durationMs: Math.round(performance.now() - startedAt),
+      pacingDelayMs,
       httpStatus: Number.isInteger(error?.status) ? error.status : null,
       responseBytes: null,
       contentBytes: 0,
@@ -500,13 +503,14 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
 }
 
 async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl, maxUrls, maxPages, maxDepth, idempotencyKey, minIntervalMs }) {
+  const pacingDelayMs = minIntervalMs;
+  if (pacingDelayMs > 0) await wait(pacingDelayMs);
   const startedAt = performance.now();
   let requestCount = 0;
   try {
-    if (minIntervalMs > 0) await wait(minIntervalMs);
     const input = operation === "map"
-      ? { url: seed.url, maxUrls }
-      : { url: seed.url, maxPages, maxDepth };
+      ? { url: seed.url, maxUrls, cacheMode: "bypass" }
+      : { url: seed.url, maxPages, maxDepth, cacheMode: "bypass" };
     const { task, requestCount: count } = await exportFlowRequest({
       baseUrl: api.baseUrl,
       apiKey: api.apiKey,
@@ -534,6 +538,7 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
       limit: operation === "map" ? maxUrls : maxPages,
       responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
       durationMs: Math.round(performance.now() - startedAt),
+      pacingDelayMs,
       requestCount,
       urls: scoped.urls,
       error: task.state === "failed" ? { name: "TaskFailed", status: null, code: asString(task?.errors?.[0]?.code) || null } : null,
@@ -548,6 +553,7 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
       limit: operation === "map" ? maxUrls : maxPages,
       responseBytes: null,
       durationMs: Math.round(performance.now() - startedAt),
+      pacingDelayMs,
       requestCount,
       error: safeError(error),
     };
@@ -727,7 +733,7 @@ async function main() {
       estimatedRequiredCreditBudget: requiredFirecrawlBudget,
       configuredCreditBudget: firecrawlBudget,
       skippedReason: firecrawlSkippedReason,
-      pricingBasis: "1 credit per Scrape page, 1 credit per Map call, and up to 1 credit per Crawl page; verify current official pricing before each run.",
+      pricingBasis: "1 credit per basic Scrape page, Map page, and Crawl page; verify current official pricing before each run.",
     },
     interpretation: [
       "Execution success, content completeness and marker recall are separate measures.",
