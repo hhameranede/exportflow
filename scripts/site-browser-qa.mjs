@@ -163,7 +163,33 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
       const viewBox = svg.getAttribute("viewBox");
       const hasDrawing = svg.querySelector("path,circle,rect,line,polyline,polygon,ellipse,use,text");
       if (!viewBox || rect.width <= 0 || rect.height <= 0 || !hasDrawing) {
-        return { className: typeof svg.className === "string" ? svg.className : "", viewBox, width: Math.round(rect.width), height: Math.round(rect.height), hasDrawing: Boolean(hasDrawing) };
+        const parent = svg.parentElement;
+        const ancestors = [];
+        for (let current = parent, depth = 0; current && depth < 4; current = current.parentElement, depth += 1) {
+          const box = current.getBoundingClientRect();
+          const style = getComputedStyle(current);
+          ancestors.push({
+            tag: current.tagName.toLowerCase(),
+            id: current.id || "",
+            className: current.getAttribute("class") || "",
+            width: Math.round(box.width),
+            height: Math.round(box.height),
+            display: style.display,
+            visibility: style.visibility,
+            flex: style.flex,
+            gridColumn: style.gridColumn,
+            overflow: style.overflow
+          });
+        }
+        return {
+          className: svg.getAttribute("class") || "",
+          viewBox,
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          hasDrawing: Boolean(hasDrawing),
+          outerHTML: svg.outerHTML.slice(0, 500),
+          ancestors
+        };
       }
       return null;
     }).filter(Boolean);
@@ -378,7 +404,7 @@ async function checkFeaturePages(browser) {
 
   await page.goto(baseUrl + "/faq", { waitUntil: "domcontentloaded" });
   const faqItems = page.locator("details[data-faq-item]");
-  assert.equal(await faqItems.count(), 7, "FAQ must expose seven disclosure items");
+  assert.equal(await faqItems.count(), 8, "FAQ must expose eight disclosure items");
   await faqItems.nth(1).locator("summary").click();
   assert.equal(await faqItems.nth(1).evaluate((node) => node.open), true, "FAQ disclosure did not open");
 
