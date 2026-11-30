@@ -356,13 +356,16 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
     });
     parsed = extractFirecrawlScrapeResult(payload);
     const markers = scoreExpectedMarkers(parsed.text, benchmarkCase.expectedMarkers);
+    const httpOk = parsed.httpStatus === null || (parsed.httpStatus >= 200 && parsed.httpStatus < 300);
+    const executionSuccess = payload.success !== false && parsed.text.length > 0 && httpOk;
     return {
       provider,
       operation: "scrape",
       caseId: benchmarkCase.id,
       status: payload.success === false ? "failed" : "succeeded",
-      executionSuccess: payload.success !== false && parsed.text.length > 0,
-      contentComplete: payload.success !== false && markers.complete,
+      executionSuccess,
+      contentComplete: executionSuccess && meetsContentCompleteness(parsed.text, markers, benchmarkCase.minTextChars),
+      minimumTextChars: benchmarkCase.minTextChars,
       markerHits: markers.hits,
       markerCount: markers.total,
       markerRecall: markers.recall,
