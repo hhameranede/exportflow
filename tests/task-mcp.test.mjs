@@ -9,7 +9,7 @@ const identity = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:crawl"],
 });
 const authorization = "Bearer ef_live_abcdefghijklmnop_" + "a".repeat(43);
 
@@ -154,6 +154,46 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     }), env);
     const listed = await listing.json();
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("MCP web_crawl starts a tenant-scoped Workflow and returns an asynchronous task", async () => {
+  const fixture = createDurableTaskD1();
+  const starts = [];
+  const worker = createExportFlowPreviewWorker({
+    expectedHost: "mcp.exportflow.me",
+    tenantTaskGateway: makeGateway(),
+    getAdapterCatalog: () => [],
+    executeWebTask: async () => { throw new Error("Crawl must not execute in the MCP request."); },
+    startCrawlWorkflow: async (payload) => { starts.push(payload); },
+  });
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  const args = {
+    url: "https://example.com/",
+    maxPages: 3,
+    maxDepth: 1,
+    idempotencyKey: "mcp-crawl-key-0001",
+  };
+  try {
+    const first = await callTool(worker, env, 11, "web_crawl", args);
+    const task = first.body.result.structuredContent;
+    assert.equal(first.body.result.isError, undefined);
+    assert.equal(task.state, "accepted");
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0].taskId, task.id);
+    assert.equal(starts[0].tenantId, identity.tenantId);
+
+    const replay = await callTool(worker, env, 12, "web_crawl", args);
+    assert.equal(replay.body.result.structuredContent.id, task.id);
+    assert.equal(starts.length, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
   } finally {
     fixture.close();
   }
