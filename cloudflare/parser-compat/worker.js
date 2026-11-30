@@ -1,5 +1,4 @@
 import Defuddle from "defuddle";
-import { OfficeParser } from "officeparser/slim";
 import { DOMParser } from "linkedom/worker";
 import {
   extractReadableArticle,
@@ -183,8 +182,8 @@ export default {
     );
     const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
     const [docx, xlsx] = await Promise.all([
-      extractOfficeDocument(syntheticDocx, { expectedFormat: "docx", officeParser: { OfficeParser } }),
-      extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx", officeParser: { OfficeParser } }),
+      extractOfficeDocument(syntheticDocx, { expectedFormat: "docx" }),
+      extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx" }),
     ]);
 
     return Response.json({
