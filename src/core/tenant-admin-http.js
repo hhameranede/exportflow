@@ -151,8 +151,13 @@ export async function isTenantAdminSchemaReady(db) {
   }
 }
 
+async function authorizePlatformOwnerLazy(request, env) {
+  const { authorizePlatformOwner } = await import("./auth-app.js");
+  return authorizePlatformOwner(request, env);
+}
+
 export function createTenantAdminHttpHandler({
-  authorizeOwner = authorizePlatformOwner,
+  authorizeOwner = authorizePlatformOwnerLazy,
   serviceFactory = createTenantAdminService,
   adminRateLimiter = null,
   ownerStepUpService = createOwnerStepUpService(),
