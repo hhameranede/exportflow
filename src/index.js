@@ -553,7 +553,7 @@ export function createWorker(options = {}) {
             idempotencyKey: request.headers.get("idempotency-key") || undefined,
             signal: request.signal,
             executeTask: executeWebTask,
-            startWorkflow: ({ taskId, tenantId, input }) => ensureCrawlWorkflow(env?.EXPORTFLOW_CRAWL_WORKFLOW, { taskId, tenantId, input }),
+            startWorkflow: options.startCrawlWorkflow || (({ taskId, tenantId, input }) => ensureCrawlWorkflow(env?.EXPORTFLOW_CRAWL_WORKFLOW, { taskId, tenantId, input })),
             executeOptions: {
               fetchImpl: options.fetchImpl,
               now: options.now,
