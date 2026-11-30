@@ -104,3 +104,30 @@ test("Extract failure diagnostics retain the safe upstream HTTP status and class
   assert.equal(serialized.includes("/private/path"), false);
   assert.equal(serialized.includes("token=must-not-leak"), false);
 });
+
+test("Extract task failure diagnostics retain unsupported MIME codes and only the source origin", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_extract_415",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [{ code: "UNSUPPORTED_CONTENT_TYPE", message: "Upstream returned text/plain." }],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "UNSUPPORTED_CONTENT_TYPE",
+        requestedUrl: "https://www.iana.org/help/example-domains?private=must-not-leak",
+      },
+      warnings: ["Task failed (UNSUPPORTED_CONTENT_TYPE)."],
+      sources: [],
+    },
+    usage: { responseBytes: 6772 },
+  });
+
+  assert.equal(summary.data.requestedUrl, "https://www.iana.org");
+  assert.deepEqual(summary.errorCodes, ["UNSUPPORTED_CONTENT_TYPE"]);
+  assert.equal(summary.responseBytes, 6772);
+  const serialized = JSON.stringify(summary);
+  assert.equal(serialized.includes("help/example-domains"), false);
+  assert.equal(serialized.includes("must-not-leak"), false);
+  assert.equal(serialized.includes("text/plain."), false);
+});
