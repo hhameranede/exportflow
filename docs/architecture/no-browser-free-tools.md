@@ -27,7 +27,9 @@ OpenAlex searches scholarly works metadata; Crossref searches DOI metadata; Wiki
 
 ## Durable task lifecycle
 
-The shared D1-backed Task lifecycle is Production-enabled for REST and MCP. It provides tenant-scoped task records, idempotency, quota reservation, append-only lifecycle events and status reads. This is durable task state, not general background execution: task submission still completes within the request lifecycle. Queues, Workflows, resumable crawls and automatic crash recovery remain separate work.
+The shared D1-backed Task lifecycle is Production-enabled for REST and MCP. It provides tenant-scoped task records, idempotency, quota reservation, append-only lifecycle events and status reads. The existing production path remains request-first for Fetch, Map, Extract, Search and Research.
+
+A draft Workflow-backed resumable Crawl implementation is tracked in [PR #188](https://github.com/hhameranede/exportflow/pull/188) and specified in [Resumable Crawl Workflows v1](../resumable-crawl-workflows-v1.md). It is not merged or Production-enabled. Do not treat the draft as a live capability until migration 0006, the Crawl Workflow Worker, Platform/MCP bindings and real Production acceptance have each passed their separately authorized release gates.
 
 ## Outbound security
 
