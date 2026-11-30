@@ -1,5 +1,7 @@
 name = "exportflow-tenant-platform-acceptance-20261122"
 main = "tenant-platform.js"
+base_dir = "../.."
+find_additional_modules = true
 compatibility_date = "2026-11-22"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
@@ -21,3 +23,10 @@ class_name = "TenantBurstRateLimiter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = [ "TenantBurstRateLimiter" ]
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]
