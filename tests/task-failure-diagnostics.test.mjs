@@ -104,3 +104,38 @@ test("Extract failure diagnostics retain the safe upstream HTTP status and class
   assert.equal(serialized.includes("/private/path"), false);
   assert.equal(serialized.includes("token=must-not-leak"), false);
 });
+
+
+test("failed Extract Task diagnostics preserve the MIME rejection without leaking a source path", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_extract_mime_415",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [{ code: "UNSUPPORTED_CONTENT_TYPE" }],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "UNSUPPORTED_CONTENT_TYPE",
+        requestedUrl: "https://fixture.example/private/path?token=must-not-leak",
+      },
+      warnings: ["Fetched content type is not supported by the deterministic extractor."],
+      sources: [{
+        url: "https://fixture.example/private/path?token=must-not-leak",
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          contentType: "text/plain; charset=utf-8",
+        }],
+      }],
+    },
+  });
+
+  assert.deepEqual(summary.errorCodes, ["UNSUPPORTED_CONTENT_TYPE"]);
+  assert.equal(summary.data.errorCode, "UNSUPPORTED_CONTENT_TYPE");
+  assert.equal(summary.sources[0].httpResponse.status, 200);
+  assert.equal(summary.sources[0].httpResponse.contentType, "text/plain");
+  assert.equal(summary.sources[0].url, "https://fixture.example");
+  const serialized = JSON.stringify(summary);
+  assert.equal(serialized.includes("/private/path"), false);
+  assert.equal(serialized.includes("must-not-leak"), false);
+});
