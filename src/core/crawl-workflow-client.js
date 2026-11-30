@@ -8,10 +8,18 @@ export async function ensureCrawlWorkflow(binding, { taskId, tenantId, input } =
     throw Object.assign(new Error("The Crawl Workflow payload is invalid."), { code: "INVALID_TASK" });
   }
 
+  const workflowInput = {
+    operation: "crawl",
+    url: input.url,
+    ...(Number.isInteger(input.maxPages) ? { maxPages: input.maxPages } : {}),
+    ...(Number.isInteger(input.maxDepth) ? { maxDepth: input.maxDepth } : {}),
+    ...(typeof input.cacheMode === "string" ? { cacheMode: input.cacheMode } : {}),
+  };
+
   try {
     const instance = await binding.create({
       id: taskId,
-      params: { taskId, tenantId, input },
+      params: { taskId, tenantId, input: workflowInput },
       retention: { successRetention: "1 day", errorRetention: "1 day" },
     });
     return { created: true, id: instance.id };
