@@ -8,33 +8,35 @@ It is not a whole-web search test. It does not compare browser interaction, Java
 
 ## Corpus
 
-The machine-readable corpus is \`benchmarks/public-web/v1/corpus.json\` (version 1.0.0). It includes nine public HTTPS pages across minimal/static HTML, standards, developer documentation, platform docs, technical standards, encyclopedia and French-language content. The seed for Map/Crawl is \`https://example.com/\`; ExportFlow is capped at 15 Map URLs and 3 Crawl pages at depth 1.
+The machine-readable corpus is `benchmarks/public-web/v1/corpus.json` (version 1.0.0). It includes nine public HTTPS pages across minimal/static HTML, standards, developer documentation, platform docs, technical standards, encyclopedia and French-language content.
+
+The Map/Crawl seed is `https://example.com/`. ExportFlow is capped at 15 same-origin Map URLs and 3 Crawl pages at depth 1. The shared score excludes subdomains and external origins for both providers.
 
 Each page defines required text markers and a minimum text-size sanity check. A marker hit is a deterministic content-presence proxy, not full semantic truth. Review any target that redirects, blocks a provider or changes content before changing the corpus version.
 
 ## Run
 
-Node.js 24+ is required. Use a dedicated ExportFlow tenant API key with \`tasks:fetch\`, \`tasks:map\`, \`tasks:crawl\` and \`tasks:read\` scopes. Never paste API keys into source files, command history, logs, issue comments or benchmark artifacts.
+Node.js 24+ is required. Use a dedicated ExportFlow tenant API key with `tasks:fetch`, `tasks:map`, `tasks:crawl` and `tasks:read` scopes. Never paste API keys into source files, command history, logs, issue comments or benchmark artifacts.
 
-ExportFlow-only smoke:
+ExportFlow-only run:
 
-\`\`\`sh
+```sh
 EXPORTFLOW_API_KEY=... node scripts/benchmark/public-web-benchmark.mjs
-\`\`\`
+```
 
-Paired ExportFlow + Firecrawl comparison (nine Scrape pages, one Map call, and up to three Crawl pages; estimated full-run ceiling: 27 credits):
+Paired ExportFlow + Firecrawl run (nine Scrape pages, up to 15 Map pages, and up to three Crawl pages; estimated full-run ceiling: 27 credits):
 
-\`\`\`sh
-EXPORTFLOW_API_KEY=... \\
-FIRECRAWL_API_KEY=... \\
-FIRECRAWL_CREDIT_BUDGET=13 \\
-BENCHMARK_OUTPUT_PATH=/tmp/exportflow-stage4-v1.json \\
+```sh
+EXPORTFLOW_API_KEY=... \
+FIRECRAWL_API_KEY=... \
+FIRECRAWL_CREDIT_BUDGET=27 \
+BENCHMARK_OUTPUT_PATH=/tmp/exportflow-stage4-v1.json \
 node scripts/benchmark/public-web-benchmark.mjs
-\`\`\`
+```
 
-The Firecrawl adapter is disabled unless both an API key and an explicit \`FIRECRAWL_CREDIT_BUDGET\` at least as large as the estimated run ceiling are supplied. This prevents a run from silently consuming credits. It makes sequential calls, uses cache-bypass for Scrape, bounds Crawl to three pages/depth one, and never invokes Firecrawl Search or Interact.
+The Firecrawl adapter is disabled unless both `FIRECRAWL_API_KEY` and an explicit `FIRECRAWL_CREDIT_BUDGET` at least as large as the estimated run ceiling are supplied. The v1 full-run ceiling budgets up to 15 Map pages, not merely one Map API request. The runner executes sequentially, bypasses cached Scrape results, bounds Crawl to three pages/depth one, and never invokes Firecrawl Search or Interact.
 
-For a smaller run, set \`BENCHMARK_MAX_CASES\` and size the credit budget to \`case count + maxUrls Map pages + maxPages Crawl pages\`. Use a dedicated test tenant and avoid running two benchmarks concurrently against the same quota window.
+For a smaller run, set `BENCHMARK_MAX_CASES` and size the budget to `case count + maxUrls Map pages + maxPages Crawl pages`. The Map page limit comes from the corpus seed; the Crawl page limit comes from the same seed. Use a dedicated test tenant and avoid running two benchmarks concurrently against the same quota window.
 
 ## Metrics and interpretation
 
@@ -48,20 +50,21 @@ Per page/provider:
 
 Per operation:
 
-- Map URL count and Crawl page count against identical limits.
+- Same-origin unique Map URL count and Crawl page count against identical limits.
+- Returned, out-of-scope and invalid URL counts, so subdomains/external links cannot inflate the shared score.
 - Terminal outcome, latency and response-byte count when exposed.
 
 The report summarizes execution success rate, content-complete rate, mean marker recall, mean latency, p50 and p95 latency. Do not collapse these into one opaque score.
 
-Firecrawl's current pricing page documents 1 credit per basic Scrape page, 1 per Map call and 1 per Crawl page; re-check it before a benchmark run. This runner records Firecrawl credit cost as an estimate based on those published units, not as an API-reported invoice. A scrape that returns no result may be uncharged; retain API outcome and the estimate separately.
+Firecrawl's current pricing page lists one credit per basic Scrape page, Map page and Crawl page. The runner estimates Map credits from the provider's returned URL count and uses the configured limits for the preflight ceiling; Crawl credits are estimated from returned pages. These are estimates, not API-reported invoice totals. Re-check the official pricing before each run. A scrape that returns no result may be uncharged; retain API outcome and the estimate separately.
 
 ExportFlow request count/bytes/latency are not equivalent to USD cost. Calculate real Cloudflare cost only after joining these results with the relevant Workers request/CPU/billing data. Do not invent a cost-per-page number from Free-plan quotas or wall-clock duration.
 
-Primary pricing reference: https://www.firecrawl.dev/pricing (effective September 4, 2026: one credit per Scrape, Map, and Crawl page).
+Primary pricing reference: https://www.firecrawl.dev/pricing (effective September 4, 2026).
 
 ## Result artifact
 
-Set \`BENCHMARK_OUTPUT_PATH\` to write a JSON report. Keep reports out of Git unless explicitly reviewed; they may contain public URLs and operational metadata. Do not store raw page bodies, credentials, tokens or customer data in reports.
+Set `BENCHMARK_OUTPUT_PATH` to write a JSON report. Keep reports out of Git unless explicitly reviewed; they may contain public URLs and operational metadata. Do not store raw page bodies, credentials, tokens or customer data in reports.
 
 ## Versioning and change control
 
