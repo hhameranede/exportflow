@@ -221,7 +221,7 @@ test("failed Extract Task diagnostics reject malformed response Content-Type val
         evidence: [{
           type: "http_response",
           status: 999,
-          contentType: "text/plain\\r\\nset-cookie: secret",
+          contentType: "text/plain\r\nset-cookie: secret",
         }],
       }],
     },
