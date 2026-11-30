@@ -45,6 +45,7 @@ Progress events are append-only `task.progress` rows in `task_events`. They cont
 
 - Workflow step retries cover transient failures that escape a page step and Worker/step interruptions.
 - D1 checkpoints make completed page slots replay-safe.
+- If an instance ends in an errored or terminated state while its Task is still active, the next idempotent REST/MCP submission restarts the same Workflow instance ID. Stable step names and the D1 checkpoint allow completed page slots to be skipped.
 - If the Workflow exhausts its retries, the finalization path records `partial` when completed pages exist or `failed` when no page was completed.
 - A terminally errored Workflow whose failure-finalization step also cannot write to D1 requires operational recovery; no background poller or global reaper is added in v1.
 - This implementation does not claim exactly-once outbound HTTP, unlimited crawl, cross-origin crawling, browser rendering or browser interaction.
