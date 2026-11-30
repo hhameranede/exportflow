@@ -24,7 +24,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-20261127, feat/p0-csv-readability-reconcile-20261128]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-20261127, feat/p0-csv-readability-reconcile-20261128, fix/cloudflare-startup-cpu-lazy-office-parser-20261130]
  pull_request:
 
 jobs:
