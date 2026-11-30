@@ -68,9 +68,10 @@ test("extracts Firecrawl Markdown and provider metadata", () => {
 });
 
 test("estimates a bounded Firecrawl run ceiling and rejects invalid inputs", () => {
-  assert.equal(estimateFirecrawlCredits(9, 3), 13);
-  assert.throws(() => estimateFirecrawlCredits(-1, 3), /caseCount/);
-  assert.throws(() => estimateFirecrawlCredits(9, 0), /crawlPageLimit/);
+  assert.equal(estimateFirecrawlCredits(9, 15, 3), 27);
+  assert.throws(() => estimateFirecrawlCredits(-1, 15, 3), /caseCount/);
+  assert.throws(() => estimateFirecrawlCredits(9, 0, 3), /mapPageLimit/);
+  assert.throws(() => estimateFirecrawlCredits(9, 15, 0), /crawlPageLimit/);
 });
 
 test("summarizes execution, completeness and latency separately", () => {
@@ -110,6 +111,10 @@ test("filters Map and Crawl URLs to the seed origin and deduplicates them", () =
   assert.equal(result.count, 2);
   assert.equal(result.outOfScopeCount, 3);
   assert.equal(result.invalidCount, 1);
+});
+
+test("estimates Map credits per page, not per Map API call", () => {
+  assert.equal(estimateFirecrawlCredits(2, 15, 3), 20);
 });
 
 test("does not mislabel returned Markdown size as an upstream response-byte measurement", () => {
