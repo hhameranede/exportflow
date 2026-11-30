@@ -494,7 +494,7 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
     const input = operation === "map"
       ? { url: seed.url, maxUrls }
       : { url: seed.url, maxPages, maxDepth };
-    const { task, requestCount } = await exportFlowRequest({
+    const { task, requestCount: count } = await exportFlowRequest({
       baseUrl: api.baseUrl,
       apiKey: api.apiKey,
       operation,
@@ -503,6 +503,7 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
       idempotencyKey,
       onRequest: () => { requestCount += 1; },
     });
+    requestCount = count;
     const data = task?.result?.data ?? {};
     const values = operation === "map"
       ? (Array.isArray(data.urls) ? data.urls : Array.isArray(data.links) ? data.links : [])
