@@ -138,7 +138,8 @@ export async function saveCrawlCheckpoint({ db, tenantId, taskId, checkpoint, pr
   for (const [key, body] of payloads) {
     statements.push(db.prepare(
       "INSERT INTO task_crawl_payloads (task_id, tenant_id, payload_key, payload_text, updated_at) " +
-      "VALUES (?1, ?2, ?3, ?4, ?5) " +
+      "SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (" +
+      "SELECT 1 FROM tasks WHERE tenant_id = ?2 AND task_id = ?1 AND state = 'running') " +
       "ON CONFLICT (task_id, tenant_id, payload_key) DO UPDATE SET payload_text = excluded.payload_text, updated_at = excluded.updated_at",
     ).bind(taskId, tenantId, key, body, at));
   }
