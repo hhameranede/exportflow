@@ -1,5 +1,3 @@
-import { OfficeParser } from "officeparser/slim";
-
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
 export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
@@ -141,24 +139,39 @@ export async function extractOfficeDocument(input, options = {}) {
   }, OFFICE_DOCUMENT_LIMITS.maxParseTimeMs);
 
   try {
+    // Load the Office parser only for DOCX/XLSX requests. A static import here
+    // executes its large dependency graph during every Worker isolate startup,
+    // including unrelated CSV, PDF, JSON and HTML tasks.
+    const parsePromise = import("officeparser/slim").then(({ OfficeParser }) => {
+      if (callerCancelled) {
+        throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
+      }
+      if (timedOut) {
+        throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
+      }
+      if (typeof OfficeParser?.parseOffice !== "function") {
+        throw new Error("officeparser/slim did not expose OfficeParser.parseOffice.");
+      }
+      return OfficeParser.parseOffice(bytes, {
+        extractAttachments: false,
+        ocr: false,
+        includeRawContent: false,
+        serializeRawContent: false,
+        ignoreInternalLinks: true,
+        ignorePageGeometry: true,
+        abortSignal: controller.signal,
+        decompressionLimits: {
+          maxUncompressedBytes: OFFICE_DOCUMENT_LIMITS.maxUncompressedBytes,
+          maxZipEntries: OFFICE_DOCUMENT_LIMITS.maxZipEntries,
+          maxTableCells: OFFICE_DOCUMENT_LIMITS.maxTableCells,
+          maxXmlElements: OFFICE_DOCUMENT_LIMITS.maxXmlElements,
+          maxRepeatedContent: OFFICE_DOCUMENT_LIMITS.maxRepeatedContent,
+          maxRawContentLength: OFFICE_DOCUMENT_LIMITS.maxRawContentLength,
+        },
+      });
+    });
     const ast = await Promise.race([
-      OfficeParser.parseOffice(bytes, {
-      extractAttachments: false,
-      ocr: false,
-      includeRawContent: false,
-      serializeRawContent: false,
-      ignoreInternalLinks: true,
-      ignorePageGeometry: true,
-      abortSignal: controller.signal,
-      decompressionLimits: {
-        maxUncompressedBytes: OFFICE_DOCUMENT_LIMITS.maxUncompressedBytes,
-        maxZipEntries: OFFICE_DOCUMENT_LIMITS.maxZipEntries,
-        maxTableCells: OFFICE_DOCUMENT_LIMITS.maxTableCells,
-        maxXmlElements: OFFICE_DOCUMENT_LIMITS.maxXmlElements,
-        maxRepeatedContent: OFFICE_DOCUMENT_LIMITS.maxRepeatedContent,
-        maxRawContentLength: OFFICE_DOCUMENT_LIMITS.maxRawContentLength,
-      },
-      }),
+      parsePromise,
       timeoutPromise,
       cancellationPromise,
     ]);
