@@ -46,7 +46,9 @@ function safeIdentifier(value) {
 function safeContentType(value) {
   if (typeof value !== "string") return null;
   const mime = value.split(";")[0].trim().toLowerCase();
-  return mime.length <= 100 && /^[a-z0-9][a-z0-9.+-]{0,63}\\/[a-z0-9][a-z0-9.+-]{0,63}$/.test(mime)
+  const parts = mime.split("/");
+  return mime.length <= 100 && parts.length === 2 &&
+    parts.every((part) => /^[a-z0-9][a-z0-9.+-]{0,63}$/.test(part))
     ? mime
     : null;
 }
