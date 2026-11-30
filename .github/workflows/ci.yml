@@ -371,7 +371,7 @@ jobs:
         "/workers/scripts/" + crawlWorker, { headers });
       assert.equal(crawlResponse.status, 404,
         crawlWorker + " must not exist before this one-time isolated Acceptance run.");
-      appendFileSync(output, "crawl_workflow_absent=true\\n", "utf8");
+      appendFileSync(output, "crawl_workflow_absent=true\n", "utf8");
       console.log(crawlWorker + " is absent; safe to create as a temporary Acceptance-only Worker.");
       NODE
    - name: Apply migration 0005 to the dedicated Acceptance D1 only
@@ -486,7 +486,7 @@ jobs:
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
+      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
    - name: Run real REST and MCP resumable Crawl Workflow Acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
