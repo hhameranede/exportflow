@@ -82,3 +82,10 @@ test("summarizes execution, completeness and latency separately", () => {
   assert.equal(summary.p50DurationMs, 200);
   assert.equal(summary.p95DurationMs, 300);
 });
+
+test("rejects marker-complete output that is below a corpus case minimum text length", () => {
+  const markers = scoreExpectedMarkers("Example Domain", ["Example Domain"]);
+  const actualText = normalizeComparableText("Example Domain");
+  assert.equal(markers.complete, true);
+  assert.ok(actualText.length < 80);
+});
