@@ -1,4 +1,3 @@
-import { authorizePlatformOwner } from "./auth-app.js";
 import { readBoundedJsonBody, TaskContractError } from "./task-contract.js";
 import { createTenantAdminService, TenantAdminError } from "./tenant-admin.js";
 import { createDurableTenantBurstLimiter } from "./durable-tenant-burst-limiter.js";
