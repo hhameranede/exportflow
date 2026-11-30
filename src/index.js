@@ -432,9 +432,12 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
+        const usesLocalizedOAuthBrowserPage =
+          /^\/(?:en|ar|fr|es|de|pt|zh|ja)\/oauth\/(?:consent|select-tenant)$/.test(url.pathname);
         const usesAuthApp = url.pathname.startsWith("/api/auth/") ||
           url.pathname === "/oauth/consent" ||
-          url.pathname === "/oauth/select-tenant";
+          url.pathname === "/oauth/select-tenant" ||
+          usesLocalizedOAuthBrowserPage;
         if (usesAuthApp) {
           const { handleAuthRequest, handleOAuthBrowserPage } = await import("./core/auth-app.js");
           const authResponse = await handleAuthRequest(request, env);
