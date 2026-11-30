@@ -131,3 +131,24 @@ test("Production Platform and MCP use the default global Fetch network", () => {
     "MCP must not inject a custom fetch transport into untrusted URL retrieval.",
   );
 });
+
+
+const productionAcceptanceWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+
+test("Production acceptance-only guard pins the current audited Worker versions", () => {
+  assert.match(
+    productionAcceptanceWorkflow,
+    /^\\s+EXPECTED_PLATFORM_VERSION:\\s*0c80ad62\\-0699\\-40de\\-9f44\\-fa3288058223\\s*$/m,
+    "Production Platform acceptance pin must match the currently audited 100% active Worker version.",
+  );
+  assert.match(
+    productionAcceptanceWorkflow,
+    /^\\s+EXPECTED_MCP_VERSION:\\s*5db6fb9e\\-ce8c\\-405d\\-b6d0\\-a89543097ecd\\s*$/m,
+    "Production MCP acceptance pin must match the currently audited 100% active Worker version.",
+  );
+  assert.doesNotMatch(
+    productionAcceptanceWorkflow,
+    /EXPECTED_PLATFORM_VERSION:\\s*912949cb\\-e649\\-48ff\\-b4c7\\-f5f31a37e681|EXPECTED_MCP_VERSION:\\s*0029a31d\\-a1cf\\-4a81\\-abd2\\-3826a62840d4/,
+    "Production acceptance must not regress to the previous pre-release Worker versions.",
+  );
+});
