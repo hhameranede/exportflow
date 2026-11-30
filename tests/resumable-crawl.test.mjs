@@ -189,3 +189,57 @@ test("Crawl checkpoint reads remain tenant-scoped", async () => {
     fixture.close();
   }
 });
+
+
+test("Crawl checkpoint metadata stores page bodies in separate bounded D1 payload rows", async () => {
+  const fixture = createDurableTaskD1();
+  const fetcher = makeFetcher();
+  const input = crawlInput();
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input,
+      idempotencyKey: "crawl-payload-split-0001",
+      executeTask: async () => { throw new Error("Crawl must not execute inline."); },
+      startWorkflow: async () => {},
+      now: () => FIXED_TIME,
+      idFactory: () => "task_crawl_payload_001",
+    });
+    assert.equal(accepted.ok, true);
+    await claimDurableCrawlTask({
+      db: fixture.db,
+      tenantId: identity.tenantId,
+      taskId: accepted.task.id,
+      now: () => FIXED_TIME,
+    });
+    const seed = await createResumableCrawlSeed(input, { fetchResource: fetcher.fetchResource });
+    await saveCrawlCheckpoint({
+      db: fixture.db,
+      tenantId: identity.tenantId,
+      taskId: accepted.task.id,
+      checkpoint: seed,
+      progressId: 0,
+      now: () => FIXED_TIME,
+    });
+    const stored = fixture.sqlite.prepare(
+      "SELECT checkpoint_json FROM task_crawl_checkpoints WHERE tenant_id = ?1 AND task_id = ?2",
+    ).get(identity.tenantId, accepted.task.id);
+    assert.equal(stored.checkpoint_json.includes(seed.homepage.body), false);
+    const payloadRows = fixture.sqlite.prepare(
+      "SELECT payload_key, payload_text FROM task_crawl_payloads WHERE tenant_id = ?1 AND task_id = ?2 ORDER BY payload_key",
+    ).all(identity.tenantId, accepted.task.id);
+    assert.deepEqual(payloadRows.map((row) => row.payload_key), ["homepage"]);
+    assert.equal(payloadRows[0].payload_text, seed.homepage.body);
+
+    const restored = await loadCrawlCheckpoint({
+      db: fixture.db,
+      tenantId: identity.tenantId,
+      taskId: accepted.task.id,
+    });
+    assert.equal(restored.homepage.body, seed.homepage.body);
+    assert.equal(restored.queue[0].url, seed.queue[0].url);
+  } finally {
+    fixture.close();
+  }
+});
