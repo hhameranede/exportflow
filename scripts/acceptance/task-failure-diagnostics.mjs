@@ -46,7 +46,7 @@ function safeIdentifier(value) {
 function safeContentType(value) {
   if (typeof value !== "string") return null;
   const mime = value.split(";")[0].trim().toLowerCase();
-  return mime.length <= 100 && /^[a-z0-9!#export function sanitizeDiagnosticUrl(value) {^_.+-]+\\/[a-z0-9!#export function sanitizeDiagnosticUrl(value) {^_.+-]+$/.test(mime)
+  return mime.length <= 100 && /^[a-z0-9][a-z0-9.+-]{0,63}\\/[a-z0-9][a-z0-9.+-]{0,63}$/.test(mime)
     ? mime
     : null;
 }
