@@ -4,6 +4,7 @@ import { createTenantTaskGateway } from "./core/tenant-task-gateway.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./core/task-contract.js";
 import { executeWebTask } from "./core/tasks.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
+import { ensureCrawlWorkflow } from "./core/crawl-workflow-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
@@ -552,6 +553,7 @@ export function createWorker(options = {}) {
             idempotencyKey: request.headers.get("idempotency-key") || undefined,
             signal: request.signal,
             executeTask: executeWebTask,
+            startWorkflow: ({ taskId, tenantId, input }) => ensureCrawlWorkflow(env?.EXPORTFLOW_CRAWL_WORKFLOW, { taskId, tenantId, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
               now: options.now,
