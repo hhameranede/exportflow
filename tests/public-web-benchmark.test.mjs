@@ -4,6 +4,7 @@ import {
   estimateFirecrawlCredits,
   extractExportFlowFetchResult,
   extractFirecrawlScrapeResult,
+  filterSameOriginUrls,
   normalizeComparableText,
   meetsContentCompleteness,
   percentile,
@@ -90,4 +91,21 @@ test("requires both all markers and the corpus minimum text length for content c
   assert.equal(meetsContentCompleteness("Example Domain", markers, 80), false);
   assert.equal(meetsContentCompleteness("Example Domain — illustrative examples for documentation.", markers, 20), true);
   assert.equal(meetsContentCompleteness("Example Domain", markers, 20), false);
+});
+
+test("filters Map and Crawl URLs to the seed origin and deduplicates them", () => {
+  const result = filterSameOriginUrls([
+    "https://example.com/a",
+    { url: "/relative" },
+    { metadata: { sourceURL: "https://www.example.com/subdomain" } },
+    "https://other.example/path",
+    "javascript:alert(1)",
+    { url: "https://example.com/a#section" },
+    { url: "not a valid URL %" },
+  ], "https://example.com/");
+
+  assert.deepEqual(result.urls, ["https://example.com/a", "https://example.com/relative"]);
+  assert.equal(result.count, 2);
+  assert.equal(result.outOfScopeCount, 2);
+  assert.equal(result.invalidCount, 1);
 });
