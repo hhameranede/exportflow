@@ -1,9 +1,12 @@
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
-// Keep the specifier variable-based: Wrangler's additional-module glob emits
-// this large bundle as an external module instead of inlining it into Worker entrypoints.
+// Keep the specifier variable-based so Wrangler can leave the large parser
+// as an external module. Node resolves from this source file; Workerd's module
+// registry exposes uploaded Worker modules under the /bundle URL root.
 const OFFICE_PARSER_MODULE_SPECIFIER =
-  "./node_modules/officeparser/dist/officeparser.browser.slim.mjs";
+  typeof globalThis.WebSocketPair === "function"
+    ? "/bundle/node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+    : "../../node_modules/officeparser/dist/officeparser.browser.slim.mjs";
 
 export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
   maxInputBytes: 1_048_576,
