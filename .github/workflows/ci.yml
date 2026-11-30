@@ -99,15 +99,19 @@ jobs:
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/task-platform-acceptance" --config cloudflare/task-acceptance/platform.wrangler.toml
    - name: Build Task MCP Acceptance bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/task-mcp-acceptance" --config cloudflare/task-acceptance/mcp.wrangler.toml
+   - name: Build Crawl Workflow bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/crawl-workflow" --config cloudflare/crawl-workflow/wrangler.toml
+   - name: Build isolated Crawl Workflow Acceptance bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/task-crawl-workflow-acceptance" --config cloudflare/task-acceptance/crawl-workflow.wrangler.toml
    - name: Build isolated open-source parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/parser-compat" --config cloudflare/parser-compat/wrangler.toml
    - name: Build PDF parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/pdf-parser-compat" --config cloudflare/pdf-parser-compat/wrangler.toml
-   - name: Assert and inventory all eleven Wrangler bundles
+   - name: Assert and inventory all thirteen Wrangler bundles
      shell: bash
      run: |
       set -euo pipefail
-      for mapping in auth-lab/index.js platform/index.js mcp-preview/index.js tenant-platform-acceptance/tenant-platform.js tenant-mcp-acceptance/tenant-mcp.js auth-acceptance/index.js mcp-acceptance/index.js task-platform-acceptance/platform.js task-mcp-acceptance/mcp.js parser-compat/worker.js pdf-parser-compat/worker.js; do
+      for mapping in auth-lab/index.js platform/index.js mcp-preview/index.js tenant-platform-acceptance/tenant-platform.js tenant-mcp-acceptance/tenant-mcp.js auth-acceptance/index.js mcp-acceptance/index.js task-platform-acceptance/platform.js task-mcp-acceptance/mcp.js crawl-workflow/index.js task-crawl-workflow-acceptance/crawl-workflow.js parser-compat/worker.js pdf-parser-compat/worker.js; do
        bundle="${mapping%%/*}"
        entrypoint="${mapping#*/}"
        output="$RUNNER_TEMP/exportflow-worker-bundles/$bundle/$entrypoint"
@@ -123,7 +127,7 @@ jobs:
    - name: Run parser compatibility in local Workers runtime
      timeout-minutes: 3
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
-   - name: Upload all eleven Worker bundle artifacts
+   - name: Upload all thirteen Worker bundle artifacts
      if: always()
      uses: actions/upload-artifact@v4
      with:
@@ -364,6 +368,9 @@ jobs:
    - name: Apply migration 0005 to the dedicated Acceptance D1 only
      if: steps.acceptance-gate.outputs.run == 'true'
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply migration 0006 to the dedicated Acceptance D1 only
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0006_resumable_crawl_checkpoints.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
@@ -632,6 +639,16 @@ jobs:
       NODE
       echo "OPENALEX_SECRETS_FILE=$secret_file" >> "$GITHUB_ENV"
       echo "OpenAlex authenticated preflight passed; temporary deployment secret file prepared."
+   - name: Apply migration 0006 to the Production tenant D1
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-production --remote --file migrations/0006_resumable_crawl_checkpoints.sql --config wrangler.toml --yes
+   - name: Deploy official Crawl Workflow Worker
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+     run: npx --yes wrangler@4 deploy --config cloudflare/crawl-workflow/wrangler.toml --secrets-file "$OPENALEX_SECRETS_FILE"
    - name: Deploy official ExportFlow Platform Worker
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
