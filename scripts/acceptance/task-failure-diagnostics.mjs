@@ -4,7 +4,7 @@ const ALLOWED = Object.freeze({
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
   httpStatus: new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]),
-  errorCode: new Set(["RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNKNOWN"]),
+  errorCode: new Set(["RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT", "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT", "INVALID_SCHEMA", "TASK_CANCELLED", "UPSTREAM_FETCH_FAILED", "FETCH_NOT_SUCCESSFUL", "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNSUPPORTED_CONTENT_TYPE", "UNSUPPORTED_CHARSET", "PDF_INVALID_SIGNATURE", "PDF_INVALID_DOCUMENT", "UNKNOWN"]),
   adapter: new Set(["web.research.v1", "web.search.v1", "web.extract.v1", "web.map.v1", "web.crawl.v1", "http.fetch.v1"]),
   evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
   reason: new Set([
@@ -39,6 +39,15 @@ function warningCode(value) {
 function safeIdentifier(value) {
   return typeof value === "string" && /^[A-Za-z][A-Za-z0-9_.:-]{0,63}$/.test(value)
     ? value
+    : null;
+}
+
+
+function safeContentType(value) {
+  if (typeof value !== "string") return null;
+  const mime = value.split(";")[0].trim().toLowerCase();
+  return mime.length <= 100 && /^[a-z0-9!#export function sanitizeDiagnosticUrl(value) {^_.+-]+\\/[a-z0-9!#export function sanitizeDiagnosticUrl(value) {^_.+-]+$/.test(mime)
+    ? mime
     : null;
 }
 
@@ -81,6 +90,7 @@ export function summarizeTaskFailure(task) {
       ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
       : [],
     data: {
+      errorCode: enumValue(data.errorCode, ALLOWED.errorCode),
       provider: enumValue(data.provider, ALLOWED.provider),
       selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
       fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
@@ -100,6 +110,17 @@ export function summarizeTaskFailure(task) {
           evidenceTypes: Array.isArray(source?.evidence)
             ? source.evidence.slice(0, 12).map((item) => enumValue(item?.type, ALLOWED.evidence)).filter(Boolean)
             : [],
+          httpResponse: Array.isArray(source?.evidence)
+            ? (() => {
+                const response = source.evidence.find((item) => item?.type === "http_response");
+                return response ? {
+                  status: Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+                    ? response.status
+                    : null,
+                  contentType: safeContentType(response.contentType),
+                } : null;
+              })()
+            : null,
         }))
       : [],
     responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
