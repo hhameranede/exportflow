@@ -32,4 +32,36 @@ script_name = "exportflow-platform"
 
 [[rules]]
 type = "ESModule"
-globs = ["src/core/auth-app.js", "src/core/office-document-parser.js", "node_modules/**/*.mjs"]
+globs = [
+  "src/core/**/*.js",
+  "src/site/**/*.js",
+  "src/mcp/**/*.js",
+  "node_modules/@better-auth/**/*.mjs",
+  "node_modules/@better-auth/**/*.js",
+  "node_modules/better-auth/**/*.mjs",
+  "node_modules/better-auth/**/*.js",
+  "node_modules/better-auth/node_modules/@better-auth/**/*.mjs",
+  "node_modules/better-auth/node_modules/@better-auth/**/*.js",
+  "node_modules/@better-fetch/**/*.mjs",
+  "node_modules/@better-fetch/**/*.js",
+  "node_modules/better-call/**/*.mjs",
+  "node_modules/better-call/**/*.js",
+  "node_modules/jose/**/*.mjs",
+  "node_modules/jose/**/*.js",
+  "node_modules/kysely/**/*.mjs",
+  "node_modules/kysely/**/*.js",
+  "node_modules/nanostores/**/*.mjs",
+  "node_modules/nanostores/**/*.js",
+  "node_modules/defu/**/*.mjs",
+  "node_modules/defu/**/*.js",
+  "node_modules/@noble/**/*.mjs",
+  "node_modules/@noble/**/*.js",
+  "node_modules/rou3/**/*.mjs",
+  "node_modules/rou3/**/*.js",
+  "node_modules/set-cookie-parser/**/*.mjs",
+  "node_modules/set-cookie-parser/**/*.js",
+  "node_modules/zod/**/*.mjs",
+  "node_modules/zod/**/*.js",
+  "node_modules/@standard-schema/**/*.mjs",
+  "node_modules/@standard-schema/**/*.js"
+]
