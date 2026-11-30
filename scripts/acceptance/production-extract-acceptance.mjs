@@ -68,6 +68,9 @@ const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tas
 const reports = [];
 
 let lastTenantRequestAt = 0;
+let lastMcpRequestAt = null;
+let unifiedMcpStatusCheckDone = false;
+
 async function waitForTenantRequestSlot() {
   const intervalMs = 1_100;
   const waitMs = Math.max(0, intervalMs - (Date.now() - lastTenantRequestAt));
@@ -252,9 +255,36 @@ async function mcpCall(id, name, args) {
     }),
     signal: AbortSignal.timeout(30_000),
   });
+  lastMcpRequestAt = Date.now();
   const body = await readJson(response, "MCP " + name);
-  assert.equal(body.result?.isError || false, false, "MCP " + name + " must not report a tool error.");
-  return body.result?.structuredContent;
+  const toolResult = body.result;
+  const toolError = toolResult?.structuredContent;
+  const errorCode = typeof toolError?.error === "string" ? toolError.error.slice(0, 80) : null;
+  const retryAfterSec = Number.isSafeInteger(toolError?.retryAfterSec)
+    ? toolError.retryAfterSec
+    : null;
+  assert.equal(
+    toolResult?.isError || false,
+    false,
+    "MCP " + name + " must not report a tool error" +
+      (errorCode ? " [" + errorCode + "]" : "") +
+      (retryAfterSec !== null ? " (retryAfterSec=" + retryAfterSec + ")" : "") + ".",
+  );
+  return toolResult?.structuredContent;
+}
+
+async function waitForFreshMcpRateLimitWindow() {
+  if (lastMcpRequestAt === null) return;
+  // The Production MCP Worker has a 30-unit / 60-second IP rate-limit window.
+  // Wait a full period after the final call so the next phase is safe even if
+  // the provider implements a rolling rather than fixed rate-limit window.
+  const safeWindowMs = 61_500;
+  const waitMs = Math.max(0, lastMcpRequestAt + safeWindowMs - Date.now());
+  if (waitMs > 0) {
+    console.log("Waiting " + waitMs + "ms for a fresh Production MCP rate-limit window before document-format acceptance.");
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  lastMcpRequestAt = null;
 }
 
 async function restTaskStatus(taskId) {
@@ -558,9 +588,15 @@ async function runUnifiedPair(operation, tool, args, requestId) {
   assert.equal(mcpReport.taskId, mcpCreated.id);
   reports.push(mcpReport);
 
-  const status = await mcpCall(requestId + 100, "web_task_status", { taskId: mcpCreated.id });
-  assert.equal(status?.id, mcpCreated.id, "MCP status must resolve the same " + operation + " Task.");
-  assert.equal(status?.state, mcpTask.state);
+  // Every task above is independently read back through REST. One representative
+  // MCP status lookup proves the read tool and tenant binding without spending
+  // another rate-limit unit for every operation in the same 60-second window.
+  if (!unifiedMcpStatusCheckDone) {
+    const status = await mcpCall(requestId + 100, "web_task_status", { taskId: mcpCreated.id });
+    assert.equal(status?.id, mcpCreated.id, "MCP status must resolve the same " + operation + " Task.");
+    assert.equal(status?.state, mcpTask.state);
+    unifiedMcpStatusCheckDone = true;
+  }
 }
 
 async function runUnifiedCapabilityAcceptance() {
@@ -778,6 +814,7 @@ async function main() {
     console.log("Seeded one run-scoped synthetic Production tenant with all task scopes; API key value withheld.");
 
     await runUnifiedCapabilityAcceptance();
+    await waitForFreshMcpRateLimitWindow();
     await testRest("csv", csvUrl, csvSchema, verifyCsv);
     await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);
     await testRest("pdf", pdfUrl, pdfSchema, verifyPdf);
