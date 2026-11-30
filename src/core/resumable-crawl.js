@@ -241,7 +241,7 @@ export async function failDurableCrawlTask({ db, tenantId, taskId, checkpoint, i
   });
 }
 
-export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, step, now = () => new Date().toISOString() } = {}) {
+export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, step, now = () => new Date().toISOString(), fetchResource, fetchImpl, parseHtmlLinks } = {}) {
   if (!db || typeof db.prepare !== "function" || !validTaskId(taskId) ||
       typeof tenantId !== "string" || !tenantId || !step || typeof step.do !== "function" ||
       !input || input.operation !== "crawl" || typeof input.url !== "string") {
@@ -257,7 +257,7 @@ export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, s
     await step.do("initialize-crawl", async () => {
       const existing = await loadCrawlCheckpoint({ db, tenantId, taskId });
       if (existing) return checkpointSummary(existing);
-      const checkpoint = await createResumableCrawlSeed(input);
+      const checkpoint = await createResumableCrawlSeed(input, { fetchResource, fetchImpl, parseHtmlLinks });
       checkpoint.stepCount = 0;
       await saveCrawlCheckpoint({ db, tenantId, taskId, checkpoint, progressId: 0, now });
       return checkpointSummary(checkpoint);
@@ -270,7 +270,7 @@ export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, s
         const current = await loadCrawlCheckpoint({ db, tenantId, taskId });
         if (!current) throw Object.assign(new Error("Crawl checkpoint is missing."), { code: "CRAWL_CHECKPOINT_MISSING" });
         if (Number(current.stepCount) >= index) return { ...checkpointSummary(current), replayed: true };
-        const advanced = await advanceResumableCrawl(current);
+        const advanced = await advanceResumableCrawl(current, { fetchResource, fetchImpl, parseHtmlLinks });
         advanced.checkpoint.stepCount = index;
         await saveCrawlCheckpoint({
           db,
