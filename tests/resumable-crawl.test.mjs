@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
+import { createResumableCrawlSeed } from "../src/core/map-crawl.js";
 import {
+  claimDurableCrawlTask,
   loadCrawlCheckpoint,
   runResumableCrawlWorkflow,
+  saveCrawlCheckpoint,
 } from "../src/core/resumable-crawl.js";
 
 const FIXED_TIME = "2026-11-30T10:00:00.000Z";
