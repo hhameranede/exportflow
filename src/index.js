@@ -545,6 +545,17 @@ export function createWorker(options = {}) {
           if (!scopeAuth.ok) {
             return json({ error: { code: scopeAuth.code, message: scopeAuth.message } }, scopeAuth.httpStatus);
           }
+          if (contract.operation === "crawl" && typeof options.startCrawlWorkflow !== "function" &&
+              (!env?.EXPORTFLOW_CRAWL_WORKFLOW ||
+               typeof env.EXPORTFLOW_CRAWL_WORKFLOW.create !== "function" ||
+               typeof env.EXPORTFLOW_CRAWL_WORKFLOW.get !== "function")) {
+            return json({
+              error: {
+                code: "CRAWL_WORKFLOW_UNAVAILABLE",
+                message: "Background Crawl is not configured.",
+              },
+            }, 503);
+          }
 
           const outcome = await executeDurableTask({
             db: env?.EXPORTFLOW_AUTH_DB,
