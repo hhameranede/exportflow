@@ -57,6 +57,13 @@ export function scoreExpectedMarkers(text, markers = []) {
   };
 }
 
+export function meetsContentCompleteness(text, markerScore, minTextChars = 0) {
+  return markerScore?.complete === true &&
+    Number.isInteger(minTextChars) &&
+    minTextChars >= 0 &&
+    normalizeComparableText(text).length >= minTextChars;
+}
+
 export function percentile(values, quantile) {
   const sorted = values.filter(Number.isFinite).slice().sort((a, b) => a - b);
   if (sorted.length === 0) return null;
@@ -307,7 +314,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
         caseId: benchmarkCase.id,
         status: parsed.state,
         executionSuccess,
-        contentComplete: executionSuccess && markers.complete && parsed.text.length >= benchmarkCase.minTextChars,
+        contentComplete: executionSuccess && meetsContentCompleteness(parsed.text, markers, benchmarkCase.minTextChars),
         minimumTextChars: benchmarkCase.minTextChars,
         markerHits: markers.hits,
         markerCount: markers.total,
