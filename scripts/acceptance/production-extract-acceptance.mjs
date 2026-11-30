@@ -68,7 +68,7 @@ const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tas
 const reports = [];
 
 let lastTenantRequestAt = 0;
-let firstMcpRequestAt = null;
+let lastMcpRequestAt = null;
 let unifiedMcpStatusCheckDone = false;
 
 async function waitForTenantRequestSlot() {
@@ -239,7 +239,6 @@ async function restSubmit(label, url, schema) {
 
 async function mcpCall(id, name, args) {
   await waitForTenantRequestSlot();
-  if (firstMcpRequestAt === null) firstMcpRequestAt = Date.now();
   const response = await fetch(mcpUrl, {
     method: "POST",
     headers: {
@@ -256,6 +255,7 @@ async function mcpCall(id, name, args) {
     }),
     signal: AbortSignal.timeout(30_000),
   });
+  lastMcpRequestAt = Date.now();
   const body = await readJson(response, "MCP " + name);
   const toolResult = body.result;
   const toolError = toolResult?.structuredContent;
@@ -274,17 +274,17 @@ async function mcpCall(id, name, args) {
 }
 
 async function waitForFreshMcpRateLimitWindow() {
-  if (firstMcpRequestAt === null) return;
+  if (lastMcpRequestAt === null) return;
   // The Production MCP Worker has a 30-unit / 60-second IP rate-limit window.
-  // Waiting more than one full period from the first MCP call is conservative
-  // for both fixed-window and request-anchored counter implementations.
+  // Wait a full period after the final call so the next phase is safe even if
+  // the provider implements a rolling rather than fixed rate-limit window.
   const safeWindowMs = 61_500;
-  const waitMs = Math.max(0, firstMcpRequestAt + safeWindowMs - Date.now());
+  const waitMs = Math.max(0, lastMcpRequestAt + safeWindowMs - Date.now());
   if (waitMs > 0) {
     console.log("Waiting " + waitMs + "ms for a fresh Production MCP rate-limit window before document-format acceptance.");
     await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
-  firstMcpRequestAt = null;
+  lastMcpRequestAt = null;
 }
 
 async function restTaskStatus(taskId) {
