@@ -1,5 +1,8 @@
 name = "exportflow-mcp-preview"
 main = "./index.js"
+base_dir = "../.."
+find_additional_modules = true
+
 compatibility_date = "2026-11-17"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
@@ -26,3 +29,7 @@ custom_domain = true
 name = "TENANT_BURST_LIMITER"
 class_name = "TenantBurstRateLimiter"
 script_name = "exportflow-platform"
+
+[[rules]]
+type = "ESModule"
+globs = ["src/core/auth-app.js", "src/core/office-document-parser.js", "node_modules/**/*.mjs"]
