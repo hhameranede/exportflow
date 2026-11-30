@@ -1,0 +1,67 @@
+name: Site UI Chromium QA
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "src/site/**"
+      - "src/server.js"
+      - "src/core/router.js"
+      - "src/core/auth-app.js"
+      - "src/core/auth.js"
+      - "src/core/oauth-config.js"
+      - "tests/site-ux.test.mjs"
+      - "scripts/site-browser-qa.mjs"
+      - "public/**"
+      - "package.json"
+      - "package-lock.json"
+  push:
+    branches: [main]
+    paths:
+      - "src/site/**"
+      - "src/server.js"
+      - "src/core/router.js"
+      - "src/core/auth-app.js"
+      - "src/core/auth.js"
+      - "src/core/oauth-config.js"
+      - "tests/site-ux.test.mjs"
+      - "scripts/site-browser-qa.mjs"
+      - "public/**"
+      - "package.json"
+      - "package-lock.json"
+
+concurrency:
+  group: site-ui-chromium-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  site-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install pinned Playwright and Chromium outside project dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ef-browser" --no-save --package-lock=false playwright@1.65.1
+          "$RUNNER_TEMP/ef-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run full-site Chromium QA (routes, locales, icons and mobile widths)
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ef-browser/node_modules/playwright/index.mjs
+          SITE_SCREENSHOT_DIR: ${{ runner.temp }}/exportflow-site-qa
+        run: node scripts/site-browser-qa.mjs
+      - name: Upload site QA report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exportflow-site-ui-qa-${{ github.sha }}
+          path: ${{ runner.temp }}/exportflow-site-qa
+          if-no-files-found: warn
+          retention-days: 3
