@@ -489,10 +489,11 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
   }
 }
 
-async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl, maxUrls, maxPages, maxDepth, idempotencyKey }) {
+async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl, maxUrls, maxPages, maxDepth, idempotencyKey, minIntervalMs }) {
   const startedAt = performance.now();
   let requestCount = 0;
   try {
+    if (minIntervalMs > 0) await wait(minIntervalMs);
     const input = operation === "map"
       ? { url: seed.url, maxUrls }
       : { url: seed.url, maxPages, maxDepth };
@@ -682,6 +683,7 @@ async function main() {
       maxPages: seed.maxPages,
       maxDepth: seed.maxDepth,
       idempotencyKey: "ef-stage4-" + runId + "-" + operation,
+      minIntervalMs: exportFlowIntervalMs,
     }));
   }
 
