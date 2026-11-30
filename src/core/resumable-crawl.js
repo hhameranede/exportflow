@@ -336,7 +336,8 @@ export async function runResumableCrawlWorkflow({ db, tenantId, taskId, input, s
   } catch (error) {
     return await step.do("record-crawl-failure", async () => {
       const checkpoint = await loadCrawlCheckpoint({ db, tenantId, taskId }).catch(() => null);
-      return failDurableCrawlTask({ db, tenantId, taskId, checkpoint, input, error, now });
+      const failed = await failDurableCrawlTask({ db, tenantId, taskId, checkpoint, input, error, now });
+      return { taskId, state: failed?.task?.state || "failed" };
     }, { retries: { limit: 3, delay: "2 seconds", backoff: "exponential" }, timeout: "20 seconds" });
   }
 }
