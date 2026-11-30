@@ -42,7 +42,7 @@ Per page/provider:
 
 - API execution success and HTTP status.
 - Expected-marker hits, marker recall and full marker completion.
-- Normalized text character count and response bytes (where reported).
+- Normalized text character count; upstream response bytes only when the provider explicitly reports them; returned content bytes separately.
 - End-to-end duration, including ExportFlow Task status polling.
 - API request count for ExportFlow and an estimated Firecrawl credit count.
 
