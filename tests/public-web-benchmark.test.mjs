@@ -5,6 +5,7 @@ import {
   extractExportFlowFetchResult,
   extractFirecrawlScrapeResult,
   normalizeComparableText,
+  meetsContentCompleteness,
   percentile,
   scoreExpectedMarkers,
   summarizePageResults,
@@ -83,9 +84,10 @@ test("summarizes execution, completeness and latency separately", () => {
   assert.equal(summary.p95DurationMs, 300);
 });
 
-test("rejects marker-complete output that is below a corpus case minimum text length", () => {
+test("requires both all markers and the corpus minimum text length for content completeness", () => {
   const markers = scoreExpectedMarkers("Example Domain", ["Example Domain"]);
-  const actualText = normalizeComparableText("Example Domain");
   assert.equal(markers.complete, true);
-  assert.ok(actualText.length < 80);
+  assert.equal(meetsContentCompleteness("Example Domain", markers, 80), false);
+  assert.equal(meetsContentCompleteness("Example Domain — illustrative examples for documentation.", markers, 20), true);
+  assert.equal(meetsContentCompleteness("Example Domain", markers, 20), false);
 });
