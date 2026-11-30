@@ -49,7 +49,15 @@ for (const bundle of ["platform", "mcp-preview"]) {
     bundle + " must emit OfficeParser as a separate additional module");
   assert.ok(entrypoint.includes("officeparser.browser.slim.mjs"),
     bundle + " entrypoint must retain the lazy OfficeParser module reference");
-  assert.equal(entrypoint.includes("init_officeparser_browser_slim"), false,
+  const initializerMarker = "init_officeparser_browser_slim";
+  const initializerOffset = entrypoint.indexOf(initializerMarker);
+  if (initializerOffset >= 0) {
+    const contextStart = Math.max(0, initializerOffset - 500);
+    const contextEnd = Math.min(entrypoint.length, initializerOffset + 900);
+    console.log(bundle + " OfficeParser initializer marker context: " +
+      entrypoint.slice(contextStart, contextEnd).replace(/\\s+/g, " "));
+  }
+  assert.equal(initializerOffset, -1,
     bundle + " entrypoint must not contain the OfficeParser initializer after externalization");
   console.log(bundle + " OfficeParser external module: " + officeMetadata.size + " bytes");
 }
