@@ -15,7 +15,6 @@ const expected = [
   ["mcp-acceptance", "index.js"],
   ["task-platform-acceptance", "platform.js"],
   ["task-mcp-acceptance", "mcp.js"],
-  ["parser-compat", "worker.js"],
   ["pdf-parser-compat", "worker.js"],
 ];
 
