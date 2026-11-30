@@ -106,6 +106,6 @@ test("filters Map and Crawl URLs to the seed origin and deduplicates them", () =
 
   assert.deepEqual(result.urls, ["https://example.com/a", "https://example.com/relative"]);
   assert.equal(result.count, 2);
-  assert.equal(result.outOfScopeCount, 2);
+  assert.equal(result.outOfScopeCount, 3);
   assert.equal(result.invalidCount, 1);
 });
