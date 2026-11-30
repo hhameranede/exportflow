@@ -7,7 +7,6 @@ import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
-import { handleAuthRequest, handleOAuthBrowserPage } from "./core/auth-app.js";
 import { handleWorkspaceRequest } from "./core/workspace-api.js";
 
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
