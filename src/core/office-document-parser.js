@@ -3,7 +3,7 @@ export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 // Keep the specifier variable-based: Wrangler's additional-module glob emits
 // this large bundle as an external module instead of inlining it into Worker entrypoints.
 const OFFICE_PARSER_MODULE_SPECIFIER =
-  "../../node_modules/officeparser/dist/officeparser.browser.slim.mjs";
+  "./node_modules/officeparser/dist/officeparser.browser.slim.mjs";
 
 export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
   maxInputBytes: 1_048_576,
