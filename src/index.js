@@ -613,7 +613,15 @@ export function createWorker(options = {}) {
           return json({
             name: "ExportFlow",
             positioning: "Model-agnostic agentic web infrastructure",
-            lifecycle: ["discover", "retrieve", "extract", "return"],
+            lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
+            discoveryPolicy: {
+              generalWebSearch: false,
+              websiteDiscovery: false,
+              callerMustSupplyUrl: true,
+              researchRequiresSuppliedUrls: true,
+              searchScope: "Wikipedia, OpenAlex, or Crossref dataset lookup only",
+              note: "The calling Agent or user must find and provide public HTTP(S) URLs. ExportFlow executes bounded retrieval and extraction; it does not find websites.",
+            },
             executionPaths: ["http"],
             adapterCatalog: getAdapterCatalog(),
             status: "foundation",

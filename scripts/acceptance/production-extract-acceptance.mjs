@@ -485,7 +485,8 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
     assert.ok(data.fields && Object.keys(data.fields).length > 0);
     const evidence = sources.flatMap((item) => item.evidence || []);
-    for (const type of ["public_search_result", "http_response", "extracted_field"]) {
+    assert.equal(data.discoveryMode, "agent_supplied_urls");
+    for (const type of ["agent_supplied_url", "http_response", "extracted_field"]) {
       assert.ok(evidence.some((item) => item.type === type), "Research missing " + type + " provenance.");
     }
   } else if (operation === "extract" && args.includeArticle === true) {
@@ -595,8 +596,8 @@ async function runUnifiedCapabilityAcceptance() {
     ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
     ["crawl", "web_crawl", { url: "https://example.com/", maxPages: 2, maxDepth: 1 }],
     ["research", "web_research", {
-      query: "Ada Lovelace", source: "wikipedia", limit: 3, candidateLimit: 1,
-      schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      urls: ["https://example.com/"],
+      schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
     }],
     ["extract", "web_extract", {
       url: articleFixtureUrl,

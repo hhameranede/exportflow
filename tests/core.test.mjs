@@ -1467,11 +1467,12 @@ test("task executor dispatches query-only search operations to an injected Searc
   assert.ok(received.signal instanceof AbortSignal);
 });
 
-test("task executor dispatches query-only research tasks to an injected Research pipeline", async () => {
+test("task executor dispatches caller-supplied URL Research to an injected pipeline", async () => {
   let received;
+  const urls = ["https://example.com/product"];
   const schema = { type: "object", properties: { name: { type: "string" } } };
   const task = await executeWebTask(
-    { goal: "Find and understand a product", operation: "research", query: "sample product", schema, candidateLimit: 2 },
+    { goal: "Extract product details from Agent-discovered pages", operation: "research", urls, schema },
     {
       idFactory: () => "task-research-0001",
       researchAdapter: {
@@ -1485,10 +1486,10 @@ test("task executor dispatches query-only research tasks to an injected Research
   );
   assert.equal(task.state, "partial");
   assert.equal(task.execution.adapterId, "web.research.v1");
-  assert.equal(received.query, "sample product");
+  assert.deepEqual(received.urls, urls);
+  assert.equal(received.query, undefined);
+  assert.equal(received.source, undefined);
   assert.equal(received.schema, schema);
-  assert.equal(received.limit, undefined);
-  assert.equal(received.candidateLimit, 2);
   assert.ok(received.signal instanceof AbortSignal);
 });
 
@@ -1664,23 +1665,19 @@ test("task executor uses the registered public search adapter without an injecte
   assert.equal(task.result.data.results[0].title, "Edge computing paper");
 });
 
-test("default research pipeline performs search, static fetch and deterministic schema extraction", async () => {
+test("default Research fetches caller-supplied URLs and performs deterministic extraction without Search", async () => {
   const calls = [];
+  const suppliedUrl = "https://papers.example.org/one";
   const task = await executeWebTask({
-    goal: "Research and extract a public field", operation: "research",
-    query: "test research", source: "openalex", cacheMode: "bypass",
+    goal: "Extract a public field from a URL found by the Agent",
+    operation: "research",
+    urls: [suppliedUrl],
+    cacheMode: "bypass",
     schema: { type: "object", properties: { name: { type: "string", "x-source": "jsonld:name" } }, required: ["name"] },
-    candidateLimit: 1,
   }, {
     idFactory: () => "task-free-research",
     fetchImpl: async (url, init) => {
       calls.push({ url, cache: init?.cache });
-      if (new URL(url).hostname === "api.openalex.org") {
-        return new Response(JSON.stringify({ results: [{
-          id: "https://openalex.org/W1", title: "Research page",
-          primary_location: { landing_page_url: "https://papers.example.org/one" },
-        }] }), { headers: { "content-type": "application/json" } });
-      }
       return new Response('<html><head><script type="application/ld+json">{"@type":"Thing","name":"Verified from static JSON-LD"}</script></head></html>',
         { headers: { "content-type": "text/html; charset=utf-8" } });
     },
@@ -1689,8 +1686,10 @@ test("default research pipeline performs search, static fetch and deterministic 
   assert.equal(task.execution.adapterId, "web.research.v1");
   assert.equal(task.result.data.fields.name, "Verified from static JSON-LD");
   assert.equal(task.result.data.rendering, "static-http-only");
-  assert.equal(calls.length, 2);
-  assert.deepEqual(calls.map((call) => call.cache), ["no-store", "no-store"]);
+  assert.equal(task.result.data.discoveryMode, "agent_supplied_urls");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, suppliedUrl);
+  assert.deepEqual(calls.map((call) => call.cache), ["no-store"]);
 });
 
 

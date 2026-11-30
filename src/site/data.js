@@ -231,9 +231,9 @@ export const USE_CASES = Object.freeze([
     problem:
       "Models frequently blend snippets together without tracking redirect paths, retrieval times, or whether a page failed partway through.",
     agentRole:
-      "Formulates the research query or target URL list, evaluates retrieved content for reasoning, and synthesizes the final answer.",
+      "Uses its own search/discovery capability to find relevant pages, supplies one to three public URLs, evaluates the retrieved content, and synthesizes the final answer.",
     exportflowRole:
-      "Validates candidate URLs against egress rules, executes bounded fetches (and in future stages, orchestrates Search -> Fetch -> Extract), and returns source-linked evidence arrays.",
+      "Does not search for or discover websites. It validates caller-supplied URLs, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays. The separate Search tool only queries selected public datasets.",
     sampleJson: {
       taskId: "ef_demo_research_01",
       state: "partial",

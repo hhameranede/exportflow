@@ -10,7 +10,7 @@ const identityA = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read", "tasks:extract"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research"],
 });
 const identityB = Object.freeze({ ...identityA, tenantId: "tenant_beta" });
 
@@ -462,6 +462,54 @@ test("REST Extract maps malformed, scanned, and oversized PDF failures to precis
       });
       assert.equal(response.status, item.status, item.url);
     }
+  } finally {
+    fixture.close();
+  }
+});
+
+test("REST URL-first Research executes Agent-supplied URLs without an internal Search call", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
+  const url = "https://example.org/agent-discovered";
+  const html = "<html><head><title>REST Agent URL fixture</title></head><body><main>Public data</main></body></html>";
+  let fetchedUrl;
+  const worker = createWorker({
+    tenantTaskGateway: makeGateway(),
+    fetchImpl: async (source) => {
+      fetchedUrl = source;
+      return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    },
+  });
+
+  try {
+    const response = await worker.fetch(new Request("https://exportflow.me/api/v1/tasks", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer alpha",
+        "content-type": "application/json",
+        "idempotency-key": "rest-url-research-0001",
+      },
+      body: JSON.stringify({
+        goal: "Extract title from Agent-discovered pages",
+        operation: "research",
+        urls: [url],
+        schema: {
+          type: "object",
+          properties: { title: { type: "string", "x-source": "page:title" } },
+          required: ["title"],
+        },
+      }),
+    }), { EXPORTFLOW_AUTH_DB: fixture.db });
+    const task = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.equal(fetchedUrl, url);
+    assert.equal(task.state, "succeeded");
+    assert.equal(task.execution.adapterId, "web.research.v1");
+    assert.equal(task.result.data.discoveryMode, "agent_supplied_urls");
+    assert.equal(task.result.data.provider, undefined);
+    assert.equal(task.result.data.fields.title, "REST Agent URL fixture");
+    assert.equal(task.usage.requestsAttempted, 1);
+    assert.equal(task.result.sources[0].url, url);
   } finally {
     fixture.close();
   }

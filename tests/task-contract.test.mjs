@@ -121,3 +121,40 @@ test("REST task contract accepts bounded CSV column mappings for Extract", () =>
   assert.equal(request.operation, "extract");
   assert.equal(request.schema.properties.sku["x-source"], "csv:SKU");
 });
+
+test("REST Research accepts up to three normalized Agent-supplied URLs without Search fields", () => {
+  const request = validateTaskRequest({
+    goal: "Extract evidence from pages found by the Agent",
+    operation: "research",
+    urls: ["https://example.org/a", "https://example.net/b"],
+    schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+  });
+
+  assert.deepEqual(request.urls, ["https://example.org/a", "https://example.net/b"]);
+  assert.equal(request.query, undefined);
+  assert.equal(request.source, undefined);
+  assert.equal(request.candidateLimit, undefined);
+  assert.equal(request.operation, "research");
+});
+
+test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discovery inputs", () => {
+  const base = {
+    goal: "Extract evidence from pages found by the Agent",
+    operation: "research",
+    schema: { type: "object", properties: { title: { type: "string" } } },
+  };
+  const invalidCases = [
+    { urls: ["http://127.0.0.1/admin"] },
+    { urls: ["https://example.org/a", "https://example.org/a"] },
+    { urls: ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"] },
+    { urls: ["https://example.org/a"], query: "mixed search mode", source: "wikipedia" },
+    { urls: [] },
+  ];
+
+  for (const extra of invalidCases) {
+    assert.throws(
+      () => validateTaskRequest({ ...base, ...extra }),
+      (error) => error instanceof TaskContractError,
+    );
+  }
+});

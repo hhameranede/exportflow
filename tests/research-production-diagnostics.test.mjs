@@ -42,26 +42,16 @@ test("HTTP Fetch adapter forwards the Research User-Agent to the upstream reques
   assert.equal(observedUserAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
 });
 
-test("Research forwards the identifiable User-Agent and retains failed HTTP status", async () => {
+test("URL-first Research forwards the identifiable User-Agent and retains failed HTTP status", async () => {
   let fetchOptions;
   const pipeline = createResearchPipeline({
-    searchAdapter: {
-      execute: async () => ({
-        status: "succeeded",
-        data: { provider: "wikipedia", results: [{ title: "Example", url: "https://en.wikipedia.org/wiki/Example" }] },
-        sources: [],
-        warnings: [],
-      }),
-    },
     runAdapter: async (_id, _input, options) => {
       fetchOptions = options;
       return { status: "failed", data: { status: 403, httpStatus: 403 } };
     },
   });
   const result = await pipeline.execute({
-    query: "Example",
-    source: "wikipedia",
-    candidateLimit: 1,
+    urls: ["https://example.org/article"],
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
   assert.equal(fetchOptions.userAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
@@ -71,22 +61,12 @@ test("Research forwards the identifiable User-Agent and retains failed HTTP stat
 
 test("Research preserves a safe HTTP status from a thrown Fetch adapter error", async () => {
   const pipeline = createResearchPipeline({
-    searchAdapter: {
-      execute: async () => ({
-        status: "succeeded",
-        data: { results: [{ title: "Example", url: "https://example.org/article" }] },
-        sources: [],
-        warnings: [],
-      }),
-    },
     runAdapter: async () => {
       throw Object.assign(new Error("sensitive upstream detail"), { code: "UPSTREAM_FETCH_FAILED", httpStatus: 502 });
     },
   });
   const result = await pipeline.execute({
-    query: "Example",
-    source: "wikipedia",
-    candidateLimit: 1,
+    urls: ["https://example.org/article"],
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
   });
   assert.equal(result.data.attempts[0].httpStatus, 502);
@@ -117,15 +97,13 @@ test("Search adapter forwards observed-byte receipts to its underlying HTTP Fetc
   assert.deepEqual(observedReceipt, { responseBodyBytesRead: 123 });
 });
 
-test("Research Tasks aggregate observed bytes from Search and candidate Fetch", async () => {
+test("URL-first Research usage counts only supplied-page Fetch requests", async () => {
   const calls = [];
   const articleUrl = "https://example.org/research-usage-fixture";
   const task = await executeWebTask({
-    goal: "Measure Research upstream bytes",
+    goal: "Measure URL-first Research upstream bytes",
     operation: "research",
-    query: "research usage fixture",
-    source: "wikipedia",
-    candidateLimit: 1,
+    urls: [articleUrl],
     schema: {
       type: "object",
       properties: { title: { type: "string", "x-source": "page:title" } },
@@ -134,21 +112,9 @@ test("Research Tasks aggregate observed bytes from Search and candidate Fetch", 
   }, {
     idFactory: () => "research-usage-0001",
     executeAdapter: async (adapterId, input, options) => {
-      assert.equal(typeof options.onUsageReceipt, "function", adapterId + " must receive the usage observer.");
-      calls.push(adapterId);
-      if (adapterId === "web.search.v1") {
-        options.onUsageReceipt({ responseBodyBytesRead: 123 });
-        return {
-          status: "succeeded",
-          data: { provider: "wikipedia", results: [{ title: "Usage fixture", url: articleUrl }] },
-          sources: [{
-            url: articleUrl,
-            evidence: [{ type: "public_search_result", provider: "wikipedia" }],
-          }],
-          warnings: [],
-        };
-      }
       assert.equal(adapterId, "http.fetch.v1");
+      assert.equal(typeof options.onUsageReceipt, "function");
+      calls.push(adapterId);
       options.onUsageReceipt({ responseBodyBytesRead: 456 });
       return {
         status: "succeeded",
@@ -167,11 +133,12 @@ test("Research Tasks aggregate observed bytes from Search and candidate Fetch", 
       };
     },
   });
-  assert.deepEqual(calls, ["web.search.v1", "http.fetch.v1"]);
+  assert.deepEqual(calls, ["http.fetch.v1"]);
   assert.equal(task.state, "succeeded");
-  assert.equal(task.usage.requestsAttempted, 2);
-  assert.equal(task.usage.responseBytes, 579);
+  assert.equal(task.usage.requestsAttempted, 1);
+  assert.equal(task.usage.responseBytes, 456);
   assert.equal(task.result.data.fields.title, "Usage fixture");
+  assert.ok(task.result.sources[0].evidence.some((item) => item.type === "agent_supplied_url"));
 });
 
 test("Search Tasks report observed response bytes and request counts", async () => {
@@ -265,4 +232,78 @@ test("direct Extract uses the shared ExportFlow User-Agent and extracts a determ
   assert.ok(task.result.sources[0].evidence.some((item) =>
     item.type === "article_text" && item.method === "mozilla-readability"
   ));
+});
+
+test("URL-first Research extracts Agent-supplied URLs without calling Search", async () => {
+  const calls = [];
+  let searchCalls = 0;
+  const url = "https://example.org/agent-discovered";
+  const pipeline = createResearchPipeline({
+    searchAdapter: {
+      execute: async () => {
+        searchCalls += 1;
+        throw new Error("URL-first Research must not invoke internal Search.");
+      },
+    },
+    runAdapter: async (adapterId, input, options) => {
+      calls.push({ adapterId, url: input.url, userAgent: options.userAgent });
+      return {
+        status: "succeeded",
+        data: {
+          status: 200,
+          httpStatus: 200,
+          contentType: "text/html; charset=utf-8",
+          body: "<html><head><title>Agent discovered title</title></head><body><main>Public fixture</main></body></html>",
+          finalUrl: input.url,
+        },
+        sources: [{
+          url: input.url,
+          evidence: [{ type: "http_response", status: 200, bytes: 99 }],
+        }],
+        warnings: [],
+      };
+    },
+  });
+
+  const result = await pipeline.execute({
+    urls: [url],
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: ["title"],
+    },
+  });
+
+  assert.equal(searchCalls, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].adapterId, "http.fetch.v1");
+  assert.equal(calls[0].url, url);
+  assert.equal(calls[0].userAgent, DEFAULT_EXPORTFLOW_USER_AGENT);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.discoveryMode, "agent_supplied_urls");
+  assert.equal(result.data.provider, undefined);
+  assert.equal(result.data.fields.title, "Agent discovered title");
+  assert.equal(result.sources[0].url, url);
+  assert.ok(result.sources[0].evidence.some((item) => item.type === "agent_supplied_url" && item.rank === 1));
+  assert.ok(result.sources[0].evidence.some((item) => item.type === "http_response"));
+});
+
+test("executeWebTask rejects urls on non-Research operations before any adapter call", async () => {
+  const calls = [];
+  const task = await executeWebTask({
+    goal: "Fetch a public page",
+    operation: "fetch",
+    url: "https://example.org/",
+    urls: ["https://example.net/"],
+  }, {
+    idFactory: () => "invalid-url-mode-0001",
+    executeAdapter: async (...args) => {
+      calls.push(args);
+      throw new Error("adapter must not run");
+    },
+  });
+
+  assert.equal(task.state, "failed");
+  assert.equal(task.errors[0].code, "INVALID_TASK");
+  assert.equal(calls.length, 0);
 });

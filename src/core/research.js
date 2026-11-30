@@ -21,22 +21,28 @@ function validateInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
-  if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024) {
-    throw new ResearchPipelineError("INVALID_QUERY", "Research query must contain 1 to 1024 characters.");
+  if (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined) {
+    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 3 public HTTP(S) URLs in urls.");
   }
-  if (!["wikipedia", "openalex", "crossref"].includes(input.source)) {
-    throw new ResearchPipelineError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref as the research source.");
+  if (!Array.isArray(input.urls) || input.urls.length < 1 ||
+      input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
+    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
   }
+  const seen = new Set();
+  const urls = input.urls.map((candidate) => {
+    if (typeof candidate !== "string" || candidate.length > 2_048) {
+      throw new ResearchPipelineError("INVALID_URLS", "Each Research URL must be a string up to 2048 characters.");
+    }
+    let normalized;
+    try { normalized = validatePublicHttpUrl(candidate).href; }
+    catch { throw new ResearchPipelineError("URL_NOT_ALLOWED", "A supplied Research URL is not allowed by the public-web egress policy."); }
+    if (seen.has(normalized)) throw new ResearchPipelineError("INVALID_URLS", "Research urls must not contain duplicate destinations.");
+    seen.add(normalized);
+    return normalized;
+  });
   const cacheMode = input.cacheMode === undefined ? "default" : input.cacheMode;
   if (!["default", "bypass"].includes(cacheMode)) {
     throw new ResearchPipelineError("INVALID_CACHE_MODE", "cacheMode must be 'default' or 'bypass'.");
-  }
-  const candidateLimit = input.candidateLimit === undefined
-    ? RESEARCH_PIPELINE_LIMITS.defaultCandidates
-    : input.candidateLimit;
-  if (!Number.isInteger(candidateLimit) || candidateLimit < 1 ||
-      candidateLimit > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
-    throw new ResearchPipelineError("INVALID_LIMIT", "Candidate limit must be between 1 and 3.");
   }
   if (!input.schema || typeof input.schema !== "object" || Array.isArray(input.schema)) {
     throw new ResearchPipelineError("INVALID_SCHEMA", "A structured extraction schema is required.");
@@ -48,16 +54,14 @@ function validateInput(input) {
     throw new ResearchPipelineError("INVALID_SCHEMA", "Research schema failed validation.", 400);
   }
   return {
-    query: input.query.trim(),
-    source: input.source,
+    urls,
+    discoveryMode: "agent_supplied_urls",
     cacheMode,
-    limit: input.limit,
-    candidateLimit,
+    candidateLimit: urls.length,
     schema,
     rawSchema: input.schema,
   };
 }
-
 function responseMime(contentType) {
   return String(contentType || "").split(";")[0].trim().toLowerCase();
 }
@@ -125,31 +129,29 @@ function extractFetchedContent(fetchResult, schema, url) {
 
 
 /**
- * Creates a local, bounded Search -> Fetch -> Extract workflow.
+ * Creates a bounded Research workflow for caller-supplied public URLs only.
  *
- * Search sources are explicit public datasets; only validated result URLs
- * are passed to bounded HTTP Fetch. JavaScript rendering and browser escalation
- * are not part of this pipeline.
+ * ExportFlow does not discover websites or perform general web search. Every
+ * supplied candidate is revalidated before bounded HTTP Fetch and extraction.
+ * JavaScript rendering and browser escalation are excluded.
  */
 export function createResearchPipeline({
-  searchAdapter,
   runAdapter = executeAdapter,
   now = () => new Date().toISOString(),
 } = {}) {
   return Object.freeze({
     id: "web.research.v1",
     family: "web",
-    capabilities: ["discover", "fetch", "extract", "source-evidence"],
+    capabilities: ["caller-supplied-urls", "fetch", "extract", "source-evidence"],
     authMode: "injected-internal-adapters",
     limits: {
       maxCandidates: RESEARCH_PIPELINE_LIMITS.maxCandidates,
     },
     restrictions: [
-      "internal-only",
-      "search-fetch-extract",
+      "caller-supplied-urls-only",
+      "no-website-discovery",
       "bounded-candidates",
-      "search-descriptions-untrusted",
-      "result-urls-revalidated",
+      "supplied-urls-revalidated",
       "no-LLM-inference",
       "static-http-only",
       "no-browser-runtime",
@@ -161,27 +163,13 @@ export function createResearchPipeline({
         if (signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
       };
       throwIfCancelled();
-      if (!searchAdapter || typeof searchAdapter.execute !== "function") {
-        throw new ResearchPipelineError("SEARCH_UNAVAILABLE", "Search adapter is not configured.", 503);
-      }
-
-      const searchResult = await searchAdapter.execute({
-        query: validated.query,
-        source: validated.source,
-        cacheMode: validated.cacheMode,
-        limit: Math.min(validated.limit ?? 5, 10),
-        ...(signal ? { signal } : {}),
-      });
-      throwIfCancelled();
-      const candidates = Array.isArray(searchResult.data?.results)
-        ? searchResult.data.results.slice(0, validated.candidateLimit)
-        : [];
+      const candidates = validated.urls.map((url) => ({ url, title: null }));
 
       if (!candidates.length) {
         return normalizeResult({
           status: "failed",
           data: {
-            query: validated.query,
+            discoveryMode: validated.discoveryMode,
             selectedUrl: null,
             fields: {},
             attempts: [],
@@ -189,12 +177,12 @@ export function createResearchPipeline({
             missingRequired: validated.schema.required,
           },
           sources: [],
-          warnings: [...(searchResult.warnings || []), "Search returned no usable URLs; Fetch and Extract were not attempted."],
+          warnings: ["No caller-supplied URLs were available; Fetch and Extract were not attempted."],
         });
       }
 
       const attempts = [];
-      const warnings = [...(searchResult.warnings || [])];
+      const warnings = [];
       let best = null;
 
       for (const candidate of candidates) {
@@ -281,7 +269,7 @@ export function createResearchPipeline({
         return normalizeResult({
           status: "failed",
           data: {
-            query: validated.query,
+            discoveryMode: validated.discoveryMode,
             selectedUrl: null,
             fields: {},
             attempts,
@@ -289,13 +277,15 @@ export function createResearchPipeline({
             missingRequired: validated.schema.required,
           },
           sources: [],
-          warnings: [...warnings, "No search result could be fetched and extracted successfully."],
+          warnings: [...warnings, "No caller-supplied URL could be fetched and extracted successfully."],
         });
       }
 
-      const searchSource = (searchResult.sources || []).find((source) => source.url === best.candidate.url);
+      const discoveryEvidence = [
+        { type: "agent_supplied_url", rank: candidates.indexOf(best.candidate) + 1 },
+      ];
       const evidence = [
-        ...(searchSource?.evidence || []),
+        ...discoveryEvidence,
         ...(best.fetched.sources?.[0]?.evidence || []),
         ...best.extracted.fieldEvidence.map((field) => ({
           type: "extracted_field",
@@ -310,10 +300,8 @@ export function createResearchPipeline({
       return normalizeResult({
         status,
         data: {
-          query: validated.query,
-          provider: searchResult.data?.provider || null,
-          searchRequestId: searchResult.data?.requestId || null,
-          searchResultCount: searchResult.data?.resultCount ?? candidates.length,
+          discoveryMode: validated.discoveryMode,
+          candidateCount: candidates.length,
           selectedUrl: best.finalUrl,
           selectedTitle: best.candidate.title || null,
           fetchStatus: best.fetched.data.status,
