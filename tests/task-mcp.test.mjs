@@ -198,3 +198,31 @@ test("MCP web_crawl starts a tenant-scoped Workflow and returns an asynchronous 
     fixture.close();
   }
 });
+
+
+test("MCP web_crawl without a Workflow binding fails before task creation or quota reservation", async () => {
+  const fixture = createDurableTaskD1();
+  const worker = createExportFlowPreviewWorker({
+    expectedHost: "mcp.exportflow.me",
+    tenantTaskGateway: makeGateway(),
+    getAdapterCatalog: () => [],
+    executeWebTask: async () => { throw new Error("Crawl must not execute inline."); },
+  });
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  try {
+    const result = await callTool(worker, env, 31, "web_crawl", {
+      url: "https://example.com/",
+      maxPages: 3,
+      maxDepth: 1,
+    });
+    assert.equal(result.body.result.isError, true);
+    assert.equal(result.body.result.structuredContent.error, "CRAWL_WORKFLOW_UNAVAILABLE");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
+  } finally {
+    fixture.close();
+  }
+});
