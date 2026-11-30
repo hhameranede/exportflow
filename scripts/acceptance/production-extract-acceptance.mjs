@@ -41,13 +41,25 @@ const xlsxSchema = {
   },
   required: ["workbook"],
 };
-const officeFixtureBase = "https://raw.githubusercontent.com/hhameranede/exportflow/";
+const articleFixtureUrl = "https://www.iana.org/help/example-domains";
 
-function acceptanceFixtureUrl(filename) {
-  const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
-  assert.match(fixtureRef, /^[0-9a-f]{40}$/i,
-    "Production acceptance fixture ref must be the exact workflow commit SHA.");
-  return officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+async function verifyArticleFixture() {
+  const response = await fetch(articleFixtureUrl, {
+    method: "GET",
+    redirect: "follow",
+    signal: AbortSignal.timeout(15_000),
+    headers: { accept: "text/html" },
+  });
+  const contentType = String(response.headers.get("content-type") || "").toLowerCase();
+  assert.equal(response.status, 200,
+    "HTML acceptance fixture must return HTTP 200; got " + response.status + ".");
+  assert.match(contentType, /^text\/html(?:;|$)/,
+    "HTML acceptance fixture must be served as text/html; got " + (contentType || "missing") + ".");
+  const html = await response.text();
+  assert.ok(html.length > 200, "HTML acceptance fixture must contain a meaningful document.");
+  assert.match(html, /<title[^>]*>\s*Example Domains\s*<\/title>/i,
+    "HTML acceptance fixture title must remain stable.");
+  console.log("Verified HTML acceptance fixture: HTTP 200, text/html, " + html.length + " characters.");
 }
 
 const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
@@ -112,22 +124,43 @@ async function d1(statement) {
 }
 
 async function readJson(response, label) {
-  const text = await response.text();
+  const responseText = await response.text();
   let body;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(responseText);
   } catch {
-    throw new Error(label + " returned non-JSON HTTP " + response.status + ".");
+    throw new Error(
+      label + " returned non-JSON HTTP " + response.status +
+        " (content-type: " + String(response.headers.get("content-type") || "missing").slice(0, 100) + ").",
+    );
   }
   if (!response.ok) {
-    const safeMessage =
-      body?.error?.message ||
-      body?.message ||
-      body?.error ||
-      "request failed";
+    const errorCode = typeof body?.error?.code === "string" &&
+      /^[A-Z0-9_]{2,64}$/.test(body.error.code)
+      ? body.error.code
+      : typeof body?.code === "string" && /^[A-Z0-9_]{2,64}$/.test(body.code)
+        ? body.code
+        : "UNKNOWN";
+    const taskId = typeof body?.id === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(body.id)
+      ? body.id
+      : null;
+    const diagnostic = {
+      label,
+      httpStatus: response.status,
+      responseContentType: String(response.headers.get("content-type") || "missing").slice(0, 100),
+      errorCode,
+      taskId,
+      taskState: ["accepted", "running", "succeeded", "partial", "failed", "cancelled"].includes(body?.state)
+        ? body.state
+        : null,
+      resultStatus: ["succeeded", "partial", "failed", "rejected"].includes(body?.result?.status)
+        ? body.result.status
+        : null,
+    };
+    console.error("Extract acceptance HTTP diagnostic: " + JSON.stringify(diagnostic));
     throw new Error(
-      label + " returned HTTP " + response.status + ": " +
-        String(safeMessage).slice(0, 300),
+      label + " returned HTTP " + response.status +
+        " (errorCode: " + errorCode + ", taskId: " + (taskId || "none") + ").",
     );
   }
   return body;
@@ -590,7 +623,7 @@ async function runUnifiedCapabilityAcceptance() {
       "MCP capabilities catalog is missing " + name + ".");
   }
 
-  const articleFixtureUrl = acceptanceFixtureUrl("acceptance-article.html");
+  const articleUrl = articleFixtureUrl;
   const cases = [
     ["fetch", "web_fetch", { url: "https://example.com/" }],
     ["map", "web_map", { url: "https://example.com/", maxUrls: 5 }],
@@ -600,7 +633,7 @@ async function runUnifiedCapabilityAcceptance() {
       schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] },
     }],
     ["extract", "web_extract", {
-      url: articleFixtureUrl,
+      url: articleUrl,
       schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
       includeArticle: true,
     }],
@@ -734,6 +767,7 @@ async function main() {
 
   let primaryError = null;
   try {
+    await verifyArticleFixture();
     await seedSyntheticTenant();
     console.log("Seeded one run-scoped synthetic Production tenant with all task scopes; API key value withheld.");
 
