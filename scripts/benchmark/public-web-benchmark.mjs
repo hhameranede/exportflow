@@ -68,6 +68,40 @@ export function meetsContentCompleteness(text, markerScore, minTextChars = 0) {
     normalizeComparableText(text).length >= minTextChars;
 }
 
+export function filterSameOriginUrls(entries, seedUrl) {
+  const seed = new URL(seedUrl);
+  const urls = new Set();
+  let outOfScopeCount = 0;
+  let invalidCount = 0;
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    const candidate = typeof entry === "string"
+      ? entry
+      : asString(entry?.url) || asString(entry?.metadata?.sourceURL) ||
+        asString(entry?.metadata?.url) || asString(entry?.sourceURL);
+    if (!candidate) {
+      invalidCount += 1;
+      continue;
+    }
+    try {
+      const parsed = new URL(candidate, seed);
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.origin !== seed.origin) {
+        outOfScopeCount += 1;
+        continue;
+      }
+      parsed.hash = "";
+      urls.add(parsed.toString());
+    } catch {
+      invalidCount += 1;
+    }
+  }
+  return {
+    urls: [...urls],
+    count: urls.size,
+    outOfScopeCount,
+    invalidCount,
+  };
+}
+
 export function percentile(values, quantile) {
   const sorted = values.filter(Number.isFinite).slice().sort((a, b) => a - b);
   if (sorted.length === 0) return null;
@@ -193,7 +227,8 @@ function validateHttpsUrl(value, label) {
   return parsed.toString();
 }
 
-async function exportFlowRequest({ baseUrl, apiKey, operation, input, fetchImpl, idempotencyKey }) {
+async function exportFlowRequest({ baseUrl, apiKey, operation, input, fetchImpl, idempotencyKey, onRequest }) {
+  onRequest?.();
   const response = await fetchImpl(new URL("/api/v1/tasks", baseUrl), {
     method: "POST",
     headers: {
@@ -218,6 +253,7 @@ async function exportFlowRequest({ baseUrl, apiKey, operation, input, fetchImpl,
   let requestCount = 1;
   while (Date.now() < deadline) {
     await wait(300);
+    onRequest?.();
     const statusResponse = await fetchImpl(new URL("/api/v1/tasks/" + encodeURIComponent(task.id), baseUrl), {
       headers: { authorization: "Bearer " + apiKey, accept: "application/json" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -232,7 +268,8 @@ async function exportFlowRequest({ baseUrl, apiKey, operation, input, fetchImpl,
   throw error;
 }
 
-async function firecrawlRequest({ endpoint, apiKey, body, fetchImpl, label }) {
+async function firecrawlRequest({ endpoint, apiKey, body, fetchImpl, label, onRequest }) {
+  onRequest?.();
   const response = await fetchImpl(new URL(endpoint, "https://api.firecrawl.dev"), {
     method: "POST",
     headers: {
@@ -248,6 +285,7 @@ async function firecrawlRequest({ endpoint, apiKey, body, fetchImpl, label }) {
 
 async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, pollIntervalMs }) {
   const startedAt = performance.now();
+  let requestCount = 0;
   let started;
   try {
     started = await firecrawlRequest({
@@ -255,6 +293,7 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
       apiKey,
       fetchImpl,
       label: "Firecrawl Crawl start",
+      onRequest: () => { requestCount += 1; },
       body: {
         url: seed.url,
         limit: maxPages,
@@ -275,6 +314,7 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
       error: safeError(error),
       pageCount: 0,
       estimatedCredits: null,
+      requestCount,
     };
   }
   if (!started.id) {
@@ -286,6 +326,7 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
       error: { name: "BenchmarkProtocolError", status: null, code: "MISSING_CRAWL_ID" },
       pageCount: 0,
       estimatedCredits: 0,
+      requestCount,
     };
   }
 
@@ -296,6 +337,7 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
       const status = asString(payload.status).toLowerCase();
       if (["completed", "failed", "cancelled"].includes(status)) break;
       await wait(pollIntervalMs);
+      requestCount += 1;
       const response = await fetchImpl(new URL("/v2/crawl/" + encodeURIComponent(started.id), "https://api.firecrawl.dev"), {
         headers: { authorization: "Bearer " + apiKey, accept: "application/json" },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -310,19 +352,29 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
       durationMs: Math.round(performance.now() - startedAt),
       pageCount: Array.isArray(payload.data) ? payload.data.length : 0,
       estimatedCredits: null,
+      requestCount,
       error: safeError(error),
     };
   }
   const pages = Array.isArray(payload.data) ? payload.data : [];
   const completed = asString(payload.status).toLowerCase() === "completed";
+  const scoped = filterSameOriginUrls(pages, seed.url);
   return {
     provider: "firecrawl",
     operation: "crawl",
     status: completed ? "completed" : asString(payload.status) || "incomplete",
+    executionSuccess: completed,
     durationMs: Math.round(performance.now() - startedAt),
-    pageCount: pages.length,
-    pageUrls: pages.map((page) => asString(page?.metadata?.sourceURL) || asString(page?.metadata?.url)).filter(Boolean),
+    count: scoped.count,
+    pageCount: scoped.count,
+    returnedPageCount: pages.length,
+    outOfScopeCount: scoped.outOfScopeCount,
+    invalidUrlCount: scoped.invalidCount,
+    pageUrls: scoped.urls,
+    limit: maxPages,
     estimatedCredits: pages.length,
+    estimatedCreditCeiling: maxPages,
+    requestCount,
     error: completed ? null : { name: "BenchmarkOperationIncomplete", status: null, code: asString(payload.error?.code) || null },
   };
 }
@@ -332,7 +384,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
   try {
     if (minIntervalMs > 0) await wait(minIntervalMs);
     let parsed;
-    let requestCount = 1;
+    let requestCount = 0;
     if (provider === "exportflow") {
       const { task, requestCount: count } = await exportFlowRequest({
         baseUrl: api.baseUrl,
@@ -341,6 +393,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
         input: { url: benchmarkCase.url },
         fetchImpl,
         idempotencyKey: idempotencyPrefix + "-" + benchmarkCase.id,
+        onRequest: () => { requestCount += 1; },
       });
       requestCount = count;
       parsed = extractExportFlowFetchResult(task);
@@ -376,6 +429,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       apiKey: api.apiKey,
       fetchImpl,
       label: "Firecrawl Scrape " + benchmarkCase.id,
+      onRequest: () => { requestCount += 1; },
       body: {
         url: benchmarkCase.url,
         formats: ["markdown"],
@@ -427,7 +481,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
       normalizedTextChars: 0,
       sourceUrl: benchmarkCase.url,
       error: safeError(error),
-      requestCount: 0,
+      requestCount,
       estimatedCredits: null,
     };
   }
@@ -435,6 +489,7 @@ async function runProviderPage({ provider, benchmarkCase, api, fetchImpl, minInt
 
 async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl, maxUrls, maxPages, maxDepth, idempotencyKey }) {
   const startedAt = performance.now();
+  let requestCount = 0;
   try {
     const input = operation === "map"
       ? { url: seed.url, maxUrls }
@@ -446,21 +501,27 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
       input,
       fetchImpl,
       idempotencyKey,
+      onRequest: () => { requestCount += 1; },
     });
     const data = task?.result?.data ?? {};
     const values = operation === "map"
       ? (Array.isArray(data.urls) ? data.urls : Array.isArray(data.links) ? data.links : [])
       : (Array.isArray(data.pages) ? data.pages : []);
+    const scoped = filterSameOriginUrls(values, seed.url);
     return {
       provider: "exportflow",
       operation,
       status: asString(task.state) || "unknown",
       executionSuccess: task.state === "succeeded" || task.state === "partial",
-      count: values.length,
+      count: scoped.count,
+      returnedCount: values.length,
+      outOfScopeCount: scoped.outOfScopeCount,
+      invalidUrlCount: scoped.invalidCount,
       limit: operation === "map" ? maxUrls : maxPages,
       responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
       durationMs: Math.round(performance.now() - startedAt),
       requestCount,
+      urls: scoped.urls,
       error: task.state === "failed" ? { name: "TaskFailed", status: null, code: asString(task?.errors?.[0]?.code) || null } : null,
     };
   } catch (error) {
@@ -473,7 +534,7 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
       limit: operation === "map" ? maxUrls : maxPages,
       responseBytes: null,
       durationMs: Math.round(performance.now() - startedAt),
-      requestCount: 0,
+      requestCount,
       error: safeError(error),
     };
   }
@@ -481,24 +542,32 @@ async function runExportFlowStructureOperation({ operation, seed, api, fetchImpl
 
 async function runFirecrawlMap({ seed, apiKey, fetchImpl, maxUrls }) {
   const startedAt = performance.now();
+  let requestCount = 0;
   try {
     const payload = await firecrawlRequest({
       endpoint: "/v2/map",
       apiKey,
       fetchImpl,
       label: "Firecrawl Map",
+      onRequest: () => { requestCount += 1; },
       body: { url: seed.url, limit: maxUrls, sitemap: "include", ignoreQueryParameters: true },
     });
     const links = Array.isArray(payload.links) ? payload.links : Array.isArray(payload.data) ? payload.data : [];
+    const scoped = filterSameOriginUrls(links, seed.url);
     return {
       provider: "firecrawl",
       operation: "map",
       status: payload.success === false ? "failed" : "succeeded",
       executionSuccess: payload.success !== false,
-      count: links.length,
+      count: scoped.count,
+      returnedCount: links.length,
+      outOfScopeCount: scoped.outOfScopeCount,
+      invalidUrlCount: scoped.invalidCount,
+      urls: scoped.urls,
       limit: maxUrls,
       durationMs: Math.round(performance.now() - startedAt),
       estimatedCredits: 1,
+      requestCount,
       error: null,
     };
   } catch (error) {
@@ -511,6 +580,7 @@ async function runFirecrawlMap({ seed, apiKey, fetchImpl, maxUrls }) {
       limit: maxUrls,
       durationMs: Math.round(performance.now() - startedAt),
       estimatedCredits: null,
+      requestCount,
       error: safeError(error),
     };
   }
