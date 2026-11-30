@@ -565,3 +565,21 @@ test("REST Crawl returns 202 and uses the same idempotent Workflow instance", as
     fixture.close();
   }
 });
+
+
+test("REST Crawl without a Workflow binding fails before task creation or quota reservation", async () => {
+  const fixture = createDurableTaskD1();
+  const worker = createWorker({ tenantTaskGateway: makeGateway() });
+  try {
+    const response = await worker.fetch(postCrawlTask("rest-crawl-no-workflow-0001"), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error.code, "CRAWL_WORKFLOW_UNAVAILABLE");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
+  } finally {
+    fixture.close();
+  }
+});
