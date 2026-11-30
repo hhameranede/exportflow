@@ -1,5 +1,7 @@
 name = "exportflow-auth-acceptance-20261122"
 main = "../../src/index.js"
+base_dir = "../.."
+find_additional_modules = true
 compatibility_date = "2026-11-22"
 workers_dev = true
 preview_urls = false
@@ -37,3 +39,10 @@ redact_query_string = true
 enabled = true
 invocation_logs = true
 head_sampling_rate = 1
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]
