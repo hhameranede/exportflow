@@ -2,7 +2,7 @@
 
 ## Purpose
 
-This versioned corpus measures request-only public-page retrieval on the same caller-supplied URLs. It compares ExportFlow REST Fetch with Firecrawl Scrape, then compares bounded same-origin Map and Crawl behavior on the same seed.
+This versioned corpus measures request-only public-page retrieval on the same caller-supplied URLs. It compares ExportFlow REST Fetch with Firecrawl Scrape using raw HTML on both sides, then compares bounded same-origin Map and Crawl behavior on the same seed.
 
 It is not a whole-web search test. It does not compare browser interaction, JavaScript execution, authenticated access, paywall bypass, CAPTCHA handling, or protected pages. Those are outside ExportFlow's current product contract and must not be mixed into the shared score.
 
@@ -10,7 +10,7 @@ It is not a whole-web search test. It does not compare browser interaction, Java
 
 The machine-readable corpus is `benchmarks/public-web/v1/corpus.json` (version 1.0.0). It includes nine public HTTPS pages across minimal/static HTML, standards, developer documentation, platform docs, technical standards, encyclopedia and French-language content.
 
-The Map/Crawl seed is `https://example.com/`. ExportFlow is capped at 15 same-origin Map URLs and 3 Crawl pages at depth 1. The shared score excludes subdomains and external origins for both providers.
+The Map/Crawl seed is `https://example.com/`. ExportFlow is capped at 15 same-origin Map URLs and 3 Crawl pages at depth 1. The shared score excludes subdomains and external origins for both providers. **Known v1 limitation:** `example.com` is intentionally minimal and is not a meaningful 15-URL/3-page coverage corpus; its Map/Crawl results are a small smoke comparison, not evidence of broad discovery quality or limit saturation. A link-rich seed must be introduced in a new corpus version before making those broader claims.
 
 Each page defines required text markers and a minimum text-size sanity check. A marker hit is a deterministic content-presence proxy, not full semantic truth. Review any target that redirects, blocks a provider or changes content before changing the corpus version.
 
@@ -34,7 +34,7 @@ BENCHMARK_OUTPUT_PATH=/tmp/exportflow-stage4-v1.json \
 node scripts/benchmark/public-web-benchmark.mjs
 ```
 
-The Firecrawl adapter is disabled unless both `FIRECRAWL_API_KEY` and an explicit `FIRECRAWL_CREDIT_BUDGET` at least as large as the estimated run ceiling are supplied. The v1 full-run ceiling budgets up to 15 Map pages, not merely one Map API request. The runner executes sequentially, bypasses cached Scrape results, bounds Crawl to three pages/depth one, and never invokes Firecrawl Search or Interact.
+The Firecrawl adapter is disabled unless both `FIRECRAWL_API_KEY` and an explicit `FIRECRAWL_CREDIT_BUDGET` at least as large as the estimated run ceiling are supplied. The v1 full-run ceiling budgets up to 15 Map pages, not merely one Map API request. The runner executes sequentially, requests raw HTML (not main-content Markdown), uses `maxAge: 0` for Firecrawl and `cacheMode: "bypass"` for ExportFlow. Local pacing waits are recorded separately as `pacingDelayMs` and excluded from provider `durationMs`. Crawl is bounded to three pages/depth one; Search and Interact are not invoked.
 
 For a smaller run, set `BENCHMARK_MAX_CASES` and size the budget to `case count + maxUrls Map pages + maxPages Crawl pages`. The Map page limit comes from the corpus seed; the Crawl page limit comes from the same seed. Use a dedicated test tenant and avoid running two benchmarks concurrently against the same quota window.
 
@@ -43,6 +43,7 @@ For a smaller run, set `BENCHMARK_MAX_CASES` and size the budget to `case count 
 Per page/provider:
 
 - API execution success and HTTP status.
+- Provider duration excludes the local pacing wait; `pacingDelayMs` records that wait separately. ExportFlow duration includes the task-submission request and status polling.
 - Expected-marker hits, marker recall and full marker completion.
 - Normalized text character count; upstream response bytes only when the provider explicitly reports them; returned content bytes separately.
 - End-to-end duration, including ExportFlow Task status polling.
@@ -56,7 +57,7 @@ Per operation:
 
 The report summarizes execution success rate, content-complete rate, mean marker recall, mean latency, p50 and p95 latency. Do not collapse these into one opaque score.
 
-Firecrawl's current pricing page lists one credit per basic Scrape page, Map page and Crawl page. The runner estimates Map credits from the provider's returned URL count and uses the configured limits for the preflight ceiling; Crawl credits are estimated from returned pages. These are estimates, not API-reported invoice totals. Re-check the official pricing before each run. A scrape that returns no result may be uncharged; retain API outcome and the estimate separately.
+Firecrawl's current pricing page lists one credit per basic Scrape page, Map page and Crawl page. The runner estimates Map credits from the provider's returned URL count and uses the configured limits for the preflight ceiling; Crawl credits are estimated from returned pages. A Crawl status response can expose a `next` URL for additional result pages; v1 currently does not follow that continuation, so any run returning `next` must be marked incomplete and must not be used as a full Crawl comparison. These are estimates, not API-reported invoice totals. Re-check the official pricing before each run. A scrape that returns no result may be uncharged; retain API outcome and the estimate separately.
 
 ExportFlow request count/bytes/latency are not equivalent to USD cost. Calculate real Cloudflare cost only after joining these results with the relevant Workers request/CPU/billing data. Do not invent a cost-per-page number from Free-plan quotas or wall-clock duration.
 
