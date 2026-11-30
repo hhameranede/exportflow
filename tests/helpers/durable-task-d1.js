@@ -10,6 +10,7 @@ const MIGRATIONS = [
   "0003_tenant_admin_audit_log.sql",
   "0004_tenant_oauth_memberships.sql",
   "0005_durable_task_lifecycle.sql",
+  "0006_resumable_crawl_checkpoints.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
@@ -20,6 +21,18 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   }
 
   const db = {
+    batch(statements) {
+      sqlite.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(statement.run());
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
     prepare(sql) {
       const makeStatement = (params = []) => ({
         bind(...boundParams) {
