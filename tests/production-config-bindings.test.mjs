@@ -10,6 +10,8 @@ const tenantPlatformAcceptanceConfig = readFileSync(new URL("../cloudflare/accep
 const tenantMcpAcceptanceConfig = readFileSync(new URL("../cloudflare/acceptance/tenant-mcp.wrangler.toml", import.meta.url), "utf8");
 const taskPlatformAcceptanceConfig = readFileSync(new URL("../cloudflare/task-acceptance/platform.wrangler.toml", import.meta.url), "utf8");
 const taskMcpAcceptanceConfig = readFileSync(new URL("../cloudflare/task-acceptance/mcp.wrangler.toml", import.meta.url), "utf8");
+const crawlWorkflowConfig = readFileSync(new URL("../cloudflare/crawl-workflow/wrangler.toml", import.meta.url), "utf8");
+const taskCrawlWorkflowAcceptanceConfig = readFileSync(new URL("../cloudflare/task-acceptance/crawl-workflow.wrangler.toml", import.meta.url), "utf8");
 
 const PRODUCTION_AUTH_DB_ID = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67";
 const PRODUCTION_TENANT_DB_ID = "535fce81-b961-4097-b83f-c87e56c390bb";
@@ -78,6 +80,8 @@ test("Platform, MCP, and task acceptance Workers route same-zone fetches through
     ["tenant MCP acceptance", tenantMcpAcceptanceConfig],
     ["task Platform acceptance", taskPlatformAcceptanceConfig],
     ["task MCP acceptance", taskMcpAcceptanceConfig],
+    ["Production Crawl Workflow", crawlWorkflowConfig],
+    ["task Crawl Workflow acceptance", taskCrawlWorkflowAcceptanceConfig],
   ];
 
   for (const [name, config] of configurations) {
@@ -152,4 +156,23 @@ test("Production acceptance-only guard pins the current audited Worker versions"
     /EXPECTED_PLATFORM_VERSION:\s*912949cb-e649-48ff-b4c7-f5f31a37e681|EXPECTED_MCP_VERSION:\s*0029a31d-a1cf-4a81-abd2-3826a62840d4/,
     "Production acceptance must not regress to the previous pre-release Worker versions.",
   );
+});
+
+
+
+test("Platform and MCP bind the same external Workflow while Acceptance binds its isolated Workflow", () => {
+  for (const [name, config] of [["Platform", platformConfig], ["MCP", mcpConfig]]) {
+    assert.match(config, /binding = "EXPORTFLOW_CRAWL_WORKFLOW"/, name + " must expose the shared Crawl Workflow binding.");
+    assert.match(config, /class_name = "ExportFlowCrawlWorkflow"/, name + " must target the same Workflow class.");
+    assert.match(config, /script_name = "exportflow-crawl-workflow"/, name + " must bind the official Workflow script.");
+  }
+  for (const [name, config] of [
+    ["Task Platform Acceptance", taskPlatformAcceptanceConfig],
+    ["Task MCP Acceptance", taskMcpAcceptanceConfig],
+  ]) {
+    assert.match(config, /binding = "EXPORTFLOW_CRAWL_WORKFLOW"/, name + " must expose a Crawl Workflow binding.");
+    assert.match(config, /script_name = "exportflow-task-crawl-workflow-acceptance-20261124"/, name + " must target only the isolated Acceptance Workflow.");
+  }
+  assert.match(crawlWorkflowConfig, new RegExp(PRODUCTION_TENANT_DB_ID));
+  assert.match(taskCrawlWorkflowAcceptanceConfig, /1f94eee0-219e-4a41-86ce-49c29067ef06/);
 });
