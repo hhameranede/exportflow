@@ -386,6 +386,16 @@ export function createExportFlowPreviewWorker({
     if (name === "web_research") input.urls = args.urls;
     if (args.cacheMode !== undefined) input.cacheMode = args.cacheMode;
 
+    if (operation === "crawl" && typeof startCrawlWorkflow !== "function" &&
+        (!env?.EXPORTFLOW_CRAWL_WORKFLOW ||
+         typeof env.EXPORTFLOW_CRAWL_WORKFLOW.create !== "function" ||
+         typeof env.EXPORTFLOW_CRAWL_WORKFLOW.get !== "function")) {
+      return toolContent({
+        error: "CRAWL_WORKFLOW_UNAVAILABLE",
+        message: "Background Crawl is not configured.",
+      }, true);
+    }
+
     const outcome = await executeDurableTask({
       db: env?.EXPORTFLOW_AUTH_DB,
       identity: auth.identity,
