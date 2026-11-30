@@ -117,3 +117,32 @@ export function summarizeTaskFailure(task) {
     responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
   };
 }
+
+
+// These public contracts are explicit release markers for the URL-first Research
+// behavior introduced with Agent-led Discovery. The acceptance runner must not
+// downgrade to the retired query/source mode when Production is behind main.
+export function hasUrlFirstResearchPlatformContract(platform) {
+  return platform?.discoveryPolicy?.researchRequiresSuppliedUrls === true &&
+    Array.isArray(platform?.lifecycle) &&
+    platform.lifecycle.includes("validate-supplied-url");
+}
+
+export function isUrlFirstResearchMcpTool(tool) {
+  const schema = tool?.inputSchema;
+  const properties = schema?.properties;
+  const required = schema?.required;
+  return tool?.name === "web_research" &&
+    schema?.type === "object" &&
+    properties?.urls?.type === "array" &&
+    properties.urls.minItems === 1 &&
+    properties.urls.maxItems === 3 &&
+    properties.urls.items?.format === "uri" &&
+    properties?.schema?.type === "object" &&
+    Array.isArray(required) &&
+    required.includes("urls") &&
+    required.includes("schema") &&
+    schema.additionalProperties === false &&
+    !Object.hasOwn(properties, "query") &&
+    !Object.hasOwn(properties, "source");
+}
