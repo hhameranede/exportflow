@@ -41,14 +41,17 @@ for (const [bundle, entrypoint] of expected) {
 
 for (const bundle of ["platform", "mcp-preview"]) {
   const entrypoint = await readFile(path.join(root, bundle, "index.js"), "utf8");
+  const helperModule = path.join(root, bundle, "src", "core", "office-document-parser.js");
+  const helperSource = await readFile(helperModule, "utf8").catch(() => "");
   const officeModule = path.join(
     root, bundle, "node_modules", "officeparser", "dist", "officeparser.browser.slim.mjs",
   );
   const officeMetadata = await stat(officeModule).catch(() => null);
   assert.ok(officeMetadata?.isFile() && officeMetadata.size > 0,
     bundle + " must emit OfficeParser as a separate additional module");
-  assert.ok(entrypoint.includes("officeparser.browser.slim.mjs"),
-    bundle + " entrypoint must retain the lazy OfficeParser module reference");
+  assert.ok(helperSource.includes("OFFICE_PARSER_MODULE_SPECIFIER") &&
+    helperSource.includes("import(OFFICE_PARSER_MODULE_SPECIFIER)"),
+    bundle + " OfficeParser helper must keep a variable-based lazy import");
   const initializerMarker = "init_officeparser_browser_slim";
   const initializerOffset = entrypoint.indexOf(initializerMarker);
   if (initializerOffset >= 0) {
@@ -59,7 +62,8 @@ for (const bundle of ["platform", "mcp-preview"]) {
   }
   assert.equal(initializerOffset, -1,
     bundle + " entrypoint must not contain the OfficeParser initializer after externalization");
-  console.log(bundle + " OfficeParser external module: " + officeMetadata.size + " bytes");
+  console.log(bundle + " OfficeParser external module: " + officeMetadata.size +
+    " bytes; helper module: " + helperSource.length + " bytes");
 }
 
 const mcpOutput = path.join(root, "mcp-preview");
