@@ -39,3 +39,9 @@ globs = [
   "src/core/office-document-parser.js",
   "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
 ]
+
+[[workflows]]
+name = "exportflow-task-crawl-acceptance"
+binding = "EXPORTFLOW_CRAWL_WORKFLOW"
+class_name = "ExportFlowCrawlWorkflow"
+script_name = "exportflow-task-crawl-workflow-acceptance-20261124"
