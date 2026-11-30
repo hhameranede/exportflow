@@ -21,11 +21,11 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   }
 
   const db = {
-    batch(statements) {
+    async batch(statements) {
       sqlite.exec("BEGIN");
       try {
         const results = [];
-        for (const statement of statements) results.push(statement.run());
+        for (const statement of statements) results.push(await statement.run());
         sqlite.exec("COMMIT");
         return results;
       } catch (error) {
