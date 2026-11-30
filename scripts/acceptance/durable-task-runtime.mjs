@@ -768,7 +768,7 @@ async function runOfficeExtractAcceptance(token) {
 async function crawlSmoke() {
   const token = process.env.EF_TASK_CRAWL_TOKEN;
   assert.ok(token, "Crawl Workflow Acceptance API-key fixture is missing.");
-  const url = "https://www.iana.org/domains/reserved";
+  const url = "https://example.com/";
   const key = "crawl-workflow-" + RUN_ID.slice(-24);
 
   const restSubmission = await restCrawlPost(token, key, url);
