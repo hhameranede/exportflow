@@ -246,3 +246,51 @@ test("Crawl checkpoint metadata stores page bodies in separate bounded D1 payloa
     fixture.close();
   }
 });
+
+
+test("Workflow claim failure finalizes an accepted Crawl Task instead of leaving it pending", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input: crawlInput(),
+      idempotencyKey: "crawl-claim-failure-0001",
+      executeTask: async () => { throw new Error("Crawl must not execute inline."); },
+      startWorkflow: async () => {},
+      now: () => FIXED_TIME,
+      idFactory: () => "task_crawl_claimfail_01",
+    });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.task.state, "accepted");
+
+    const step = {
+      async do(name, callback) {
+        if (name === "claim-task") {
+          throw Object.assign(new Error("simulated claim failure"), { code: "TASK_STORE_UNAVAILABLE" });
+        }
+        return callback();
+      },
+    };
+    const workflowResult = await runResumableCrawlWorkflow({
+      db: fixture.db,
+      tenantId: identity.tenantId,
+      taskId: accepted.task.id,
+      input: crawlInput(),
+      step,
+      now: () => FIXED_TIME,
+    });
+    assert.equal(workflowResult.state, "failed");
+    const status = await getDurableTask({
+      db: fixture.db,
+      tenantId: identity.tenantId,
+      taskId: accepted.task.id,
+      now: () => FIXED_TIME,
+    });
+    assert.equal(status.ok, true);
+    assert.equal(status.task.state, "failed");
+    assert.equal(status.task.errors[0].code, "TASK_STORE_UNAVAILABLE");
+  } finally {
+    fixture.close();
+  }
+});
