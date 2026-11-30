@@ -433,11 +433,17 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
-        const authResponse = await handleAuthRequest(request, env);
-        if (authResponse) return authResponse;
+        const usesAuthApp = url.pathname.startsWith("/api/auth/") ||
+          url.pathname === "/oauth/consent" ||
+          url.pathname === "/oauth/select-tenant";
+        if (usesAuthApp) {
+          const { handleAuthRequest, handleOAuthBrowserPage } = await import("./core/auth-app.js");
+          const authResponse = await handleAuthRequest(request, env);
+          if (authResponse) return authResponse;
 
-        const oauthPageResponse = await handleOAuthBrowserPage(request, env);
-        if (oauthPageResponse) return oauthPageResponse;
+          const oauthPageResponse = await handleOAuthBrowserPage(request, env);
+          if (oauthPageResponse) return oauthPageResponse;
+        }
 
         const adminResponse = await tenantAdminHandler(request, env);
         if (adminResponse) return adminResponse;
