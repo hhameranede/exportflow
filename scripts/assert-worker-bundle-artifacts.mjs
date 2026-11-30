@@ -48,7 +48,6 @@ const officeParserWorkers = [
   ["mcp-acceptance", "index.js"],
   ["task-platform-acceptance", "platform.js"],
   ["task-mcp-acceptance", "mcp.js"],
-  ["parser-compat", "worker.js"],
 ];
 
 for (const [bundle, entrypointName] of officeParserWorkers) {
