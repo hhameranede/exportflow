@@ -10,7 +10,7 @@ const identityA = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:crawl"],
 });
 const identityB = Object.freeze({ ...identityA, tenantId: "tenant_beta" });
 
@@ -39,6 +39,24 @@ function postTask(idempotencyKey, url = "https://example.com/") {
       "idempotency-key": idempotencyKey,
     },
     body: JSON.stringify({ goal: "Fetch a public test page", operation: "fetch", url }),
+  });
+}
+
+function postCrawlTask(idempotencyKey, url = "https://example.com/") {
+  return new Request("https://exportflow.me/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer alpha",
+      "content-type": "application/json",
+      "idempotency-key": idempotencyKey,
+    },
+    body: JSON.stringify({
+      goal: "Crawl a public site",
+      operation: "crawl",
+      url,
+      maxPages: 3,
+      maxDepth: 1,
+    }),
   });
 }
 
@@ -510,6 +528,39 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
     assert.equal(task.result.data.fields.title, "REST Agent URL fixture");
     assert.equal(task.usage.requestsAttempted, 1);
     assert.equal(task.result.sources[0].url, url);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("REST Crawl returns 202 and uses the same idempotent Workflow instance", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
+  const starts = [];
+  const worker = createWorker({
+    tenantTaskGateway: makeGateway(),
+    startCrawlWorkflow: async (payload) => { starts.push(payload); },
+  });
+  try {
+    const firstResponse = await worker.fetch(postCrawlTask("rest-crawl-key-0001"), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const first = await firstResponse.json();
+    assert.equal(firstResponse.status, 202);
+    assert.equal(first.state, "accepted");
+    assert.equal(first.execution, undefined);
+    assert.equal(starts.length, 1);
+    assert.equal(starts[0].taskId, first.id);
+
+    const retryResponse = await worker.fetch(postCrawlTask("rest-crawl-key-0001"), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const retry = await retryResponse.json();
+    assert.equal(retryResponse.status, 202);
+    assert.equal(retry.id, first.id);
+    assert.equal(starts.length, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
   } finally {
     fixture.close();
   }
