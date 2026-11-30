@@ -170,11 +170,12 @@ export function extractFirecrawlScrapeResult(payload) {
   };
 }
 
-export function estimateFirecrawlCredits(caseCount, crawlPageLimit = 3) {
+export function estimateFirecrawlCredits(caseCount, mapPageLimit = 15, crawlPageLimit = 3) {
   if (!Number.isInteger(caseCount) || caseCount < 0) throw new TypeError("caseCount must be a non-negative integer.");
+  if (!Number.isInteger(mapPageLimit) || mapPageLimit < 1) throw new TypeError("mapPageLimit must be a positive integer.");
   if (!Number.isInteger(crawlPageLimit) || crawlPageLimit < 1) throw new TypeError("crawlPageLimit must be a positive integer.");
-  // Pricing basis: 1 credit per basic Scrape page, 1 per Map call, and 1 per Crawl page.
-  return caseCount + 1 + crawlPageLimit;
+  // Pricing basis: 1 credit per basic Scrape, Map and Crawl page.
+  return caseCount + mapPageLimit + crawlPageLimit;
 }
 
 function safeError(error) {
@@ -570,7 +571,8 @@ async function runFirecrawlMap({ seed, apiKey, fetchImpl, maxUrls }) {
       urls: scoped.urls,
       limit: maxUrls,
       durationMs: Math.round(performance.now() - startedAt),
-      estimatedCredits: 1,
+      estimatedCredits: links.length,
+      estimatedCreditCeiling: maxUrls,
       requestCount,
       error: null,
     };
@@ -641,7 +643,7 @@ async function main() {
 
   const firecrawlApiKey = process.env.FIRECRAWL_API_KEY;
   const firecrawlBudget = integerEnv("FIRECRAWL_CREDIT_BUDGET", 0, 0, 1_000_000);
-  const requiredFirecrawlBudget = estimateFirecrawlCredits(corpus.cases.length, seed.maxPages);
+  const requiredFirecrawlBudget = estimateFirecrawlCredits(corpus.cases.length, seed.maxUrls, seed.maxPages);
   let firecrawlSkippedReason = null;
   const operationResults = [];
 
