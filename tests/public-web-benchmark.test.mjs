@@ -52,18 +52,20 @@ test("extracts ExportFlow response bytes and HTTP evidence without retaining unr
   assert.equal(parsed.sourceUrl, "https://example.com/");
 });
 
-test("extracts Firecrawl Markdown and provider metadata", () => {
+test("extracts raw Firecrawl HTML and provider metadata for Fetch parity", () => {
+  const rawHtml = "<!doctype html><html><body><main><h1>Example Domain</h1><p>Illustrative examples.</p></main></body></html>";
   const parsed = extractFirecrawlScrapeResult({
     success: true,
     data: {
-      markdown: "# Example Domain\n\nIllustrative examples.",
+      rawHtml,
+      markdown: "# Derived Markdown that must not be scored",
       metadata: { statusCode: 200, sourceURL: "https://example.com/", responseBytes: 80 },
     },
   });
   assert.equal(parsed.text, "Example Domain Illustrative examples.");
   assert.equal(parsed.httpStatus, 200);
   assert.equal(parsed.responseBytes, 80);
-  assert.equal(parsed.contentBytes, Buffer.byteLength("# Example Domain\n\nIllustrative examples.", "utf8"));
+  assert.equal(parsed.contentBytes, Buffer.byteLength(rawHtml, "utf8"));
   assert.equal(parsed.sourceUrl, "https://example.com/");
 });
 
