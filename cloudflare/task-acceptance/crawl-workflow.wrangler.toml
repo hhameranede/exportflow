@@ -1,0 +1,22 @@
+name = "exportflow-task-crawl-workflow-acceptance-20261124"
+main = "./crawl-workflow.js"
+base_dir = "../.."
+find_additional_modules = true
+compatibility_date = "2026-11-22"
+compatibility_flags = ["global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = false
+keep_vars = false
+
+[vars]
+EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-crawl-20261130"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-tenant-acceptance-20261122"
+database_id = "1f94eee0-219e-4a41-86ce-49c29067ef06"
+
+[[workflows]]
+name = "exportflow-task-crawl-acceptance"
+binding = "EXPORTFLOW_CRAWL_WORKFLOW"
+class_name = "ExportFlowCrawlWorkflow"
