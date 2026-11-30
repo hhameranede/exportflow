@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  classifyFirecrawlCrawlResult,
   estimateFirecrawlCredits,
   extractExportFlowFetchResult,
   extractFirecrawlScrapeResult,
@@ -67,6 +68,27 @@ test("extracts raw Firecrawl HTML and provider metadata for Fetch parity", () =>
   assert.equal(parsed.responseBytes, 80);
   assert.equal(parsed.contentBytes, Buffer.byteLength(rawHtml, "utf8"));
   assert.equal(parsed.sourceUrl, "https://example.com/");
+});
+
+test("does not mark Crawl complete while Firecrawl exposes uncollected result pages", () => {
+  const complete = classifyFirecrawlCrawlResult({ status: "completed", data: [] });
+  assert.equal(complete.executionSuccess, true);
+  assert.equal(complete.hasMoreResults, false);
+  assert.equal(complete.errorCode, null);
+
+  const paginated = classifyFirecrawlCrawlResult({
+    status: "completed",
+    data: [{ metadata: { sourceURL: "https://example.com/" } }],
+    next: "https://api.firecrawl.dev/v2/crawl/job?skip=1",
+  });
+  assert.equal(paginated.status, "completed_with_more_results");
+  assert.equal(paginated.executionSuccess, false);
+  assert.equal(paginated.hasMoreResults, true);
+  assert.equal(paginated.errorCode, "RESULT_PAGINATION_UNHANDLED");
+
+  const running = classifyFirecrawlCrawlResult({ status: "scraping", data: [] });
+  assert.equal(running.executionSuccess, false);
+  assert.equal(running.errorCode, "CRAWL_NOT_COMPLETE");
 });
 
 test("estimates a bounded Firecrawl run ceiling and rejects invalid inputs", () => {
