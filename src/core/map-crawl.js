@@ -567,3 +567,225 @@ export async function crawlWebsite(input, options = {}) {
     sources,
   };
 }
+
+
+function serializeRobotsPolicy(policy) {
+  return {
+    productToken: policy?.productToken || "ExportFlowBot",
+    rules: (policy?.rules || []).map((rule) => ({
+      type: rule.type,
+      path: rule.path,
+      specificity: rule.specificity,
+    })),
+    sitemaps: [...(policy?.sitemaps || [])],
+  };
+}
+
+function restoreRobotsPolicy(value) {
+  const rules = (Array.isArray(value?.rules) ? value.rules : []).map((rule) => ({
+    type: rule.type,
+    path: rule.path,
+    specificity: rule.specificity,
+    regex: patternToRegExp(rule.path),
+  })).filter((rule) => rule.regex instanceof RegExp);
+  return {
+    productToken: value?.productToken || "ExportFlowBot",
+    rules,
+    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps : [],
+  };
+}
+
+export async function createResumableCrawlSeed(input, options = {}) {
+  const maxPages = validateOptions(input?.maxPages, 3, 3, "maxPages");
+  const maxDepth = input?.maxDepth === undefined ? 1 : input.maxDepth;
+  if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > 1) {
+    throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
+  }
+
+  const usage = { requestsAttempted: 0, responseBytes: 0 };
+  const onUsageReceipt = (receipt) => {
+    usage.requestsAttempted += 1;
+    const bytes = receipt?.responseBodyBytesRead;
+    if (Number.isSafeInteger(bytes) && bytes >= 0) {
+      usage.responseBytes = Math.min(Number.MAX_SAFE_INTEGER, usage.responseBytes + bytes);
+    }
+    if (typeof options.onUsageReceipt === "function") {
+      try { options.onUsageReceipt(receipt); } catch {}
+    }
+  };
+  const context = await createSiteContext(input, {
+    ...options,
+    maxUrls: Math.max(maxPages * 5, 10),
+    onUsageReceipt,
+  });
+  const queue = [{ url: context.requestedUrl, depth: 0, discoveredFrom: null }];
+  for (const sitemapUrl of context.sitemap.urls) {
+    if (maxDepth >= 1 && sitemapUrl !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      queue.push({ url: sitemapUrl, depth: 1, discoveredFrom: "sitemap" });
+    }
+  }
+
+  return {
+    version: 1,
+    requestedUrl: context.requestedUrl,
+    origin: context.origin,
+    maxPages,
+    maxDepth,
+    cacheMode: input.cacheMode || "default",
+    robots: {
+      status: context.robots.status,
+      unavailable: context.robots.unavailable,
+      allowedRules: context.robots.policy.rules.length,
+      policy: serializeRobotsPolicy(context.robots.policy),
+    },
+    sitemap: context.sitemap,
+    homepage: {
+      finalUrl: context.homepage.finalUrl || context.requestedUrl,
+      status: context.homepage.status,
+      contentType: context.homepage.contentType,
+      bytes: context.homepage.bytes,
+      cacheStatus: context.homepage.cacheStatus ?? null,
+      retrievedAt: context.homepage.retrievedAt,
+      body: context.homepage.body,
+    },
+    queue,
+    visited: [],
+    pages: [],
+    sources: [],
+    warnings: [...context.warnings],
+    totalBytes: 0,
+    usage,
+    stepCount: 0,
+    done: false,
+  };
+}
+
+export async function advanceResumableCrawl(checkpoint, options = {}) {
+  if (!checkpoint || checkpoint.version !== 1 ||
+      typeof checkpoint.requestedUrl !== "string" ||
+      typeof checkpoint.origin !== "string" ||
+      !Array.isArray(checkpoint.queue) ||
+      !Array.isArray(checkpoint.visited) ||
+      !Array.isArray(checkpoint.pages)) {
+    throw new MapCrawlError("CRAWL_CHECKPOINT_INVALID", "The saved Crawl checkpoint is invalid.", 500);
+  }
+  if (checkpoint.done || checkpoint.pages.length >= checkpoint.maxPages) {
+    return { checkpoint: { ...checkpoint, done: true }, pageProcessed: false, done: true };
+  }
+
+  const policy = restoreRobotsPolicy(checkpoint.robots?.policy);
+  const fetchResource = options.fetchResource || fetchPublicResource;
+  const parser = options.parseHtmlLinks || defaultParseHtmlLinks;
+  const visited = new Set(checkpoint.visited);
+  const queue = checkpoint.queue.map((item) => ({ ...item }));
+  const pages = [...checkpoint.pages];
+  const sources = [...checkpoint.sources];
+  const warnings = [...checkpoint.warnings];
+  const usage = { ...(checkpoint.usage || { requestsAttempted: 0, responseBytes: 0 }) };
+  let totalBytes = Number(checkpoint.totalBytes) || 0;
+  let processed = false;
+
+  const observe = (receipt) => {
+    usage.requestsAttempted += 1;
+    const bytes = receipt?.responseBodyBytesRead;
+    if (Number.isSafeInteger(bytes) && bytes >= 0) {
+      usage.responseBytes = Math.min(Number.MAX_SAFE_INTEGER, usage.responseBytes + bytes);
+    }
+    if (typeof options.onUsageReceipt === "function") {
+      try { options.onUsageReceipt(receipt); } catch {}
+    }
+  };
+  const nextFetch = (url, fetchOptions = {}) => fetchResource(url, {
+    cacheMode: checkpoint.cacheMode || "default",
+    ...fetchOptions,
+    ...(options.signal ? { signal: options.signal } : {}),
+    onUsageReceipt: observe,
+  });
+
+  while (queue.length && pages.length < checkpoint.maxPages) {
+    throwIfTaskCancelled(options.signal);
+    const item = queue.shift();
+    if (!item || typeof item.url !== "string" || !Number.isInteger(item.depth)) continue;
+    if (item.depth > checkpoint.maxDepth || visited.has(item.url)) continue;
+    visited.add(item.url);
+    if (!isAllowedByRobots(item.url, policy)) continue;
+
+    let response;
+    if (item.depth === 0) {
+      response = checkpoint.homepage;
+    } else {
+      const remainingBytes = MAP_CRAWL_LIMITS.maxTotalBytes - totalBytes;
+      if (remainingBytes < 1) {
+        warnings.push("Crawl stopped at the total response byte limit.");
+        break;
+      }
+      try {
+        response = await nextFetch(item.url, {
+          maxBytes: Math.min(MAP_CRAWL_LIMITS.maxPageBytes, remainingBytes),
+          timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
+          maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
+          userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
+          allowedOrigin: checkpoint.origin,
+        });
+      } catch (error) {
+        if (error?.code === "TASK_CANCELLED") throw error;
+        warnings.push("A discovered page could not be retrieved.");
+        continue;
+      }
+    }
+
+    if (response.status < 200 || response.status >= 300) {
+      warnings.push("A page returned HTTP " + response.status + ".");
+      continue;
+    }
+    const pageFinal = validatePublicHttpUrl(response.finalUrl || item.url);
+    if (pageFinal.origin !== checkpoint.origin) {
+      warnings.push("A page redirected outside the requested origin and was ignored.");
+      continue;
+    }
+    totalBytes += response.bytes || 0;
+    if (totalBytes > MAP_CRAWL_LIMITS.maxTotalBytes) {
+      warnings.push("Crawl stopped at the total response byte limit.");
+      break;
+    }
+
+    const page = {
+      url: pageFinal.href,
+      status: response.status,
+      contentType: response.contentType,
+      bytes: response.bytes,
+      cacheStatus: response.cacheStatus ?? null,
+      depth: item.depth,
+      discoveredFrom: item.discoveredFrom,
+      body: response.body,
+    };
+    pages.push(page);
+    sources.push(makeSource(item.url, response, "crawl_page"));
+    processed = true;
+
+    if (item.depth < checkpoint.maxDepth &&
+        String(response.contentType || "").toLowerCase().includes("text/html")) {
+      const links = await pageLinks(page.body, page.url, checkpoint.origin, policy, parser);
+      for (const link of links) {
+        if (!visited.has(link) && !queue.some((entry) => entry.url === link) &&
+            queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+          queue.push({ url: link, depth: item.depth + 1, discoveredFrom: page.url });
+        }
+      }
+    }
+    break;
+  }
+
+  const next = {
+    ...checkpoint,
+    queue,
+    visited: [...visited],
+    pages,
+    sources,
+    warnings,
+    totalBytes,
+    usage,
+    done: queue.length === 0 || pages.length >= checkpoint.maxPages,
+  };
+  return { checkpoint: next, pageProcessed: processed, done: next.done };
+}
