@@ -327,9 +327,9 @@ async function runFirecrawlCrawl({ seed, apiKey, fetchImpl, maxPages, maxDepth, 
         maxDiscoveryDepth: maxDepth,
         allowExternalLinks: false,
         allowSubdomains: false,
-        ignoreQueryParameters: true,
+        ignoreQueryParameters: false,
         sitemap: "include",
-        scrapeOptions: { formats: ["markdown"], onlyMainContent: true, maxAge: 0 },
+        scrapeOptions: { formats: ["rawHtml"], onlyMainContent: false, maxAge: 0 },
       },
     });
   } catch (error) {
@@ -590,7 +590,7 @@ async function runFirecrawlMap({ seed, apiKey, fetchImpl, maxUrls }) {
       fetchImpl,
       label: "Firecrawl Map",
       onRequest: () => { requestCount += 1; },
-      body: { url: seed.url, limit: maxUrls, sitemap: "include", ignoreQueryParameters: true },
+      body: { url: seed.url, limit: maxUrls, sitemap: "include", ignoreQueryParameters: false, ignoreCache: true },
     });
     const links = Array.isArray(payload.links) ? payload.links : Array.isArray(payload.data) ? payload.data : [];
     const scoped = filterSameOriginUrls(links, seed.url);
