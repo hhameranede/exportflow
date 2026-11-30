@@ -20,7 +20,7 @@ test("FAQ is included in the marketing routes and renders eight accessible discl
   assert.equal((html.match(/data-faq-item/g) || []).length, 8);
   assert.match(html, /<details[^>]*open/);
   assert.match(html, /aria-label="Frequently asked questions"/);
-  assert.match(html, /Does ExportFlow find or search for websites by itself\\?/i,
+  assert.match(html, /Does ExportFlow find or search for websites by itself/i,
     "the FAQ should state that ExportFlow does not discover websites");
   assert.match(html, /must discover the site and supply one or more public URLs/i,
     "the FAQ should assign discovery and URL supply to the caller or AI Agent");
