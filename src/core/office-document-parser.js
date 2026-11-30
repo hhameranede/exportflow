@@ -1,5 +1,10 @@
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
+// Keep the specifier variable-based: Wrangler's additional-module glob emits
+// this large bundle as an external module instead of inlining it into Worker entrypoints.
+const OFFICE_PARSER_MODULE_SPECIFIER =
+  "../../node_modules/officeparser/dist/officeparser.browser.slim.mjs";
+
 export const OFFICE_DOCUMENT_LIMITS = Object.freeze({
   maxInputBytes: 1_048_576,
   maxUncompressedBytes: 8_388_608,
@@ -142,7 +147,7 @@ export async function extractOfficeDocument(input, options = {}) {
     // Load the Office parser only for DOCX/XLSX requests. A static import here
     // executes its large dependency graph during every Worker isolate startup,
     // including unrelated CSV, PDF, JSON and HTML tasks.
-    const parsePromise = import("../../node_modules/officeparser/dist/officeparser.browser.slim.mjs").then(({ OfficeParser }) => {
+    const parsePromise = import(OFFICE_PARSER_MODULE_SPECIFIER).then(({ OfficeParser }) => {
       if (callerCancelled) {
         throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
       }
