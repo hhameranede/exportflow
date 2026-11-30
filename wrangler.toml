@@ -1,5 +1,8 @@
 name = "exportflow-platform"
 main = "src/index.js"
+base_dir = "."
+find_additional_modules = true
+
 compatibility_date = "2026-11-17"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
@@ -37,3 +40,7 @@ class_name = "TenantBurstRateLimiter"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = [ "TenantBurstRateLimiter" ]
+
+[[rules]]
+type = "ESModule"
+globs = ["src/core/auth-app.js", "src/core/office-document-parser.js", "node_modules/**/*.mjs"]
