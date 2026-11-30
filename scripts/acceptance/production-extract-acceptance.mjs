@@ -260,18 +260,15 @@ async function mcpCall(id, name, args) {
   const toolResult = body.result;
   const toolError = toolResult?.structuredContent;
   const errorCode = typeof toolError?.error === "string" ? toolError.error.slice(0, 80) : null;
-  const errorMessage = typeof toolError?.message === "string"
-    ? toolError.message
-      .replace(/https?:\\/\\/[^\\s"'<>]+/gi, "[url]")
-      .replace(/(ef_live_[A-Za-z0-9_-]+|Bearer\\s+[^\\s,;]+)/gi, "[redacted]")
-      .slice(0, 200)
+  const retryAfterSec = Number.isSafeInteger(toolError?.retryAfterSec)
+    ? toolError.retryAfterSec
     : null;
   assert.equal(
     toolResult?.isError || false,
     false,
     "MCP " + name + " must not report a tool error" +
       (errorCode ? " [" + errorCode + "]" : "") +
-      (errorMessage ? ": " + errorMessage : "") + ".",
+      (retryAfterSec !== null ? " (retryAfterSec=" + retryAfterSec + ")" : "") + ".",
   );
   return toolResult?.structuredContent;
 }
