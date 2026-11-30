@@ -38,6 +38,7 @@ const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
 const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
 const OFFICE_PLAN_CODE = "qa_task_office_" + RUN_ID;
+const CRAWL_PLAN_CODE = "qa_task_crawl_" + RUN_ID;
 const PDF_SAMPLE_BASE = "https://raw.githubusercontent.com/tinytoolkit-org/pdf-sample-files/master/";
 const PDF_FIXTURE_TEXT = "Page 1 of 1";
 const PDF_SCHEMA = Object.freeze({
@@ -63,6 +64,7 @@ const TENANTS = {
   probe: "qa_task_probe_" + RUN_ID,
   pdf: "qa_task_pdf_" + RUN_ID,
   office: "qa_task_office_" + RUN_ID,
+  crawl: "qa_task_crawl_" + RUN_ID,
 };
 
 function officeFixtureUrl(filename) {
@@ -128,6 +130,7 @@ async function seed() {
   const probeKey = newApiKey();
   const pdfKey = newApiKey();
   const officeKey = newApiKey();
+  const crawlKey = newApiKey();
   const commonScopes = [
     "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
     "tasks:search", "tasks:research", "tasks:read",
@@ -139,6 +142,7 @@ async function seed() {
     [TENANTS.probe, probeKey, commonScopes],
     [TENANTS.pdf, pdfKey, commonScopes],
     [TENANTS.office, officeKey, commonScopes],
+    [TENANTS.crawl, crawlKey, commonScopes],
   ];
   const statements = [
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
@@ -156,8 +160,13 @@ async function seed() {
       [sql(OFFICE_PLAN_CODE), sql("daily"), "8", sql("office-extract-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
       ") ON CONFLICT(plan_code) DO NOTHING;",
   );
+  statements.push(
+    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
+      [sql(CRAWL_PLAN_CODE), sql("daily"), "8", sql("resumable-crawl-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
+      ") ON CONFLICT(plan_code) DO NOTHING;",
+  );
   for (const [label, tenantId] of Object.entries(TENANTS)) {
-    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : label === "office" ? OFFICE_PLAN_CODE : PLAN_CODE;
+    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : label === "office" ? OFFICE_PLAN_CODE : label === "crawl" ? CRAWL_PLAN_CODE : PLAN_CODE;
     statements.push(
       "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (" +
       [sql(tenantId), sql(planCode), sql("active"), sql(now), sql(now)].join(", ") +
@@ -180,8 +189,9 @@ async function seed() {
     EF_TASK_PROBE_TOKEN: probeKey.token,
     EF_TASK_PDF_TOKEN: pdfKey.token,
     EF_TASK_OFFICE_TOKEN: officeKey.token,
+    EF_TASK_CRAWL_TOKEN: crawlKey.token,
   });
-  console.log("Created five synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
+  console.log("Created seven synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
 }
 
 async function readJson(response, label) {
@@ -219,6 +229,26 @@ async function restPost(token, key, url, operation = "fetch", schema) {
     signal: AbortSignal.timeout(30_000),
   });
   return readJson(response, "REST task submission");
+}
+
+async function restCrawlPost(token, key, url) {
+  const response = await fetch(PLATFORM_URL + "/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": "application/json",
+      "idempotency-key": key,
+    },
+    body: JSON.stringify({
+      goal: "Synthetic resumable Crawl Acceptance request",
+      operation: "crawl",
+      url,
+      maxPages: 3,
+      maxDepth: 1,
+    }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  return readJson(response, "REST Crawl submission");
 }
 
 async function restGet(token, taskId) {
@@ -735,6 +765,67 @@ async function runOfficeExtractAcceptance(token) {
   console.log("Isolated live DOCX/XLSX Extract Acceptance passed across REST and MCP: " + JSON.stringify(reports));
 }
 
+async function crawlSmoke() {
+  const token = process.env.EF_TASK_CRAWL_TOKEN;
+  assert.ok(token, "Crawl Workflow Acceptance API-key fixture is missing.");
+  const url = "https://www.iana.org/domains/reserved";
+  const key = "crawl-workflow-" + RUN_ID.slice(-24);
+
+  const restSubmission = await restCrawlPost(token, key, url);
+  assert.equal(restSubmission.response.status, 202, "REST Crawl must return HTTP 202 Accepted.");
+  const accepted = taskFromApi(restSubmission, "REST Crawl submission");
+  assert.ok(["accepted", "running", "succeeded"].includes(accepted.state),
+    "REST Crawl must be accepted by the background Workflow.");
+
+  const mcpReplay = await mcpCall(token, 20, "web_crawl", {
+    url,
+    maxPages: 3,
+    maxDepth: 1,
+    idempotencyKey: key,
+  });
+  assert.equal(mcpReplay.response.status, 200, "MCP Crawl tool call transport status");
+  assert.equal(mcpReplay.body.result?.isError || false, false, "MCP Crawl replay must not report a tool error.");
+  const mcpTask = mcpReplay.body.result?.structuredContent;
+  assert.equal(mcpTask?.id, accepted.id, "REST and MCP must replay the same tenant Task ID.");
+
+  const deadline = Date.now() + 120_000;
+  let completed;
+  do {
+    completed = await restGet(token, accepted.id);
+    assert.equal(completed.response.status, 200, "Crawl Task status must remain readable while running.");
+    if (!["accepted", "running"].includes(completed.body?.state)) break;
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 500));
+  } while (Date.now() < deadline);
+  assert.ok(completed?.body && !["accepted", "running"].includes(completed.body.state),
+    "Workflow-backed Crawl must reach a terminal state within 120 seconds.");
+  const task = completed.body;
+  assert.equal(task.state, "succeeded", "Workflow-backed Crawl must complete successfully.");
+  assert.equal(task.execution?.path, "workflow", "Crawl must execute in the durable Workflow.");
+  assert.ok(Array.isArray(task.result?.data?.pages) && task.result.data.pages.length >= 1,
+    "Crawl must return at least one bounded page.");
+  assert.equal(task.result.data.pageCount, task.result.data.pages.length);
+  assert.ok(task.result.data.pageCount <= 3, "Crawl must respect the three-page maximum.");
+  assert.ok(task.events?.some((event) => event.type === "task.progress"),
+    "Crawl must expose persisted page progress events.");
+  const origin = new URL(url).origin;
+  assert.ok(task.result.data.pages.every((page) => new URL(page.url).origin === origin),
+    "Every returned Crawl page must remain on the requested origin.");
+  assert.ok(task.result.sources?.some((source) => new URL(source.url).origin === origin),
+    "Crawl sources must retain same-origin provenance.");
+  assert.equal(Number(task.quota?.used), 1,
+    "REST acceptance plus MCP idempotent replay must reserve exactly one quota unit.");
+
+  const mcpStatus = await mcpCall(token, 21, "web_task_status", { taskId: accepted.id });
+  assert.equal(mcpStatus.response.status, 200);
+  assert.equal(mcpStatus.body.result?.isError || false, false);
+  assert.equal(mcpStatus.body.result?.structuredContent?.id, accepted.id);
+  assert.equal(mcpStatus.body.result?.structuredContent?.state, "succeeded");
+  assert.equal(mcpStatus.body.result?.structuredContent?.execution?.path, "workflow");
+
+  console.log("Resumable Crawl Acceptance passed: REST 202, MCP idempotency replay, " +
+    task.result.data.pageCount + " page(s), Workflow path, progress events, same-origin provenance, and one quota reservation.");
+}
+
 async function officeSmoke() {
   const office = process.env.EF_TASK_OFFICE_TOKEN;
   assert.ok(office, "Office Acceptance API-key fixture is missing.");
@@ -900,7 +991,7 @@ async function cleanup() {
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
-    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE)].join(", ") + ");",
+    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE), sql(CRAWL_PLAN_CODE)].join(", ") + ");",
   ];
   execD1(statements.join("\n"));
   console.log("Removed run-scoped Acceptance Tasks, usage, API keys, tenants and plan policy.");
@@ -910,5 +1001,6 @@ const mode = process.argv[2];
 if (mode === "seed") await seed();
 else if (mode === "smoke") await smoke();
 else if (mode === "office-smoke") await officeSmoke();
+else if (mode === "crawl-smoke") await crawlSmoke();
 else if (mode === "cleanup") await cleanup();
-else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|cleanup>");
+else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|crawl-smoke|office-smoke|cleanup>");
