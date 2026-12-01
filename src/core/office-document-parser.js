@@ -1,13 +1,6 @@
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
 export const OFFICE_SUPPORTED_FORMATS = Object.freeze([
-  "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "rtf", "epub", "md", "tex",
-]);
-
-const OFFICE_FORMATS = new Set(OFFICE_SUPPORTED_FORMATS);
-const OFFICE_ZIP_FORMATS = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub"]);
-
-export const OFFICE_SUPPORTED_FORMATS = Object.freeze([
   "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex",
 ]);
 
@@ -170,9 +163,8 @@ export async function extractOfficeDocument(input, options = {}) {
   }, OFFICE_DOCUMENT_LIMITS.maxParseTimeMs);
 
   try {
-    // Load the Office parser only for DOCX/XLSX requests. A static import here
-    // executes its large dependency graph during every Worker isolate startup,
-    // including unrelated CSV, PDF, JSON and HTML tasks.
+    // Load the document parser only for formats routed to this adapter. A static
+    // import would execute its dependency graph during unrelated extraction tasks.
     const officeParserModule = options.officeParser
       ? Promise.resolve(options.officeParser)
       : import(OFFICE_PARSER_MODULE_SPECIFIER);
@@ -225,7 +217,7 @@ export async function extractOfficeDocument(input, options = {}) {
       );
     }
     if (expectedFormat && format !== expectedFormat) {
-      throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared DOCX or XLSX media type.", 415);
+      throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared format.", 415);
     }
     const rendered = await Promise.race([
       ast.to("text", {
