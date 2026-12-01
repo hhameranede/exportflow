@@ -77,9 +77,15 @@ function normalizeOfficeFailure(error) {
     const current = pending.shift();
     if (!current || (typeof current !== "object" && typeof current !== "function") || seen.has(current)) continue;
     seen.add(current);
-    const message = typeof current.message === "string" ? current.message.toLowerCase() : "";
-    if (message.includes("missing its required 'word/document.xml' part") ||
-        message.includes("missing its required 'xl/workbook.xml' part")) {
+    const message = [
+      typeof current.message === "string" ? current.message : "",
+      typeof current.stack === "string" ? current.stack : "",
+      typeof current.officeIssue?.message === "string" ? current.officeIssue.message : "",
+    ].join(" ").toLowerCase();
+    if (
+      (message.includes("word/document.xml") || message.includes("xl/workbook.xml")) &&
+      (message.includes("missing") || message.includes("required"))
+    ) {
       return "OFFICE_FORMAT_MISMATCH";
     }
     if (message.includes("currently supports docx") || message.includes("supports docx, pptx")) {
@@ -93,6 +99,9 @@ function normalizeOfficeFailure(error) {
       return "ZIP_NO_ENTRIES_FOUND";
     }
     const knownIssueCode = current.officeIssue?.code ?? current.code;
+    if (knownIssueCode === "REQUIRED_PART_MISSING") {
+      return "OFFICE_FORMAT_MISMATCH";
+    }
     if (typeof knownIssueCode === "string" &&
         /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_)[A-Z0-9_]{2,64}$/.test(knownIssueCode)) {
       return knownIssueCode;
@@ -163,9 +172,8 @@ export async function extractOfficeDocument(input, options = {}) {
   }, OFFICE_DOCUMENT_LIMITS.maxParseTimeMs);
 
   try {
-    // Load the Office parser only for DOCX/XLSX requests. A static import here
-    // executes its large dependency graph during every Worker isolate startup,
-    // including unrelated CSV, PDF, JSON and HTML tasks.
+    // Load the document parser only for formats routed to this adapter. A static
+    // import would execute its dependency graph during unrelated extraction tasks.
     const officeParserModule = options.officeParser
       ? Promise.resolve(options.officeParser)
       : import(OFFICE_PARSER_MODULE_SPECIFIER);
@@ -218,7 +226,7 @@ export async function extractOfficeDocument(input, options = {}) {
       );
     }
     if (expectedFormat && format !== expectedFormat) {
-      throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared DOCX or XLSX media type.", 415);
+      throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared format.", 415);
     }
     const rendered = await Promise.race([
       ast.to("text", {

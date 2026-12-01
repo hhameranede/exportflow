@@ -91,6 +91,10 @@ function isTextContentType(contentType) {
   const mime = String(contentType || "").split(";")[0].trim().toLowerCase();
   return mime.startsWith("text/") ||
     mime === "application/json" ||
+    mime === "application/x-ndjson" ||
+    mime === "application/ndjson" ||
+    mime === "application/jsonl" ||
+    mime === "text/x-ndjson" ||
     mime === "application/xml" ||
     mime === "application/xhtml+xml" ||
     mime === "application/rtf" ||
@@ -380,7 +384,7 @@ export async function fetchPublicResource(input, options = {}) {
           signal: controller.signal,
           headers: {
             accept: responseMode === "extract"
-              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/markdown,text/plain;q=0.9,application/rtf,application/x-tex,application/x-latex,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/vnd.oasis.opendocument.graphics,application/octet-stream;q=0.8"
+              ? "text/html,application/xhtml+xml,application/json,application/x-ndjson,application/ndjson,application/jsonl,text/x-ndjson,application/xml,text/csv,text/markdown,text/plain;q=0.9,application/rtf,application/x-tex,application/x-latex,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.presentationml.slideshow,application/vnd.openxmlformats-officedocument.presentationml.template,application/vnd.openxmlformats-officedocument.wordprocessingml.template,application/vnd.openxmlformats-officedocument.spreadsheetml.template,application/vnd.ms-word.document.macroenabled.12,application/vnd.ms-word.template.macroenabled.12,application/vnd.ms-excel.sheet.macroenabled.12,application/vnd.ms-excel.template.macroenabled.12,application/vnd.ms-powerpoint.presentation.macroenabled.12,application/vnd.ms-powerpoint.template.macroenabled.12,application/vnd.ms-powerpoint.slideshow.macroenabled.12,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.text-template,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.spreadsheet-template,application/vnd.oasis.opendocument.presentation,application/vnd.oasis.opendocument.presentation-template,application/vnd.oasis.opendocument.graphics,application/vnd.oasis.opendocument.graphics-template,application/zip,application/x-zip-compressed,application/octet-stream;q=0.8"
               : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             "user-agent": typeof options.userAgent === "string" &&
               options.userAgent.trim().length > 0 &&
@@ -453,18 +457,24 @@ export async function fetchPublicResource(input, options = {}) {
       const responseMime = String(contentType).split(";")[0].trim().toLowerCase();
       const isBinaryExtractPayload = responseMode === "extract" && [
         "application/pdf",
+        "application/zip",
+        "application/x-zip-compressed",
         "application/octet-stream",
         "application/epub+zip",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
         "application/vnd.ms-word.document.macroenabled.12",
+        "application/vnd.ms-word.template.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
         "application/vnd.ms-excel.sheet.macroenabled.12",
+        "application/vnd.ms-excel.template.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
         "application/vnd.openxmlformats-officedocument.presentationml.template",
         "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+        "application/vnd.ms-powerpoint.template.macroenabled.12",
+        "application/vnd.ms-powerpoint.slideshow.macroenabled.12",
         "application/vnd.oasis.opendocument.text",
         "application/vnd.oasis.opendocument.text-template",
         "application/vnd.oasis.opendocument.spreadsheet",
@@ -472,6 +482,7 @@ export async function fetchPublicResource(input, options = {}) {
         "application/vnd.oasis.opendocument.presentation",
         "application/vnd.oasis.opendocument.presentation-template",
         "application/vnd.oasis.opendocument.graphics",
+        "application/vnd.oasis.opendocument.graphics-template",
       ].includes(responseMime);
       if (response.body && !isTextContentType(contentType) && !isBinaryExtractPayload) {
         cancelBody(response);
