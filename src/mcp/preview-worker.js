@@ -640,7 +640,7 @@ export function createExportFlowPreviewWorker({
         const metadata = {
           resource: oauthEndpoints.resource,
           authorization_servers: [oauthEndpoints.issuer],
-          scopes_supported: Object.values(TOOL_SCOPES),
+          scopes_supported: [...new Set(Object.values(TOOL_SCOPES))],
           bearer_methods_supported: ["header"],
         };
         return new Response(request.method === "HEAD" ? null : JSON.stringify(metadata), {

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { CrawlCoordinator } from "../src/core/crawl-coordinator.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
-import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS } from "../src/core/map-crawl.js";
+import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed } from "../src/core/map-crawl.js";
 
 function makeSqlStorage() {
   const database = new DatabaseSync(":memory:");
@@ -248,4 +248,22 @@ test("Crawl runtime ceilings remain separate from the unchanged Map contract", (
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 67_108_864);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
+});
+
+
+test("Crawl seed discovers a bounded same-origin frontier from the supplied URL", async () => {
+  const fetcher = makeFetcher();
+  const seed = await createCrawlCoordinatorSeed({
+    operation: "crawl",
+    url: "https://example.test/",
+    maxPages: 10,
+    maxDepth: 1,
+    cacheMode: "default",
+  }, { fetchResource: fetcher.fetch });
+  assert.equal(seed.homepageUrl, "https://example.test/");
+  assert.equal(seed.initialPage.status, 200);
+  assert.equal(seed.queue.length, 9);
+  assert.ok(seed.queue.every(item => new URL(item.url).origin === "https://example.test"));
+  assert.ok(seed.queue.every(item => item.depth === 1));
+  assert.equal(seed.maxPages, 10);
 });
