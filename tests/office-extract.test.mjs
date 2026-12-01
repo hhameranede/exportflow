@@ -136,3 +136,82 @@ test("Extract routes every additional supported Office/document family through t
     });
   }
 });
+
+
+test("Extract recognizes template and macro-enabled MIME aliases without running macros", async (t) => {
+  const aliases = [
+    ["docx", "application/vnd.ms-word.template.macroenabled.12"],
+    ["xlsx", "application/vnd.ms-excel.template.macroenabled.12"],
+    ["pptx", "application/vnd.ms-powerpoint.template.macroenabled.12"],
+    ["pptx", "application/vnd.ms-powerpoint.slideshow.macroenabled.12"],
+    ["odg", "application/vnd.oasis.opendocument.graphics-template"],
+  ];
+
+  for (const [format, mime] of aliases) {
+    await t.test(mime, async () => {
+      const url = "https://files.example.test/alias." + format;
+      const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x10, 0x20]);
+      let receivedFileType = null;
+      const officeParser = {
+        OfficeParser: {
+          async parseOffice(_input, config) {
+            receivedFileType = config.fileType;
+            return {
+              type: format,
+              warnings: [],
+              content: [],
+              async to() { return { value: "bounded " + format + " text" }; },
+            };
+          },
+        },
+      };
+      const result = await extractStructuredData({
+        url,
+        schema: {
+          type: "object",
+          properties: { content: { type: "string", "x-source": format + ":text" } },
+        },
+      }, {
+        officeParser,
+        fetchResource: async () => responseFor(url, bytes, mime),
+      });
+
+      assert.equal(receivedFileType, format);
+      assert.equal(result.data.format, format);
+      assert.equal(result.data.fields.content, "bounded " + format + " text");
+    });
+  }
+});
+
+test("Extract can inspect a generic ZIP response and only accept a recognized document", async () => {
+  const url = "https://files.example.test/document.zip";
+  const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x10, 0x20]);
+  let receivedFileType = "unexpected";
+  const officeParser = {
+    OfficeParser: {
+      async parseOffice(_input, config) {
+        receivedFileType = config.fileType ?? null;
+        return {
+          type: "odt",
+          warnings: [],
+          content: [],
+          async to() { return { value: "recognized OpenDocument text" }; },
+        };
+      },
+    },
+  };
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: { content: { type: "string", "x-source": "odt:text" } },
+    },
+  }, {
+    officeParser,
+    fetchResource: async () => responseFor(url, bytes, "application/zip"),
+  });
+
+  assert.equal(receivedFileType, null);
+  assert.equal(result.data.format, "odt");
+  assert.equal(result.data.fields.content, "recognized OpenDocument text");
+});
