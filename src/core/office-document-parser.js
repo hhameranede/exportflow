@@ -256,8 +256,19 @@ export async function extractOfficeDocument(input, options = {}) {
     if (error instanceof OfficeDocumentParserError) throw error;
     if (callerCancelled) throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
     if (timedOut) throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
-    const code = normalizeOfficeFailure(error);
-    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", 422, error);
+    const directCause = error?.cause ?? error?.originalError ?? null;
+    const directDiagnostic = [
+      typeof error?.message === "string" ? error.message : "",
+      typeof error?.stack === "string" ? error.stack : "",
+      typeof directCause?.message === "string" ? directCause.message : "",
+      typeof directCause?.stack === "string" ? directCause.stack : "",
+    ].join(" ").toLowerCase();
+    const missingRequiredPart =
+      (directDiagnostic.includes("word/document.xml") || directDiagnostic.includes("xl/workbook.xml")) &&
+      (directDiagnostic.includes("missing") || directDiagnostic.includes("required"));
+    const code = missingRequiredPart ? "OFFICE_FORMAT_MISMATCH" : normalizeOfficeFailure(error);
+    const httpStatus = code === "OFFICE_FORMAT_MISMATCH" ? 415 : 422;
+    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", httpStatus, error);
   } finally {
     clearTimeout(timer);
     if (options.signal) options.signal.removeEventListener("abort", onCallerAbort);
