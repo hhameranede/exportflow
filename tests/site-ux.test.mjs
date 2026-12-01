@@ -231,6 +231,6 @@ test("localized Workspace route keeps its shared stylesheet and intrinsic menu i
   assert.match(toggle, /<svg\b[^>]*\bwidth="20"[^>]*\bheight="20"/u,
     "the menu SVG must retain intrinsic dimensions when stylesheet application is delayed");
   assert.match(MARKETING_CSS,
-    /@media \(min-width: 960px\)\s*\{[^}]*\.ef-menu-toggle \{ display: none !important; \}/u,
+    /@media \(min-width: 960px\)\s*\{[\s\S]*?\.ef-menu-toggle\s*\{\s*display:\s*none !important;\s*\}/u,
     "the desktop breakpoint must hide the mobile menu toggle");
 });
