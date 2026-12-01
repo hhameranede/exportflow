@@ -374,7 +374,7 @@ jobs:
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Apply CrawlCoordinator SQLite migration on isolated Acceptance Platform
      if: steps.acceptance-gate.outputs.crawl == 'true'
-     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR-194 isolated Durable Object Crawl migration" --yes
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR-194 isolated Durable Object Crawl migration"
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
