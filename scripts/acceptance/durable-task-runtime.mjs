@@ -1047,7 +1047,7 @@ async function cleanup() {
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
-    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE)].join(", ") + ");",
+    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE), sql(CRAWL_PLAN_CODE)].join(", ") + ");",
   ];
   execD1(statements.join("\n"));
   console.log("Removed run-scoped Acceptance Tasks, usage, API keys, tenants and plan policy.");
