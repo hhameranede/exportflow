@@ -77,9 +77,15 @@ function normalizeOfficeFailure(error) {
     const current = pending.shift();
     if (!current || (typeof current !== "object" && typeof current !== "function") || seen.has(current)) continue;
     seen.add(current);
-    const message = typeof current.message === "string" ? current.message.toLowerCase() : "";
-    if (message.includes("missing its required 'word/document.xml' part") ||
-        message.includes("missing its required 'xl/workbook.xml' part")) {
+    const message = [
+      typeof current.message === "string" ? current.message : "",
+      typeof current.stack === "string" ? current.stack : "",
+      typeof current.officeIssue?.message === "string" ? current.officeIssue.message : "",
+    ].join(" ").toLowerCase();
+    if (
+      (message.includes("word/document.xml") || message.includes("xl/workbook.xml")) &&
+      (message.includes("missing") || message.includes("required"))
+    ) {
       return "OFFICE_FORMAT_MISMATCH";
     }
     if (message.includes("currently supports docx") || message.includes("supports docx, pptx")) {
