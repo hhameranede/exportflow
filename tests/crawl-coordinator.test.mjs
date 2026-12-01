@@ -1,0 +1,251 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { CrawlCoordinator } from "../src/core/crawl-coordinator.js";
+import { executeDurableTask } from "../src/core/task-store.js";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS } from "../src/core/map-crawl.js";
+
+function makeSqlStorage() {
+  const database = new DatabaseSync(":memory:");
+  const alarms = [];
+  const sql = {
+    exec(query, ...params) {
+      const trimmed = query.trimStart();
+      if (/^(CREATE|DROP|ALTER)\b/i.test(trimmed)) {
+        database.exec(query);
+        return { toArray: () => [] };
+      }
+      const statement = database.prepare(query);
+      const reads = /^(SELECT|PRAGMA|WITH)\b/i.test(trimmed) || /\bRETURNING\b/i.test(query);
+      const result = reads ? statement.all(...params) : statement.run(...params);
+      return { toArray: () => Array.isArray(result) ? result : [] };
+    },
+  };
+  const storage = {
+    sql,
+    transactionSync(callback) {
+      database.exec("BEGIN");
+      try {
+        const value = callback();
+        database.exec("COMMIT");
+        return value;
+      } catch (error) {
+        database.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    async setAlarm(timestamp) { alarms.push(timestamp); },
+  };
+  return { database, storage, alarms, close: () => database.close() };
+}
+
+function makeFetcher() {
+  const calls = [];
+  const encoder = new TextEncoder();
+  const homeLinks = Array.from({ length: 9 }, (_, index) =>
+    "<a href='/page-" + (index + 1) + "'>Page " + (index + 1) + "</a>"
+  ).join("");
+  return {
+    calls,
+    async fetch(url, options = {}) {
+      calls.push(url);
+      const parsed = new URL(url);
+      let status = 200;
+      let body = "<html><body>Page " + parsed.pathname + "</body></html>";
+      let contentType = "text/html; charset=utf-8";
+      if (parsed.pathname === "/robots.txt" || parsed.pathname === "/sitemap.xml") {
+        status = 404;
+        body = "";
+        contentType = "text/plain";
+      } else if (parsed.pathname === "/") {
+        body = "<html><body>" + homeLinks + "</body></html>";
+      }
+      const response = {
+        status,
+        finalUrl: url,
+        contentType,
+        bytes: encoder.encode(body).byteLength,
+        body,
+        cacheStatus: "miss",
+        retrievedAt: new Date().toISOString(),
+      };
+      options.onUsageReceipt?.({ responseBodyBytesRead: response.bytes });
+      return response;
+    },
+  };
+}
+
+function doRequest(path, payload) {
+  return new Request("https://crawl-coordinator.internal" + path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+const identity = Object.freeze({
+  tenantId: "tenant_alpha",
+  planCode: "developer",
+  policyVersion: "test-v1",
+  quotaPeriod: "daily",
+  requestLimit: 10,
+  scopes: ["tasks:crawl", "tasks:read"],
+});
+const FIXED_TIME = "2026-12-01T10:00:00.000Z";
+
+test("Durable Crawl survives an isolate restart, paginates locally and charges one D1 Task", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    CRAWL_FETCH_RESOURCE: fetcher.fetch,
+  };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+  const input = {
+    goal: "Crawl a bounded public site",
+    operation: "crawl",
+    url: "https://example.test/",
+    maxPages: 10,
+    maxDepth: 1,
+    cacheMode: "default",
+  };
+  const options = {
+    db: fixture.db,
+    identity,
+    input,
+    idempotencyKey: "crawl-durable-replay-0001",
+    now: () => FIXED_TIME,
+    idFactory: () => "task_crawl_alpha_01",
+    executeTask: async () => {
+      throw new Error("Crawl must be dispatched to the Durable Object, not executed inline.");
+    },
+    startCrawl: async payload => {
+      const response = await coordinator.fetch(doRequest("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.httpStatus, 202);
+    assert.equal(accepted.task.state, "running");
+    assert.equal(accepted.task.progress.state, "seeding");
+    assert.equal(accepted.task.progress.pageCount, 0);
+
+    const replay = await executeDurableTask(options);
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.task.id, accepted.task.id);
+    assert.equal(replay.task.progress.state, "seeding");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_state").get().count, 1);
+
+    // Alarm 1: fetch robots/sitemap/seed and persist the frontier atomically.
+    await coordinator.alarm();
+    let progress = await (await coordinator.fetch(doRequest("/status", {
+      taskId: accepted.task.id,
+      tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "queued");
+    assert.equal(progress.pageCount, 1);
+    assert.equal(progress.queuedCount, 9);
+    assert.equal(storage.database.prepare("SELECT url_count FROM crawl_state").get().url_count, 10);
+    assert.equal(storage.database.prepare("SELECT queued_count FROM crawl_state").get().queued_count, 9);
+
+    // Alarm 2: one small batch; it must leave a resumable frontier.
+    await coordinator.alarm();
+    progress = await (await coordinator.fetch(doRequest("/status", {
+      taskId: accepted.task.id,
+      tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "running");
+    assert.equal(progress.pageCount, 9);
+    assert.equal(progress.queuedCount, 1);
+
+    // A fresh class instance simulates isolate eviction/recreation; SQLite survives.
+    const resumedCoordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+    await resumedCoordinator.alarm();
+    progress = await (await resumedCoordinator.fetch(doRequest("/status", {
+      taskId: accepted.task.id,
+      tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "succeeded");
+    assert.equal(progress.pageCount, 10);
+    assert.equal(progress.queuedCount, 0);
+    assert.equal(progress.pagesAvailable, true);
+
+    const firstPageSet = await (await resumedCoordinator.fetch(doRequest("/pages", {
+      taskId: accepted.task.id,
+      tenantId: identity.tenantId,
+      limit: 8,
+    }))).json();
+    assert.equal(firstPageSet.pages.length, 8);
+    assert.equal(firstPageSet.hasMore, true);
+    assert.match(firstPageSet.nextCursor, /^c1_/);
+
+    const secondPageSet = await (await resumedCoordinator.fetch(doRequest("/pages", {
+      taskId: accepted.task.id,
+      tenantId: identity.tenantId,
+      cursor: firstPageSet.nextCursor,
+      limit: 8,
+    }))).json();
+    assert.equal(secondPageSet.pages.length, 2);
+    assert.equal(secondPageSet.hasMore, false);
+    assert.equal(
+      new Set([...firstPageSet.pages, ...secondPageSet.pages].map(page => page.url)).size,
+      10,
+    );
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_pages").get().count, 10);
+
+    const denied = await resumedCoordinator.fetch(doRequest("/pages", {
+      taskId: accepted.task.id,
+      tenantId: "tenant_beta",
+      limit: 2,
+    }));
+    assert.equal(denied.status, 404);
+
+    const stored = fixture.sqlite.prepare("SELECT state,response_json,result_available FROM tasks WHERE task_id=?").get(accepted.task.id);
+    assert.equal(stored.state, "succeeded");
+    assert.equal(stored.result_available, 1);
+    const terminal = JSON.parse(stored.response_json);
+    assert.equal(terminal.execution.path, "durable-object");
+    assert.equal(terminal.result.data.pageCount, 10);
+    assert.equal(terminal.result.data.pagesEndpoint, "/api/v1/tasks/" + accepted.task.id + "/pages");
+    assert.equal(terminal.result.data.pageSize, 10);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT event_type FROM task_events WHERE task_id=? ORDER BY revision DESC LIMIT 1").get(accepted.task.id).event_type,
+      "task.succeeded",
+    );
+
+    // Task replay after completion returns the stored D1 result, not another Crawl.
+    const terminalReplay = await executeDurableTask(options);
+    assert.equal(terminalReplay.ok, true);
+    assert.equal(terminalReplay.replayed, true);
+    assert.equal(terminalReplay.task.id, accepted.task.id);
+    assert.equal(fetcher.calls.filter(url => new URL(url).pathname.startsWith("/page-")).length, 9);
+  } finally {
+    fixture.close();
+    storage.close();
+  }
+});
+
+test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
+  assert.equal(MAP_CRAWL_LIMITS.maxPages, 5);
+  assert.equal(MAP_CRAWL_LIMITS.maxDepth, 2);
+  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 50);
+  assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
+  assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 1_048_576);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 10_000);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 3);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 65_536);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 67_108_864);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
+});

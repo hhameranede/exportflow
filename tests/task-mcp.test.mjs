@@ -9,7 +9,7 @@ const identity = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:crawl"],
 });
 const authorization = "Bearer ef_live_abcdefghijklmnop_" + "a".repeat(43);
 
@@ -154,6 +154,83 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     }), env);
     const listed = await listing.json();
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("MCP Crawl shares one Task and exposes resumable paginated pages", async () => {
+  const fixture = createDurableTaskD1();
+  const calls = [];
+  const namespace = {
+    idFromName: value => value,
+    get: taskId => ({
+      async fetch(request) {
+        const path = new URL(request.url).pathname;
+        const body = await request.json();
+        calls.push({ path, taskId, tenantId: body.tenantId });
+        const result = path === "/pages"
+          ? { taskId, pages: [{ url: "https://example.com/", body: "<html>seed</html>" }], nextCursor: null, hasMore: false }
+          : { taskId, state: path === "/status" ? "running" : "seeding", pageCount: 1, queuedCount: 2 };
+        return new Response(JSON.stringify(path === "/start"
+          ? { accepted: true, replayed: calls.filter(call => call.path === "/start").length > 1, status: result }
+          : result), {
+          status: path === "/start" ? 202 : 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    }),
+  };
+  const worker = createExportFlowPreviewWorker({
+    expectedHost: "mcp.exportflow.me",
+    tenantTaskGateway: makeGateway(),
+    getAdapterCatalog: () => [],
+    executeWebTask: async () => { throw new Error("Crawl must dispatch to the Durable Object."); },
+  });
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    CRAWL_COORDINATOR: namespace,
+    MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  try {
+    const args = {
+      url: "https://example.com/",
+      maxPages: 12,
+      maxDepth: 2,
+      idempotencyKey: "mcp-crawl-key-0001",
+    };
+    const created = await callTool(worker, env, 20, "web_crawl", args);
+    assert.equal(created.body.result.structuredContent.state, "running");
+    assert.equal(created.body.result.structuredContent.progress.state, "seeding");
+    const taskId = created.body.result.structuredContent.id;
+
+    const replay = await callTool(worker, env, 21, "web_crawl", args);
+    assert.equal(replay.body.result.structuredContent.id, taskId);
+    assert.equal(replay.body.result.structuredContent.progress.state, "seeding");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
+
+    const status = await callTool(worker, env, 22, "web_task_status", { taskId });
+    assert.equal(status.body.result.structuredContent.progress.state, "running");
+
+    const pages = await callTool(worker, env, 23, "web_crawl_pages", { taskId, limit: 1 });
+    assert.equal(pages.body.result.structuredContent.pages.length, 1);
+    assert.equal(pages.body.result.structuredContent.pages[0].body, "<html>seed</html>");
+    assert.deepEqual(calls.map(call => call.path), ["/start", "/start", "/status", "/pages"]);
+    assert.ok(calls.every(call => call.tenantId === "tenant_alpha"));
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+
+    const listing = await worker.fetch(new Request("https://mcp.exportflow.me/mcp", {
+      method: "POST",
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 24, method: "tools/list", params: {} }),
+    }), env);
+    const listed = await listing.json();
+    assert.ok(listed.result.tools.some(tool => tool.name === "web_crawl_pages"));
   } finally {
     fixture.close();
   }
