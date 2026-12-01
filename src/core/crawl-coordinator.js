@@ -352,8 +352,8 @@ export class CrawlCoordinator {
       );
       if (terminal) {
         const failed = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
-        if (failed) await this.persistTerminal(state.task_id, failed);
-        await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+        if (failed) await this.persistTerminalWithRetry(state.task_id, failed);
+        else await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
       } else {
         await this.ctx.storage.setAlarm(retryAt);
       }
@@ -418,6 +418,14 @@ export class CrawlCoordinator {
     if (!state) return;
 
     if (Date.parse(state.expires_at) <= Date.now()) {
+      // Do not discard a terminal result while D1 still needs reconciliation.
+      // Keep the DO state and retry until the task is persisted or no longer running.
+      if (TERMINAL.has(state.status)) {
+        const reconciled = await this.persistTerminalWithRetry(state.task_id, state, {
+          scheduleExpiry: false,
+        });
+        if (!reconciled) return;
+      }
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM crawl_pages");
         this.sql.exec("DELETE FROM crawl_urls");
@@ -432,8 +440,7 @@ export class CrawlCoordinator {
     }
 
     if (TERMINAL.has(state.status)) {
-      await this.persistTerminal(state.task_id, state);
-      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      await this.persistTerminalWithRetry(state.task_id, state);
       return;
     }
 
@@ -644,8 +651,7 @@ export class CrawlCoordinator {
     );
     const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
     if (terminal) {
-      await this.persistTerminal(state.task_id, finalRow);
-      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      await this.persistTerminalWithRetry(state.task_id, finalRow);
     } else {
       const nextAttempt = this.one(
         "SELECT MIN(next_attempt_at) AS at FROM crawl_urls WHERE state='queued'",
@@ -654,6 +660,23 @@ export class CrawlCoordinator {
         ? LIMITS.alarmDelayMs
         : Math.max(LIMITS.alarmDelayMs, (Number(nextAttempt) || Date.now()) - Date.now());
       await this.ctx.storage.setAlarm(Date.now() + wait);
+    }
+  }
+
+  async persistTerminalWithRetry(taskId, state, { scheduleExpiry = true } = {}) {
+    try {
+      await this.persistTerminal(taskId, state);
+      if (scheduleExpiry) await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      return true;
+    } catch {
+      // D1 may be temporarily unavailable after the DO has already completed.
+      // Keep the terminal state in SQLite and retry with bounded exponential backoff.
+      const completedAt = Date.parse(state.completed_at || state.updated_at);
+      const elapsed = Number.isFinite(completedAt) ? Math.max(0, Date.now() - completedAt) : 0;
+      const exponent = Math.min(4, Math.floor(elapsed / 5_000));
+      const retryDelayMs = Math.min(60_000, 5_000 * (2 ** exponent));
+      await this.ctx.storage.setAlarm(Date.now() + retryDelayMs);
+      return false;
     }
   }
 

@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
+const STARTED_AT = process.env.CRAWL_ACCEPTANCE_STARTED_AT || "";
+const SCRIPT_NAME = "exportflow-task-platform-acceptance-20261124";
+const CLASS_NAME = "CrawlCoordinator";
+const OUTPUT = join(process.env.RUNNER_TEMP || process.cwd(), "exportflow-durable-object-crawl-usage.json");
+const MAX_ATTEMPTS = 10;
+const RETRY_DELAY_MS = 15_000;
+
+function validIso(value, label) {
+  const date = new Date(value);
+  assert.ok(Number.isFinite(date.getTime()), label + " must be a valid ISO timestamp.");
+  return date.toISOString();
+}
+
+async function readJson(url, init, label) {
+  const response = await fetch(url, {
+    ...init,
+    signal: AbortSignal.timeout(15_000),
+  });
+  let body;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error(label + " returned non-JSON HTTP " + response.status + ".");
+  }
+  if (!response.ok || body?.success === false) {
+    const messages = Array.isArray(body?.errors)
+      ? body.errors.map((item) => String(item?.message || "Cloudflare API error").slice(0, 240))
+      : [];
+    throw new Error(label + " failed with HTTP " + response.status + ": " + messages.join("; "));
+  }
+  return body;
+}
+
+async function listCrawlNamespace() {
+  const url = "https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT_ID +
+    "/workers/durable_objects/namespaces?per_page=1000";
+  const body = await readJson(url, {
+    headers: {
+      authorization: "Bearer " + API_TOKEN,
+      accept: "application/json",
+    },
+  }, "Cloudflare Durable Object namespace inventory");
+  const matches = (body.result || []).filter((item) =>
+    item?.script === SCRIPT_NAME && item?.class === CLASS_NAME && item?.use_sqlite === true
+  );
+  assert.equal(matches.length, 1,
+    "Expected exactly one SQLite CrawlCoordinator namespace for the isolated Acceptance Platform.");
+  return matches[0];
+}
+
+function graphQuery(namespaceId, startedAt, endedAt) {
+  const filter = "{namespaceId:\"" + namespaceId + "\",datetime_geq:\"" +
+    startedAt + "\",datetime_leq:\"" + endedAt + "\"}";
+  return `query {
+    viewer { accounts(filter:{accountTag:"${ACCOUNT_ID}"}) {
+      periodic: durableObjectsPeriodicGroups(filter:${filter},limit:1000) {
+        dimensions { datetime namespaceId name objectId }
+        sum { rowsRead rowsWritten cpuTime duration subrequests storageDeletes storageReadUnits storageWriteUnits activeTime }
+      }
+      invocations: durableObjectsInvocationsAdaptiveGroups(filter:${filter},limit:1000) {
+        dimensions { datetime namespaceId scriptName status type }
+        sum { requests errors responseBodySize wallTime }
+      }
+      subrequests: durableObjectsSubrequestsAdaptiveGroups(filter:${filter},limit:1000) {
+        dimensions { datetime namespaceId scriptName }
+        sum { requestBodySizeUncached }
+      }
+      storage: durableObjectsStorageGroups(
+        filter:{namespaceIds_has:"${namespaceId}",datetime_geq:"${startedAt}",datetime_leq:"${endedAt}"},
+        limit:1000
+      ) {
+        dimensions { datetime namespaceIds }
+        max { storedBytes }
+      }
+    }}
+  }`;
+}
+
+async function fetchAnalytics(query) {
+  const body = await readJson("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + API_TOKEN,
+      "content-type": "application/json",
+      accept: "application/json",
+    },
+    body: JSON.stringify({ query }),
+  }, "Cloudflare Durable Object Analytics");
+  if (Array.isArray(body.errors) && body.errors.length) {
+    throw new Error("Cloudflare GraphQL Analytics returned: " +
+      body.errors.map((item) => String(item?.message || "GraphQL error").slice(0, 240)).join("; "));
+  }
+  const account = body?.data?.viewer?.accounts?.[0];
+  assert.ok(account, "Cloudflare GraphQL did not return the requested account.");
+  return {
+    periodic: account.periodic || [],
+    invocations: account.invocations || [],
+    subrequests: account.subrequests || [],
+    storage: account.storage || [],
+  };
+}
+
+function sumField(groups, key) {
+  return groups.reduce((total, group) => {
+    const value = Number(group?.sum?.[key] ?? 0);
+    return total + (Number.isFinite(value) ? value : 0);
+  }, 0);
+}
+
+function maxField(groups, key) {
+  return groups.reduce((maximum, group) => {
+    const value = Number(group?.max?.[key] ?? 0);
+    return Number.isFinite(value) ? Math.max(maximum, value) : maximum;
+  }, 0);
+}
+
+async function main() {
+  assert.ok(ACCOUNT_ID && /^[a-f0-9]{32}$/i.test(ACCOUNT_ID), "CLOUDFLARE_ACCOUNT_ID is required.");
+  assert.ok(API_TOKEN, "CLOUDFLARE_API_TOKEN is required for real Cloudflare resource receipts.");
+  const startedAt = validIso(STARTED_AT, "CRAWL_ACCEPTANCE_STARTED_AT");
+  const namespace = await listCrawlNamespace();
+
+  let analytics = null;
+  let endedAt = new Date().toISOString();
+  let lastError = null;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    endedAt = new Date().toISOString();
+    try {
+      analytics = await fetchAnalytics(graphQuery(namespace.id, startedAt, endedAt));
+      const requests = sumField(analytics.invocations, "requests");
+      const rowsWritten = sumField(analytics.periodic, "rowsWritten");
+      if (analytics.periodic.length > 0 && analytics.invocations.length > 0 && requests > 0 && rowsWritten > 0) {
+        break;
+      }
+      lastError = new Error("Cloudflare Analytics has not ingested CrawlCoordinator usage for the selected window yet.");
+    } catch (error) {
+      lastError = error;
+      const message = String(error?.message || error);
+      if (/HTTP (?:400|401|403)|GraphQL Analytics returned/.test(message)) throw error;
+    }
+    if (attempt + 1 < MAX_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    }
+  }
+
+  assert.ok(analytics, "Cloudflare Durable Object Analytics did not return a report.");
+  const requests = sumField(analytics.invocations, "requests");
+  const rowsWritten = sumField(analytics.periodic, "rowsWritten");
+  assert.ok(analytics.periodic.length > 0 && analytics.invocations.length > 0 && requests > 0 && rowsWritten > 0,
+    "Cloudflare did not provide non-zero Durable Object usage receipts after bounded retries: " +
+      String(lastError?.message || "no analytics rows"));
+
+  const report = {
+    evidenceType: "cloudflare-account-analytics-real-durable-object-namespace",
+    scope: "namespace-level metrics in the isolated Acceptance window; not a per-task allocation",
+    scriptName: SCRIPT_NAME,
+    className: CLASS_NAME,
+    namespaceId: namespace.id,
+    namespaceName: namespace.name,
+    startedAt,
+    endedAt,
+    groups: {
+      periodic: analytics.periodic.length,
+      invocations: analytics.invocations.length,
+      subrequests: analytics.subrequests.length,
+      storage: analytics.storage.length,
+    },
+    totals: {
+      durableObjectRequests: requests,
+      invocationErrors: sumField(analytics.invocations, "errors"),
+      invocationResponseBodyBytes: sumField(analytics.invocations, "responseBodySize"),
+      invocationWallTimeMs: sumField(analytics.invocations, "wallTime"),
+      sqliteRowsRead: sumField(analytics.periodic, "rowsRead"),
+      sqliteRowsWritten: rowsWritten,
+      sqliteStorageReadUnits: sumField(analytics.periodic, "storageReadUnits"),
+      sqliteStorageWriteUnits: sumField(analytics.periodic, "storageWriteUnits"),
+      sqliteStorageDeletes: sumField(analytics.periodic, "storageDeletes"),
+      activeTimeMs: sumField(analytics.periodic, "activeTime"),
+      cpuTimeMs: sumField(analytics.periodic, "cpuTime"),
+      durationMs: sumField(analytics.periodic, "duration"),
+      durableObjectSubrequests: sumField(analytics.periodic, "subrequests"),
+      uncachedSubrequestRequestBodyBytes: sumField(analytics.subrequests, "requestBodySizeUncached"),
+      maxStoredBytes: maxField(analytics.storage, "storedBytes"),
+    },
+    observations: {
+      metricsAreNamespaceAggregates: true,
+      concurrentCrawlAcceptanceRunsSerializedByWorkflowConcurrency: true,
+      perTaskAllocationAvailable: false,
+    },
+  };
+
+  writeFileSync(OUTPUT, JSON.stringify(report, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
+  console.log("Cloudflare Durable Object resource receipts: " + JSON.stringify({
+    namespaceId: report.namespaceId,
+    ...report.totals,
+    output: OUTPUT,
+  }));
+}
+
+await main();

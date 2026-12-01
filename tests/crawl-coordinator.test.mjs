@@ -235,6 +235,127 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
   }
 });
 
+test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm retry window", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    CRAWL_FETCH_RESOURCE: fetcher.fetch,
+  });
+  const input = {
+    goal: "Exercise terminal D1 reconciliation",
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 10,
+    maxDepth: 1,
+    cacheMode: "default",
+  };
+  const options = {
+    db: fixture.db,
+    identity,
+    input,
+    idempotencyKey: "crawl-terminal-retry-0001",
+    now: () => FIXED_TIME,
+    idFactory: () => "task_crawl_retry_01",
+    executeTask: async () => {
+      throw new Error("Crawl must be dispatched to the Durable Object.");
+    },
+    startCrawl: async payload => {
+      const response = await coordinator.fetch(doRequest("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true);
+
+    const unavailableDb = {
+      prepare(query) {
+        if (/SELECT created_at,started_at,expires_at FROM tasks/.test(query)) {
+          throw new Error("simulated temporary D1 outage");
+        }
+        return fixture.db.prepare(query);
+      },
+    };
+    coordinator.env.EXPORTFLOW_AUTH_DB = unavailableDb;
+
+    // Seed, process the first eight-page batch, then finish the last page.
+    await coordinator.alarm();
+    await coordinator.alarm();
+    await coordinator.alarm();
+
+    const terminalState = storage.database.prepare(
+      "SELECT status FROM crawl_state WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(terminalState.status, "succeeded");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+    assert.ok(storage.alarms.length > 0);
+
+    // Simulate more than six subsequent alarm deliveries while D1 remains unavailable.
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await coordinator.alarm();
+    }
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+    assert.ok(storage.alarms.length >= 9);
+
+    // A successful D1 read must not hide a failed terminal UPDATE.
+    const updateUnavailableDb = {
+      prepare(query) {
+        if (query.startsWith("UPDATE tasks SET state=?1,completed_at=?2")) {
+          throw new Error("simulated temporary D1 update outage");
+        }
+        return fixture.db.prepare(query);
+      },
+    };
+    coordinator.env.EXPORTFLOW_AUTH_DB = updateUnavailableDb;
+    await coordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+    assert.ok(storage.alarms.length >= 10);
+
+    // Even after local retention expires, do not delete the terminal result while D1 is down.
+    storage.database.prepare(
+      "UPDATE crawl_state SET expires_at=? WHERE task_id=?",
+    ).run("2000-01-01T00:00:00.000Z", accepted.task.id);
+    await coordinator.alarm();
+    const retained = storage.database.prepare(
+      "SELECT status FROM crawl_state WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(retained.status, "succeeded");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+
+    // Once D1 recovers, reconcile first, then release expired local Crawl data.
+    coordinator.env.EXPORTFLOW_AUTH_DB = fixture.db;
+    await coordinator.alarm();
+    const recovered = fixture.sqlite.prepare(
+      "SELECT state,result_available FROM tasks WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(recovered.state, "succeeded");
+    assert.equal(recovered.result_available, 1);
+    assert.equal(
+      storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_state").get().count,
+      0,
+    );
+  } finally {
+    fixture.close();
+    storage.close();
+  }
+});
+
 test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
   assert.equal(MAP_CRAWL_LIMITS.maxPages, 5);
   assert.equal(MAP_CRAWL_LIMITS.maxDepth, 2);
