@@ -1,5 +1,13 @@
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
+export const OFFICE_SUPPORTED_FORMATS = Object.freeze([
+  "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex",
+]);
+
+const ZIP_BASED_FORMATS = new Set([
+  "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub",
+]);
+
 // Keep the specifier variable-based so Wrangler can leave the large parser
 // as an external module. Node resolves from this source file; Workerd's module
 // registry exposes uploaded Worker modules under the /bundle URL root.
@@ -98,9 +106,9 @@ function normalizeOfficeFailure(error) {
 }
 
 /**
- * Parse only DOCX/XLSX Open XML packages already fetched through ExportFlow's
- * bounded public HTTP adapter. No paths, URLs, attachments, OCR or HTML output
- * are accepted here; workbook formulas are never evaluated.
+ * Parse bounded public document bytes through the already-installed officeparser
+ * runtime. Only text output is returned: attachments and OCR stay disabled,
+ * spreadsheet formulas are never evaluated, and no filesystem paths are accepted.
  */
 export async function extractOfficeDocument(input, options = {}) {
   const bytes = input instanceof Uint8Array
@@ -113,12 +121,20 @@ export async function extractOfficeDocument(input, options = {}) {
   if (bytes.byteLength > OFFICE_DOCUMENT_LIMITS.maxInputBytes) {
     throw new OfficeDocumentParserError("OFFICE_INPUT_TOO_LARGE", "Office document exceeds the configured input size limit.", 413);
   }
-  if (!isOfficeZipContainer(bytes)) {
-    throw new OfficeDocumentParserError("OFFICE_INVALID_PACKAGE", "DOCX and XLSX inputs must be ZIP-based Open XML packages.", 422);
-  }
   const expectedFormat = options.expectedFormat ?? null;
-  if (expectedFormat !== null && !["docx", "xlsx"].includes(expectedFormat)) {
-    throw new OfficeDocumentParserError("OFFICE_INVALID_OPTIONS", "Expected Office format must be docx, xlsx, or null.", 400);
+  if (expectedFormat !== null && !OFFICE_SUPPORTED_FORMATS.includes(expectedFormat)) {
+    throw new OfficeDocumentParserError(
+      "OFFICE_INVALID_OPTIONS",
+      "Expected format must be one of the supported Office/document formats.",
+      400,
+    );
+  }
+  if ((expectedFormat === null || ZIP_BASED_FORMATS.has(expectedFormat)) && !isOfficeZipContainer(bytes)) {
+    throw new OfficeDocumentParserError(
+      "OFFICE_INVALID_PACKAGE",
+      "This document format requires a valid bounded ZIP-based package.",
+      422,
+    );
   }
   if (options.signal?.aborted) throw new OfficeDocumentParserError("TASK_CANCELLED", "Task was cancelled.", 499);
 
@@ -164,6 +180,7 @@ export async function extractOfficeDocument(input, options = {}) {
         throw new Error("officeparser/slim did not expose OfficeParser.parseOffice.");
       }
       return OfficeParser.parseOffice(bytes, {
+        ...(expectedFormat ? { fileType: expectedFormat } : {}),
         extractAttachments: false,
         ocr: false,
         includeRawContent: false,
@@ -193,8 +210,12 @@ export async function extractOfficeDocument(input, options = {}) {
       throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
     }
     const format = ast?.type;
-    if (format !== "docx" && format !== "xlsx") {
-      throw new OfficeDocumentParserError("UNSUPPORTED_OFFICE_FORMAT", "Only DOCX and XLSX Open XML documents are supported.", 415);
+    if (!OFFICE_SUPPORTED_FORMATS.includes(format)) {
+      throw new OfficeDocumentParserError(
+        "UNSUPPORTED_OFFICE_FORMAT",
+        "The document format is not supported by the configured parser.",
+        415,
+      );
     }
     if (expectedFormat && format !== expectedFormat) {
       throw new OfficeDocumentParserError("OFFICE_FORMAT_MISMATCH", "The document content does not match its declared DOCX or XLSX media type.", 415);
@@ -214,8 +235,8 @@ export async function extractOfficeDocument(input, options = {}) {
       throw new OfficeDocumentParserError("OFFICE_PARSE_TIMEOUT", "Office document parsing exceeded the configured time limit.", 504);
     }
     const renderedText = typeof rendered?.value === "string" ? rendered.value : "";
-    const sheetNames = format === "xlsx" ? getSheetNames(ast) : [];
-    const rawText = format === "xlsx" && sheetNames.length
+    const sheetNames = format === "xlsx" || format === "ods" ? getSheetNames(ast) : [];
+    const rawText = (format === "xlsx" || format === "ods") && sheetNames.length
       ? "Sheets: " + sheetNames.join(", ") + "\n" + renderedText
       : renderedText;
     if (!rawText.trim()) {
@@ -228,7 +249,7 @@ export async function extractOfficeDocument(input, options = {}) {
       text: rawText.slice(0, OFFICE_DOCUMENT_LIMITS.maxOutputCharacters),
       characters: rawText.length,
       truncated: rawText.length > OFFICE_DOCUMENT_LIMITS.maxOutputCharacters,
-      sheetCount: format === "xlsx" ? sheetNames.length : null,
+      sheetCount: format === "xlsx" || format === "ods" ? sheetNames.length : null,
       warningCount: Array.isArray(ast.warnings) ? ast.warnings.length : 0,
     };
   } catch (error) {
