@@ -1,6 +1,13 @@
 export const OFFICE_DOCUMENT_PARSER_VERSION = "8.9.0";
 
 export const OFFICE_SUPPORTED_FORMATS = Object.freeze([
+  "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "rtf", "epub", "md", "tex",
+]);
+
+const OFFICE_FORMATS = new Set(OFFICE_SUPPORTED_FORMATS);
+const OFFICE_ZIP_FORMATS = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub"]);
+
+export const OFFICE_SUPPORTED_FORMATS = Object.freeze([
   "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex",
 ]);
 
