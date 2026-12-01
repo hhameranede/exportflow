@@ -926,7 +926,6 @@ async function crawlSmoke() {
   const suffix = RUN_ID.slice(-24);
   const maxPages = 5;
   const maxDepth = 1;
-  const taskProofs = [];
 
   async function verifyCrawlTask(task, label) {
     assert.ok(task && typeof task.id === "string", label + " must return a durable Task ID.");
@@ -940,7 +939,7 @@ async function crawlSmoke() {
     assert.equal(terminal.body.execution?.operation, "crawl", label + " execution operation.");
     assert.equal(terminal.body.result?.status, terminal.body.state, label + " result state must match Task state.");
     assert.ok(terminal.body.result?.data?.pagesAvailable === true, label + " must retain page bodies.");
-    assert.ok(Number(terminal.body.result?.data?.pageCount) >= 1, label + " must retrieve at least one page.");
+    assert.ok(Number(terminal.body.result?.data?.pageCount) >= 2, label + " must retrieve at least two pages so cursor pagination is testable.");
     assert.ok(Number.isSafeInteger(terminal.body.usage?.requestsAttempted) && terminal.body.usage.requestsAttempted >= 1,
       label + " must expose observed outbound request count.");
     assert.ok(Number.isSafeInteger(terminal.body.usage?.responseBytes) && terminal.body.usage.responseBytes > 0,
@@ -955,15 +954,12 @@ async function crawlSmoke() {
       assert.ok(typeof page.body === "string" && page.body.length > 0, label + " page body must be retained.");
     }
 
-    let secondPageCount = 0;
-    if (first.body.hasMore) {
-      assert.equal(typeof first.body.nextCursor, "string", label + " next cursor must be present when more pages exist.");
-      const second = await restGetPages(token, task.id, { limit: 1, cursor: first.body.nextCursor });
-      assert.equal(second.response.status, 200, label + " second REST page request must return HTTP 200.");
-      assert.ok(Array.isArray(second.body.pages) && second.body.pages.length >= 1, label + " cursor must return another page.");
-      assert.notEqual(second.body.pages[0].seq, first.body.pages[0].seq, label + " cursor must advance.");
-      secondPageCount = second.body.pages.length;
-    }
+    assert.equal(first.body.hasMore, true, label + " REST result must expose a second page for cursor testing.");
+    assert.equal(typeof first.body.nextCursor, "string", label + " next cursor must be present when more pages exist.");
+    const second = await restGetPages(token, task.id, { limit: 1, cursor: first.body.nextCursor });
+    assert.equal(second.response.status, 200, label + " second REST page request must return HTTP 200.");
+    assert.ok(Array.isArray(second.body.pages) && second.body.pages.length === 1, label + " cursor must return one next page.");
+    assert.notEqual(second.body.pages[0].seq, first.body.pages[0].seq, label + " cursor must advance.");
 
     return {
       transport: label,
@@ -976,7 +972,7 @@ async function crawlSmoke() {
       responseBytes: terminal.body.usage.responseBytes,
       durationMs: terminal.body.usage.durationMs,
       firstPageBodyBytes: new TextEncoder().encode(first.body.pages[0].body).byteLength,
-      restCursorPaginationExercised: secondPageCount > 0,
+      restCursorPaginationExercised: true,
     };
   }
 
@@ -1001,9 +997,22 @@ async function crawlSmoke() {
   assert.equal(mcpPages.response.status, 200, "MCP Crawl page retrieval must return HTTP 200.");
   assert.equal(mcpPages.body.result?.isError || false, false, "MCP Crawl page retrieval must not report a tool error.");
   const mcpPageRecords = mcpPages.body.result?.structuredContent?.pages;
-  assert.ok(Array.isArray(mcpPageRecords) && mcpPageRecords.length >= 1, "MCP must return stored Crawl page bodies.");
+  assert.ok(Array.isArray(mcpPageRecords) && mcpPageRecords.length === 1, "MCP must return exactly one stored Crawl page when limit=1.");
   assert.ok(typeof mcpPageRecords[0].body === "string" && mcpPageRecords[0].body.length > 0,
     "MCP page body must match retained Durable Object data.");
+  const mcpCursor = mcpPages.body.result?.structuredContent?.nextCursor;
+  assert.equal(mcpPages.body.result?.structuredContent?.hasMore, true, "MCP first page must expose a continuation cursor.");
+  assert.equal(typeof mcpCursor, "string", "MCP nextCursor must be returned when another page exists.");
+  const mcpNextPage = await mcpCall(token, 34, "web_crawl_pages", {
+    taskId: restCreated.id,
+    limit: 1,
+    cursor: mcpCursor,
+  });
+  assert.equal(mcpNextPage.response.status, 200, "MCP cursor page retrieval must return HTTP 200.");
+  assert.equal(mcpNextPage.body.result?.isError || false, false, "MCP cursor page retrieval must not report a tool error.");
+  const mcpNextRecords = mcpNextPage.body.result?.structuredContent?.pages;
+  assert.ok(Array.isArray(mcpNextRecords) && mcpNextRecords.length === 1, "MCP cursor must return exactly one next page.");
+  assert.notEqual(mcpNextRecords[0].seq, mcpPageRecords[0].seq, "MCP cursor must advance to another Crawl page.");
 
   const mcpKey = "mcp-do-crawl-" + suffix;
   const mcpStart = await mcpCall(token, 33, "web_crawl", {
@@ -1030,7 +1039,8 @@ async function crawlSmoke() {
     transportParity: {
       restCreatedMcpReplayedSameTask: replayTask.id === restCreated.id,
       mcpCreatedRestReadSameTask: mcpCreated.id === mcpProof.taskId,
-      mcpPagesRetrieved: mcpPageRecords.length,
+      mcpPagesRetrieved: mcpPageRecords.length + mcpNextRecords.length,
+      mcpCursorPaginationExercised: true,
     },
     tasks: [restProof, mcpProof],
   };
