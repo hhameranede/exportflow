@@ -151,6 +151,25 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   const expectedStatus = oauthBrowserRoute ? 503 : 200;
   assert.equal(response.status(), expectedStatus, "Unexpected page status for " + route + " at " + width + "px");
   await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 10000 });
+  try {
+    await page.waitForFunction(() => {
+      const localStylesheets = [...document.querySelectorAll('link[rel="stylesheet"]')].filter((link) => {
+        try { return new URL(link.href).origin === location.origin; } catch { return false; }
+      });
+      return localStylesheets.length > 0 && localStylesheets.every((link) => {
+        if (!link.sheet) return false;
+        try { return link.sheet.cssRules.length > 0; } catch { return false; }
+      });
+    }, null, { timeout: 5000 });
+  } catch (error) {
+    const stylesheetState = await page.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].map((link) => {
+      let ruleCount = null;
+      try { ruleCount = link.sheet?.cssRules?.length ?? null; } catch {}
+      return { href: link.href, loaded: Boolean(link.sheet), ruleCount };
+    }));
+    throw new Error("Same-origin stylesheet did not become ready on " + route + ": " +
+      JSON.stringify(stylesheetState) + "; " + (error?.message || String(error)));
+  }
   await page.waitForTimeout(50);
 
   const diagnostics = await evaluateStablePage(page, () => {
@@ -158,6 +177,13 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
       getComputedStyle(element).visibility !== "hidden" && getComputedStyle(element).display !== "none";
     const main = document.querySelector("main");
     const h1s = [...(main?.querySelectorAll("h1") || [])].filter(visible);
+    const headerInner = document.querySelector(".ef-header-inner");
+    const menuIcon = document.querySelector(".ef-menu-toggle svg");
+    const stylesheetDiagnostics = [...document.styleSheets].map((sheet) => {
+      let ruleCount = null;
+      try { ruleCount = sheet.cssRules.length; } catch {}
+      return { href: sheet.href || null, ruleCount };
+    });
     const svgIssues = [...document.querySelectorAll("svg")].filter(visible).map((svg) => {
       const rect = svg.getBoundingClientRect();
       const viewBox = svg.getAttribute("viewBox");
@@ -249,6 +275,10 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
     const links = [...document.querySelectorAll("a[href]")].map((anchor) => anchor.href);
     return {
       title: document.title,
+      stylesheetDiagnostics,
+      headerInnerDisplay: headerInner ? getComputedStyle(headerInner).display : null,
+      menuIconWidth: menuIcon ? getComputedStyle(menuIcon).width : null,
+      menuIconHeight: menuIcon ? getComputedStyle(menuIcon).height : null,
       documentWidth: document.documentElement.scrollWidth,
       viewportWidth: window.innerWidth,
       bodyWidth: document.body.scrollWidth,
@@ -276,12 +306,18 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   assert.ok(diagnostics.bodyWidth <= diagnostics.viewportWidth + 1,
     "Horizontal body overflow on " + route + " at " + width + "px: " + diagnostics.bodyWidth +
     "; overflowing elements: " + JSON.stringify(diagnostics.overflowElements));
-  assert.deepEqual(diagnostics.svgIssues, [], "Broken or dimensionless SVG icon(s) on " + route + ": " + JSON.stringify(diagnostics.svgIssues));
-  assert.deepEqual(diagnostics.brokenImages, [], "Broken image asset(s) on " + route + ": " + JSON.stringify(diagnostics.brokenImages));
-  assert.deepEqual(diagnostics.unnamedControls, [], "Visible controls without accessible names on " + route + ": " + JSON.stringify(diagnostics.unnamedControls));
   assert.deepEqual(failedAssets, [], "Static asset request failures on " + route + ": " + JSON.stringify(failedAssets));
   assert.deepEqual(pageErrors, [], "Uncaught browser errors on " + route + ": " + JSON.stringify(pageErrors));
   assert.deepEqual(consoleErrors, [], "Browser console errors on " + route + ": " + JSON.stringify(consoleErrors));
+  assert.equal(diagnostics.headerInnerDisplay, "flex",
+    "The shared header stylesheet did not apply on " + route + ": " + JSON.stringify(diagnostics.stylesheetDiagnostics));
+  if (diagnostics.menuIconWidth !== null) {
+    assert.equal(diagnostics.menuIconWidth, "20px", "Menu SVG width was not applied on " + route);
+    assert.equal(diagnostics.menuIconHeight, "20px", "Menu SVG height was not applied on " + route);
+  }
+  assert.deepEqual(diagnostics.svgIssues, [], "Broken or dimensionless SVG icon(s) on " + route + ": " + JSON.stringify(diagnostics.svgIssues));
+  assert.deepEqual(diagnostics.brokenImages, [], "Broken image asset(s) on " + route + ": " + JSON.stringify(diagnostics.brokenImages));
+  assert.deepEqual(diagnostics.unnamedControls, [], "Visible controls without accessible names on " + route + ": " + JSON.stringify(diagnostics.unnamedControls));
 
   const locale = expectedLocale(route);
   const language = await page.locator("html").getAttribute("lang");
