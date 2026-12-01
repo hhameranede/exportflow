@@ -307,7 +307,21 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
     );
     assert.ok(storage.alarms.length >= 9);
 
-    // Once D1 recovers, the next alarm reconciles the terminal result.
+    // Even after local retention expires, do not delete the terminal result while D1 is down.
+    storage.database.prepare(
+      "UPDATE crawl_state SET expires_at=? WHERE task_id=?",
+    ).run("2000-01-01T00:00:00.000Z", accepted.task.id);
+    await coordinator.alarm();
+    const retained = storage.database.prepare(
+      "SELECT status FROM crawl_state WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(retained.status, "succeeded");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+
+    // Once D1 recovers, reconcile first, then release expired local Crawl data.
     coordinator.env.EXPORTFLOW_AUTH_DB = fixture.db;
     await coordinator.alarm();
     const recovered = fixture.sqlite.prepare(
@@ -315,6 +329,10 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
     ).get(accepted.task.id);
     assert.equal(recovered.state, "succeeded");
     assert.equal(recovered.result_available, 1);
+    assert.equal(
+      storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_state").get().count,
+      0,
+    );
   } finally {
     fixture.close();
     storage.close();
