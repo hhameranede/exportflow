@@ -265,7 +265,7 @@ jobs:
    group: exportflow-task-acceptance-shared-resources
    cancel-in-progress: false
   needs: test
-  # Explicit one-time opt-in; PR #164 uses a dedicated D1 + two dedicated Acceptance Workers only.
+  # Explicit one-time opt-in; tests use the dedicated Acceptance D1 and Workers only.
   if: >-
    ${{ (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
@@ -474,9 +474,23 @@ jobs:
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Mark isolated Crawl resource-measurement window
+     if: steps.acceptance-gate.outputs.crawl == 'true'
+     run: echo "CRAWL_ACCEPTANCE_STARTED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
    - name: Run real Cloudflare REST and MCP Durable Object Crawl Acceptance
      if: steps.acceptance-gate.outputs.crawl == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs crawl-smoke
+   - name: Collect live Cloudflare Durable Object resource receipts
+     if: always() && steps.acceptance-gate.outputs.crawl == 'true'
+     run: node scripts/acceptance/durable-object-usage-receipts.mjs
+   - name: Upload Cloudflare Durable Object resource receipt
+     if: always() && steps.acceptance-gate.outputs.crawl == 'true'
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-durable-object-crawl-usage-${{ github.run_id }}
+      path: ${{ runner.temp }}/exportflow-durable-object-crawl-usage.json
+      if-no-files-found: ignore
+      retention-days: 7
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs cleanup
