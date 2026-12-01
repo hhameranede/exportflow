@@ -1,3 +1,4 @@
+import { SaxesParser } from "saxes";
 import { DOMParser } from "linkedom/worker";
 
 export const XML_DOCUMENT_LIMITS = Object.freeze({
@@ -18,6 +19,72 @@ export class XmlDocumentParserError extends Error {
 
 function byteLength(value) {
   return new TextEncoder().encode(value).byteLength;
+}
+
+function validateWellFormedXml(xml) {
+  let parseError = null;
+  let hasDoctype = false;
+  let nodeCount = 0;
+  let depth = 0;
+  let nodeLimitExceeded = false;
+  let depthLimitExceeded = false;
+
+  const parser = new SaxesParser({ xmlns: true, position: false });
+  parser.on("error", (error) => {
+    if (!parseError) parseError = error;
+  });
+  parser.on("doctype", () => {
+    hasDoctype = true;
+  });
+  parser.on("opentag", () => {
+    nodeCount += 1;
+    depth += 1;
+    if (nodeCount > XML_DOCUMENT_LIMITS.maxNodes) nodeLimitExceeded = true;
+    if (depth > XML_DOCUMENT_LIMITS.maxDepth) depthLimitExceeded = true;
+  });
+  parser.on("closetag", () => {
+    depth = Math.max(0, depth - 1);
+  });
+
+  try {
+    parser.write(xml).close();
+  } catch {
+    throw new XmlDocumentParserError(
+      "XML_INVALID_DOCUMENT",
+      "XML document is malformed or is not well-formed.",
+      422,
+    );
+  }
+
+  if (hasDoctype) {
+    throw new XmlDocumentParserError(
+      "XML_DTD_UNSUPPORTED",
+      "XML DTD and entity declarations are not supported.",
+      422,
+    );
+  }
+  if (parseError) {
+    throw new XmlDocumentParserError(
+      "XML_INVALID_DOCUMENT",
+      "XML document is malformed or is not well-formed.",
+      422,
+    );
+  }
+  if (depthLimitExceeded) {
+    throw new XmlDocumentParserError(
+      "XML_DEPTH_LIMIT",
+      "XML document exceeds the configured nesting depth.",
+      413,
+    );
+  }
+  if (nodeLimitExceeded) {
+    throw new XmlDocumentParserError(
+      "XML_NODE_LIMIT",
+      "XML document exceeds the configured node limit.",
+      413,
+    );
+  }
+  return nodeCount;
 }
 
 function appendChildValue(target, key, value) {
@@ -77,9 +144,7 @@ export function parseXmlDocument(xml, options = {}) {
   if (inputBytes > XML_DOCUMENT_LIMITS.maxInputBytes) {
     throw new XmlDocumentParserError("XML_INPUT_TOO_LARGE", "XML document exceeds the 1 MiB input limit.", 413);
   }
-  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
-    throw new XmlDocumentParserError("XML_DTD_UNSUPPORTED", "XML DTD and entity declarations are not supported.", 422);
-  }
+  validateWellFormedXml(xml);
 
   let document;
   try {
