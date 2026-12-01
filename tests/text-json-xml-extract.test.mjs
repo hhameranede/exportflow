@@ -118,7 +118,7 @@ test("TXT schemas require string fields", async () => {
 
 test("Extract maps JSON Lines records with bounded per-line JSON parsing", async () => {
   const url = "https://data.example.test/events.ndjson";
-  const body = '{"id":"evt-01","name":"first"}\\n{"id":"evt-02","name":"second"}';
+  const body = '{"id":"evt-01","name":"first"}\n{"id":"evt-02","name":"second"}';
   const result = await extractStructuredData({
     url,
     schema: {
@@ -138,7 +138,7 @@ test("Extract maps JSON Lines records with bounded per-line JSON parsing", async
 
 test("Extract maps tab-separated values through the bounded CSV parser", async () => {
   const url = "https://data.example.test/inventory.tsv";
-  const body = "Product\\tCode\\nKeyboard\\t0007\\nMouse\\t0012";
+  const body = "Product\tCode\nKeyboard\t0007\nMouse\t0012";
   const result = await extractStructuredData({
     url,
     schema: {
