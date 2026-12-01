@@ -38,7 +38,30 @@ const PDF_MIME_TYPE = "application/pdf";
 const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
 const OFFICE_MIME_TYPES = new Map([
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
+  ["application/vnd.openxmlformats-officedocument.wordprocessingml.template", "docx"],
+  ["application/vnd.ms-word.document.macroenabled.12", "docx"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
+  ["application/vnd.openxmlformats-officedocument.spreadsheetml.template", "xlsx"],
+  ["application/vnd.ms-excel.sheet.macroenabled.12", "xlsx"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.slideshow", "pptx"],
+  ["application/vnd.openxmlformats-officedocument.presentationml.template", "pptx"],
+  ["application/vnd.ms-powerpoint.presentation.macroenabled.12", "pptx"],
+  ["application/vnd.oasis.opendocument.text", "odt"],
+  ["application/vnd.oasis.opendocument.text-template", "odt"],
+  ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
+  ["application/vnd.oasis.opendocument.spreadsheet-template", "ods"],
+  ["application/vnd.oasis.opendocument.presentation", "odp"],
+  ["application/vnd.oasis.opendocument.presentation-template", "odp"],
+  ["application/vnd.oasis.opendocument.graphics", "odg"],
+  ["application/epub+zip", "epub"],
+  ["application/rtf", "rtf"],
+  ["text/rtf", "rtf"],
+  ["text/markdown", "md"],
+  ["text/x-markdown", "md"],
+  ["application/x-tex", "tex"],
+  ["text/x-tex", "tex"],
+  ["application/x-latex", "tex"],
 ]);
 const DEFAULT_SOURCES = Object.freeze({
   title: ["meta:og:title", "meta:twitter:title", "page:title", "jsonld:headline", "jsonld:name"],
@@ -66,8 +89,8 @@ function validateSourcePath(source) {
   const colon = source.indexOf(":");
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
-  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "json", "xml", "txt"].includes(prefix) || !path) {
-    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, docx:, xlsx:, json:, xml:, or txt:.");
+  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex", "json", "xml", "txt"].includes(prefix) || !path) {
+    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, document-format:text, json:, xml:, or txt:.");
   }
   if (prefix === "csv") {
     if (path.trim().length === 0 ||
@@ -84,7 +107,7 @@ function validateSourcePath(source) {
     }
     return { sourceType: prefix, path, source };
   }
-  if (prefix === "docx" || prefix === "xlsx") {
+  if (["docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex"].includes(prefix)) {
     if (path !== "text") {
       throw new ExtractionError("INVALID_SCHEMA", prefix.toUpperCase() + ' x-source must be exactly "' + prefix + ':text".');
     }
@@ -652,7 +675,7 @@ function buildOfficeExtracted({ parsed, url, contentType, schema }) {
     if (field.type !== "string") {
       throw new ExtractionError(
         "OFFICE_STRING_FIELD_REQUIRED",
-        "DOCX and XLSX text extraction fields must be declared as strings.",
+        "Document text extraction fields must be declared as strings.",
         422,
       );
     }
@@ -858,19 +881,21 @@ export async function extractStructuredData(input, options = {}) {
   const isOfficeCandidate = Boolean(expectedOfficeFormat) ||
     (mime === OCTET_STREAM_MIME_TYPE && isOfficeZipContainer(responseBodyBytes));
   if (isOfficeCandidate) {
-    if (!responseBodyBytes) {
+    const officeInputBytes = responseBodyBytes || new TextEncoder().encode(String(response.body || ""));
+    if (!officeInputBytes.byteLength) {
       throw new ExtractionError(
         "OFFICE_INVALID_INPUT",
-        "DOCX and XLSX responses must contain a bounded binary document body.",
+        "The document response did not contain a readable body.",
         415,
         response.bytes,
       );
     }
     let parsedOffice;
     try {
-      parsedOffice = await extractOfficeDocument(responseBodyBytes, {
+      parsedOffice = await extractOfficeDocument(officeInputBytes, {
         expectedFormat: expectedOfficeFormat,
         signal: options.signal,
+        officeParser: options.officeParser,
       });
     } catch (error) {
       if (error instanceof OfficeDocumentParserError) {
