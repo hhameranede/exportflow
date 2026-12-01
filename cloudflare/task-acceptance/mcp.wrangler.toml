@@ -39,3 +39,8 @@ globs = [
   "src/core/office-document-parser.js",
   "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
 ]
+
+[[durable_objects.bindings]]
+name = "CRAWL_COORDINATOR"
+class_name = "CrawlCoordinator"
+script_name = "exportflow-task-platform-acceptance-20261124"

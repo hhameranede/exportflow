@@ -158,3 +158,34 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
     );
   }
 });
+
+
+test("Crawl contract accepts the new bounded page/depth range and rejects values above it", () => {
+  const accepted = validateTaskRequest({
+    goal: "Crawl a bounded public site",
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 10_000,
+    maxDepth: 3,
+  });
+  assert.equal(accepted.maxPages, 10_000);
+  assert.equal(accepted.maxDepth, 3);
+  assert.throws(
+    () => validateTaskRequest({
+      goal: "Crawl a bounded public site",
+      operation: "crawl",
+      url: "https://example.com/",
+      maxPages: 10_001,
+    }),
+    error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
+  );
+  assert.throws(
+    () => validateTaskRequest({
+      goal: "Crawl a bounded public site",
+      operation: "crawl",
+      url: "https://example.com/",
+      maxDepth: 4,
+    }),
+    error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
+  );
+});

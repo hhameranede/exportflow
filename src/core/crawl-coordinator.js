@@ -1,0 +1,738 @@
+import {
+  CRAWL_COORDINATOR_LIMITS as LIMITS,
+  createCrawlCoordinatorSeed,
+  fetchCrawlCoordinatorPage,
+} from "./map-crawl.js";
+
+const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
+
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+function rows(cursor) {
+  if (!cursor || typeof cursor.toArray !== "function") {
+    throw new TypeError("Durable Object SQL cursor is invalid.");
+  }
+  return cursor.toArray();
+}
+
+function safeJson(value, fallback) {
+  try { return typeof value === "string" ? JSON.parse(value) : fallback; }
+  catch { return fallback; }
+}
+
+function validId(value) {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(value);
+}
+
+function validTenant(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 256;
+}
+
+function normalizeInput(input) {
+  return {
+    operation: "crawl",
+    url: input.url,
+    ...(input.maxPages !== undefined ? { maxPages: input.maxPages } : {}),
+    ...(input.maxDepth !== undefined ? { maxDepth: input.maxDepth } : {}),
+    cacheMode: input.cacheMode || "default",
+  };
+}
+
+function validInput(input) {
+  return Boolean(input && typeof input === "object" && !Array.isArray(input) &&
+    input.operation === "crawl" &&
+    typeof input.url === "string" && input.url.length > 0 && input.url.length <= 2_048 &&
+    (input.maxPages === undefined || (Number.isInteger(input.maxPages) && input.maxPages >= 1 && input.maxPages <= LIMITS.maxPages)) &&
+    (input.maxDepth === undefined || (Number.isInteger(input.maxDepth) && input.maxDepth >= 0 && input.maxDepth <= LIMITS.maxDepth)) &&
+    (input.cacheMode === undefined || ["default", "bypass"].includes(input.cacheMode)));
+}
+
+function parseCursor(value) {
+  if (value === undefined || value === null || value === "") return 0;
+  if (typeof value !== "string" || !/^c1_[0-9]{1,12}$/.test(value)) return null;
+  const number = Number(value.slice(3));
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+
+function toSummary(row) {
+  return {
+    taskId: row.task_id,
+    state: row.status,
+    pageCount: Number(row.page_count) || 0,
+    queuedCount: Number(row.queued_count) || 0,
+    failedCount: Number(row.failed_count) || 0,
+    totalBytes: Number(row.total_bytes) || 0,
+    requestsAttempted: Number(row.requests_attempted) || 0,
+    responseBytes: Number(row.response_bytes) || 0,
+    maxPages: Number(row.max_pages) || LIMITS.defaultPages,
+    maxDepth: Number(row.max_depth) || 0,
+    maxUrls: Number(row.max_urls) || LIMITS.maxUrls,
+    warnings: safeJson(row.warnings_json, []),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at || null,
+    expiresAt: row.expires_at,
+    pagesAvailable: Number(row.page_count) > 0,
+  };
+}
+
+/**
+ * One SQLite-backed Durable Object per tenant Task. D1 stores the Task record;
+ * the frontier and page bodies stay in this object until the 24-hour expiry.
+ */
+export class CrawlCoordinator {
+  constructor(ctx, env) {
+    if (!ctx?.storage?.sql || typeof ctx.storage.sql.exec !== "function") {
+      throw new TypeError("CrawlCoordinator requires SQLite-backed Durable Object storage.");
+    }
+    this.ctx = ctx;
+    this.env = env || {};
+    this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS crawl_state (
+        task_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        input_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('seeding','queued','running','succeeded','partial','failed','cancelled')),
+        origin TEXT NOT NULL,
+        requested_url TEXT NOT NULL,
+        robots_json TEXT NOT NULL,
+        max_pages INTEGER NOT NULL,
+        max_depth INTEGER NOT NULL,
+        max_urls INTEGER NOT NULL,
+        url_count INTEGER NOT NULL DEFAULT 1,
+        queued_count INTEGER NOT NULL DEFAULT 0,
+        max_page_bytes INTEGER NOT NULL,
+        max_total_bytes INTEGER NOT NULL,
+        page_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        requests_attempted INTEGER NOT NULL DEFAULT 0,
+        response_bytes INTEGER NOT NULL DEFAULT 0,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        expires_at TEXT NOT NULL,
+        seed_attempts INTEGER NOT NULL DEFAULT 0,
+        seed_lease_until INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS crawl_urls (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL UNIQUE,
+        depth INTEGER NOT NULL,
+        discovered_from TEXT,
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','done','failed')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_crawl_urls_ready ON crawl_urls(state,next_attempt_at,seq)");
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS crawl_pages (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL UNIQUE,
+        status INTEGER NOT NULL,
+        content_type TEXT,
+        bytes INTEGER NOT NULL,
+        cache_status TEXT,
+        depth INTEGER NOT NULL,
+        discovered_from TEXT,
+        retrieved_at TEXT,
+        body TEXT NOT NULL
+      )
+    `);
+  }
+
+  one(statement, ...params) {
+    return rows(this.sql.exec(statement, ...params))[0] || null;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+    if (url.pathname === "/start") return this.start(request);
+    if (url.pathname === "/status") return this.status(request);
+    if (url.pathname === "/pages") return this.pages(request);
+    return json({ error: "not_found" }, 404);
+  }
+
+  async payload(request) {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 32_768) {
+      throw Object.assign(new Error("request_too_large"), { status: 413 });
+    }
+    let body;
+    try { body = JSON.parse(raw); }
+    catch { throw Object.assign(new Error("invalid_json"), { status: 400 }); }
+    if (!validId(body?.taskId) || !validTenant(body?.tenantId)) {
+      throw Object.assign(new Error("invalid_task_identity"), { status: 400 });
+    }
+    return body;
+  }
+
+  async start(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    if (!validInput(body.input)) return json({ error: "invalid_crawl_input" }, 400);
+
+    const input = normalizeInput(body.input);
+    const inputJson = JSON.stringify(input);
+    const existing = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", body.taskId);
+    if (existing) {
+      if (existing.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
+      if (existing.input_json !== inputJson) return json({ error: "idempotency_conflict" }, 409);
+      if (!TERMINAL.has(existing.status)) {
+        const leaseUntil = Number(existing.seed_lease_until) || 0;
+        await this.ctx.storage.setAlarm(
+          existing.status === "seeding" && leaseUntil > Date.now()
+            ? leaseUntil
+            : Date.now() + LIMITS.alarmDelayMs,
+        );
+      }
+      return json({
+        accepted: true,
+        replayed: true,
+        status: this.statusFor(body.taskId, body.tenantId),
+      }, 202);
+    }
+
+    const now = Date.now();
+    const createdAt = new Date(now).toISOString();
+    const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
+    const maxPages = input.maxPages ?? LIMITS.defaultPages;
+    const maxDepth = input.maxDepth ?? 2;
+    const maxUrls = Math.min(LIMITS.maxUrls, Math.max(100, maxPages * 5));
+    this.sql.exec(
+      "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,url_count,queued_count,max_page_bytes,max_total_bytes,page_count,failed_count,total_bytes,requests_attempted,response_bytes,warnings_json,created_at,updated_at,completed_at,expires_at,seed_attempts,seed_lease_until) " +
+      "VALUES (?1,?2,?3,'seeding',?4,?5,'{}',?6,?7,?8,1,0,?9,?10,0,0,0,0,0,'[]',?11,?11,NULL,?12,0,0)",
+      body.taskId,
+      body.tenantId,
+      inputJson,
+      input.url,
+      input.url,
+      maxPages,
+      maxDepth,
+      maxUrls,
+      LIMITS.maxPageBytes,
+      LIMITS.maxTotalBytes,
+      createdAt,
+      expiresAt,
+    );
+    await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
+    return json({
+      accepted: true,
+      replayed: false,
+      status: this.statusFor(body.taskId, body.tenantId),
+    }, 202);
+  }
+
+  async initializeSeed(state) {
+    const now = Date.now();
+    const leaseUntil = now + 60_000;
+    const claimed = this.one(
+      "UPDATE crawl_state SET seed_attempts=seed_attempts+1,seed_lease_until=?,updated_at=? WHERE task_id=? AND status='seeding' AND seed_lease_until<=? RETURNING seed_attempts",
+      leaseUntil,
+      new Date(now).toISOString(),
+      state.task_id,
+      now,
+    );
+    if (!claimed) {
+      const current = this.one("SELECT seed_lease_until FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+      await this.ctx.storage.setAlarm(Math.max(Date.now() + LIMITS.alarmDelayMs, Number(current?.seed_lease_until) || Date.now()));
+      return;
+    }
+
+    // Persist a recovery alarm before the outbound seed requests begin.
+    await this.ctx.storage.setAlarm(leaseUntil);
+    const usage = {
+      requests: Number(state.requests_attempted) || 0,
+      bytes: Number(state.response_bytes) || 0,
+    };
+    const observe = receipt => {
+      usage.requests += 1;
+      if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
+        usage.bytes += receipt.responseBodyBytesRead;
+      }
+    };
+
+    try {
+      const seed = await createCrawlCoordinatorSeed(safeJson(state.input_json, {}), {
+        onUsageReceipt: observe,
+        ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
+          ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }
+          : {}),
+      });
+      const current = this.one(
+        "SELECT status,seed_lease_until FROM crawl_state WHERE task_id=? LIMIT 1",
+        state.task_id,
+      );
+      if (!current || current.status !== "seeding" || Number(current.seed_lease_until) !== leaseUntil) return;
+
+      const updatedAt = new Date().toISOString();
+      const warnings = [...(seed.warnings || [])];
+      this.ctx.storage.transactionSync(() => {
+        if (seed.initialPage) {
+          const page = seed.initialPage;
+          this.sql.exec(
+            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body) VALUES (?,?,?,?,?,0,NULL,?,?) ON CONFLICT(url) DO NOTHING",
+            page.url,
+            page.status,
+            page.contentType || null,
+            page.bytes || 0,
+            page.cacheStatus || null,
+            page.retrievedAt || updatedAt,
+            page.body || "",
+          );
+        }
+        this.sql.exec(
+          "INSERT INTO crawl_urls (url,depth,state) VALUES (?,0,'done') ON CONFLICT(url) DO NOTHING",
+          seed.homepageUrl,
+        );
+        for (const item of seed.queue) {
+          this.sql.exec(
+            "INSERT INTO crawl_urls (url,depth,discovered_from) VALUES (?,?,?) ON CONFLICT(url) DO NOTHING",
+            item.url,
+            item.depth,
+            item.discoveredFrom || null,
+          );
+        }
+        this.sql.exec(
+          "UPDATE crawl_state SET status='queued',origin=?,robots_json=?,max_pages=?,max_depth=?,max_urls=?,url_count=?,queued_count=?,max_page_bytes=?,max_total_bytes=?,page_count=?,total_bytes=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=?,seed_lease_until=0 WHERE task_id=? AND status='seeding' AND seed_lease_until=?",
+          seed.origin,
+          JSON.stringify(seed.robots || {}),
+          seed.maxPages,
+          seed.maxDepth,
+          seed.maxUrls,
+          seed.queue.length + 1,
+          seed.queue.length,
+          Math.min(seed.maxPageBytes, LIMITS.maxPageBytes),
+          Math.min(seed.maxTotalBytes, LIMITS.maxTotalBytes),
+          seed.initialPage ? 1 : 0,
+          seed.initialPage?.bytes || 0,
+          usage.requests,
+          usage.bytes,
+          JSON.stringify(warnings),
+          updatedAt,
+          state.task_id,
+          leaseUntil,
+        );
+      });
+      await this.ctx.storage.setAlarm(Date.now() + LIMITS.alarmDelayMs);
+    } catch {
+      const attempts = Number(claimed.seed_attempts) || 1;
+      const warning = "Crawl initialization failed during bounded seed retrieval (attempt " + attempts + ").";
+      const warnings = safeJson(state.warnings_json, []);
+      if (!warnings.includes(warning) && warnings.length < 100) warnings.push(warning);
+      const terminal = attempts >= LIMITS.maxAttempts;
+      const retryAt = Date.now() + Math.max(LIMITS.alarmDelayMs, attempts * 5_000);
+      this.sql.exec(
+        "UPDATE crawl_state SET status=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=?,completed_at=?,seed_lease_until=? WHERE task_id=? AND status='seeding' AND seed_lease_until=?",
+        terminal ? "failed" : "seeding",
+        usage.requests,
+        usage.bytes,
+        JSON.stringify(warnings),
+        new Date().toISOString(),
+        terminal ? new Date().toISOString() : null,
+        terminal ? 0 : retryAt,
+        state.task_id,
+        leaseUntil,
+      );
+      if (terminal) {
+        const failed = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+        if (failed) await this.persistTerminal(state.task_id, failed);
+        await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      } else {
+        await this.ctx.storage.setAlarm(retryAt);
+      }
+    }
+  }
+
+  statusFor(taskId, tenantId) {
+    const row = this.one(
+      "SELECT * FROM crawl_state WHERE task_id=? AND tenant_id=? LIMIT 1",
+      taskId,
+      tenantId,
+    );
+    return row ? toSummary(row) : null;
+  }
+
+  async status(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const value = this.statusFor(body.taskId, body.tenantId);
+    return value ? json(value) : json({ error: "task_not_found" }, 404);
+  }
+
+  async pages(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const cursor = parseCursor(body.cursor);
+    const limit = body.limit === undefined ? 10 : body.limit;
+    if (cursor === null || !Number.isInteger(limit) || limit < 1 || limit > LIMITS.maxPageRead) {
+      return json({ error: "invalid_page_cursor_or_limit" }, 400);
+    }
+    if (!this.one(
+      "SELECT task_id FROM crawl_state WHERE task_id=? AND tenant_id=? LIMIT 1",
+      body.taskId,
+      body.tenantId,
+    )) return json({ error: "task_not_found" }, 404);
+
+    const found = rows(this.sql.exec(
+      "SELECT seq,url,status,content_type AS contentType,bytes,cache_status AS cacheStatus,depth,discovered_from AS discoveredFrom,retrieved_at AS retrievedAt,body FROM crawl_pages WHERE seq>? ORDER BY seq LIMIT ?",
+      cursor,
+      limit + 1,
+    ));
+    const hasMore = found.length > limit;
+    const selected = found.slice(0, limit);
+    const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
+    return json({
+      taskId: body.taskId,
+      pages: selected.map(page => ({
+        ...page,
+        seq: Number(page.seq),
+        bytes: Number(page.bytes),
+        depth: Number(page.depth),
+      })),
+      nextCursor: hasMore ? "c1_" + lastSeq : null,
+      hasMore,
+    });
+  }
+
+  async alarm() {
+    const state = this.one("SELECT * FROM crawl_state LIMIT 1");
+    if (!state) return;
+
+    if (Date.parse(state.expires_at) <= Date.now()) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM crawl_pages");
+        this.sql.exec("DELETE FROM crawl_urls");
+        this.sql.exec("DELETE FROM crawl_state");
+      });
+      return;
+    }
+
+    if (state.status === "seeding") {
+      await this.initializeSeed(state);
+      return;
+    }
+
+    if (TERMINAL.has(state.status)) {
+      await this.persistTerminal(state.task_id, state);
+      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      return;
+    }
+
+    const warnings = safeJson(state.warnings_json, []);
+    let pageCount = Number(state.page_count) || 0;
+    let queuedCount = Number(state.queued_count) || 0;
+    let urlCount = Number(state.url_count) || 0;
+    let totalBytes = Number(state.total_bytes) || 0;
+    let requestsAttempted = Number(state.requests_attempted) || 0;
+    let responseBytes = Number(state.response_bytes) || 0;
+    let failedCount = Number(state.failed_count) || 0;
+
+    const session = {
+      origin: state.origin,
+      requestedUrl: state.requested_url,
+      robots: safeJson(state.robots_json, {}),
+      maxDepth: Number(state.max_depth),
+      maxPageBytes: Number(state.max_page_bytes),
+      maxTotalBytes: Number(state.max_total_bytes),
+      totalBytes,
+      cacheMode: safeJson(state.input_json, {}).cacheMode || "default",
+    };
+    const batch = rows(this.sql.exec(
+      "SELECT seq,url,depth,discovered_from AS discoveredFrom,attempts FROM crawl_urls WHERE state='queued' AND next_attempt_at<=? ORDER BY seq LIMIT ?",
+      Date.now(),
+      LIMITS.batchSize,
+    ));
+
+    for (const item of batch) {
+      if (pageCount >= Number(state.max_pages) || totalBytes >= Number(state.max_total_bytes)) break;
+      try {
+        const result = await fetchCrawlCoordinatorPage(item, { ...session, totalBytes }, {
+          ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
+            ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }
+            : {}),
+          onUsageReceipt: receipt => {
+            requestsAttempted += 1;
+            if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
+              responseBytes += receipt.responseBodyBytesRead;
+            }
+          },
+        });
+
+        if (result.retryable) {
+          const attempts = Number(item.attempts) + 1;
+          if (attempts >= LIMITS.maxAttempts) {
+            failedCount += 1;
+            queuedCount = Math.max(0, queuedCount - 1);
+            if (warnings.length < 100) warnings.push("A page returned a transient HTTP error after bounded retries.");
+            this.ctx.storage.transactionSync(() => {
+              this.sql.exec("UPDATE crawl_urls SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
+              this.sql.exec(
+                "UPDATE crawl_state SET failed_count=?,queued_count=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=? WHERE task_id=?",
+                failedCount, queuedCount, requestsAttempted, responseBytes,
+                JSON.stringify(warnings), new Date().toISOString(), state.task_id,
+              );
+            });
+          } else {
+            this.sql.exec(
+              "UPDATE crawl_urls SET attempts=?,next_attempt_at=? WHERE seq=?",
+              attempts, Date.now() + attempts * 5_000, item.seq,
+            );
+            this.sql.exec(
+              "UPDATE crawl_state SET requests_attempted=?,response_bytes=?,updated_at=? WHERE task_id=?",
+              requestsAttempted, responseBytes, new Date().toISOString(), state.task_id,
+            );
+          }
+          continue;
+        }
+
+        const nextWarnings = [...warnings];
+        for (const warning of result.warnings || []) {
+          if (!nextWarnings.includes(warning) && nextWarnings.length < 100) nextWarnings.push(warning);
+        }
+        if (!result.page) {
+          if ((result.warnings || []).length > 0) failedCount += 1;
+          queuedCount = Math.max(0, queuedCount - 1);
+          warnings.splice(0, warnings.length, ...nextWarnings);
+          this.ctx.storage.transactionSync(() => {
+            this.sql.exec(
+              "UPDATE crawl_urls SET state='done',attempts=attempts+1 WHERE seq=?",
+              item.seq,
+            );
+            this.sql.exec(
+              "UPDATE crawl_state SET failed_count=?,queued_count=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=? WHERE task_id=?",
+              failedCount, queuedCount, requestsAttempted, responseBytes,
+              JSON.stringify(warnings), new Date().toISOString(), state.task_id,
+            );
+          });
+          continue;
+        }
+
+        const page = result.page;
+        const remaining = Number(state.max_total_bytes) - totalBytes;
+        if (page.bytes > remaining) {
+          queuedCount = Math.max(0, queuedCount - 1);
+          totalBytes = Number(state.max_total_bytes);
+          if (warnings.length < 100) warnings.push("Crawl stopped at the total response byte limit.");
+          this.ctx.storage.transactionSync(() => {
+            this.sql.exec("UPDATE crawl_urls SET state='done' WHERE seq=?", item.seq);
+            this.sql.exec(
+              "UPDATE crawl_state SET queued_count=?,total_bytes=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=? WHERE task_id=?",
+              queuedCount, totalBytes, requestsAttempted, responseBytes,
+              JSON.stringify(warnings), new Date().toISOString(), state.task_id,
+            );
+          });
+          break;
+        }
+
+        const links = result.links || [];
+        let nextUrlCount = urlCount;
+        let nextQueuedCount = Math.max(0, queuedCount - 1);
+        let frontierTruncated = result.linksTruncated === true;
+        let insertedPage = false;
+        this.ctx.storage.transactionSync(() => {
+          insertedPage = Boolean(this.one(
+            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
+            page.url,
+            page.status,
+            page.contentType || null,
+            page.bytes || 0,
+            page.cacheStatus || null,
+            page.depth,
+            page.discoveredFrom || null,
+            page.retrievedAt || new Date().toISOString(),
+            page.body || "",
+          ));
+          this.sql.exec("UPDATE crawl_urls SET state='done',attempts=attempts+1 WHERE seq=?", item.seq);
+          if (insertedPage) {
+            for (const discovered of links) {
+              if (nextUrlCount >= Number(state.max_urls)) {
+                if (!this.one("SELECT seq FROM crawl_urls WHERE url=? LIMIT 1", discovered)) frontierTruncated = true;
+                continue;
+              }
+              const insertedUrl = this.one(
+                "INSERT INTO crawl_urls (url,depth,discovered_from) VALUES (?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
+                discovered,
+                page.depth + 1,
+                page.url,
+              );
+              if (insertedUrl) {
+                nextUrlCount += 1;
+                nextQueuedCount += 1;
+              }
+            }
+          }
+          if (frontierTruncated && !nextWarnings.includes("Crawl URL frontier reached its configured bound.")) {
+            nextWarnings.push("Crawl URL frontier reached its configured bound.");
+          }
+          if (insertedPage) pageCount += 1;
+          totalBytes += insertedPage ? (page.bytes || 0) : 0;
+          urlCount = nextUrlCount;
+          queuedCount = nextQueuedCount;
+          warnings.splice(0, warnings.length, ...nextWarnings);
+          this.sql.exec(
+            "UPDATE crawl_state SET page_count=?,url_count=?,queued_count=?,total_bytes=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=? WHERE task_id=?",
+            pageCount, urlCount, queuedCount, totalBytes, requestsAttempted, responseBytes,
+            JSON.stringify(warnings), new Date().toISOString(), state.task_id,
+          );
+        });
+      } catch {
+        const attempts = Number(item.attempts) + 1;
+        if (attempts >= LIMITS.maxAttempts) {
+          failedCount += 1;
+          queuedCount = Math.max(0, queuedCount - 1);
+          if (warnings.length < 100) warnings.push("A discovered page failed after bounded retries.");
+          this.ctx.storage.transactionSync(() => {
+            this.sql.exec("UPDATE crawl_urls SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
+            this.sql.exec(
+              "UPDATE crawl_state SET failed_count=?,queued_count=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=? WHERE task_id=?",
+              failedCount, queuedCount, requestsAttempted, responseBytes,
+              JSON.stringify(warnings), new Date().toISOString(), state.task_id,
+            );
+          });
+        } else {
+          this.sql.exec(
+            "UPDATE crawl_urls SET attempts=?,next_attempt_at=? WHERE seq=?",
+            attempts, Date.now() + attempts * 5_000, item.seq,
+          );
+          this.sql.exec(
+            "UPDATE crawl_state SET requests_attempted=?,response_bytes=?,updated_at=? WHERE task_id=?",
+            requestsAttempted, responseBytes, new Date().toISOString(), state.task_id,
+          );
+        }
+      }
+    }
+
+    const dueCount = Number(this.one(
+      "SELECT COUNT(*) AS count FROM crawl_urls WHERE state='queued' AND next_attempt_at<=?",
+      Date.now(),
+    )?.count) || 0;
+    const terminal = queuedCount === 0 ||
+      pageCount >= Number(state.max_pages) ||
+      totalBytes >= Number(state.max_total_bytes);
+    const frontierTruncated = warnings.some(warning => /frontier|total response byte limit/i.test(warning));
+    const seedIncomplete = warnings.some(warning => /^Starting page returned HTTP /i.test(warning));
+    const finalState = terminal
+      ? (pageCount === 0
+        ? "failed"
+        : (queuedCount > 0 || failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded"))
+      : "running";
+    const updatedAt = new Date().toISOString();
+    this.sql.exec(
+      "UPDATE crawl_state SET status=?,page_count=?,queued_count=?,url_count=?,failed_count=?,total_bytes=?,requests_attempted=?,response_bytes=?,warnings_json=?,updated_at=?,completed_at=? WHERE task_id=?",
+      finalState, pageCount, queuedCount, urlCount, failedCount, totalBytes,
+      requestsAttempted, responseBytes, JSON.stringify(warnings), updatedAt,
+      terminal ? updatedAt : null, state.task_id,
+    );
+    const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+    if (terminal) {
+      await this.persistTerminal(state.task_id, finalRow);
+      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+    } else {
+      const nextAttempt = this.one(
+        "SELECT MIN(next_attempt_at) AS at FROM crawl_urls WHERE state='queued'",
+      )?.at;
+      const wait = dueCount > 0
+        ? LIMITS.alarmDelayMs
+        : Math.max(LIMITS.alarmDelayMs, (Number(nextAttempt) || Date.now()) - Date.now());
+      await this.ctx.storage.setAlarm(Date.now() + wait);
+    }
+  }
+
+  async persistTerminal(taskId, state) {
+    const db = this.env?.EXPORTFLOW_AUTH_DB;
+    if (!db || typeof db.prepare !== "function") {
+      throw new Error("Crawl terminal Task storage is unavailable.");
+    }
+    const task = await db.prepare(
+      "SELECT created_at,started_at,expires_at FROM tasks WHERE tenant_id=?1 AND task_id=?2 AND state='running' LIMIT 1",
+    ).bind(state.tenant_id, taskId).first();
+    if (!task) return;
+
+    const completedAt = state.completed_at || new Date().toISOString();
+    const started = Date.parse(task.started_at || task.created_at);
+    const ended = Date.parse(completedAt);
+    const stateValue = state.status;
+    const usage = {
+      durationMs: Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, ended - started) : 0,
+      requestsAttempted: Number(state.requests_attempted) || 0,
+      responseBytes: Number(state.response_bytes) || 0,
+      cost: null,
+    };
+    const result = {
+      status: stateValue,
+      data: {
+        requestedUrl: state.requested_url,
+        origin: state.origin,
+        pageCount: Number(state.page_count) || 0,
+        totalBytes: Number(state.total_bytes) || 0,
+        pagesAvailable: Number(state.page_count) > 0,
+        pagesEndpoint: "/api/v1/tasks/" + taskId + "/pages",
+        pageSize: LIMITS.maxPageRead,
+        maxPages: Number(state.max_pages),
+        maxDepth: Number(state.max_depth),
+      },
+      sources: [],
+      warnings: safeJson(state.warnings_json, []),
+    };
+    const execution = {
+      path: "durable-object",
+      operation: "crawl",
+      adapterId: "web.crawl.v1",
+      reason: "Resumable SQLite-backed Durable Object coordinator",
+    };
+    const response = {
+      id: taskId,
+      goal: "Crawl public pages starting at " + state.requested_url,
+      requestedUrl: state.requested_url,
+      state: stateValue,
+      execution,
+      timestamps: {
+        createdAt: task.created_at,
+        startedAt: task.started_at || task.created_at,
+        completedAt,
+      },
+      usage,
+      events: [],
+      errors: stateValue === "failed"
+        ? [{ code: "CRAWL_NO_PAGES", message: "No pages were retrieved within the bounded Crawl scope." }]
+        : [],
+      result,
+      persistence: {
+        resultAvailable: true,
+        expiresAt: task.expires_at,
+        retentionHours: 24,
+      },
+    };
+    await db.prepare(
+      "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=1,error_code=?4,usage_json=?5,execution_json=?6,revision=revision+1 WHERE tenant_id=?7 AND task_id=?8 AND state='running'",
+    ).bind(
+      stateValue,
+      completedAt,
+      JSON.stringify(response),
+      stateValue === "failed" ? "CRAWL_NO_PAGES" : null,
+      JSON.stringify(usage),
+      JSON.stringify(execution),
+      state.tenant_id,
+      taskId,
+    ).run();
+  }
+}
