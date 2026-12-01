@@ -370,11 +370,11 @@ jobs:
       }
       NODE
    - name: Apply migration 0005 to the dedicated Acceptance D1 only
+     if: steps.acceptance-gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Apply CrawlCoordinator SQLite migration on isolated Acceptance Platform
      if: steps.acceptance-gate.outputs.crawl == 'true'
      run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl migration" --yes
-     if: steps.acceptance-gate.outputs.run == 'true'
-     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
@@ -383,11 +383,11 @@ jobs:
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/crawl-platform-upload.log"
---message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
-/crawl-platform-upload.log
+      const log = readFileSync(process.env.RUNNER_TEMP + "/crawl-platform-upload.log", "utf8");
       const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
       const startup = Number(metric[1] ?? metric[2]);
@@ -413,11 +413,11 @@ jobs:
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/crawl-mcp-upload.log"
---message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-mcp-$GITHUB_RUN_ID"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/mcp.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-mcp-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
-/crawl-mcp-upload.log
+      const log = readFileSync(process.env.RUNNER_TEMP + "/crawl-mcp-upload.log", "utf8");
       const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
       const startup = Number(metric[1] ?? metric[2]);
@@ -487,10 +487,10 @@ jobs:
      if: steps.acceptance-gate.outputs.crawl == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs crawl-smoke
    - name: Collect live Cloudflare Durable Object resource receipts
-if: always() && steps.crawl-measurement-window.outcome == 'success'
+     if: always() && steps.crawl-measurement-window.outcome == 'success'
      run: node scripts/acceptance/durable-object-usage-receipts.mjs
    - name: Upload Cloudflare Durable Object resource receipt
-if: always() && steps.crawl-measurement-window.outcome == 'success'
+     if: always() && steps.crawl-measurement-window.outcome == 'success'
      uses: actions/upload-artifact@v4
      with:
       name: exportflow-durable-object-crawl-usage-${{ github.run_id }}
