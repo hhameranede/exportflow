@@ -91,7 +91,7 @@ function validateSourcePath(source) {
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
   if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex", "json", "jsonl", "xml", "txt"].includes(prefix) || !path) {
-    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, document-format:text, json:, xml:, or txt:.");
+    throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, document-format:text, json:, jsonl:, xml:, or txt:.");
   }
   if (prefix === "csv") {
     if (path.trim().length === 0 ||
@@ -1061,7 +1061,7 @@ export async function extractStructuredData(input, options = {}) {
   let format = "html";
   const warnings = [];
   if (isJsonLinesDocument) {
-    const lines = String(response.body || "").split(/\\r?\\n/).filter((line) => line.trim().length > 0);
+    const lines = String(response.body || "").split(/\r?\n/).filter((line) => line.trim().length > 0);
     if (lines.length > EXTRACTION_LIMITS.maxJsonLines) {
       throw new ExtractionError("JSONL_TOO_MANY_RECORDS", "JSONL input exceeds the 1,000-record extraction limit.", 413, response.bytes);
     }
@@ -1244,7 +1244,7 @@ export async function extractStructuredData(input, options = {}) {
 export const extractAdapter = Object.freeze({
   id: "web.extract.v1",
   family: "web",
-  capabilities: ["structured-extraction", "jsonld", "metadata", "txt-text", "json-document", "xml-document", "csv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
+  capabilities: ["structured-extraction", "jsonld", "metadata", "txt-text", "json-document", "jsonl", "xml-document", "csv", "tsv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
   authMode: "none",
   limits: {
     maxSchemaBytes: EXTRACTION_LIMITS.maxSchemaBytes,
