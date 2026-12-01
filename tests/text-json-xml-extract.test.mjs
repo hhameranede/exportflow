@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { extractStructuredData, ExtractionError } from "../src/core/extract.js";
+import { parseXmlDocument, XmlDocumentParserError } from "../src/core/xml-document-parser.js";
 
 function responseFor(url, body, contentType) {
   return {
@@ -82,7 +83,7 @@ test("Extract maps XML element text and attributes with bounded parsing", async 
 
   assert.equal(result.status, "succeeded");
   assert.equal(result.data.format, "xml");
-  assert.equal(result.data.parser, "linkedom");
+  assert.equal(result.data.parser, "saxes+linkedom");
   assert.equal(result.data.fields.sku, "0007");
   assert.equal(result.data.fields.name, "Keyboard");
   assert.ok(result.data.fieldEvidence.every(item => item.sourceType === "xml"));
@@ -113,4 +114,30 @@ test("TXT schemas require string fields", async () => {
     }),
     error => error instanceof ExtractionError && error.code === "TXT_STRING_FIELD_REQUIRED",
   );
+});
+
+
+for (const [label, xml] of [
+  ["mismatched closing tags", "<catalog><item></catalog>"],
+  ["unclosed elements", "<catalog><item/></catalog"],
+  ["multiple root elements", "<catalog/><other/>"],
+  ["duplicate attributes", '<catalog id="one" id="two"/>'],
+  ["undefined entity references", "<catalog>&missing;</catalog>"],
+  ["unbound namespace prefixes", "<p:catalog/>"],
+]) {
+  test("XML parser rejects " + label, () => {
+    assert.throws(
+      () => parseXmlDocument(xml),
+      error => error instanceof XmlDocumentParserError && error.code === "XML_INVALID_DOCUMENT",
+    );
+  });
+}
+
+test("XML parser accepts well-formed namespaces and mixed content", () => {
+  const parsed = parseXmlDocument(
+    '<catalog xmlns="urn:catalog" xmlns:p="urn:product"><p:item code="A">before <p:name>Keyboard</p:name> after</p:item></catalog>',
+  );
+  assert.equal(parsed.rootName, "catalog");
+  assert.equal(parsed.nodeCount, 3);
+  assert.ok(parsed.document.catalog["p:item"]);
 });

@@ -1,4 +1,5 @@
 import { DOMParser } from "linkedom/worker";
+import { SaxesParser } from "saxes";
 
 export const XML_DOCUMENT_LIMITS = Object.freeze({
   maxInputBytes: 1_048_576,
@@ -79,6 +80,16 @@ export function parseXmlDocument(xml, options = {}) {
   }
   if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
     throw new XmlDocumentParserError("XML_DTD_UNSUPPORTED", "XML DTD and entity declarations are not supported.", 422);
+  }
+
+  // LinkeDOM's XML mode is suitable for building a DOM, but does not enforce
+  // XML well-formedness. Validate the complete document first with Saxes.
+  // DTD/entity declarations are rejected above, so only predefined and numeric
+  // XML references can be resolved here.
+  try {
+    new SaxesParser({ xmlns: true, fragment: false }).write(xml).close();
+  } catch {
+    throw new XmlDocumentParserError("XML_INVALID_DOCUMENT", "XML document is not well-formed or has invalid namespace bindings.", 422);
   }
 
   let document;

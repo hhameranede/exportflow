@@ -1201,7 +1201,7 @@ export async function extractStructuredData(input, options = {}) {
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
       format,
-      ...(metadata.xmlParse ? { parser: "linkedom", rootElement: metadata.xmlParse.rootName, xmlNodes: metadata.xmlParse.nodeCount } : {}),
+      ...(metadata.xmlParse ? { parser: "saxes+linkedom", rootElement: metadata.xmlParse.rootName, xmlNodes: metadata.xmlParse.nodeCount } : {}),
       ...(metadata.textTruncated ? { truncated: true } : {}),
       fields: extracted.data,
       fieldEvidence: extracted.fieldEvidence,
