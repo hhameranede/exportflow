@@ -102,6 +102,57 @@ test("Extract rejects XML DTD and entity declarations", async () => {
   );
 });
 
+test("Extract rejects malformed XML documents instead of accepting repaired markup", async () => {
+  const invalidDocuments = [
+    '<catalog><item></catalog>',
+    '<catalog><item>',
+    '<catalog/><other/>',
+    '<catalog id="one" id="two"/>',
+    '<catalog>&missing;</catalog>',
+    '<catalog><ns:item/></catalog>',
+  ];
+
+  for (const body of invalidDocuments) {
+    await assert.rejects(
+      extractStructuredData({
+        url: "https://data.example.test/malformed.xml",
+        schema: {
+          type: "object",
+          properties: { value: { type: "string", "x-source": "xml:catalog" } },
+        },
+      }, {
+        fetchResource: async requestedUrl => responseFor(requestedUrl, body, "application/xml"),
+      }),
+      error => error instanceof ExtractionError && error.code === "XML_INVALID_DOCUMENT",
+      "expected malformed XML to be rejected: " + body,
+    );
+  }
+});
+
+test("Extract accepts namespaced XML and ignores DTD-like text inside comments", async () => {
+  const url = "https://data.example.test/namespaced.xml";
+  const body = '<ns:catalog xmlns:ns="urn:catalog"><!-- literal text: <!DOCTYPE note> --><ns:product code="0007">before <ns:name>Keyboard</ns:name> after</ns:product></ns:catalog>';
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: {
+        code: { type: "string", "x-source": "xml:ns:catalog.ns:product.@_code" },
+        name: { type: "string", "x-source": "xml:ns:catalog.ns:product.ns:name" },
+      },
+      required: ["code", "name"],
+    },
+  }, {
+    fetchResource: async requestedUrl => responseFor(requestedUrl, body, "application/xml"),
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.fields.code, "0007");
+  assert.equal(result.data.fields.name, "Keyboard");
+  assert.equal(result.data.parser, "linkedom");
+});
+
+
 test("TXT schemas require string fields", async () => {
   const url = "https://data.example.test/value.txt";
   await assert.rejects(
