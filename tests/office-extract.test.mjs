@@ -50,16 +50,26 @@ test("Extract detects an XLSX package served as generic octet-stream", async () 
   assert.equal(result.data.format, "xlsx");
 });
 
-test("Extract rejects Office media-type mismatch and unsupported archive MIME types", async () => {
+test("Extract rejects Office media-type mismatches and detects document packages inside generic ZIP MIME types", async () => {
   const url = "https://files.example.test/mislabeled.docx";
   await assert.rejects(extractStructuredData({
     url, schema: { type: "object", properties: { text: { type: "string", "x-source": "docx:text" } } },
   }, { fetchResource: async () => responseFor(url, syntheticXlsx, docxMime) }),
   (error) => error instanceof ExtractionError && error.code === "OFFICE_FORMAT_MISMATCH");
-  await assert.rejects(extractStructuredData({
-    url, schema: { type: "object", properties: { text: { type: "string", "x-source": "xlsx:text" } } },
-  }, { fetchResource: async () => responseFor(url, syntheticXlsx, "application/zip") }),
-  (error) => error instanceof ExtractionError && error.code === "UNSUPPORTED_CONTENT_TYPE");
+
+  const genericZip = await extractStructuredData({
+    url: "https://files.example.test/opaque-package.zip",
+    schema: { type: "object", properties: { text: { type: "string", "x-source": "xlsx:text" } } },
+  }, {
+    fetchResource: async () => responseFor(
+      "https://files.example.test/opaque-package.zip",
+      syntheticXlsx,
+      "application/zip",
+    ),
+  });
+  assert.equal(genericZip.status, "succeeded");
+  assert.equal(genericZip.data.format, "xlsx");
+  assert.match(genericZip.data.fields.text, /Inventory/);
 });
 
 test("Extract validates Office source paths and string-only field contracts", async () => {
