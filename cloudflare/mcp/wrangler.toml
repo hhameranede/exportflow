@@ -30,6 +30,11 @@ name = "TENANT_BURST_LIMITER"
 class_name = "TenantBurstRateLimiter"
 script_name = "exportflow-platform"
 
+[[durable_objects.bindings]]
+name = "CRAWL_COORDINATOR"
+class_name = "CrawlCoordinator"
+script_name = "exportflow-platform"
+
 [[rules]]
 type = "ESModule"
 globs = [

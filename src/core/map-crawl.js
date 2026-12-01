@@ -376,7 +376,7 @@ async function createSiteContext(input, options) {
   );
 
   const homepage = await fetchResource(requestedUrl.href, {
-    maxBytes: MAP_CRAWL_LIMITS.maxPageBytes,
+    maxBytes: Math.min(MAP_CRAWL_LIMITS.maxPageBytes, options.maxPageBytes ?? MAP_CRAWL_LIMITS.maxPageBytes),
     timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
     maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
     userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
@@ -566,4 +566,101 @@ export async function crawlWebsite(input, options = {}) {
     warnings,
     sources,
   };
+}
+
+export const RESUMABLE_CRAWL_LIMITS = Object.freeze({
+  maxPages: 10_000,
+  maxDepth: 3,
+  maxUrls: 10_000,
+  maxPageBytes: 65_536,
+  maxTotalBytes: 67_108_864,
+});
+
+function serializeRobotsPolicy(policy) {
+  return {
+    productToken: policy?.productToken || "ExportFlowBot",
+    rules: (policy?.rules || []).map((rule) => ({
+      type: rule.type,
+      path: rule.path,
+      specificity: rule.specificity,
+    })),
+    sitemaps: [...(policy?.sitemaps || [])],
+  };
+}
+
+function restoreRobotsPolicy(value) {
+  const rules = (Array.isArray(value?.rules) ? value.rules : []).map((rule) => ({
+    type: rule.type,
+    path: rule.path,
+    specificity: rule.specificity,
+    regex: patternToRegExp(rule.path),
+  })).filter((rule) => rule.regex instanceof RegExp);
+  return {
+    productToken: value?.productToken || "ExportFlowBot",
+    rules,
+    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps : [],
+  };
+}
+
+export async function createResumableCrawlSeed(input, options = {}) {
+  const maxPages = input?.maxPages === undefined ? 100 : input.maxPages;
+  const maxDepth = input?.maxDepth === undefined ? 2 : input.maxDepth;
+  if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > RESUMABLE_CRAWL_LIMITS.maxPages) {
+    throw new MapCrawlError("INVALID_LIMIT", "maxPages is outside the supported resumable Crawl range.", 400);
+  }
+  if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > RESUMABLE_CRAWL_LIMITS.maxDepth) {
+    throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported resumable Crawl range.", 400);
+  }
+
+  const usage = { requestsAttempted: 0, responseBytes: 0 };
+  const onUsageReceipt = (receipt) => {
+    usage.requestsAttempted += 1;
+    const bytes = receipt?.responseBodyBytesRead;
+    if (Number.isSafeInteger(bytes) && bytes >= 0) {
+      usage.responseBytes = Math.min(Number.MAX_SAFE_INTEGER, usage.responseBytes + bytes);
+    }
+    try { options.onUsageReceipt?.(receipt); } catch {}
+  };
+  const context = await createSiteContext(input, {
+    ...options,
+    maxUrls: RESUMABLE_CRAWL_LIMITS.maxUrls,
+    maxPageBytes: RESUMABLE_CRAWL_LIMITS.maxPageBytes,
+    onUsageReceipt,
+  });
+
+  return {
+    requestedUrl: context.requestedUrl,
+    origin: context.origin,
+    maxPages,
+    maxDepth,
+    cacheMode: input.cacheMode || "default",
+    robots: {
+      status: context.robots.status,
+      unavailable: context.robots.unavailable,
+      allowedRules: context.robots.policy.rules.length,
+      policy: serializeRobotsPolicy(context.robots.policy),
+    },
+    sitemap: context.sitemap,
+    homepage: {
+      finalUrl: context.homepage.finalUrl || context.requestedUrl,
+      status: context.homepage.status,
+      contentType: context.homepage.contentType,
+      bytes: context.homepage.bytes,
+      cacheStatus: context.homepage.cacheStatus ?? null,
+      retrievedAt: context.homepage.retrievedAt,
+      body: context.homepage.body,
+    },
+    warnings: [...context.warnings],
+    usage,
+  };
+}
+
+export function isResumableCrawlUrlAllowed(url, serializedPolicy) {
+  const normalized = validatePublicHttpUrl(url);
+  return isAllowedByRobots(normalized.href, restoreRobotsPolicy(serializedPolicy));
+}
+
+export async function discoverResumableCrawlLinks(html, baseUrl, origin, serializedPolicy) {
+  const policy = restoreRobotsPolicy(serializedPolicy);
+  return pageLinks(html, baseUrl, origin, policy, defaultParseHtmlLinks);
 }

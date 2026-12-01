@@ -264,6 +264,7 @@ export async function executeDurableTask({
   idempotencyKey,
   signal,
   executeTask,
+  startBackgroundTask,
   now = () => new Date().toISOString(),
   idFactory = makeId,
   taskTimeoutMs,
@@ -407,6 +408,25 @@ export async function executeDurableTask({
     return saved.ok
       ? { ok: true, task: saved.task, quota: saved.task.quota, replayed: true, httpStatus: 200 }
       : saved;
+  }
+
+  if (typeof startBackgroundTask === "function" &&
+      input.operation === "crawl" &&
+      ["accepted", "running"].includes(row.state)) {
+    try {
+      await startBackgroundTask({ db, identity, tenantId: identity.tenantId, taskId: row.task_id, input, now });
+    } catch {
+      return {
+        ok: false,
+        httpStatus: 503,
+        code: "CRAWL_COORDINATOR_START_FAILED",
+        message: "The Crawl task was accepted but its coordinator could not be started. Retry with the same idempotency key.",
+      };
+    }
+    const background = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    return background.ok
+      ? { ok: true, task: background.task, quota: background.task.quota, replayed: !inserted, httpStatus: 202 }
+      : background;
   }
 
   if (row.state === "running") {

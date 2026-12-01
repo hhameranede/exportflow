@@ -4,6 +4,7 @@ import { createTenantTaskGateway } from "./core/tenant-task-gateway.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./core/task-contract.js";
 import { executeWebTask } from "./core/tasks.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
+import { ensureCrawlCoordinator, readCrawlCoordinator } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
@@ -11,6 +12,7 @@ import { handleWorkspaceRequest } from "./core/workspace-api.js";
 
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
+export { CrawlCoordinator } from "./core/crawl-coordinator.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
 
 const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
@@ -496,6 +498,22 @@ export function createWorker(options = {}) {
           }, 200, { "cache-control": "no-store" });
         }
 
+        const taskPagesMatch = /^\\/api\\/v1\\/tasks\\/([A-Za-z0-9_-]{8,64})\\/pages$/.exec(url.pathname);
+        if (taskPagesMatch) {
+          if (request.method !== "GET") return json({ error: { code: "METHOD_NOT_ALLOWED", message: "Only GET is supported." } }, 405, { allow: "GET" });
+          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
+          if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, auth.headers || {});
+          const found = await getDurableTask({ db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: taskPagesMatch[1], ...(options.now ? { now: options.now } : {}) });
+          if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
+          if (found.task?.execution?.operation !== "crawl") return json({ error: { code: "TASK_NOT_CRAWL", message: "This task does not contain Crawl page results." } }, 404);
+          const pages = await readCrawlCoordinator(env?.CRAWL_COORDINATOR, {
+            tenantId: auth.identity.tenantId, taskId: taskPagesMatch[1], endpoint: "pages",
+            cursor: url.searchParams.get("cursor") || "0", limit: url.searchParams.get("limit") || "10",
+          });
+          if (!pages) return json({ error: { code: "CRAWL_RESULTS_UNAVAILABLE", message: "Crawl page results are not available." } }, 404);
+          return json(pages, 200, { "cache-control": "no-store" });
+        }
+
         const taskReadMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})$/.exec(url.pathname);
         if (taskReadMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
@@ -512,6 +530,12 @@ export function createWorker(options = {}) {
             ...(options.now ? { now: options.now } : {}),
           });
           if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
+          if (found.task?.execution?.operation === "crawl") {
+            const progress = await readCrawlCoordinator(env?.CRAWL_COORDINATOR, {
+              tenantId: auth.identity.tenantId, taskId: taskReadMatch[1], endpoint: "status",
+            }).catch(() => null);
+            if (progress) found.task.progress = progress;
+          }
           return json(found.task, 200, { "cache-control": "no-store" });
         }
 
@@ -552,6 +576,11 @@ export function createWorker(options = {}) {
             idempotencyKey: request.headers.get("idempotency-key") || undefined,
             signal: request.signal,
             executeTask: executeWebTask,
+            ...(contract.operation === "crawl" ? {
+              startBackgroundTask: ({ tenantId, taskId, input }) => ensureCrawlCoordinator(
+                env?.CRAWL_COORDINATOR, { tenantId, taskId, input },
+              ),
+            } : {}),
             executeOptions: {
               fetchImpl: options.fetchImpl,
               now: options.now,

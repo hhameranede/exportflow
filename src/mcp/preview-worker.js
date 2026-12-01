@@ -1,5 +1,6 @@
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
+import { ensureCrawlCoordinator, readCrawlCoordinator } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -35,7 +36,7 @@ const MAX_BODY_BYTES = 65_536;
 const TOOL_SCOPES = Object.freeze({
   web_fetch: "tasks:fetch", web_map: "tasks:map", web_crawl: "tasks:crawl",
   web_extract: "tasks:extract", web_search: "tasks:search", web_research: "tasks:research",
-  web_task_status: "tasks:read",
+  web_task_status: "tasks:read", web_crawl_pages: "tasks:read",
 });
 const MAX_URL_LENGTH = 2_048;
 
@@ -109,6 +110,9 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_task_status", title: "Read a task status and retained result",
     description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
+  { name: "web_crawl_pages", title: "Read paginated Crawl page results",
+    description: "Reads up to 10 retained page bodies from a Crawl task created by the authenticated tenant. Use web_task_status first, then follow nextCursor until hasMore is false. Results are retained for 24 hours. Requires tasks:read.",
+    inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", pattern: "^[0-9]{1,8}$" }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_fetch", title: "Fetch a public web page",
     description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
@@ -116,8 +120,8 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, maximum: 15 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_crawl", title: "Crawl a public website",
-    description: "Crawls at most three same-origin static pages from a caller-supplied seed URL to depth one, respecting robots.txt and bounded byte limits. ExportFlow does not find the seed site. Requires tasks:crawl.",
-    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 3 }, maxDepth: { type: "integer", minimum: 0, maximum: 1 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
+    description: "Crawls up to 10,000 same-origin static pages from a caller-supplied seed URL to depth three, subject to server-side 64 KiB/page and 64 MiB/task byte ceilings, robots.txt and resumable execution. Large results are read with web_crawl_pages. ExportFlow does not find the seed site. Requires tasks:crawl.",
+    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 10000 }, maxDepth: { type: "integer", minimum: 0, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_extract", title: "Extract structured page data",
     description: "Extracts explicit fields from a caller-supplied public URL (static HTML, JSON, bounded CSV, bounded PDF text, DOCX or XLSX). ExportFlow does not discover the website or find its URL. For PDF, map a string field with x-source pdf:text; input is capped at 1 MiB, 10 pages, 65,536 output characters, and a 5-second parser deadline. Scanned PDFs without a text layer are not OCR-processed. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Map CSV columns with x-source csv:Column Name and array-of-string fields; values and formula-looking cells remain text. Missing fields are not guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
@@ -206,7 +210,7 @@ function validateToolArguments(name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "Tool arguments must be an object.";
   if (name === "exportflow_capabilities") return Object.keys(args).length ? "This tool accepts no arguments." : null;
   const allowed = {
-    web_task_status: ["taskId"],
+    web_task_status: ["taskId"], web_crawl_pages: ["taskId", "cursor", "limit"],
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "source", "limit", "cacheMode", "idempotencyKey"],
@@ -215,6 +219,9 @@ function validateToolArguments(name, args) {
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
   if (name === "web_task_status" && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (name === "web_crawl_pages" && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^\\d{1,8}$/.test(args.cursor))) return "cursor must be a numeric page cursor.";
+  if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (args.idempotencyKey !== undefined && (typeof args.idempotencyKey !== "string" || !/^[\x21-\x7E]{8,128}$/.test(args.idempotencyKey))) return "idempotencyKey must contain 8 to 128 visible ASCII characters without spaces.";
   if (["web_fetch", "web_map", "web_crawl", "web_extract"].includes(name) && !isValidHttpUrl(args.url)) return "url must be a valid credential-free HTTP(S) URL.";
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
@@ -235,8 +242,8 @@ function validateToolArguments(name, args) {
     }
   }
   if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 15)) return "maxUrls must be an integer from 1 to 15.";
-  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 3)) return "maxPages must be an integer from 1 to 3.";
-  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 1)) return "maxDepth must be 0 or 1.";
+  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 10000)) return "maxPages must be an integer from 1 to 10000."
+  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 3)) return "maxDepth must be an integer from 0 to 3."
 
   if (name === "web_extract" || name === "web_research") {
     if (!args.schema || typeof args.schema !== "object" || Array.isArray(args.schema)) return "schema must be a JSON object schema.";
@@ -329,7 +336,7 @@ export function createExportFlowPreviewWorker({
         },
         unavailable: [],
         removedCapabilities: ["browser_rendering", "browser_interaction"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 3, maxCrawlDepth: 1, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
+        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10000, maxCrawlDepth: 3, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
       });
     }
 
@@ -351,13 +358,23 @@ export function createExportFlowPreviewWorker({
     }
 
     if (name === "web_task_status") {
-      const found = await getDurableTask({
-        db: env?.EXPORTFLOW_AUTH_DB,
-        tenantId: auth.identity.tenantId,
-        taskId: args.taskId,
-      });
+      const found = await getDurableTask({ db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
+      if (found.task?.execution?.operation === "crawl") {
+        const progress = await readCrawlCoordinator(env?.CRAWL_COORDINATOR, { tenantId: auth.identity.tenantId, taskId: args.taskId, endpoint: "status" }).catch(() => null);
+        if (progress) found.task.progress = progress;
+      }
       return toolContent(found.task, false);
+    }
+
+    if (name === "web_crawl_pages") {
+      const found = await getDurableTask({ db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId });
+      if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
+      if (found.task?.execution?.operation !== "crawl") return toolContent({ error: "TASK_NOT_CRAWL", message: "This task does not contain Crawl page results." }, true);
+      const pages = await readCrawlCoordinator(env?.CRAWL_COORDINATOR, {
+        tenantId: auth.identity.tenantId, taskId: args.taskId, endpoint: "pages", cursor: args.cursor || "0", limit: args.limit || 10,
+      });
+      return pages ? toolContent(pages, false) : toolContent({ error: "CRAWL_RESULTS_UNAVAILABLE", message: "Crawl page results are not available." }, true);
     }
 
     const goal = ({
@@ -391,6 +408,11 @@ export function createExportFlowPreviewWorker({
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,
       executeTask: executeWebTask,
+      ...(operation === "crawl" ? {
+        startBackgroundTask: ({ tenantId, taskId, input }) => ensureCrawlCoordinator(
+          env?.CRAWL_COORDINATOR, { tenantId, taskId, input },
+        ),
+      } : {}),
       executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY },
     });
     if (!outcome.ok) {

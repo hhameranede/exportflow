@@ -37,9 +37,17 @@ required = ["BETTER_AUTH_SECRET", "AUTH_MIGRATION_TOKEN"]
 name = "TENANT_BURST_LIMITER"
 class_name = "TenantBurstRateLimiter"
 
+[[durable_objects.bindings]]
+name = "CRAWL_COORDINATOR"
+class_name = "CrawlCoordinator"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = [ "TenantBurstRateLimiter" ]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = [ "CrawlCoordinator" ]
 
 [[rules]]
 type = "ESModule"
