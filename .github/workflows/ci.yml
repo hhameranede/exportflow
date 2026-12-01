@@ -273,7 +273,8 @@ jobs:
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
-         github.event.pull_request.number == 164)) }}
+         github.event.pull_request.number == 164 ||
+         github.event.pull_request.number == 194)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -292,6 +293,7 @@ jobs:
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
+      echo "crawl=false" >> "$GITHUB_OUTPUT"
       if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
@@ -307,6 +309,10 @@ jobs:
       elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "164" && "$subject" == "acceptance: run isolated Office Extract acceptance for PR #164" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "One-time DOCX/XLSX REST+MCP Acceptance approved for PR #164 on dedicated resources."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "194" && "$subject" == "acceptance: run isolated Durable Object Crawl acceptance for PR #194" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time real Durable Object Crawl Acceptance approved for PR #194 on isolated Workers and D1."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
@@ -464,10 +470,13 @@ jobs:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
-     if: steps.acceptance-gate.outputs.run == 'true'
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true'
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Run real Cloudflare REST and MCP Durable Object Crawl Acceptance
+     if: steps.acceptance-gate.outputs.crawl == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs crawl-smoke
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs cleanup
