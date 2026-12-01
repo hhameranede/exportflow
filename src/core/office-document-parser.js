@@ -275,7 +275,8 @@ export async function extractOfficeDocument(input, options = {}) {
       (directDiagnostic.includes("word/document.xml") || directDiagnostic.includes("xl/workbook.xml")) &&
       (directDiagnostic.includes("missing") || directDiagnostic.includes("required"));
     const code = missingRequiredPart ? "OFFICE_FORMAT_MISMATCH" : normalizeOfficeFailure(error);
-    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", 422, error);
+    const httpStatus = code === "OFFICE_FORMAT_MISMATCH" ? 415 : 422;
+    throw new OfficeDocumentParserError(code, "The Office document could not be parsed safely.", httpStatus, error);
   } finally {
     clearTimeout(timer);
     if (options.signal) options.signal.removeEventListener("abort", onCallerAbort);
