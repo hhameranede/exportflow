@@ -418,6 +418,14 @@ export class CrawlCoordinator {
     if (!state) return;
 
     if (Date.parse(state.expires_at) <= Date.now()) {
+      // Do not discard a terminal result while D1 still needs reconciliation.
+      // Keep the DO state and retry until the task is persisted or no longer running.
+      if (TERMINAL.has(state.status)) {
+        const reconciled = await this.persistTerminalWithRetry(state.task_id, state, {
+          scheduleExpiry: false,
+        });
+        if (!reconciled) return;
+      }
       this.ctx.storage.transactionSync(() => {
         this.sql.exec("DELETE FROM crawl_pages");
         this.sql.exec("DELETE FROM crawl_urls");
@@ -655,10 +663,11 @@ export class CrawlCoordinator {
     }
   }
 
-  async persistTerminalWithRetry(taskId, state) {
+  async persistTerminalWithRetry(taskId, state, { scheduleExpiry = true } = {}) {
     try {
       await this.persistTerminal(taskId, state);
-      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      if (scheduleExpiry) await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      return true;
     } catch {
       // D1 may be temporarily unavailable after the DO has already completed.
       // Keep the terminal state in SQLite and retry with bounded exponential backoff.
@@ -667,6 +676,7 @@ export class CrawlCoordinator {
       const exponent = Math.min(4, Math.floor(elapsed / 5_000));
       const retryDelayMs = Math.min(60_000, 5_000 * (2 ** exponent));
       await this.ctx.storage.setAlarm(Date.now() + retryDelayMs);
+      return false;
     }
   }
 
