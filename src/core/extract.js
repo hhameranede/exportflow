@@ -41,13 +41,17 @@ const OFFICE_MIME_TYPES = new Map([
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"],
   ["application/vnd.openxmlformats-officedocument.wordprocessingml.template", "docx"],
   ["application/vnd.ms-word.document.macroenabled.12", "docx"],
+  ["application/vnd.ms-word.template.macroenabled.12", "docx"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"],
   ["application/vnd.openxmlformats-officedocument.spreadsheetml.template", "xlsx"],
   ["application/vnd.ms-excel.sheet.macroenabled.12", "xlsx"],
+  ["application/vnd.ms-excel.template.macroenabled.12", "xlsx"],
   ["application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"],
   ["application/vnd.openxmlformats-officedocument.presentationml.slideshow", "pptx"],
   ["application/vnd.openxmlformats-officedocument.presentationml.template", "pptx"],
   ["application/vnd.ms-powerpoint.presentation.macroenabled.12", "pptx"],
+  ["application/vnd.ms-powerpoint.template.macroenabled.12", "pptx"],
+  ["application/vnd.ms-powerpoint.slideshow.macroenabled.12", "pptx"],
   ["application/vnd.oasis.opendocument.text", "odt"],
   ["application/vnd.oasis.opendocument.text-template", "odt"],
   ["application/vnd.oasis.opendocument.spreadsheet", "ods"],
@@ -55,6 +59,7 @@ const OFFICE_MIME_TYPES = new Map([
   ["application/vnd.oasis.opendocument.presentation", "odp"],
   ["application/vnd.oasis.opendocument.presentation-template", "odp"],
   ["application/vnd.oasis.opendocument.graphics", "odg"],
+  ["application/vnd.oasis.opendocument.graphics-template", "odg"],
   ["application/epub+zip", "epub"],
   ["application/rtf", "rtf"],
   ["text/rtf", "rtf"],
@@ -879,8 +884,10 @@ export async function extractStructuredData(input, options = {}) {
 
 
   const expectedOfficeFormat = OFFICE_MIME_TYPES.get(mime) || null;
+  const isZipContainerMime = mime === OCTET_STREAM_MIME_TYPE ||
+    mime === "application/zip" || mime === "application/x-zip-compressed";
   const isOfficeCandidate = Boolean(expectedOfficeFormat) ||
-    (mime === OCTET_STREAM_MIME_TYPE && isOfficeZipContainer(responseBodyBytes));
+    (isZipContainerMime && isOfficeZipContainer(responseBodyBytes));
   if (isOfficeCandidate) {
     const officeInputBytes = responseBodyBytes || new TextEncoder().encode(String(response.body || ""));
     if (!officeInputBytes.byteLength) {
