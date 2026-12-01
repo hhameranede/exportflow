@@ -99,6 +99,9 @@ function normalizeOfficeFailure(error) {
       return "ZIP_NO_ENTRIES_FOUND";
     }
     const knownIssueCode = current.officeIssue?.code ?? current.code;
+    if (knownIssueCode === "REQUIRED_PART_MISSING") {
+      return "OFFICE_FORMAT_MISMATCH";
+    }
     if (typeof knownIssueCode === "string" &&
         /^(ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_)[A-Z0-9_]{2,64}$/.test(knownIssueCode)) {
       return knownIssueCode;
