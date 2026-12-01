@@ -307,6 +307,23 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
     );
     assert.ok(storage.alarms.length >= 9);
 
+    // A successful D1 read must not hide a failed terminal UPDATE.
+    const updateUnavailableDb = {
+      prepare(query) {
+        if (query.startsWith("UPDATE tasks SET state=?1,completed_at=?2")) {
+          throw new Error("simulated temporary D1 update outage");
+        }
+        return fixture.db.prepare(query);
+      },
+    };
+    coordinator.env.EXPORTFLOW_AUTH_DB = updateUnavailableDb;
+    await coordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+    );
+    assert.ok(storage.alarms.length >= 10);
+
     // Even after local retention expires, do not delete the terminal result while D1 is down.
     storage.database.prepare(
       "UPDATE crawl_state SET expires_at=? WHERE task_id=?",
