@@ -81,3 +81,58 @@ test("Office Extract keeps article mode explicitly not applicable", async () => 
   }, { fetchResource: async () => responseFor(url, syntheticDocx, docxMime) });
   assert.deepEqual(result.data.article, { status: "not_applicable", method: "mozilla-readability" });
 });
+
+
+test("Extract routes every additional supported Office/document family through the bounded parser", async (t) => {
+  const formats = [
+    ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation", true],
+    ["odt", "application/vnd.oasis.opendocument.text", true],
+    ["ods", "application/vnd.oasis.opendocument.spreadsheet", true],
+    ["odp", "application/vnd.oasis.opendocument.presentation", true],
+    ["odg", "application/vnd.oasis.opendocument.graphics", true],
+    ["epub", "application/epub+zip", true],
+    ["rtf", "application/rtf", false],
+    ["md", "text/markdown", false],
+    ["tex", "application/x-tex", false],
+  ];
+
+  for (const [format, mime, zipBacked] of formats) {
+    await t.test(format, async () => {
+      const url = "https://files.example.test/sample." + format;
+      const bytes = zipBacked
+        ? new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x10, 0x20])
+        : new TextEncoder().encode("ExportFlow " + format + " fixture");
+      let receivedFileType = null;
+      const officeParser = {
+        OfficeParser: {
+          async parseOffice(_input, config) {
+            receivedFileType = config.fileType;
+            return {
+              type: format,
+              warnings: [],
+              content: [],
+              async to() { return { value: "ExportFlow " + format + " fixture text" }; },
+            };
+          },
+        },
+      };
+      const result = await extractStructuredData({
+        url,
+        schema: {
+          type: "object",
+          properties: { content: { type: "string", "x-source": format + ":text" } },
+          required: ["content"],
+        },
+      }, {
+        officeParser,
+        fetchResource: async () => responseFor(url, bytes, mime),
+      });
+
+      assert.equal(receivedFileType, format);
+      assert.equal(result.status, "succeeded");
+      assert.equal(result.data.format, format);
+      assert.equal(result.data.fields.content, "ExportFlow " + format + " fixture text");
+      assert.equal(result.data.fieldEvidence[0].sourceType, format);
+    });
+  }
+});
