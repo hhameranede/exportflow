@@ -1251,7 +1251,14 @@ export async function extractStructuredData(input, options = {}) {
 export const extractAdapter = Object.freeze({
   id: "web.extract.v1",
   family: "web",
-  capabilities: ["structured-extraction", "jsonld", "metadata", "txt-text", "json-document", "jsonl", "xml-document", "csv", "tsv", "pdf-text", "docx-text", "xlsx-text", "readability-article-text", "field-evidence"],
+  capabilities: [
+    "structured-extraction", "jsonld", "metadata",
+    "html-document", "xhtml-document", "json-document", "jsonl", "xml-document", "svg-document", "txt-text",
+    "csv", "tsv", "pdf-text",
+    "docx-text", "xlsx-text", "pptx-text", "odt-text", "ods-text", "odp-text", "odg-text",
+    "rtf-text", "markdown-text", "epub-text", "latex-text",
+    "readability-article-text", "field-evidence",
+  ],
   authMode: "none",
   limits: {
     maxSchemaBytes: EXTRACTION_LIMITS.maxSchemaBytes,
