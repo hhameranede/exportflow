@@ -8,7 +8,7 @@ const STARTED_AT = process.env.CRAWL_ACCEPTANCE_STARTED_AT || "";
 const SCRIPT_NAME = "exportflow-task-platform-acceptance-20261124";
 const CLASS_NAME = "CrawlCoordinator";
 const OUTPUT = join(process.env.RUNNER_TEMP || process.cwd(), "exportflow-durable-object-crawl-usage.json");
-const MAX_ATTEMPTS = 10;
+const MAX_ATTEMPTS = 81; // 20 minutes within the Acceptance job's 35-minute budget.
 const RETRY_DELAY_MS = 15_000;
 
 function validIso(value, label) {
@@ -144,17 +144,60 @@ async function main() {
       const message = String(error?.message || error);
       if (/HTTP (?:400|401|403)|GraphQL Analytics returned/.test(message)) throw error;
     }
+    if ((attempt + 1) % 4 === 0) {
+      console.log("Waiting for Durable Object Analytics ingestion: attempt " +
+        (attempt + 1) + "/" + MAX_ATTEMPTS + "; elapsed seconds=" +
+        Math.round((Date.now() - Date.parse(startedAt)) / 1000) + ".");
+    }
     if (attempt + 1 < MAX_ATTEMPTS) {
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
 
-  assert.ok(analytics, "Cloudflare Durable Object Analytics did not return a report.");
-  const requests = sumField(analytics.invocations, "requests");
-  const rowsWritten = sumField(analytics.periodic, "rowsWritten");
-  assert.ok(analytics.periodic.length > 0 && analytics.invocations.length > 0 && requests > 0 && rowsWritten > 0,
-    "Cloudflare did not provide non-zero Durable Object usage receipts after bounded retries: " +
-      String(lastError?.message || "no analytics rows"));
+  const observed = analytics || { periodic: [], invocations: [], subrequests: [], storage: [] };
+  const requests = sumField(observed.invocations, "requests");
+  const rowsWritten = sumField(observed.periodic, "rowsWritten");
+  const hasUsageReceipts = observed.periodic.length > 0 &&
+    observed.invocations.length > 0 && requests > 0 && rowsWritten > 0;
+  if (!hasUsageReceipts) {
+    const diagnostic = {
+      status: "unavailable",
+      evidenceType: "cloudflare-account-analytics-real-durable-object-namespace",
+      scriptName: SCRIPT_NAME,
+      className: CLASS_NAME,
+      namespaceId: namespace.id,
+      namespaceName: namespace.name,
+      startedAt,
+      endedAt,
+      pollWindowMinutes: (MAX_ATTEMPTS - 1) * RETRY_DELAY_MS / 60_000,
+      groups: {
+        periodic: observed.periodic.length,
+        invocations: observed.invocations.length,
+        subrequests: observed.subrequests.length,
+        storage: observed.storage.length,
+      },
+      totals: {
+        durableObjectRequests: requests,
+        sqliteRowsWritten: rowsWritten,
+      },
+      observations: {
+        metricsAreNamespaceAggregates: true,
+        perTaskAllocationAvailable: false,
+        analyticsIngestionConfirmed: false,
+      },
+      lastError: String(lastError?.message || "Cloudflare returned no analytics rows").slice(0, 500),
+    };
+    writeFileSync(OUTPUT, JSON.stringify(diagnostic, null, 2) + "\n", {
+      encoding: "utf8",
+      mode: 0o600,
+    });
+    console.error("Durable Object Analytics receipt unavailable after the full poll window; diagnostic artifact saved: " + OUTPUT);
+    throw new Error(
+      "Cloudflare did not provide non-zero CrawlCoordinator usage receipts after " +
+      diagnostic.pollWindowMinutes + " minutes: " + diagnostic.lastError,
+    );
+  }
+  analytics = observed;
 
   const report = {
     evidenceType: "cloudflare-account-analytics-real-durable-object-namespace",
