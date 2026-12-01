@@ -141,6 +141,8 @@ async function main() {
       lastError = new Error("Cloudflare Analytics has not ingested CrawlCoordinator usage for the selected window yet.");
     } catch (error) {
       lastError = error;
+      const message = String(error?.message || error);
+      if (/HTTP (?:400|401|403)|GraphQL Analytics returned/.test(message)) throw error;
     }
     if (attempt + 1 < MAX_ATTEMPTS) {
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
