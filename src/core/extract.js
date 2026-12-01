@@ -13,6 +13,7 @@ export const EXTRACTION_LIMITS = Object.freeze({
   maxJsonLdBlockBytes: 131_072,
   maxJsonLdNodes: 100,
   maxJsonLdDepth: 12,
+  maxJsonLines: 1_000,
 });
 
 function attachResponseBytes(error, responseBytes) {
@@ -33,7 +34,7 @@ export class ExtractionError extends Error {
 }
 
 const SUPPORTED_TYPES = new Set(["string", "number", "integer", "boolean", "object", "array"]);
-const CSV_MIME_TYPES = new Set(["text/csv"]);
+const CSV_MIME_TYPES = new Set(["text/csv", "text/tab-separated-values", "text/tsv"]);
 const PDF_MIME_TYPE = "application/pdf";
 const OCTET_STREAM_MIME_TYPE = "application/octet-stream";
 const OFFICE_MIME_TYPES = new Map([
@@ -89,7 +90,7 @@ function validateSourcePath(source) {
   const colon = source.indexOf(":");
   const prefix = colon > 0 ? source.slice(0, colon).toLowerCase() : "jsonld";
   const path = colon > 0 ? source.slice(colon + 1) : source;
-  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex", "json", "xml", "txt"].includes(prefix) || !path) {
+  if (!["jsonld", "meta", "page", "csv", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex", "json", "jsonl", "xml", "txt"].includes(prefix) || !path) {
     throw new ExtractionError("INVALID_SCHEMA", "x-source must use jsonld:, meta:, page:, csv:, pdf:, document-format:text, json:, xml:, or txt:.");
   }
   if (prefix === "csv") {
@@ -427,10 +428,10 @@ function resolveFieldValue(field, nodes, metadata, page) {
   for (const source of field.sources) {
     let value;
     let evidence;
-    if (source.sourceType === "json") {
+    if (source.sourceType === "json" || source.sourceType === "jsonl") {
       value = readPath(metadata.jsonDocument, source.path);
       if (value !== undefined && value !== null) {
-        evidence = { field: field.name, sourceType: "json", path: source.path };
+        evidence = { field: field.name, sourceType: source.sourceType, path: source.path };
       }
     } else if (source.sourceType === "xml") {
       value = readPath(metadata.xmlDocument, source.path);
@@ -1025,7 +1026,7 @@ export async function extractStructuredData(input, options = {}) {
         url: response.finalUrl || url,
         httpStatus: response.status,
         cacheStatus: response.cacheStatus ?? null,
-        format: "csv",
+        format: mime === "text/tab-separated-values" || mime === "text/tsv" ? "tsv" : "csv",
         parser: parsedCsv.method,
         parserVersion: CSV_PARSER_VERSION,
         inputBytes: extractedCsv.inputBytes,
@@ -1046,19 +1047,41 @@ export async function extractStructuredData(input, options = {}) {
     });
   }
 
+  const isJsonLinesDocument = ["application/x-ndjson", "application/ndjson", "application/jsonl", "text/x-ndjson"].includes(mime);
   const isJsonDocument = mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json");
   const isXmlDocument = mime === "application/xml" || mime === "text/xml" ||
     (mime.endsWith("+xml") && mime !== "application/xhtml+xml");
   const isPlainTextDocument = mime === "text/plain";
   const isHtmlDocument = mime === "text/html" || mime === "application/xhtml+xml";
-  if (!isHtmlDocument && !isJsonDocument && !isXmlDocument && !isPlainTextDocument) {
+  if (!isHtmlDocument && !isJsonDocument && !isJsonLinesDocument && !isXmlDocument && !isPlainTextDocument) {
     throw new ExtractionError("UNSUPPORTED_CONTENT_TYPE", "Structured extraction supports HTML, JSON, XML, TXT and the supported document formats.", 415);
   }
 
   let metadata;
   let format = "html";
   const warnings = [];
-  if (isJsonDocument) {
+  if (isJsonLinesDocument) {
+    const lines = String(response.body || "").split(/\\r?\\n/).filter((line) => line.trim().length > 0);
+    if (lines.length > EXTRACTION_LIMITS.maxJsonLines) {
+      throw new ExtractionError("JSONL_TOO_MANY_RECORDS", "JSONL input exceeds the 1,000-record extraction limit.", 413, response.bytes);
+    }
+    const records = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      try {
+        records.push(JSON.parse(lines[index]));
+      } catch {
+        throw new ExtractionError("INVALID_JSONL_SOURCE", "JSONL contains an invalid JSON record at line " + (index + 1) + ".", 502, response.bytes);
+      }
+    }
+    format = "jsonl";
+    metadata = {
+      title: null,
+      canonical: null,
+      meta: {},
+      jsonDocument: { records },
+      jsonLdBlocks: [],
+    };
+  } else if (isJsonDocument) {
     let parsed;
     try {
       parsed = JSON.parse(response.body);
