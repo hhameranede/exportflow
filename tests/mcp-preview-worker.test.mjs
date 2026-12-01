@@ -191,6 +191,7 @@ test("tools/list exposes only the currently implemented read-only tools", async 
       web_search: "tasks:search",
       web_research: "tasks:research",
       web_task_status: "tasks:read",
+      web_crawl_pages: "tasks:read",
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }

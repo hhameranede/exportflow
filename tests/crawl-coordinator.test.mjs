@@ -106,7 +106,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
   const input = {
     goal: "Crawl a bounded public site",
     operation: "crawl",
-    url: "https://example.test/",
+    url: "https://example.com/",
     maxPages: 10,
     maxDepth: 1,
     cacheMode: "default",
@@ -255,15 +255,15 @@ test("Crawl seed discovers a bounded same-origin frontier from the supplied URL"
   const fetcher = makeFetcher();
   const seed = await createCrawlCoordinatorSeed({
     operation: "crawl",
-    url: "https://example.test/",
+    url: "https://example.com/",
     maxPages: 10,
     maxDepth: 1,
     cacheMode: "default",
   }, { fetchResource: fetcher.fetch });
-  assert.equal(seed.homepageUrl, "https://example.test/");
+  assert.equal(seed.homepageUrl, "https://example.com/");
   assert.equal(seed.initialPage.status, 200);
   assert.equal(seed.queue.length, 9);
-  assert.ok(seed.queue.every(item => new URL(item.url).origin === "https://example.test"));
+  assert.ok(seed.queue.every(item => new URL(item.url).origin === "https://example.com"));
   assert.ok(seed.queue.every(item => item.depth === 1));
   assert.equal(seed.maxPages, 10);
 });
