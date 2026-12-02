@@ -254,14 +254,14 @@ async function restGetPages(token, taskId, { cursor, limit = 10 } = {}) {
   return readJson(response, "REST Crawl page retrieval");
 }
 
-async function waitForRestTask(token, taskId, timeoutMs = 30_000) {
+async function waitForRestTask(token, taskId, timeoutMs = 30_000, pollIntervalMs = 250) {
   const deadline = Date.now() + timeoutMs;
   let latest;
   do {
     latest = await restGet(token, taskId);
     assert.equal(latest.response.status, 200, "Tenant-owned Task status must be readable while awaiting completion.");
     if (!["accepted", "running"].includes(latest.body?.state)) return latest;
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 250));
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, pollIntervalMs));
   } while (Date.now() < deadline);
   throw new Error("Durable Task did not reach a terminal state within the Acceptance deadline.");
 }
@@ -924,12 +924,18 @@ async function crawlSmoke() {
   assert.equal(healthResponse.status, 200, "Isolated Acceptance Platform health must be ready.");
 
   const suffix = RUN_ID.slice(-24);
-  const maxPages = 5;
+  const configuredMaxPages = Number(process.env.CRAWL_ACCEPTANCE_MAX_PAGES || 5);
+  assert.ok(Number.isSafeInteger(configuredMaxPages) && configuredMaxPages >= 1 && configuredMaxPages <= 100,
+    "CRAWL_ACCEPTANCE_MAX_PAGES must be an integer from 1 to 100.");
+  const maxPages = configuredMaxPages;
   const maxDepth = 1;
+  const taskTimeoutMs = Number(process.env.CRAWL_ACCEPTANCE_TASK_TIMEOUT_MS || 120_000);
+  assert.ok(Number.isSafeInteger(taskTimeoutMs) && taskTimeoutMs >= 120_000 && taskTimeoutMs <= 900_000,
+    "CRAWL_ACCEPTANCE_TASK_TIMEOUT_MS must be between 120000 and 900000.");
 
   async function verifyCrawlTask(task, label) {
     assert.ok(task && typeof task.id === "string", label + " must return a durable Task ID.");
-    const terminal = await waitForRestTask(token, task.id, 120_000);
+    const terminal = await waitForRestTask(token, task.id, taskTimeoutMs, 2_000);
     assert.ok(
       ["succeeded", "partial"].includes(terminal.body.state),
       label + " must finish with pages; actual=" + terminal.body.state + "; warnings=" +
@@ -939,7 +945,12 @@ async function crawlSmoke() {
     assert.equal(terminal.body.execution?.operation, "crawl", label + " execution operation.");
     assert.equal(terminal.body.result?.status, terminal.body.state, label + " result state must match Task state.");
     assert.ok(terminal.body.result?.data?.pagesAvailable === true, label + " must retain page bodies.");
-    assert.ok(Number(terminal.body.result?.data?.pageCount) >= 2, label + " must retrieve at least two pages so cursor pagination is testable.");
+    const observedPageCount = Number(terminal.body.result?.data?.pageCount);
+    assert.ok(observedPageCount >= 2, label + " must retrieve at least two pages so cursor pagination is testable.");
+    if (maxPages > 9) {
+      assert.ok(observedPageCount > 9,
+        label + " must retrieve more than nine pages (seed plus more than one eight-URL processing batch); observed=" + observedPageCount + ".");
+    }
     assert.ok(Number.isSafeInteger(terminal.body.usage?.requestsAttempted) && terminal.body.usage.requestsAttempted >= 1,
       label + " must expose observed outbound request count.");
     assert.ok(Number.isSafeInteger(terminal.body.usage?.responseBytes) && terminal.body.usage.responseBytes > 0,
@@ -1035,7 +1046,13 @@ async function crawlSmoke() {
     platform: PLATFORM_URL,
     mcp: MCP_URL,
     targetOrigin: new URL(CRAWL_URL).origin,
-    bounds: { maxPages, maxDepth },
+    bounds: { maxPages, maxDepth, alarmBatchSize: 8 },
+    multiAlarmEvidence: {
+      required: maxPages > 8,
+      observedPagesPerTask: [restProof.pages, mcpProof.pages],
+      minimumProcessingAlarmBatches: [restProof.pages, mcpProof.pages].map(count => Math.ceil(Math.max(0, count - 1) / 8)),
+      passed: maxPages <= 9 || Math.min(restProof.pages, mcpProof.pages) > 9,
+    },
     transportParity: {
       restCreatedMcpReplayedSameTask: replayTask.id === restCreated.id,
       mcpCreatedRestReadSameTask: mcpCreated.id === mcpProof.taskId,
