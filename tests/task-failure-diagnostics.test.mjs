@@ -173,3 +173,69 @@ test("Production MCP contract guard requires 1–3 supplied Research URLs and sc
   assert.equal(isUrlFirstResearchMcpTool(legacyTool), false);
   assert.equal(isUrlFirstResearchMcpTool({ name: "web_research", inputSchema: {} }), false);
 });
+
+
+test("Office Extract failure diagnostics retain only allow-listed parser details", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_office_timeout",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [{
+      code: "OFFICE_PARSE_TIMEOUT",
+      message: "Private document URL and bearer token must never be emitted.",
+    }],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "OFFICE_PARSE_TIMEOUT",
+        format: "docx",
+        parser: "officeparser",
+        parserVersion: "8.9.0",
+        inputBytes: 1234,
+        selectedUrl: "https://files.example.test/private/report.docx?token=secret",
+      },
+      warnings: ["Task failed (OFFICE_PARSE_TIMEOUT)."],
+      sources: [],
+    },
+    usage: { responseBytes: 1234 },
+  });
+
+  assert.deepEqual(summary.errorCodes, ["OFFICE_PARSE_TIMEOUT"]);
+  assert.deepEqual(summary.warningCodes, ["OFFICE_PARSE_TIMEOUT"]);
+  assert.equal(summary.data.format, "docx");
+  assert.equal(summary.data.parser, "officeparser");
+  assert.equal(summary.data.parserVersion, "8.9.0");
+  assert.equal(summary.data.inputBytes, 1234);
+  assert.equal(summary.data.selectedUrl, "https://files.example.test");
+  const serialized = JSON.stringify(summary);
+  for (const privateValue of ["Private document URL", "bearer token", "/private/report.docx", "token=secret"]) {
+    assert.equal(serialized.includes(privateValue), false, "Office diagnostic must omit " + privateValue);
+  }
+});
+
+test("Office Extract diagnostics omit unknown codes, parser names and malformed versions", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_office_unknown",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [{ code: "PRIVATE_ERROR_CODE", message: "private" }],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "PRIVATE_ERROR_CODE",
+        format: "docx",
+        parser: "unexpected-private-parser",
+        parserVersion: "private-version",
+        inputBytes: -1,
+      },
+      warnings: ["Task failed (PRIVATE_ERROR_CODE)."],
+      sources: [],
+    },
+  });
+
+  assert.deepEqual(summary.errorCodes, []);
+  assert.deepEqual(summary.warningCodes, []);
+  assert.equal(summary.data.parser, null);
+  assert.equal(summary.data.parserVersion, null);
+  assert.equal(summary.data.inputBytes, null);
+});
