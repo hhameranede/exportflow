@@ -277,7 +277,8 @@ jobs:
          github.event.pull_request.number == 162 ||
          github.event.pull_request.number == 164 ||
          github.event.pull_request.number == 194 ||
-         github.event.pull_request.number == 195)) }}
+         github.event.pull_request.number == 195 ||
+         github.event.pull_request.number == 201)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -320,6 +321,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "One-time Durable Object Crawl recovery Acceptance approved for PR #195 on isolated Workers and D1."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "201" && "$subject" == "acceptance: run isolated Durable Object Crawl acceptance for PR #201" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time real Durable Object Crawl Acceptance approved for PR #201 on isolated Workers and D1."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
