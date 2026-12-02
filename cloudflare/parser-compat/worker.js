@@ -4,7 +4,7 @@ import {
   extractReadableArticle,
   parseCsvText,
 } from "../../src/core/open-source-parsers.js";
-import { extractOfficeDocument } from "../../src/core/office-document-parser.js";
+import { extractStructuredData } from "../../src/core/extract.js";
 import { syntheticDocx, syntheticXlsx } from "../../tests/fixtures/synthetic-office-documents.mjs";
 import { visualContextFixtures } from "../../tests/fixtures/visual-context-pages.mjs";
 
@@ -55,6 +55,54 @@ function inspectDefuddleFeatures(html) {
     tableCount: root.querySelectorAll("table").length,
     svgCount: root.querySelectorAll("svg").length,
     codeBlockCount: root.querySelectorAll("pre,code").length,
+  };
+}
+
+const officeMimeTypes = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+};
+
+async function extractOfficeFixture(format, bytes, expectedText) {
+  const url = "https://parser-fixture.invalid/document." + format;
+  const field = format === "docx" ? "content" : "workbook";
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: {
+        [field]: { type: "string", "x-source": format + ":text" },
+      },
+      required: [field],
+    },
+  }, {
+    fetchResource: async () => ({
+      status: 200,
+      finalUrl: url,
+      contentType: officeMimeTypes[format],
+      bodyBytes: bytes,
+      bytes: bytes.byteLength,
+      cacheStatus: "MISS",
+      retrievedAt: "2026-12-02T00:00:00.000Z",
+    }),
+  });
+  const data = result.data || {};
+  const extractedText = data.fields?.[field];
+  return {
+    status: result.status,
+    format: data.format,
+    parser: data.parser,
+    parserVersion: data.parserVersion,
+    hasExpectedText: typeof extractedText === "string" &&
+      extractedText.includes(expectedText) &&
+      (format !== "xlsx" || (extractedText.includes("0012") && extractedText.includes("0003"))),
+    fieldSourceType: data.fieldEvidence?.[0]?.sourceType || null,
+    hasOfficeProvenance: Array.isArray(result.sources) &&
+      result.sources.some((source) => source.evidence?.some((item) =>
+        item.type === "office_document" && item.format === format &&
+        item.parser === "officeparser" && item.parserVersion === "8.9.0"
+      )),
+    sheetCount: data.sheetCount ?? null,
   };
 }
 
@@ -182,8 +230,8 @@ export default {
     );
     const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
     const [docx, xlsx] = await Promise.all([
-      extractOfficeDocument(syntheticDocx, { expectedFormat: "docx" }),
-      extractOfficeDocument(syntheticXlsx, { expectedFormat: "xlsx" }),
+      extractOfficeFixture("docx", syntheticDocx, "ExportFlow DOCX fixture"),
+      extractOfficeFixture("xlsx", syntheticXlsx, "Inventory"),
     ]);
 
     return Response.json({
@@ -193,10 +241,20 @@ export default {
       articleHasExpectedText: article.textContent.includes("bounded extraction"),
       csvMethod: csv.method,
       csvRows: csv.rowCount,
+      docxExtractStatus: docx.status,
       docxFormat: docx.format,
-      docxHasExpectedText: docx.text.includes("ExportFlow DOCX fixture"),
+      docxParser: docx.parser,
+      docxParserVersion: docx.parserVersion,
+      docxHasExpectedText: docx.hasExpectedText,
+      docxFieldSourceType: docx.fieldSourceType,
+      docxHasOfficeProvenance: docx.hasOfficeProvenance,
+      xlsxExtractStatus: xlsx.status,
       xlsxFormat: xlsx.format,
-      xlsxHasExpectedText: xlsx.text.includes("Inventory") && xlsx.text.includes("0012"),
+      xlsxParser: xlsx.parser,
+      xlsxParserVersion: xlsx.parserVersion,
+      xlsxHasExpectedText: xlsx.hasExpectedText,
+      xlsxFieldSourceType: xlsx.fieldSourceType,
+      xlsxHasOfficeProvenance: xlsx.hasOfficeProvenance,
       xlsxSheetCount: xlsx.sheetCount,
     });
   },
