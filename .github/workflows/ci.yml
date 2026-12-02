@@ -19,7 +19,7 @@ on:
     required: true
     default: false
    acceptance_target_sha:
-    description: "Must exactly equal the PR #201 head SHA shown in the PR"
+    description: "Must exactly equal the selected isolated Acceptance branch head SHA"
     type: string
     required: false
     default: ""
@@ -318,7 +318,7 @@ jobs:
       if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" ) ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
-       echo "Exact-head PR #201 isolated Durable Object Crawl Acceptance explicitly enabled."
+       echo "Exact-head isolated Durable Object Crawl Acceptance explicitly enabled."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
