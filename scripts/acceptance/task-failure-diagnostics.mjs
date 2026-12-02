@@ -4,6 +4,8 @@ const ALLOWED = Object.freeze({
   stage: new Set(["fetch", "fetch-extract"]),
   status: new Set(["succeeded", "partial", "failed", "rejected", "200", "400", "403", "404", "429", "500", "502", "503", "504"]),
   httpStatus: new Set([400, 401, 403, 404, 408, 413, 415, 429, 500, 502, 503, 504]),
+  format: new Set(["csv", "pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex"]),
+  parser: new Set(["officeparser", "papaparse", "unpdf"]),
   errorCode: new Set([
     "RESEARCH_FAILED", "UPSTREAM_HTTP_ERROR", "SEARCH_UNAVAILABLE", "INVALID_INPUT",
     "INVALID_QUERY", "INVALID_SEARCH_SOURCE", "INVALID_CACHE_MODE", "INVALID_LIMIT",
@@ -11,7 +13,11 @@ const ALLOWED = Object.freeze({
     "URL_NOT_ALLOWED", "FINAL_URL_NOT_ALLOWED", "UNSUPPORTED_CONTENT_TYPE",
     "UNSUPPORTED_CHARSET", "PDF_INVALID_SIGNATURE", "PDF_INVALID_DOCUMENT",
     "INVALID_JSON_SOURCE", "CSV_ARRAY_FIELD_REQUIRED", "PDF_STRING_FIELD_REQUIRED",
-    "OFFICE_INVALID_INPUT", "UNKNOWN",
+    "OFFICE_INVALID_INPUT", "OFFICE_EMPTY_INPUT", "OFFICE_INPUT_TOO_LARGE",
+    "OFFICE_INVALID_OPTIONS", "OFFICE_INVALID_PACKAGE", "OFFICE_FORMAT_MISMATCH",
+    "OFFICE_PARSE_ABORTED", "OFFICE_PARSE_TIMEOUT", "OFFICE_PARSE_FAILED",
+    "OFFICE_NO_TEXT", "OFFICE_STRING_FIELD_REQUIRED", "UNSUPPORTED_OFFICE_FORMAT",
+    "ZIP_TRUNCATED", "ZIP_NO_ENTRIES_FOUND", "UNKNOWN",
   ]),
   adapter: new Set(["web.research.v1", "web.search.v1", "web.extract.v1", "web.map.v1", "web.crawl.v1", "http.fetch.v1"]),
   evidence: new Set(["public_search_result", "http_response", "extracted_field", "article_text", "csv_table", "pdf_document", "office_document"]),
@@ -39,6 +45,8 @@ function enumValue(value, allowed) {
 
 function warningCode(value) {
   if (typeof value !== "string") return null;
+  const taskFailure = /^Task failed \(([A-Z0-9_]{2,64})\)\.$/.exec(value);
+  if (taskFailure && ALLOWED.errorCode.has(taskFailure[1])) return taskFailure[1];
   const match = /^Source returned HTTP (\d{3}); extraction was not attempted\.$/.exec(value);
   if (match && ALLOWED.httpStatus.has(Number(match[1]))) return "UPSTREAM_HTTP_ERROR";
   return ALLOWED.warning.get(value) || null;
@@ -93,6 +101,12 @@ export function summarizeTaskFailure(task) {
     ].filter(Boolean))].slice(0, 5),
     data: {
       provider: enumValue(data.provider, ALLOWED.provider),
+      format: enumValue(data.format, ALLOWED.format),
+      parser: enumValue(data.parser, ALLOWED.parser),
+      parserVersion: typeof data.parserVersion === "string" && /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(data.parserVersion)
+        ? data.parserVersion
+        : null,
+      inputBytes: Number.isSafeInteger(data.inputBytes) && data.inputBytes >= 0 ? data.inputBytes : null,
       requestedUrl: sanitizeDiagnosticUrl(data.requestedUrl),
       selectedUrl: sanitizeDiagnosticUrl(data.selectedUrl),
       fetchStatus: enumValue(data.fetchStatus, ALLOWED.status),
