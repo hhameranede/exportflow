@@ -345,6 +345,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "One-time real Durable Object Crawl Acceptance approved for PR #201 on isolated Workers and D1."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "204" && "$subject" == "acceptance: run isolated multi-alarm Durable Object Crawl acceptance for PR #204" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time expanded multi-alarm Durable Object Crawl Acceptance approved for PR #204."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
@@ -515,6 +519,9 @@ jobs:
      run: echo "CRAWL_ACCEPTANCE_STARTED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
    - name: Run real Cloudflare REST and MCP Durable Object Crawl Acceptance
      if: steps.acceptance-gate.outputs.crawl == 'true'
+     env:
+      CRAWL_ACCEPTANCE_MAX_PAGES: "100"
+      CRAWL_ACCEPTANCE_TASK_TIMEOUT_MS: "600000"
      run: node scripts/acceptance/durable-task-runtime.mjs crawl-smoke
    - name: Collect live Cloudflare Durable Object resource receipts
      if: always() && steps.crawl-measurement-window.outcome == 'success'
