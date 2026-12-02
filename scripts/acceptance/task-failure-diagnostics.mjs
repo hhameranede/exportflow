@@ -37,6 +37,19 @@ function enumValue(value, allowed) {
   return typeof value === "string" && allowed.has(value) ? value : null;
 }
 
+function safeTaskErrorCode(value) {
+  const knownCode = enumValue(value, ALLOWED.errorCode);
+  if (knownCode) return knownCode;
+  if (
+    typeof value !== "string" ||
+    value.length > 64 ||
+    !/^[A-Z][A-Z0-9_]{1,63}$/.test(value)
+  ) return null;
+  return /^(?:OFFICE_|ZIP_|REQUIRED_PART_|UNSUPPORTED_|INVALID_|XML_)/.test(value)
+    ? value
+    : null;
+}
+
 function warningCode(value) {
   if (typeof value !== "string") return null;
   const match = /^Source returned HTTP (\d{3}); extraction was not attempted\.$/.exec(value);
@@ -87,9 +100,9 @@ export function summarizeTaskFailure(task) {
     resultStatus: enumValue(task?.result?.status, ALLOWED.state),
     errorCodes: [...new Set([
       ...(Array.isArray(task?.errors)
-        ? task.errors.slice(0, 5).map((item) => enumValue(item?.code, ALLOWED.errorCode)).filter(Boolean)
+        ? task.errors.slice(0, 5).map((item) => safeTaskErrorCode(item?.code)).filter(Boolean)
         : []),
-      enumValue(data.errorCode, ALLOWED.errorCode),
+      safeTaskErrorCode(data.errorCode),
     ].filter(Boolean))].slice(0, 5),
     data: {
       provider: enumValue(data.provider, ALLOWED.provider),
@@ -115,6 +128,19 @@ export function summarizeTaskFailure(task) {
         }))
       : [],
     responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
+  };
+}
+
+
+
+const OFFICE_FORMATS = new Set(["docx", "xlsx", "pptx", "odt", "ods", "odp", "odg", "epub", "rtf", "md", "tex"]);
+const OFFICE_TRANSPORTS = new Set(["REST", "MCP→REST", "MCP status"]);
+
+export function summarizeOfficeTaskFailure(task, transport, format) {
+  return {
+    transport: enumValue(transport, OFFICE_TRANSPORTS),
+    format: enumValue(format, OFFICE_FORMATS),
+    ...summarizeTaskFailure(task),
   };
 }
 
