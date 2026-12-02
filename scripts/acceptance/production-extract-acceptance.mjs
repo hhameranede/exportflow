@@ -419,8 +419,11 @@ async function testMcp(label, url, schema, verifier, requestId) {
 }
 
 function verifyOffice(task, transport, { format, fieldName, expectedText, url }) {
-  assert.equal(task.state, "succeeded", transport + " " + format.toUpperCase() + " Task state.");
-  assert.equal(task.result?.status, "succeeded", transport + " " + format.toUpperCase() + " result state.");
+  const diagnostic = JSON.stringify(summarizeTaskFailure(task));
+  assert.equal(task.state, "succeeded",
+    transport + " " + format.toUpperCase() + " Task state; safe diagnostic=" + diagnostic);
+  assert.equal(task.result?.status, "succeeded",
+    transport + " " + format.toUpperCase() + " result state; safe diagnostic=" + diagnostic);
   const data = task.result.data;
   assert.equal(data?.format, format);
   assert.equal(data?.parser, "officeparser");
