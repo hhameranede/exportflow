@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { extractStructuredData, ExtractionError } from "../src/core/extract.js";
-import { parseXmlDocument, XmlDocumentParserError } from "../src/core/xml-document-parser.js";
+import { XML_DOCUMENT_LIMITS, parseXmlDocument, XmlDocumentParserError } from "../src/core/xml-document-parser.js";
 
 function responseFor(url, body, contentType) {
   return {
@@ -117,6 +117,47 @@ test("TXT schemas require string fields", async () => {
 });
 
 
+test("Extract maps JSON Lines records with bounded per-line JSON parsing", async () => {
+  const url = "https://data.example.test/events.ndjson";
+  const body = '{"id":"evt-01","name":"first"}\n{"id":"evt-02","name":"second"}';
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: { firstId: { type: "string", "x-source": "jsonl:records.id" } },
+      required: ["firstId"],
+    },
+  }, {
+    fetchResource: async requestedUrl => responseFor(requestedUrl, body, "application/x-ndjson; charset=utf-8"),
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.format, "jsonl");
+  assert.equal(result.data.fields.firstId, "evt-01");
+  assert.equal(result.data.fieldEvidence[0].sourceType, "jsonl");
+});
+
+test("Extract maps tab-separated values through the bounded CSV parser", async () => {
+  const url = "https://data.example.test/inventory.tsv";
+  const body = "Product\tCode\nKeyboard\t0007\nMouse\t0012";
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: { products: { type: "array", items: { type: "string" }, "x-source": "csv:Product" } },
+      required: ["products"],
+    },
+  }, {
+    fetchResource: async requestedUrl => responseFor(requestedUrl, body, "text/tab-separated-values; charset=utf-8"),
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.format, "tsv");
+  assert.deepEqual(result.data.fields.products, ["Keyboard", "Mouse"]);
+  assert.equal(result.data.fieldEvidence[0].sourceType, "csv");
+});
+
+
 for (const [label, xml] of [
   ["mismatched closing tags", "<catalog><item></catalog>"],
   ["unclosed elements", "<catalog><item/></catalog"],
@@ -133,11 +174,46 @@ for (const [label, xml] of [
   });
 }
 
-test("XML parser accepts well-formed namespaces and mixed content", () => {
+test("XML parser accepts namespaces, mixed content, and DTD-like text inside comments", () => {
   const parsed = parseXmlDocument(
-    '<catalog xmlns="urn:catalog" xmlns:p="urn:product"><p:item code="A">before <p:name>Keyboard</p:name> after</p:item></catalog>',
+    '<catalog xmlns="urn:catalog" xmlns:p="urn:product"><!-- literal text: <!DOCTYPE note> --><p:item code="A">before <p:name>Keyboard</p:name> after</p:item></catalog>',
   );
   assert.equal(parsed.rootName, "catalog");
   assert.equal(parsed.nodeCount, 3);
   assert.ok(parsed.document.catalog["p:item"]);
+});
+
+test("XML parser rejects actual DTD declarations", () => {
+  assert.throws(
+    () => parseXmlDocument('<!DOCTYPE catalog [<!ENTITY x "value">]><catalog>&x;</catalog>'),
+    error => error instanceof XmlDocumentParserError && error.code === "XML_DTD_UNSUPPORTED",
+  );
+});
+
+test("XML parser accepts the exact maximum depth and rejects one level beyond it", () => {
+  const withinLimit = "<node>".repeat(XML_DOCUMENT_LIMITS.maxDepth) +
+    "</node>".repeat(XML_DOCUMENT_LIMITS.maxDepth);
+  const beyondLimit = "<node>".repeat(XML_DOCUMENT_LIMITS.maxDepth + 1) +
+    "</node>".repeat(XML_DOCUMENT_LIMITS.maxDepth + 1);
+
+  assert.equal(parseXmlDocument(withinLimit).nodeCount, XML_DOCUMENT_LIMITS.maxDepth);
+  assert.throws(
+    () => parseXmlDocument(beyondLimit),
+    error => error instanceof XmlDocumentParserError && error.code === "XML_DEPTH_LIMIT",
+  );
+});
+
+test("XML parser accepts the exact maximum node count and rejects one additional element", () => {
+  const withinLimit = "<root>" +
+    "<item/>".repeat(XML_DOCUMENT_LIMITS.maxNodes - 1) +
+    "</root>";
+  const beyondLimit = "<root>" +
+    "<item/>".repeat(XML_DOCUMENT_LIMITS.maxNodes) +
+    "</root>";
+
+  assert.equal(parseXmlDocument(withinLimit).nodeCount, XML_DOCUMENT_LIMITS.maxNodes);
+  assert.throws(
+    () => parseXmlDocument(beyondLimit),
+    error => error instanceof XmlDocumentParserError && error.code === "XML_NODE_LIMIT",
+  );
 });
