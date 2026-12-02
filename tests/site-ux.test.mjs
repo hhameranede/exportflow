@@ -224,8 +224,8 @@ test("account settings navigation points only to existing profile, identity, sec
 
 test("mobile navigation SVGs have intrinsic fallback dimensions on localized Workspace", async () => {
   const html = await fetchHtml("/fr/workspace");
-  const menu = html.match(/<button class="ef-menu-toggle"[\s\\S]*?<\/button>/u)?.[0];
-  const close = html.match(/<button type="button" class="ef-icon-btn" data-drawer-close[\s\\S]*?<\/button>/u)?.[0];
+  const menu = html.match(/<button class="ef-menu-toggle"[\s\S]*?<\/button>/u)?.[0];
+  const close = html.match(/<button type="button" class="ef-icon-btn" data-drawer-close[\s\S]*?<\/button>/u)?.[0];
   assert.ok(menu, "localized Workspace must render the mobile menu toggle");
   assert.ok(close, "localized Workspace must render the drawer close control");
   for (const [name, button] of [["menu", menu], ["close", close]]) {
