@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, sanitizeDiagnosticUrl, summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
+import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, sanitizeDiagnosticUrl, summarizeOfficeTaskFailure, summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
 
 test("diagnostic URLs retain only HTTP(S) origins", () => {
   assert.equal(
@@ -172,4 +172,57 @@ test("Production MCP contract guard requires 1–3 supplied Research URLs and sc
   };
   assert.equal(isUrlFirstResearchMcpTool(legacyTool), false);
   assert.equal(isUrlFirstResearchMcpTool({ name: "web_research", inputSchema: {} }), false);
+});
+
+
+test("Office task diagnostics preserve bounded parser codes without leaking document details", () => {
+  const summary = summarizeOfficeTaskFailure({
+    id: "task_office_123-safe",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [
+      { code: "ZIP_TRUNCATED", message: "Private parser stack and customer text must not be emitted." },
+      { code: "XML_EXTERNAL_ENTITY_BLOCKED", message: "Do not expose this internal message." },
+      { code: "token=private-value", message: "untrusted" },
+    ],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "OFFICE_PARSE_TIMEOUT",
+        requestedUrl: "https://files.example.org/private/customer.docx?token=secret",
+      },
+      warnings: ["Sensitive warning containing private document contents."],
+      sources: [{
+        url: "https://files.example.org/private/customer.docx?token=secret",
+        evidence: [{ type: "office_document" }],
+      }],
+    },
+    usage: { responseBytes: 4096 },
+  }, "REST", "docx");
+
+  assert.equal(summary.transport, "REST");
+  assert.equal(summary.format, "docx");
+  assert.equal(summary.state, "failed");
+  assert.deepEqual(summary.errorCodes, [
+    "ZIP_TRUNCATED",
+    "XML_EXTERNAL_ENTITY_BLOCKED",
+    "OFFICE_PARSE_TIMEOUT",
+  ]);
+  assert.equal(summary.data.requestedUrl, "https://files.example.org");
+  assert.equal(summary.responseBytes, 4096);
+
+  const serialized = JSON.stringify(summary);
+  for (const secret of [
+    "private-value",
+    "Private parser stack",
+    "internal message",
+    "private document contents",
+    "/private/customer.docx",
+    "token=secret",
+  ]) {
+    assert.equal(serialized.includes(secret), false, "diagnostic must not contain " + secret);
+  }
+
+  assert.equal(summarizeOfficeTaskFailure({}, "customer-controlled", "docx").transport, null);
+  assert.equal(summarizeOfficeTaskFailure({}, "REST", "private-format").format, null);
 });
