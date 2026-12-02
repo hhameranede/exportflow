@@ -1,3 +1,4 @@
+import { UNTRUSTED_CONTENT } from "./content-trust.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -402,11 +403,13 @@ export class CrawlCoordinator {
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
     return json({
       taskId: body.taskId,
+      contentBoundary: UNTRUSTED_CONTENT,
       pages: selected.map(page => ({
         ...page,
         seq: Number(page.seq),
         bytes: Number(page.bytes),
         depth: Number(page.depth),
+        contentBoundary: UNTRUSTED_CONTENT,
       })),
       nextCursor: hasMore ? "c1_" + lastSeq : null,
       hasMore,
@@ -702,6 +705,7 @@ export class CrawlCoordinator {
     };
     const result = {
       status: stateValue,
+      contentBoundary: UNTRUSTED_CONTENT,
       data: {
         requestedUrl: state.requested_url,
         origin: state.origin,
