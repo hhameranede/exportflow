@@ -225,8 +225,8 @@ export function validateTaskRequest(payload) {
     return value;
   };
   const maxUrls = bounded("maxUrls", payload.maxUrls, 1, 15);
-  const maxPages = bounded("maxPages", payload.maxPages, 1, 3);
-  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 1);
+  const maxPages = bounded("maxPages", payload.maxPages, 1, 10_000);
+  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 3);
   const limit = bounded("limit", payload.limit, 1, 10) ?? 5;
   if (payload.maxUrls !== undefined && operation !== "map") throw new TaskContractError("INVALID_LIMIT", "maxUrls is only supported for map.", 400);
   if ((payload.maxPages !== undefined || payload.maxDepth !== undefined) && operation !== "crawl") throw new TaskContractError("INVALID_LIMIT", "maxPages and maxDepth are only supported for crawl.", 400);
