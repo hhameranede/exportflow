@@ -37,6 +37,12 @@ test("normalizes sources and warnings", () => {
   assert.equal(result.status, "succeeded");
   assert.equal(result.sources.length, 1);
   assert.deepEqual(result.warnings, ["sample"]);
+  assert.deepEqual(result.contentBoundary, {
+    classification: "untrusted_external_content",
+    instructionAuthority: "none",
+    handling: "data_only",
+    policyVersion: "1",
+  });
 });
 
 test("rejects unsafe source URLs and invalid status", () => {
