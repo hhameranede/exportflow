@@ -222,15 +222,14 @@ test("account settings navigation points only to existing profile, identity, sec
 
 
 
-test("localized Workspace route keeps its shared stylesheet and intrinsic menu icon dimensions", async () => {
+test("mobile navigation SVGs have intrinsic fallback dimensions on localized Workspace", async () => {
   const html = await fetchHtml("/fr/workspace");
-  assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/u,
-    "localized Workspace must use the shared marketing stylesheet");
-  const toggle = html.match(/<button class="ef-menu-toggle"[\s\S]*?<\/button>/u)?.[0];
-  assert.ok(toggle, "localized Workspace must render the responsive menu toggle");
-  assert.match(toggle, /<svg\b[^>]*\bwidth="20"[^>]*\bheight="20"/u,
-    "the menu SVG must retain intrinsic dimensions when stylesheet application is delayed");
-  assert.match(MARKETING_CSS,
-    /@media \(min-width: 960px\)\s*\{[\s\S]*?\.ef-menu-toggle\s*\{\s*display:\s*none !important;\s*\}/u,
-    "the desktop breakpoint must hide the mobile menu toggle");
+  const menu = html.match(/<button class="ef-menu-toggle"[\s\S]*?<\/button>/u)?.[0];
+  const close = html.match(/<button type="button" class="ef-icon-btn" data-drawer-close[\s\S]*?<\/button>/u)?.[0];
+  assert.ok(menu, "localized Workspace must render the mobile menu toggle");
+  assert.ok(close, "localized Workspace must render the drawer close control");
+  for (const [name, button] of [["menu", menu], ["close", close]]) {
+    assert.match(button, /<svg\b[^>]*\bwidth="20"[^>]*\bheight="20"/u,
+      name + " SVG must retain intrinsic 20x20 dimensions before CSS loads");
+  }
 });

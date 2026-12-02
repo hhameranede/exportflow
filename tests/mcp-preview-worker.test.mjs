@@ -138,7 +138,7 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_task_status", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
   assert.match(body.discoveryPolicy, /Caller-supplied public URLs only/);
   assert.match(body.note, /Supply a public HTTP\(S\) URL/);
   assert.equal(calls.tasks.length, 0);
@@ -177,7 +177,7 @@ test("tools/list exposes only the currently implemented read-only tools", async 
   const body = await response.json();
   const tools = body.result.tools;
   assert.equal(response.status, 200);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
   assert.ok(tools.every((tool) => tool.annotations.readOnlyHint === true));
   const capabilityTool = tools.find((tool) => tool.name === "exportflow_capabilities");
   assert.equal(capabilityTool._meta.securitySchemes[0].type, "noauth");
@@ -191,7 +191,6 @@ test("tools/list exposes only the currently implemented read-only tools", async 
       web_search: "tasks:search",
       web_research: "tasks:research",
       web_task_status: "tasks:read",
-      web_crawl_pages: "tasks:read",
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }

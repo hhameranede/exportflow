@@ -311,14 +311,14 @@ function makeSource(url, response, evidenceType) {
   };
 }
 
-async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
+async function pageLinks(html, baseUrl, origin, policy, parser) {
   const rawLinks = await parser(html);
   const urls = [];
   for (const href of rawLinks) {
     const url = sameOriginUrl(href, baseUrl, origin);
     if (!url || !isAllowedByRobots(url, policy) || urls.includes(url)) continue;
     urls.push(url);
-    if (urls.length >= maxLinks) break;
+    if (urls.length >= MAP_CRAWL_LIMITS.maxUrls) break;
   }
   return urls;
 }
@@ -376,7 +376,7 @@ async function createSiteContext(input, options) {
   );
 
   const homepage = await fetchResource(requestedUrl.href, {
-    maxBytes: options.maxPageBytes ?? MAP_CRAWL_LIMITS.maxPageBytes,
+    maxBytes: MAP_CRAWL_LIMITS.maxPageBytes,
     timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
     maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
     userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
@@ -393,7 +393,7 @@ async function createSiteContext(input, options) {
 
   const links = homepage.status >= 200 && homepage.status < 300 &&
     String(homepage.contentType || "").toLowerCase().includes("text/html")
-    ? await pageLinks(homepage.body, homepageFinal.href, origin, robots.policy, parser, options.maxLinkCandidates ?? MAP_CRAWL_LIMITS.maxUrls)
+    ? await pageLinks(homepage.body, homepageFinal.href, origin, robots.policy, parser)
     : [];
 
   return {
@@ -406,216 +406,6 @@ async function createSiteContext(input, options) {
     warnings,
     fetchResource,
     parser,
-  };
-}
-
-
-export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
-  maxPages: 10_000,
-  defaultPages: 100,
-  maxDepth: 3,
-  maxUrls: 10_000,
-  maxLinksPerPage: 100,
-  maxPageBytes: 65_536,
-  maxTotalBytes: 67_108_864,
-  batchSize: 8,
-  maxAttempts: 3,
-  maxPageRead: 10,
-  retentionMs: 24 * 60 * 60 * 1000,
-  alarmDelayMs: 1_000,
-});
-
-function serializeRobotsPolicy(policy) {
-  return {
-    productToken: policy?.productToken || "ExportFlowBot",
-    sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
-    rules: Array.isArray(policy?.rules) ? policy.rules.slice(0, 20_000).map(rule => ({
-      type: rule.type,
-      path: rule.path,
-      specificity: rule.specificity,
-    })) : [],
-  };
-}
-
-function restoreRobotsPolicy(value) {
-  const rules = (Array.isArray(value?.rules) ? value.rules : []).flatMap(rule => {
-    if (!rule || !["allow", "disallow"].includes(rule.type) ||
-        typeof rule.path !== "string" || !rule.path.startsWith("/") ||
-        !Number.isInteger(rule.specificity)) return [];
-    const regex = patternToRegExp(rule.path);
-    return regex ? [{ type: rule.type, path: rule.path, specificity: rule.specificity, regex }] : [];
-  });
-  return {
-    productToken: typeof value?.productToken === "string" ? value.productToken : "ExportFlowBot",
-    rules,
-    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
-  };
-}
-
-/**
- * Fetches the robots policy, bounded sitemap metadata and seed page once.
- * The Durable Object persists this output before it starts processing pages.
- */
-export async function createCrawlCoordinatorSeed(input, options = {}) {
-  const maxPages = validateOptions(
-    input?.maxPages,
-    CRAWL_COORDINATOR_LIMITS.maxPages,
-    CRAWL_COORDINATOR_LIMITS.defaultPages,
-    "maxPages",
-  );
-  const maxDepth = input?.maxDepth === undefined ? 2 : input.maxDepth;
-  if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > CRAWL_COORDINATOR_LIMITS.maxDepth) {
-    throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
-  }
-  const maxUrls = Math.min(
-    CRAWL_COORDINATOR_LIMITS.maxUrls,
-    Math.max(100, maxPages * 5),
-  );
-  const context = await createSiteContext(input, {
-    ...options,
-    maxUrls,
-    maxPageBytes: CRAWL_COORDINATOR_LIMITS.maxPageBytes,
-    maxLinkCandidates: CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1,
-  });
-  const homepageUrl = context.homepage.finalUrl || context.requestedUrl;
-  const initialPage = context.homepage.status >= 200 && context.homepage.status < 300
-    ? {
-        url: homepageUrl,
-        status: context.homepage.status,
-        contentType: context.homepage.contentType,
-        bytes: context.homepage.bytes || 0,
-        cacheStatus: context.homepage.cacheStatus ?? null,
-        depth: 0,
-        discoveredFrom: null,
-        retrievedAt: context.homepage.retrievedAt,
-        body: context.homepage.body || "",
-      }
-    : null;
-
-  const queue = [];
-  const seen = new Set([homepageUrl]);
-  const encoder = new TextEncoder();
-  let queueBytes = 0;
-  let queueTruncated = false;
-  const add = (url, depth, discoveredFrom) => {
-    if (depth > maxDepth || seen.has(url)) return;
-    const bytes = encoder.encode(url).byteLength + 48;
-    if (queue.length + 1 >= maxUrls || queueBytes + bytes > 1_400_000) {
-      queueTruncated = true;
-      return;
-    }
-    seen.add(url);
-    queue.push({ url, depth, discoveredFrom });
-    queueBytes += bytes;
-  };
-
-  if (maxPages > 1 && maxDepth >= 1) {
-    for (const url of context.sitemap.urls) add(url, 1, "sitemap");
-    for (const url of context.links.slice(0, CRAWL_COORDINATOR_LIMITS.maxLinksPerPage)) add(url, 1, homepageUrl);
-  }
-
-  const warnings = [...context.warnings];
-  if (context.homepage.status < 200 || context.homepage.status >= 300) {
-    warnings.push("Starting page returned HTTP " + context.homepage.status + ".");
-  }
-  if (context.links.length > CRAWL_COORDINATOR_LIMITS.maxLinksPerPage) {
-    warnings.push("Crawl starting-page link frontier was capped at 100 links.");
-  }
-  if (queueTruncated) warnings.push("Crawl discovery stopped at the bounded URL frontier budget.");
-
-  return {
-    version: 1,
-    requestedUrl: context.requestedUrl,
-    origin: context.origin,
-    maxPages,
-    maxDepth,
-    maxUrls,
-    maxPageBytes: CRAWL_COORDINATOR_LIMITS.maxPageBytes,
-    maxTotalBytes: CRAWL_COORDINATOR_LIMITS.maxTotalBytes,
-    cacheMode: input.cacheMode || "default",
-    robots: {
-      status: context.robots.status,
-      unavailable: context.robots.unavailable,
-      allowedRules: context.robots.policy.rules.length,
-      policy: serializeRobotsPolicy(context.robots.policy),
-    },
-    sitemap: context.sitemap.fetched,
-    homepageUrl,
-    initialPage,
-    queue,
-    queueTruncated,
-    warnings,
-  };
-}
-
-/** Fetch one page under the persisted Crawl policy and byte budget. */
-export async function fetchCrawlCoordinatorPage(item, session, options = {}) {
-  const policy = restoreRobotsPolicy(session?.robots?.policy);
-  const url = validatePublicHttpUrl(item?.url);
-  if (url.origin !== session?.origin) {
-    return { page: null, links: [], warnings: ["A discovered URL outside the seed origin was ignored."] };
-  }
-  if (!isAllowedByRobots(url.href, policy)) {
-    return { page: null, links: [], warnings: [] };
-  }
-  const remaining = Number(session.maxTotalBytes) - Number(session.totalBytes);
-  if (!Number.isFinite(remaining) || remaining < 1) {
-    return { page: null, links: [], warnings: ["Crawl stopped at the total response byte limit."] };
-  }
-
-  const fetchResource = options.fetchResource || fetchPublicResource;
-  const response = await fetchResource(url.href, {
-    cacheMode: session.cacheMode || "default",
-    maxBytes: Math.min(Number(session.maxPageBytes) || CRAWL_COORDINATOR_LIMITS.maxPageBytes, remaining),
-    timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
-    maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
-    userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
-    allowedOrigin: session.origin,
-    ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
-  });
-
-  if (response.status < 200 || response.status >= 300) {
-    const retryable = [408, 425, 429].includes(response.status) || response.status >= 500;
-    return {
-      page: null,
-      links: [],
-      retryable,
-      warnings: retryable ? [] : ["A page returned HTTP " + response.status + "."],
-    };
-  }
-
-  const finalUrl = validatePublicHttpUrl(response.finalUrl || url.href);
-  if (finalUrl.origin !== session.origin) {
-    return { page: null, links: [], warnings: ["A page redirected outside the requested origin and was ignored."] };
-  }
-
-  const page = {
-    url: finalUrl.href,
-    status: response.status,
-    contentType: response.contentType,
-    bytes: response.bytes || 0,
-    cacheStatus: response.cacheStatus ?? null,
-    depth: item.depth,
-    discoveredFrom: item.discoveredFrom || null,
-    retrievedAt: response.retrievedAt,
-    body: response.body || "",
-  };
-  const discovered = item.depth < session.maxDepth &&
-      String(response.contentType || "").toLowerCase().includes("text/html")
-    ? await pageLinks(
-        page.body,
-        page.url,
-        session.origin,
-        policy,
-        options.parseHtmlLinks || defaultParseHtmlLinks,
-        CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1,
-      )
-    : [];
-  return {
-    page,
-    links: discovered.slice(0, CRAWL_COORDINATOR_LIMITS.maxLinksPerPage),
-    linksTruncated: discovered.length > CRAWL_COORDINATOR_LIMITS.maxLinksPerPage,
-    warnings: [],
   };
 }
 

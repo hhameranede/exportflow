@@ -38,8 +38,6 @@ const PLAN_CODE = "qa_task_acceptance_" + RUN_ID;
 const PROBE_PLAN_CODE = "qa_task_probe_" + RUN_ID;
 const PDF_PLAN_CODE = "qa_task_pdf_" + RUN_ID;
 const OFFICE_PLAN_CODE = "qa_task_office_" + RUN_ID;
-const CRAWL_PLAN_CODE = "qa_task_crawl_" + RUN_ID;
-const CRAWL_URL = "https://www.iana.org/domains/reserved";
 const PDF_SAMPLE_BASE = "https://raw.githubusercontent.com/tinytoolkit-org/pdf-sample-files/master/";
 const PDF_FIXTURE_TEXT = "Page 1 of 1";
 const PDF_SCHEMA = Object.freeze({
@@ -65,7 +63,6 @@ const TENANTS = {
   probe: "qa_task_probe_" + RUN_ID,
   pdf: "qa_task_pdf_" + RUN_ID,
   office: "qa_task_office_" + RUN_ID,
-  crawl: "qa_task_crawl_" + RUN_ID,
 };
 
 function officeFixtureUrl(filename) {
@@ -131,7 +128,6 @@ async function seed() {
   const probeKey = newApiKey();
   const pdfKey = newApiKey();
   const officeKey = newApiKey();
-  const crawlKey = newApiKey();
   const commonScopes = [
     "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
     "tasks:search", "tasks:research", "tasks:read",
@@ -143,7 +139,6 @@ async function seed() {
     [TENANTS.probe, probeKey, commonScopes],
     [TENANTS.pdf, pdfKey, commonScopes],
     [TENANTS.office, officeKey, commonScopes],
-    [TENANTS.crawl, crawlKey, commonScopes],
   ];
   const statements = [
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
@@ -160,12 +155,9 @@ async function seed() {
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
       [sql(OFFICE_PLAN_CODE), sql("daily"), "8", sql("office-extract-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
       ") ON CONFLICT(plan_code) DO NOTHING;",
-    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
-      [sql(CRAWL_PLAN_CODE), sql("daily"), "8", sql("durable-object-crawl-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
-      ") ON CONFLICT(plan_code) DO NOTHING;",
   );
   for (const [label, tenantId] of Object.entries(TENANTS)) {
-    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : label === "office" ? OFFICE_PLAN_CODE : label === "crawl" ? CRAWL_PLAN_CODE : PLAN_CODE;
+    const planCode = label === "probe" ? PROBE_PLAN_CODE : label === "pdf" ? PDF_PLAN_CODE : label === "office" ? OFFICE_PLAN_CODE : PLAN_CODE;
     statements.push(
       "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (" +
       [sql(tenantId), sql(planCode), sql("active"), sql(now), sql(now)].join(", ") +
@@ -188,9 +180,8 @@ async function seed() {
     EF_TASK_PROBE_TOKEN: probeKey.token,
     EF_TASK_PDF_TOKEN: pdfKey.token,
     EF_TASK_OFFICE_TOKEN: officeKey.token,
-    EF_TASK_CRAWL_TOKEN: crawlKey.token,
   });
-  console.log("Created seven synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
+  console.log("Created five synthetic, run-scoped Acceptance tenants and API keys (tokens withheld).");
 }
 
 async function readJson(response, label) {
@@ -210,17 +201,12 @@ function taskFromApi(result, label) {
   return result.body;
 }
 
-async function restPost(token, key, url, operation = "fetch", schema, taskOptions = {}) {
+async function restPost(token, key, url, operation = "fetch", schema) {
   const payload = {
     goal: "Synthetic durable-task Acceptance request",
     operation,
     url,
     ...(operation === "extract" ? { schema } : {}),
-    ...(operation === "crawl" ? {
-      maxPages: taskOptions.maxPages ?? 5,
-      maxDepth: taskOptions.maxDepth ?? 1,
-      cacheMode: taskOptions.cacheMode ?? "default",
-    } : {}),
   };
   const response = await fetch(PLATFORM_URL + "/api/v1/tasks", {
     method: "POST",
@@ -243,19 +229,8 @@ async function restGet(token, taskId) {
   return readJson(response, "REST task status");
 }
 
-async function restGetPages(token, taskId, { cursor, limit = 10 } = {}) {
-  const url = new URL(PLATFORM_URL + "/api/v1/tasks/" + encodeURIComponent(taskId) + "/pages");
-  url.searchParams.set("limit", String(limit));
-  if (cursor) url.searchParams.set("cursor", cursor);
-  const response = await fetch(url, {
-    headers: { authorization: "Bearer " + token },
-    signal: AbortSignal.timeout(20_000),
-  });
-  return readJson(response, "REST Crawl page retrieval");
-}
-
-async function waitForRestTask(token, taskId, timeoutMs = 30_000) {
-  const deadline = Date.now() + timeoutMs;
+async function waitForRestTask(token, taskId) {
+  const deadline = Date.now() + 30_000;
   let latest;
   do {
     latest = await restGet(token, taskId);
@@ -917,138 +892,6 @@ async function smoke() {
   console.log("Verified Fetch proof: " + JSON.stringify({ rest: restFetchProof, mcpReplay: mcpReplayProof, mcpCreated: mcpSecondProof }));
 }
 
-async function crawlSmoke() {
-  const token = process.env.EF_TASK_CRAWL_TOKEN;
-  assert.ok(token, "Durable Object Crawl Acceptance API-key fixture is missing.");
-  const healthResponse = await fetch(PLATFORM_URL + "/api/v1/health", { signal: AbortSignal.timeout(15_000) });
-  assert.equal(healthResponse.status, 200, "Isolated Acceptance Platform health must be ready.");
-
-  const suffix = RUN_ID.slice(-24);
-  const maxPages = 5;
-  const maxDepth = 1;
-
-  async function verifyCrawlTask(task, label) {
-    assert.ok(task && typeof task.id === "string", label + " must return a durable Task ID.");
-    const terminal = await waitForRestTask(token, task.id, 120_000);
-    assert.ok(
-      ["succeeded", "partial"].includes(terminal.body.state),
-      label + " must finish with pages; actual=" + terminal.body.state + "; warnings=" +
-        JSON.stringify(terminal.body.result?.warnings || []),
-    );
-    assert.equal(terminal.body.execution?.path, "durable-object", label + " must use the Durable Object execution path.");
-    assert.equal(terminal.body.execution?.operation, "crawl", label + " execution operation.");
-    assert.equal(terminal.body.result?.status, terminal.body.state, label + " result state must match Task state.");
-    assert.ok(terminal.body.result?.data?.pagesAvailable === true, label + " must retain page bodies.");
-    assert.ok(Number(terminal.body.result?.data?.pageCount) >= 2, label + " must retrieve at least two pages so cursor pagination is testable.");
-    assert.ok(Number.isSafeInteger(terminal.body.usage?.requestsAttempted) && terminal.body.usage.requestsAttempted >= 1,
-      label + " must expose observed outbound request count.");
-    assert.ok(Number.isSafeInteger(terminal.body.usage?.responseBytes) && terminal.body.usage.responseBytes > 0,
-      label + " must expose observed response bytes.");
-
-    const first = await restGetPages(token, task.id, { limit: 1 });
-    assert.equal(first.response.status, 200, label + " REST pages endpoint must return HTTP 200.");
-    assert.ok(Array.isArray(first.body.pages) && first.body.pages.length >= 1, label + " REST pages must contain a stored page.");
-    const origin = new URL(CRAWL_URL).origin;
-    for (const page of first.body.pages) {
-      assert.equal(new URL(page.url).origin, origin, label + " pages must remain same-origin.");
-      assert.ok(typeof page.body === "string" && page.body.length > 0, label + " page body must be retained.");
-    }
-
-    assert.equal(first.body.hasMore, true, label + " REST result must expose a second page for cursor testing.");
-    assert.equal(typeof first.body.nextCursor, "string", label + " next cursor must be present when more pages exist.");
-    const second = await restGetPages(token, task.id, { limit: 1, cursor: first.body.nextCursor });
-    assert.equal(second.response.status, 200, label + " second REST page request must return HTTP 200.");
-    assert.ok(Array.isArray(second.body.pages) && second.body.pages.length === 1, label + " cursor must return one next page.");
-    assert.notEqual(second.body.pages[0].seq, first.body.pages[0].seq, label + " cursor must advance.");
-
-    return {
-      transport: label,
-      taskId: task.id,
-      state: terminal.body.state,
-      executionPath: terminal.body.execution.path,
-      pages: Number(terminal.body.result.data.pageCount),
-      pageBytes: Number(terminal.body.result.data.totalBytes),
-      attempts: terminal.body.usage.requestsAttempted,
-      responseBytes: terminal.body.usage.responseBytes,
-      durationMs: terminal.body.usage.durationMs,
-      firstPageBodyBytes: new TextEncoder().encode(first.body.pages[0].body).byteLength,
-      restCursorPaginationExercised: true,
-    };
-  }
-
-  const restKey = "rest-do-crawl-" + suffix;
-  const restStart = await restPost(token, restKey, CRAWL_URL, "crawl", undefined, { maxPages, maxDepth });
-  assert.equal(restStart.response.status, 202, "REST Durable Object Crawl must be accepted asynchronously.");
-  const restCreated = taskFromApi(restStart, "REST Durable Object Crawl submission");
-  const restProof = await verifyCrawlTask(restCreated, "REST-created Crawl");
-
-  const replay = await mcpCall(token, 31, "web_crawl", {
-    url: CRAWL_URL,
-    maxPages,
-    maxDepth,
-    idempotencyKey: restKey,
-  });
-  assert.equal(replay.response.status, 200, "MCP must replay the REST-created Crawl Task.");
-  assert.equal(replay.body.result?.isError || false, false, "MCP Crawl replay must not report a tool error.");
-  const replayTask = replay.body.result?.structuredContent;
-  assert.equal(replayTask?.id, restCreated.id, "REST and MCP must share the same Crawl Task ID.");
-
-  const mcpPages = await mcpCall(token, 32, "web_crawl_pages", { taskId: restCreated.id, limit: 1 });
-  assert.equal(mcpPages.response.status, 200, "MCP Crawl page retrieval must return HTTP 200.");
-  assert.equal(mcpPages.body.result?.isError || false, false, "MCP Crawl page retrieval must not report a tool error.");
-  const mcpPageRecords = mcpPages.body.result?.structuredContent?.pages;
-  assert.ok(Array.isArray(mcpPageRecords) && mcpPageRecords.length === 1, "MCP must return exactly one stored Crawl page when limit=1.");
-  assert.ok(typeof mcpPageRecords[0].body === "string" && mcpPageRecords[0].body.length > 0,
-    "MCP page body must match retained Durable Object data.");
-  const mcpCursor = mcpPages.body.result?.structuredContent?.nextCursor;
-  assert.equal(mcpPages.body.result?.structuredContent?.hasMore, true, "MCP first page must expose a continuation cursor.");
-  assert.equal(typeof mcpCursor, "string", "MCP nextCursor must be returned when another page exists.");
-  const mcpNextPage = await mcpCall(token, 34, "web_crawl_pages", {
-    taskId: restCreated.id,
-    limit: 1,
-    cursor: mcpCursor,
-  });
-  assert.equal(mcpNextPage.response.status, 200, "MCP cursor page retrieval must return HTTP 200.");
-  assert.equal(mcpNextPage.body.result?.isError || false, false, "MCP cursor page retrieval must not report a tool error.");
-  const mcpNextRecords = mcpNextPage.body.result?.structuredContent?.pages;
-  assert.ok(Array.isArray(mcpNextRecords) && mcpNextRecords.length === 1, "MCP cursor must return exactly one next page.");
-  assert.notEqual(mcpNextRecords[0].seq, mcpPageRecords[0].seq, "MCP cursor must advance to another Crawl page.");
-
-  const mcpKey = "mcp-do-crawl-" + suffix;
-  const mcpStart = await mcpCall(token, 33, "web_crawl", {
-    url: CRAWL_URL,
-    maxPages,
-    maxDepth,
-    idempotencyKey: mcpKey,
-  });
-  assert.equal(mcpStart.response.status, 200, "MCP Durable Object Crawl creation must return HTTP 200.");
-  assert.equal(mcpStart.body.result?.isError || false, false, "MCP Crawl creation must not report a tool error.");
-  const mcpCreated = mcpStart.body.result?.structuredContent;
-  assert.ok(typeof mcpCreated?.id === "string", "MCP-created Crawl must return a Task ID.");
-  const mcpProof = await verifyCrawlTask(mcpCreated, "MCP-created Crawl");
-
-  const foreignPages = await restGetPages(process.env.EF_TASK_BETA_TOKEN, restCreated.id, { limit: 1 });
-  assert.equal(foreignPages.response.status, 404, "Another tenant must not retrieve a Crawl's retained page bodies.");
-
-  const report = {
-    acceptance: "real-cloudflare-durable-object-crawl",
-    platform: PLATFORM_URL,
-    mcp: MCP_URL,
-    targetOrigin: new URL(CRAWL_URL).origin,
-    bounds: { maxPages, maxDepth },
-    transportParity: {
-      restCreatedMcpReplayedSameTask: replayTask.id === restCreated.id,
-      mcpCreatedRestReadSameTask: mcpCreated.id === mcpProof.taskId,
-      mcpPagesRetrieved: mcpPageRecords.length + mcpNextRecords.length,
-      mcpCursorPaginationExercised: true,
-    },
-    tasks: [restProof, mcpProof],
-  };
-  assert.equal(report.transportParity.restCreatedMcpReplayedSameTask, true);
-  assert.equal(report.transportParity.mcpCreatedRestReadSameTask, true);
-  console.log("Real Cloudflare Durable Object Crawl Acceptance passed: " + JSON.stringify(report));
-}
-
 async function cleanup() {
   const tenantIds = Object.values(TENANTS);
   const inList = tenantIds.map(sql).join(", ");
@@ -1057,7 +900,7 @@ async function cleanup() {
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
-    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE), sql(CRAWL_PLAN_CODE)].join(", ") + ");",
+    "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE)].join(", ") + ");",
   ];
   execD1(statements.join("\n"));
   console.log("Removed run-scoped Acceptance Tasks, usage, API keys, tenants and plan policy.");
@@ -1067,6 +910,5 @@ const mode = process.argv[2];
 if (mode === "seed") await seed();
 else if (mode === "smoke") await smoke();
 else if (mode === "office-smoke") await officeSmoke();
-else if (mode === "crawl-smoke") await crawlSmoke();
 else if (mode === "cleanup") await cleanup();
-else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|crawl-smoke|cleanup>");
+else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|cleanup>");

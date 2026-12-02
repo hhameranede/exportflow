@@ -66,8 +66,3 @@ globs = [
   "node_modules/@standard-schema/**/*.mjs",
   "node_modules/@standard-schema/**/*.js"
 ]
-
-[[durable_objects.bindings]]
-name = "CRAWL_COORDINATOR"
-class_name = "CrawlCoordinator"
-script_name = "exportflow-platform"

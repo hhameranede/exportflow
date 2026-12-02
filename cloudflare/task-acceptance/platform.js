@@ -1,6 +1,6 @@
-import { createWorker, TenantBurstRateLimiter, CrawlCoordinator } from "../../src/index.js";
+import { createWorker, TenantBurstRateLimiter } from "../../src/index.js";
 
-export { TenantBurstRateLimiter, CrawlCoordinator };
+export { TenantBurstRateLimiter };
 
 export default createWorker({
   tenantBurstLimit: 100,
