@@ -31,6 +31,73 @@ function appendChildValue(target, key, value) {
   }
 }
 
+function validateWellFormedXml(xml) {
+  let parseError = null;
+  let hasDoctype = false;
+  let nodeCount = 0;
+  let depth = 0;
+  let nodeLimitExceeded = false;
+  let depthLimitExceeded = false;
+
+  const parser = new SaxesParser({ xmlns: true, position: false });
+  parser.on("error", error => {
+    if (!parseError) parseError = error;
+  });
+  parser.on("doctype", () => {
+    hasDoctype = true;
+  });
+  parser.on("opentag", () => {
+    nodeCount += 1;
+    depth += 1;
+    if (nodeCount > XML_DOCUMENT_LIMITS.maxNodes) nodeLimitExceeded = true;
+    if (depth > XML_DOCUMENT_LIMITS.maxDepth) depthLimitExceeded = true;
+  });
+  parser.on("closetag", () => {
+    depth = Math.max(0, depth - 1);
+  });
+
+  try {
+    parser.write(xml).close();
+  } catch {
+    throw new XmlDocumentParserError(
+      "XML_INVALID_DOCUMENT",
+      "XML document is not well-formed or has invalid namespace bindings.",
+      422,
+    );
+  }
+
+  if (hasDoctype) {
+    throw new XmlDocumentParserError(
+      "XML_DTD_UNSUPPORTED",
+      "XML DTD and entity declarations are not supported.",
+      422,
+    );
+  }
+  if (parseError) {
+    throw new XmlDocumentParserError(
+      "XML_INVALID_DOCUMENT",
+      "XML document is not well-formed or has invalid namespace bindings.",
+      422,
+    );
+  }
+  if (depthLimitExceeded) {
+    throw new XmlDocumentParserError(
+      "XML_DEPTH_LIMIT",
+      "XML document exceeds the configured nesting depth.",
+      413,
+    );
+  }
+  if (nodeLimitExceeded) {
+    throw new XmlDocumentParserError(
+      "XML_NODE_LIMIT",
+      "XML document exceeds the configured node limit.",
+      413,
+    );
+  }
+
+  return nodeCount;
+}
+
 function elementValue(element, state, depth) {
   if (depth > XML_DOCUMENT_LIMITS.maxDepth) {
     throw new XmlDocumentParserError("XML_DEPTH_LIMIT", "XML nesting exceeds the configured depth limit.", 413);
@@ -78,19 +145,7 @@ export function parseXmlDocument(xml, options = {}) {
   if (inputBytes > XML_DOCUMENT_LIMITS.maxInputBytes) {
     throw new XmlDocumentParserError("XML_INPUT_TOO_LARGE", "XML document exceeds the 1 MiB input limit.", 413);
   }
-  if (/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(xml)) {
-    throw new XmlDocumentParserError("XML_DTD_UNSUPPORTED", "XML DTD and entity declarations are not supported.", 422);
-  }
-
-  // LinkeDOM's XML mode is suitable for building a DOM, but does not enforce
-  // XML well-formedness. Validate the complete document first with Saxes.
-  // DTD/entity declarations are rejected above, so only predefined and numeric
-  // XML references can be resolved here.
-  try {
-    new SaxesParser({ xmlns: true, fragment: false }).write(xml).close();
-  } catch {
-    throw new XmlDocumentParserError("XML_INVALID_DOCUMENT", "XML document is not well-formed or has invalid namespace bindings.", 422);
-  }
+  const validatedNodeCount = validateWellFormedXml(xml);
 
   let document;
   try {
@@ -109,7 +164,7 @@ export function parseXmlDocument(xml, options = {}) {
   const result = {
     document: { [root.nodeName]: converted },
     rootName: String(root.nodeName),
-    nodeCount: state.nodes,
+    nodeCount: validatedNodeCount,
     inputBytes,
   };
   if (byteLength(JSON.stringify(result.document)) > XML_DOCUMENT_LIMITS.maxOutputBytes) {
