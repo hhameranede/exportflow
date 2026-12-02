@@ -1,5 +1,6 @@
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -36,6 +37,7 @@ const TOOL_SCOPES = Object.freeze({
   web_fetch: "tasks:fetch", web_map: "tasks:map", web_crawl: "tasks:crawl",
   web_extract: "tasks:extract", web_search: "tasks:search", web_research: "tasks:research",
   web_task_status: "tasks:read",
+  web_crawl_pages: "tasks:read",
 });
 const MAX_URL_LENGTH = 2_048;
 
@@ -109,6 +111,9 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_task_status", title: "Read a task status and retained result",
     description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
+  { name: "web_crawl_pages", title: "Read paginated Crawl page content",
+    description: "Reads up to ten retained page bodies from a Crawl Task using its continuation cursor. Requires tasks:read and the same tenant that created the Task.",
+    inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_fetch", title: "Fetch a public web page",
     description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
@@ -116,8 +121,8 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, maximum: 15 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_crawl", title: "Crawl a public website",
-    description: "Crawls at most three same-origin static pages from a caller-supplied seed URL to depth one, respecting robots.txt and bounded byte limits. ExportFlow does not find the seed site. Requires tasks:crawl.",
-    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 3 }, maxDepth: { type: "integer", minimum: 0, maximum: 1 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
+    description: "Starts a resumable same-origin static Crawl from a caller-supplied seed URL. Defaults to 100 pages; may be configured up to 10,000 pages and depth 3. Uses bounded 64 KiB page bodies and 64 MiB total bytes; read results with web_crawl_pages. Respects robots.txt. ExportFlow does not discover the seed site or render JavaScript. Requires tasks:crawl.",
+    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 10000 }, maxDepth: { type: "integer", minimum: 0, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_extract", title: "Extract structured page data",
     description: "Extracts explicit fields from a caller-supplied public URL. Supported inputs include static HTML/XHTML, JSON, JSON Lines (NDJSON), XML/SVG, TXT, CSV/TSV, PDF text, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, Markdown, EPUB and LaTeX. Use x-source prefixes matching the format (for example json:path.to.value, jsonl:records.id, xml:root.child, csv:Column Name, pdf:text, docx:text, pptx:text, md:text or epub:text). JSONL is limited to 1,000 non-empty records; TSV uses the bounded CSV parser and preserves values as strings. Office-family documents are parsed to bounded text only; macros, attachments and OCR are not processed, and spreadsheet formulas are never executed. PDF extraction returns bounded PDF text from its text layer only (1 MiB input, 10 pages, 65,536 output characters, 5-second parser deadline); scanned pages are not OCR-processed. CSV values remain strings, including formula-looking cells. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Missing fields are never guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
@@ -207,6 +212,7 @@ function validateToolArguments(name, args) {
   if (name === "exportflow_capabilities") return Object.keys(args).length ? "This tool accepts no arguments." : null;
   const allowed = {
     web_task_status: ["taskId"],
+    web_crawl_pages: ["taskId", "cursor", "limit"],
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "source", "limit", "cacheMode", "idempotencyKey"],
@@ -214,7 +220,9 @@ function validateToolArguments(name, args) {
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
-  if (name === "web_task_status" && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (["web_task_status", "web_crawl_pages"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^c1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Crawl continuation cursor.";
+  if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (args.idempotencyKey !== undefined && (typeof args.idempotencyKey !== "string" || !/^[\x21-\x7E]{8,128}$/.test(args.idempotencyKey))) return "idempotencyKey must contain 8 to 128 visible ASCII characters without spaces.";
   if (["web_fetch", "web_map", "web_crawl", "web_extract"].includes(name) && !isValidHttpUrl(args.url)) return "url must be a valid credential-free HTTP(S) URL.";
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
@@ -235,8 +243,8 @@ function validateToolArguments(name, args) {
     }
   }
   if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 15)) return "maxUrls must be an integer from 1 to 15.";
-  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 3)) return "maxPages must be an integer from 1 to 3.";
-  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 1)) return "maxDepth must be 0 or 1.";
+  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 10000)) return "maxPages must be an integer from 1 to 10000.";
+  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 3)) return "maxDepth must be from 0 to 3.";
 
   if (name === "web_extract" || name === "web_research") {
     if (!args.schema || typeof args.schema !== "object" || Array.isArray(args.schema)) return "schema must be a JSON object schema.";
@@ -276,6 +284,7 @@ async function applyRateLimit(request, env, toolName) {
     web_extract: 2,
     web_map: 4,
     web_crawl: 6,
+    web_crawl_pages: 2,
     web_search: 2,
     web_research: 5,
   };
@@ -329,7 +338,7 @@ export function createExportFlowPreviewWorker({
         },
         unavailable: [],
         removedCapabilities: ["browser_rendering", "browser_interaction"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 3, maxCrawlDepth: 1, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
+        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
       });
     }
 
@@ -357,7 +366,34 @@ export function createExportFlowPreviewWorker({
         taskId: args.taskId,
       });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
-      return toolContent(found.task, false);
+      let task = found.task;
+      if (task.execution?.operation === "crawl" && task.state === "running") {
+        try {
+          task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
+            taskId: task.id, tenantId: auth.identity.tenantId,
+          }) };
+        } catch {
+          return toolContent({ error: "CRAWL_COORDINATOR_UNAVAILABLE", message: "Crawl progress is temporarily unavailable." }, true);
+        }
+      }
+      return toolContent(task, false);
+    }
+    if (name === "web_crawl_pages") {
+      const found = await getDurableTask({
+        db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId,
+      });
+      if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
+      if (found.task.execution?.operation !== "crawl") {
+        return toolContent({ error: "TASK_OPERATION_MISMATCH", message: "Page pagination is available only for Crawl tasks." }, true);
+      }
+      try {
+        const pages = await getCrawlCoordinatorPages(env?.CRAWL_COORDINATOR, {
+          taskId: args.taskId, tenantId: auth.identity.tenantId, cursor: args.cursor, limit: args.limit ?? 10,
+        });
+        return toolContent(pages, false);
+      } catch {
+        return toolContent({ error: "CRAWL_PAGES_UNAVAILABLE", message: "Crawl pages are temporarily unavailable." }, true);
+      }
     }
 
     const goal = ({
@@ -391,6 +427,7 @@ export function createExportFlowPreviewWorker({
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,
       executeTask: executeWebTask,
+      startCrawl: ({ taskId, tenantId, input: crawlInput }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input: crawlInput }),
       executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY },
     });
     if (!outcome.ok) {
@@ -603,7 +640,7 @@ export function createExportFlowPreviewWorker({
         const metadata = {
           resource: oauthEndpoints.resource,
           authorization_servers: [oauthEndpoints.issuer],
-          scopes_supported: Object.values(TOOL_SCOPES),
+          scopes_supported: [...new Set(Object.values(TOOL_SCOPES))],
           bearer_methods_supported: ["header"],
         };
         return new Response(request.method === "HEAD" ? null : JSON.stringify(metadata), {

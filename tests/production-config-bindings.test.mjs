@@ -10,6 +10,7 @@ const tenantPlatformAcceptanceConfig = readFileSync(new URL("../cloudflare/accep
 const tenantMcpAcceptanceConfig = readFileSync(new URL("../cloudflare/acceptance/tenant-mcp.wrangler.toml", import.meta.url), "utf8");
 const taskPlatformAcceptanceConfig = readFileSync(new URL("../cloudflare/task-acceptance/platform.wrangler.toml", import.meta.url), "utf8");
 const taskMcpAcceptanceConfig = readFileSync(new URL("../cloudflare/task-acceptance/mcp.wrangler.toml", import.meta.url), "utf8");
+const taskPlatformAcceptanceEntrypoint = readFileSync(new URL("../cloudflare/task-acceptance/platform.js", import.meta.url), "utf8");
 
 const PRODUCTION_AUTH_DB_ID = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67";
 const PRODUCTION_TENANT_DB_ID = "535fce81-b961-4097-b83f-c87e56c390bb";
@@ -152,4 +153,19 @@ test("Production acceptance-only guard pins the current audited Worker versions"
     /EXPECTED_PLATFORM_VERSION:\s*912949cb-e649-48ff-b4c7-f5f31a37e681|EXPECTED_MCP_VERSION:\s*0029a31d-a1cf-4a81-abd2-3826a62840d4/,
     "Production acceptance must not regress to the previous pre-release Worker versions.",
   );
+});
+
+
+test("CrawlCoordinator is bound across Platform, MCP and isolated Task Acceptance", () => {
+  assert.match(platformConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
+  assert.match(platformConfig, /class_name\s*=\s*"CrawlCoordinator"/);
+  assert.match(platformConfig, /tag\s*=\s*"v2"/);
+  assert.match(mcpConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
+  assert.match(mcpConfig, /script_name\s*=\s*"exportflow-platform"/);
+  assert.match(taskPlatformAcceptanceConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
+  assert.match(taskPlatformAcceptanceConfig, /class_name\s*=\s*"CrawlCoordinator"/);
+  assert.match(taskMcpAcceptanceConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
+  assert.match(taskMcpAcceptanceConfig, /script_name\s*=\s*"exportflow-task-platform-acceptance-20261124"/);
+  assert.match(platformEntrypoint, /export \{ CrawlCoordinator \} from ["']\.\/core\/crawl-coordinator\.js["']/);
+  assert.match(taskPlatformAcceptanceEntrypoint, /export \{ TenantBurstRateLimiter, CrawlCoordinator \}/);
 });
