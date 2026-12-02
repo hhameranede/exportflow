@@ -93,6 +93,9 @@ function isTextContentType(contentType) {
     mime === "application/json" ||
     mime === "application/xml" ||
     mime === "application/xhtml+xml" ||
+    mime === "application/rtf" ||
+    mime === "application/x-tex" ||
+    mime === "application/x-latex" ||
     mime.endsWith("+json") ||
     mime.endsWith("+xml");
 }
@@ -377,7 +380,7 @@ export async function fetchPublicResource(input, options = {}) {
           signal: controller.signal,
           headers: {
             accept: responseMode === "extract"
-              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream;q=0.8"
+              ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/markdown,text/plain;q=0.9,application/rtf,application/x-tex,application/x-latex,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.oasis.opendocument.text,application/vnd.oasis.opendocument.spreadsheet,application/vnd.oasis.opendocument.presentation,application/vnd.oasis.opendocument.graphics,application/octet-stream;q=0.8"
               : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             "user-agent": typeof options.userAgent === "string" &&
               options.userAgent.trim().length > 0 &&
@@ -451,12 +454,28 @@ export async function fetchPublicResource(input, options = {}) {
       const isBinaryExtractPayload = responseMode === "extract" && [
         "application/pdf",
         "application/octet-stream",
+        "application/epub+zip",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+        "application/vnd.ms-word.document.macroenabled.12",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+        "application/vnd.ms-excel.sheet.macroenabled.12",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+        "application/vnd.openxmlformats-officedocument.presentationml.template",
+        "application/vnd.ms-powerpoint.presentation.macroenabled.12",
+        "application/vnd.oasis.opendocument.text",
+        "application/vnd.oasis.opendocument.text-template",
+        "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.spreadsheet-template",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.oasis.opendocument.presentation-template",
+        "application/vnd.oasis.opendocument.graphics",
       ].includes(responseMime);
       if (response.body && !isTextContentType(contentType) && !isBinaryExtractPayload) {
         cancelBody(response);
-        throw new FetchAdapterError("UNSUPPORTED_CONTENT_TYPE", "Only text, HTML, JSON, XML, PDF, DOCX, and XLSX responses are supported.", 415);
+        throw new FetchAdapterError("UNSUPPORTED_CONTENT_TYPE", "Only supported public text, web, structured-data, PDF, and document responses are accepted for extraction.", 415);
       }
 
       if (isBinaryExtractPayload) {
