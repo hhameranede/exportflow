@@ -309,8 +309,13 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   assert.deepEqual(failedAssets, [], "Static asset request failures on " + route + ": " + JSON.stringify(failedAssets));
   assert.deepEqual(pageErrors, [], "Uncaught browser errors on " + route + ": " + JSON.stringify(pageErrors));
   assert.deepEqual(consoleErrors, [], "Browser console errors on " + route + ": " + JSON.stringify(consoleErrors));
-  assert.equal(diagnostics.headerInnerDisplay, "flex",
-    "The shared header stylesheet did not apply on " + route + ": " + JSON.stringify(diagnostics.stylesheetDiagnostics));
+  if (oauthBrowserRoute) {
+    assert.equal(diagnostics.headerInnerDisplay, null,
+      "OAuth fail-closed 503 pages must remain standalone without the shared marketing header");
+  } else {
+    assert.equal(diagnostics.headerInnerDisplay, "flex",
+      "The shared header stylesheet did not apply on " + route + ": " + JSON.stringify(diagnostics.stylesheetDiagnostics));
+  }
   if (diagnostics.menuIconWidth !== null) {
     assert.equal(diagnostics.menuIconWidth, "20px", "Menu SVG width was not applied on " + route);
     assert.equal(diagnostics.menuIconHeight, "20px", "Menu SVG height was not applied on " + route);
