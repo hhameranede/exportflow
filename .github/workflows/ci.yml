@@ -71,6 +71,8 @@ jobs:
       retention-days: 7
    - run: npm test
    - run: npm run check
+   - name: Syntax-check the Cloudflare Durable Object usage receipt collector
+     run: node --check scripts/acceptance/durable-object-usage-receipts.mjs
    - name: Syntax-check the Production REST and MCP Extract acceptance runner before any release
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
@@ -265,7 +267,7 @@ jobs:
    group: exportflow-task-acceptance-shared-resources
    cancel-in-progress: false
   needs: test
-  # Explicit one-time opt-in; PR #164 uses a dedicated D1 + two dedicated Acceptance Workers only.
+  # Explicit one-time opt-in; tests use the dedicated Acceptance D1 and Workers only.
   if: >-
    ${{ (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
@@ -273,7 +275,9 @@ jobs:
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
-         github.event.pull_request.number == 164)) }}
+         github.event.pull_request.number == 164 ||
+         github.event.pull_request.number == 194 ||
+         github.event.pull_request.number == 195)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -292,6 +296,7 @@ jobs:
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
+      echo "crawl=false" >> "$GITHUB_OUTPUT"
       if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
@@ -307,6 +312,14 @@ jobs:
       elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "164" && "$subject" == "acceptance: run isolated Office Extract acceptance for PR #164" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "One-time DOCX/XLSX REST+MCP Acceptance approved for PR #164 on dedicated resources."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "194" && "$subject" == "acceptance: run isolated Durable Object Crawl acceptance for PR #194" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time real Durable Object Crawl Acceptance approved for PR #194 on isolated Workers and D1."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "195" && "$subject" == "acceptance: rerun isolated Durable Object Crawl acceptance for PR #195" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time Durable Object Crawl recovery Acceptance approved for PR #195 on isolated Workers and D1."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
@@ -364,6 +377,9 @@ jobs:
    - name: Apply migration 0005 to the dedicated Acceptance D1 only
      if: steps.acceptance-gate.outputs.run == 'true'
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply CrawlCoordinator SQLite migration on isolated Acceptance Platform
+     if: steps.acceptance-gate.outputs.crawl == 'true'
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR-194 isolated Durable Object Crawl migration"
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
@@ -371,12 +387,12 @@ jobs:
       BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.platform_latest }}
      run: |
       set -euo pipefail
-      log="$RUNNER_TEMP/office-platform-upload.log"
-      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #164 isolated DOCX XLSX startup measurement" --tag "pr164-office-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      log="$RUNNER_TEMP/crawl-platform-upload.log"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
-      const log = readFileSync(process.env.RUNNER_TEMP + "/office-platform-upload.log", "utf8");
+      const log = readFileSync(process.env.RUNNER_TEMP + "/crawl-platform-upload.log", "utf8");
       const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
       const startup = Number(metric[1] ?? metric[2]);
@@ -401,12 +417,12 @@ jobs:
       BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.mcp_latest }}
      run: |
       set -euo pipefail
-      log="$RUNNER_TEMP/office-mcp-upload.log"
-      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/mcp.wrangler.toml --message "PR #164 isolated DOCX XLSX startup measurement" --tag "pr164-office-mcp-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      log="$RUNNER_TEMP/crawl-mcp-upload.log"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/mcp.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-mcp-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
-      const log = readFileSync(process.env.RUNNER_TEMP + "/office-mcp-upload.log", "utf8");
+      const log = readFileSync(process.env.RUNNER_TEMP + "/crawl-mcp-upload.log", "utf8");
       const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
       assert.ok(metric, "Wrangler upload output did not expose startup_time_ms; refusing to deploy without a measured value.");
       const startup = Number(metric[1] ?? metric[2]);
@@ -464,14 +480,32 @@ jobs:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
-     if: steps.acceptance-gate.outputs.run == 'true'
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true'
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Mark isolated Crawl resource-measurement window
+     id: crawl-measurement-window
+     if: steps.acceptance-gate.outputs.crawl == 'true'
+     run: echo "CRAWL_ACCEPTANCE_STARTED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+   - name: Run real Cloudflare REST and MCP Durable Object Crawl Acceptance
+     if: steps.acceptance-gate.outputs.crawl == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs crawl-smoke
+   - name: Collect live Cloudflare Durable Object resource receipts
+     if: always() && steps.crawl-measurement-window.outcome == 'success'
+     run: node scripts/acceptance/durable-object-usage-receipts.mjs
+   - name: Upload Cloudflare Durable Object resource receipt
+     if: always() && steps.crawl-measurement-window.outcome == 'success'
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-durable-object-crawl-usage-${{ github.run_id }}
+      path: ${{ runner.temp }}/exportflow-durable-object-crawl-usage.json
+      if-no-files-found: ignore
+      retention-days: 7
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs cleanup
-   - name: Restore the original isolated Acceptance Worker versions and verify rollback
+   - name: Restore compatible Acceptance Workers without downgrading Durable Object migrations
      if: always() && steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-baseline.outputs.platform_active != '' && steps.acceptance-baseline.outputs.mcp_active != ''
      env:
       PLATFORM_VERSION: ${{ steps.acceptance-baseline.outputs.platform_active }}
@@ -480,42 +514,150 @@ jobs:
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { spawnSync } from "node:child_process";
+      import {
+        CRAWL_COORDINATOR_CLASS,
+        decideAcceptancePlatformRecovery,
+      } from "./scripts/acceptance/platform-recovery.mjs";
+
       const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-      const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
-      async function activeVersion(worker) {
-        const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
-          "/workers/scripts/" + worker + "/deployments?per_page=1", { headers });
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const headers = { authorization: "Bearer " + token, accept: "application/json" };
+      const platformWorker = "exportflow-task-platform-acceptance-20261124";
+      const mcpWorker = "exportflow-task-mcp-acceptance-20261124";
+
+      async function cloudflareResult(path) {
+        const response = await fetch("https://api.cloudflare.com/client/v4" + path, { headers });
         const body = await response.json();
-        assert.equal(response.ok && body.success, true, worker + " deployment read failed during rollback verification.");
-        const active = body.result?.deployments?.[0]?.versions ?? [];
+        assert.equal(response.ok && body.success === true, true,
+          "Cloudflare read failed for " + path + " (HTTP " + response.status + ").");
+        return body.result;
+      }
+
+      async function activeVersion(worker) {
+        const result = await cloudflareResult(
+          "/accounts/" + account + "/workers/scripts/" + worker + "/deployments?per_page=1",
+        );
+        const active = result.deployments?.[0]?.versions ?? [];
         assert.equal(active.length, 1, worker + " must have one active deployment version.");
         assert.equal(active[0].percentage, 100, worker + " must have 100% active traffic.");
         return active[0].version_id;
       }
-      async function restore(worker, expected, config) {
+
+      async function versionMetadata(worker, versionId) {
+        return cloudflareResult(
+          "/accounts/" + account + "/workers/scripts/" + worker + "/versions/" + versionId,
+        );
+      }
+
+      function hasCrawlCoordinatorBinding(metadata) {
+        return (metadata.resources?.bindings ?? []).some((binding) =>
+          binding.type === "durable_object_namespace" &&
+          binding.name === "CRAWL_COORDINATOR" &&
+          binding.class_name === CRAWL_COORDINATOR_CLASS &&
+          typeof binding.namespace_id === "string",
+        );
+      }
+
+      async function restoreVersion(worker, expected, config) {
         const current = await activeVersion(worker);
         if (current !== expected) {
-          console.log("Restoring " + worker + " from " + current + " to its pre-test version.");
-          const result = spawnSync("npx", ["--yes", "wrangler@4", "versions", "deploy", expected + "@100%",
-            "--config", config, "--yes"], { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 });
+          console.log("Restoring " + worker + " to its compatible pre-test version.");
+          const result = spawnSync("npx", [
+            "--yes", "wrangler@4", "versions", "deploy", expected + "@100%",
+            "--config", config, "--yes",
+          ], {
+            encoding: "utf8",
+            env: process.env,
+            maxBuffer: 8 * 1024 * 1024,
+          });
           if (result.stdout) process.stdout.write(result.stdout);
           if (result.stderr) process.stderr.write(result.stderr);
-          assert.equal(result.status, 0, worker + " rollback command failed: " + (result.stderr || result.stdout || result.error?.message || "unknown error"));
-        } else {
-          console.log(worker + " already serves its original version; rollback not needed.");
+          assert.equal(result.status, 0,
+            worker + " restore failed: " +
+            (result.stderr || result.stdout || result.error?.message || "unknown Wrangler failure"));
         }
+
         const deadline = Date.now() + 60_000;
         let observed;
         do {
           observed = await activeVersion(worker);
           if (observed === expected) return;
-          await new Promise(resolve => setTimeout(resolve, 1000));
+          await new Promise(resolve => setTimeout(resolve, 1_000));
         } while (Date.now() < deadline);
-        throw new Error(worker + " did not return to its original version; actual=" + observed + ", expected=" + expected);
+        throw new Error(worker + " did not reach its compatible version; actual=" +
+          observed + ", expected=" + expected);
       }
-      await restore("exportflow-task-mcp-acceptance-20261124", process.env.MCP_VERSION, "cloudflare/task-acceptance/mcp.wrangler.toml");
-      await restore("exportflow-task-platform-acceptance-20261124", process.env.PLATFORM_VERSION, "cloudflare/task-acceptance/platform.wrangler.toml");
-      console.log("Rollback verified: both isolated Acceptance Workers restored to their exact pre-test versions.");
+
+      // MCP has no new DO migration in this Acceptance run; restore it normally.
+      await restoreVersion(
+        mcpWorker,
+        process.env.MCP_VERSION,
+        "cloudflare/task-acceptance/mcp.wrangler.toml",
+      );
+
+      // Platform recovery must respect the migration tag recorded by Cloudflare.
+      const baselineMeta = await versionMetadata(platformWorker, process.env.PLATFORM_VERSION);
+      const currentPlatformVersion = await activeVersion(platformWorker);
+      const currentMeta = await versionMetadata(platformWorker, currentPlatformVersion);
+      const baselineTag = baselineMeta.resources?.script_runtime?.migration_tag;
+      const currentTag = currentMeta.resources?.script_runtime?.migration_tag;
+      assert.equal(typeof baselineTag, "string", "Baseline Platform migration tag is missing.");
+      assert.equal(typeof currentTag, "string", "Current Platform migration tag is missing.");
+
+      const plan = decideAcceptancePlatformRecovery({
+        baselineVersionId: process.env.PLATFORM_VERSION,
+        currentVersionId: currentPlatformVersion,
+        baselineMigrationTag: baselineTag,
+        currentMigrationTag: currentTag,
+        baselineHasCrawlCoordinatorBinding: hasCrawlCoordinatorBinding(baselineMeta),
+        currentHasCrawlCoordinatorBinding: hasCrawlCoordinatorBinding(currentMeta),
+      });
+
+      if (plan.action === "restore") {
+        await restoreVersion(
+          platformWorker,
+          plan.versionId,
+          "cloudflare/task-acceptance/platform.wrangler.toml",
+        );
+      } else if (plan.action === "preserve-forward") {
+        const crawlBinding = (currentMeta.resources?.bindings ?? []).find((binding) =>
+          binding.type === "durable_object_namespace" &&
+          binding.name === "CRAWL_COORDINATOR" &&
+          binding.class_name === CRAWL_COORDINATOR_CLASS,
+        );
+        assert.ok(crawlBinding?.namespace_id,
+          "The forward-only Platform version has no verified CrawlCoordinator namespace binding.");
+
+        const namespaces = await cloudflareResult(
+          "/accounts/" + account + "/workers/durable_objects/namespaces?per_page=1000",
+        );
+        const namespace = (namespaces || []).find((item) =>
+          item.script === platformWorker &&
+          item.class === CRAWL_COORDINATOR_CLASS &&
+          item.use_sqlite === true,
+        );
+        assert.ok(namespace, "The migrated CrawlCoordinator SQLite namespace is missing.");
+        assert.equal(namespace.id, crawlBinding.namespace_id,
+          "The active Platform binding does not match the migrated SQLite namespace.");
+
+        console.log(
+          "Forward-only recovery verified: preserved active Platform v2 version " +
+          currentPlatformVersion + "; CrawlCoordinator SQLite namespace " + namespace.id +
+          " remains bound. The v1 baseline was not redeployed.",
+        );
+      } else if (plan.action === "keep") {
+        console.log("Acceptance Platform already serves its exact pre-test baseline version.");
+      } else {
+        throw new Error("Platform recovery stopped for manual review: " + plan.reason);
+      }
+
+      const expectedPlatform = plan.versionId;
+      assert.equal(await activeVersion(platformWorker), expectedPlatform,
+        "Acceptance Platform did not remain on its selected compatible recovery version.");
+      assert.equal(await activeVersion(mcpWorker), process.env.MCP_VERSION,
+        "Acceptance MCP did not return to its exact pre-test version.");
+      console.log("Acceptance recovery verified: MCP restored; Platform recovery action=" +
+        plan.action + ". No Production Worker was targeted.");
       NODE
  openalex-live-smoke:
   if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 167 && github.event.pull_request.head.repo.full_name == github.repository }}
