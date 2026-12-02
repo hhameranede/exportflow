@@ -151,10 +151,20 @@ try {
   assert.equal(result.articleHasExpectedText, true);
   assert.equal(result.csvMethod, "papaparse");
   assert.equal(result.csvRows, 2);
+  assert.equal(result.docxExtractStatus, "succeeded");
   assert.equal(result.docxFormat, "docx");
+  assert.equal(result.docxParser, "officeparser");
+  assert.equal(result.docxParserVersion, "8.9.0");
   assert.equal(result.docxHasExpectedText, true);
+  assert.equal(result.docxFieldSourceType, "docx");
+  assert.equal(result.docxHasOfficeProvenance, true);
+  assert.equal(result.xlsxExtractStatus, "succeeded");
   assert.equal(result.xlsxFormat, "xlsx");
+  assert.equal(result.xlsxParser, "officeparser");
+  assert.equal(result.xlsxParserVersion, "8.9.0");
   assert.equal(result.xlsxHasExpectedText, true);
+  assert.equal(result.xlsxFieldSourceType, "xlsx");
+  assert.equal(result.xlsxHasOfficeProvenance, true);
   assert.equal(result.xlsxSheetCount, 1);
   let benchmarkResponse;
   try {
