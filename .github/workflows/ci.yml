@@ -285,7 +285,8 @@ jobs:
        (github.event_name == 'workflow_dispatch' &&
         inputs.run_crawl_acceptance == true &&
         inputs.acceptance_target_sha == github.sha &&
-        github.ref == 'refs/heads/rebase/pr201-crawl-stack-on-main-20261202') ||
+        (github.ref == 'refs/heads/rebase/pr201-crawl-stack-on-main-20261202' ||
+         github.ref == 'refs/heads/test/p0-crawl-multialarm-acceptance-20261202')) ||
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
@@ -314,7 +315,7 @@ jobs:
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
       echo "crawl=false" >> "$GITHUB_OUTPUT"
-      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" ]]; then
+      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" ) ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head PR #201 isolated Durable Object Crawl Acceptance explicitly enabled."
