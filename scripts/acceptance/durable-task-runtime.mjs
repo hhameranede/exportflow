@@ -947,9 +947,9 @@ async function crawlSmoke() {
     assert.ok(terminal.body.result?.data?.pagesAvailable === true, label + " must retain page bodies.");
     const observedPageCount = Number(terminal.body.result?.data?.pageCount);
     assert.ok(observedPageCount >= 2, label + " must retrieve at least two pages so cursor pagination is testable.");
-    if (maxPages > 8) {
-      assert.ok(observedPageCount > 8,
-        label + " must retrieve more than one eight-URL Alarm batch; observed=" + observedPageCount + ".");
+    if (maxPages > 9) {
+      assert.ok(observedPageCount > 9,
+        label + " must retrieve more than nine pages (seed plus more than one eight-URL processing batch); observed=" + observedPageCount + ".");
     }
     assert.ok(Number.isSafeInteger(terminal.body.usage?.requestsAttempted) && terminal.body.usage.requestsAttempted >= 1,
       label + " must expose observed outbound request count.");
@@ -1051,7 +1051,7 @@ async function crawlSmoke() {
       required: maxPages > 8,
       observedPagesPerTask: [restProof.pages, mcpProof.pages],
       minimumProcessingAlarmBatches: [restProof.pages, mcpProof.pages].map(count => Math.ceil(Math.max(0, count - 1) / 8)),
-      passed: maxPages <= 8 || Math.min(restProof.pages, mcpProof.pages) > 8,
+      passed: maxPages <= 9 || Math.min(restProof.pages, mcpProof.pages) > 9,
     },
     transportParity: {
       restCreatedMcpReplayedSameTask: replayTask.id === restCreated.id,
