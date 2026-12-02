@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
+import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeOfficeTaskFailure, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -419,6 +419,12 @@ async function testMcp(label, url, schema, verifier, requestId) {
 }
 
 function verifyOffice(task, transport, { format, fieldName, expectedText, url }) {
+  if (task?.state === "failed" || task?.result?.status === "failed") {
+    console.error(
+      "Production Office Acceptance task diagnostic: " +
+        JSON.stringify(summarizeOfficeTaskFailure(task, transport, format)),
+    );
+  }
   assert.equal(task.state, "succeeded", transport + " " + format.toUpperCase() + " Task state.");
   assert.equal(task.result?.status, "succeeded", transport + " " + format.toUpperCase() + " result state.");
   const data = task.result.data;
