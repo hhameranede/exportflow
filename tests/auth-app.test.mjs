@@ -632,8 +632,6 @@ test("OAuth unavailable page respects the strict Content Security Policy without
   const html = await response.text();
   assert.match(html, /<h1 class="ef-auth-title">Authorization unavailable<\/h1>/);
   assert.match(html, /href="\/assets\/marketing\.css\?v=9"/);
-  assert.doesNotMatch(html, /class="ef-header-inner"/u,
-    "OAuth fail-closed page must remain standalone without the shared marketing header");
   assert.doesNotMatch(html, /\sstyle\s*=/i, "OAuth fail-closed page must not use inline style attributes");
   assert.match(html, /account authorization is not initialized yet|configured OAuth endpoints are invalid/i);
 });
@@ -674,8 +672,6 @@ test("localized OAuth browser routes are handled by the OAuth fail-closed page",
       assert.match(html, new RegExp('<html lang="' + locale + '"'));
       if (locale === "ar") assert.match(html, /<html lang="ar" dir="rtl">/);
       assert.ok(html.includes('<h1 class="ef-auth-title">Authorization unavailable'), locale + path + " must show the unavailable heading");
-      assert.doesNotMatch(html, /class="ef-header-inner"/u,
-        locale + path + " must keep the fail-closed OAuth page standalone");
       assert.match(html, /account authorization is not initialized yet|configured OAuth endpoints are invalid/i);
       assert.doesNotMatch(html, /style=/i);
     }

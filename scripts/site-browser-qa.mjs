@@ -128,6 +128,7 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   const consoleErrors = [];
   const failedAssets = [];
   const unlocalizedRoute = route.replace(/^\/(?:en|ar|fr|es|de|pt|zh|ja)(?=\/)/, "");
+  const privateAuthRoute = unlocalizedRoute === "/account" || unlocalizedRoute === "/workspace";
   const oauthBrowserRoute = unlocalizedRoute === "/oauth/consent" || unlocalizedRoute === "/oauth/select-tenant";
   page.on("pageerror", (error) => pageErrors.push(error.message || String(error)));
   page.on("console", (message) => {
@@ -150,6 +151,18 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   assert.ok(response, "No navigation response for " + route);
   const expectedStatus = oauthBrowserRoute ? 503 : 200;
   assert.equal(response.status(), expectedStatus, "Unexpected page status for " + route + " at " + width + "px");
+  if (privateAuthRoute) {
+    // A fresh browser context has no session. The account/workspace client performs
+    // an asynchronous locale-aware redirect after its session check; wait for that
+    // final sign-in document before asserting its stylesheet and responsive header.
+    const locale = expectedLocale(route);
+    const expectedSignInPath = locale === "en" ? "/signin" : "/" + locale + "/signin";
+    await page.waitForURL((url) => url.pathname === expectedSignInPath, { timeout: 12000 });
+    const redirect = new URL(page.url());
+    assert.equal(redirect.searchParams.get("next"), route,
+      "Signed-out " + route + " access must preserve its locale-aware post-sign-in destination");
+    await page.locator('[data-auth-form="signin"]').waitFor({ state: "visible", timeout: 10000 });
+  }
   await page.waitForFunction(() => document.readyState === "complete", null, { timeout: 10000 });
   try {
     await page.waitForFunction(() => {
