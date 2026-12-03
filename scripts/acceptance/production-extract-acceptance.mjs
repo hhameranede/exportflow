@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
+import { verifyCrawlPageProvenance } from "./crawl-page-provenance.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -72,6 +73,7 @@ const keyHash = createHash("sha256")
 const timestamp = new Date().toISOString();
 const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"];
 const reports = [];
+const crawlPageReports = [];
 
 let lastTenantRequestAt = 0;
 let lastMcpRequestAt = null;
@@ -305,6 +307,19 @@ async function restTaskStatus(taskId) {
   return readJson(response, "REST durable Task status");
 }
 
+async function restCrawlPages(taskId, limit = 2) {
+  await waitForTenantRequestSlot();
+  const endpoint = new URL(
+    platformUrl + "/api/v1/tasks/" + encodeURIComponent(taskId) + "/pages",
+  );
+  endpoint.searchParams.set("limit", String(limit));
+  const response = await fetch(endpoint, {
+    headers: { authorization: "Bearer " + rawKey, accept: "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  return readJson(response, "REST Crawl page provenance");
+}
+
 async function waitForTerminalTask(taskId) {
   const deadline = Date.now() + 30_000;
   let task;
@@ -527,8 +542,10 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     transport + " " + operation + " result status.");
   const data = task.result?.data || {};
   const sources = task.result?.sources || [];
-  assert.ok(Array.isArray(sources) && sources.length > 0,
-    transport + " " + operation + " must retain source provenance.");
+  if (operation !== "crawl") {
+    assert.ok(Array.isArray(sources) && sources.length > 0,
+      transport + " " + operation + " must retain source provenance.");
+  }
 
   if (operation === "fetch") {
     assert.equal(data.httpStatus, 200);
@@ -600,6 +617,22 @@ async function runUnifiedPair(operation, tool, args, requestId) {
   const mcpReport = verifyUnifiedTask(operation, mcpTask, "MCP", args);
   assert.equal(mcpReport.taskId, mcpCreated.id);
   reports.push(mcpReport);
+
+  if (operation === "crawl") {
+    // Durable Crawl stores page bodies in the coordinator DO rather than the
+    // compact D1 Task result. Verify the dedicated REST and MCP page APIs, which
+    // return each page's explicit untrusted-content fragment and response digest.
+    const pageLimit = Math.min(10, args.maxPages || 10);
+    const restPages = await restCrawlPages(restCreated.id, pageLimit);
+    const mcpPages = await mcpCall(requestId + 1, "web_crawl_pages", {
+      taskId: mcpCreated.id,
+      limit: pageLimit,
+    });
+    crawlPageReports.push(
+      verifyCrawlPageProvenance(restPages, "REST", restCreated.id),
+      verifyCrawlPageProvenance(mcpPages, "MCP", mcpCreated.id),
+    );
+  }
 
   // Every task above is independently read back through REST. One representative
   // MCP status lookup proves the read tool and tenant binding without spending
@@ -710,6 +743,7 @@ async function runUnifiedCapabilityAcceptance() {
     searchProviders: ["wikipedia", "openalex", "crossref"],
     transports: ["REST", "MCP"],
     capabilityCatalog: "verified",
+    crawlPageProvenance: crawlPageReports,
     operationTaskProofs: reports.filter((item) => ["fetch", "map", "crawl", "research", "search"].includes(item.operation) ||
       (item.operation === "extract" && item.readability)).length,
   }));
