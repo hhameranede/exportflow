@@ -13,6 +13,8 @@ export const CONTENT_INSPECTION_LIMITS = Object.freeze({
   maxEvidenceEntries: 128,
   maxIndicators: 12,
   maxHiddenBlockCharacters: 2_048,
+  maxValueDepth: 8,
+  maxValuePathCharacters: 1_024,
 });
 
 const INDICATOR_PATTERNS = Object.freeze([
