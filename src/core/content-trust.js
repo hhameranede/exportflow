@@ -84,18 +84,22 @@ function decodePercentEncoding(value) {
 
 function findHiddenRanges(value) {
   const ranges = [];
-  const patterns = [
-    { kind: "html_comment", expression: /<!--[\s\S]{0,2048}?-->/gu },
-    { kind: "hidden_html", expression: /<([a-z][a-z0-9-]*)\b[^>]*(?:\bhidden\b|display\s*:\s*none|visibility\s*:\s*hidden)[^>]*>[\s\S]{0,2048}?<\/\1\s*>/giu },
-  ];
-  for (const pattern of patterns) {
-    for (const match of value.matchAll(pattern.expression)) {
-      ranges.push({ start: match.index, end: match.index + match[0].length, kind: pattern.kind });
-    }
+  for (const match of value.matchAll(/<!--[\\s\\S]{0,2048}?-->/gu)) {
+    ranges.push({ start: match.index, end: match.index + match[0].length, kind: "html_comment" });
+  }
+
+  const elements = /<([a-z][a-z0-9-]*)\\b([^>]*)>([\\s\\S]{0,2048}?)<\\/\\1\\s*>/giu;
+  for (const match of value.matchAll(elements)) {
+    const attributes = match[2] || "";
+    const hasHiddenAttribute = /(?:^|\\s)hidden(?:\\s|=|\\/?$)/iu.test(attributes);
+    const styleAttribute = attributes.match(/(?:^|\\s)style\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/iu);
+    const style = styleAttribute?.[1] ?? styleAttribute?.[2] ?? styleAttribute?.[3] ?? "";
+    const hasHiddenStyle = /(?:display\\s*:\\s*none|visibility\\s*:\\s*hidden)\\b/iu.test(style);
+    if (!hasHiddenAttribute && !hasHiddenStyle) continue;
+    ranges.push({ start: match.index, end: match.index + match[0].length, kind: "hidden_html" });
   }
   return ranges;
 }
-
 function contextAt(offset, ranges) {
   const range = ranges.find((item) => offset >= item.start && offset < item.end);
   return range ? range.kind : "visible_or_unspecified";
@@ -193,10 +197,19 @@ function normalizeFragmentProvenance(provenance = {}) {
     ? details.responseSha256.toLowerCase()
     : null;
   const responseBytes = safeByteCount(details.responseBytes);
+  const responseBytesProvided = details.responseBytes !== undefined && details.responseBytes !== null;
+  const byteSpanProvided = (details.byteStart !== undefined && details.byteStart !== null) ||
+    (details.byteEnd !== undefined && details.byteEnd !== null);
   const byteStart = safeByteCount(details.byteStart);
   const byteEnd = safeByteCount(details.byteEnd);
-  const hasByteSpan = byteStart !== null && byteEnd !== null && byteEnd >= byteStart &&
-    (responseBytes === null || byteEnd <= responseBytes);
+  const hasByteSpan = byteSpanProvided && byteStart !== null && byteEnd !== null &&
+    byteEnd >= byteStart &&
+    (!responseBytesProvided || (responseBytes !== null && byteEnd <= responseBytes));
+  const byteSpanStatus = hasByteSpan
+    ? "available"
+    : byteSpanProvided
+      ? "invalid"
+      : "not_exposed_by_parser";
 
   return {
     response: {
@@ -218,7 +231,7 @@ function normalizeFragmentProvenance(provenance = {}) {
       unit: "byte",
       start: hasByteSpan ? byteStart : null,
       end: hasByteSpan ? byteEnd : null,
-      status: hasByteSpan ? "available" : "not_exposed_by_parser",
+      status: byteSpanStatus,
     },
   };
 }
