@@ -530,9 +530,9 @@ jobs:
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
-    - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
-      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.csv == 'true'
-      run: node scripts/acceptance/durable-task-runtime.mjs csv-smoke
+   - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.csv == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs csv-smoke
    - name: Mark isolated Crawl resource-measurement window
      id: crawl-measurement-window
      if: steps.acceptance-gate.outputs.crawl == 'true'
