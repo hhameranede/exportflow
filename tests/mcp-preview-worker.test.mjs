@@ -279,15 +279,19 @@ test("web_crawl_pages preserves the untrusted fragment envelope through MCP stru
     nextCursor: null,
     hasMore: false,
   };
+  let coordinatorRequest = null;
   env.CRAWL_COORDINATOR = {
     idFromName: name => name,
     get: () => ({
       async fetch(request) {
-        assert.equal(new URL(request.url).pathname, "/pages");
-        const payload = await request.json();
-        assert.equal(payload.taskId, taskId);
-        assert.equal(payload.tenantId, identity.tenantId);
-        return Response.json(pageSet);
+        coordinatorRequest = {
+          path: new URL(request.url).pathname,
+          payload: await request.json(),
+        };
+        return new Response(JSON.stringify(pageSet), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
       },
     }),
   };
@@ -302,7 +306,11 @@ test("web_crawl_pages preserves the untrusted fragment envelope through MCP stru
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(body.result.isError, undefined, JSON.stringify(body.result.structuredContent));
+  assert.equal(body.result.isError, undefined, JSON.stringify({ result: body.result.structuredContent, coordinatorRequest, execution: created.task.execution }));
+  assert.equal(coordinatorRequest.path, "/pages");
+  assert.equal(coordinatorRequest.payload.taskId, taskId);
+  assert.equal(coordinatorRequest.payload.tenantId, identity.tenantId);
+  assert.equal(coordinatorRequest.payload.limit, 1);
   assert.deepEqual(body.result.structuredContent.untrustedContent.fragments, [fragment]);
   assert.equal(body.result.structuredContent.pages[0].contentFragmentId, fragment.id);
   assert.equal(body.result.structuredContent.untrustedContent.coverage.status, "complete");
