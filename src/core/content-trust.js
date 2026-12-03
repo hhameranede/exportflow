@@ -173,6 +173,59 @@ export function inspectUntrustedText(value, options = {}) {
  * Creates a metadata-only reference to an existing value in the result.
  * The value itself is intentionally not copied into this envelope.
  */
+function safeMetadataString(value, maximum = 160) {
+  return typeof value === "string" && value.length > 0 && value.length <= maximum &&
+    !/[\\u0000-\\u001f\\u007f]/.test(value)
+    ? value
+    : null;
+}
+
+function safeByteCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function safeHttpStatus(value) {
+  return Number.isInteger(value) && value >= 100 && value <= 599 ? value : null;
+}
+
+function normalizeFragmentProvenance(provenance = {}) {
+  const responseSha256 = typeof provenance.responseSha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(provenance.responseSha256)
+    ? provenance.responseSha256.toLowerCase()
+    : null;
+  const byteStart = safeByteCount(provenance.byteStart);
+  const byteEnd = safeByteCount(provenance.byteEnd);
+  const hasByteSpan = byteStart !== null && byteEnd !== null && byteEnd >= byteStart;
+
+  return {
+    response: {
+      httpStatus: safeHttpStatus(provenance.httpStatus),
+      bytes: safeByteCount(provenance.responseBytes),
+      digest: {
+        algorithm: "sha-256",
+        value: responseSha256,
+        status: responseSha256 ? "available" : "not_recorded",
+      },
+    },
+    extraction: {
+      method: safeMetadataString(provenance.extractionMethod, 128),
+      sourcePath: safeMetadataString(provenance.extractionPath, 256),
+      parser: safeMetadataString(provenance.parser, 128),
+      parserVersion: safeMetadataString(provenance.parserVersion, 64),
+    },
+    span: {
+      unit: "byte",
+      start: hasByteSpan ? byteStart : null,
+      end: hasByteSpan ? byteEnd : null,
+      status: hasByteSpan ? "available" : "not_exposed_by_parser",
+    },
+  };
+}
+
+/**
+ * Creates a metadata-only reference to an existing value in the result.
+ * The value itself is intentionally not copied into this envelope.
+ */
 export function createUntrustedFragment({
   id,
   valuePath,
@@ -182,6 +235,7 @@ export function createUntrustedFragment({
   retrievedAt = null,
   mediaType = null,
   provenanceStatus = "unlinked",
+  provenance = {},
   inspectionMaxCharacters,
 }) {
   if (typeof value !== "string") throw new TypeError("Untrusted fragments must reference string values.");
@@ -193,6 +247,7 @@ export function createUntrustedFragment({
     retrievedAt,
     mediaType,
     provenanceStatus,
+    provenance: normalizeFragmentProvenance(provenance),
     contentBoundary: UNTRUSTED_CONTENT,
     inspection: inspectUntrustedText(value, {
       maxCharacters: inspectionMaxCharacters,
