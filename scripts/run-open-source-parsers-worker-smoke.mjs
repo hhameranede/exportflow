@@ -503,34 +503,27 @@ function summarizeCpuProfile(profile, requestCount) {
   };
 }
 
-function summarizeHeapAllocationProfile(profile, requestCount) {
-  const parserFrames = new Set();
-  let totalSampledAllocatedBytes = 0;
-  let parserSampledAllocatedBytes = 0;
-  let allocationNodes = 0;
-  function visit(node, parserInStack = false) {
-    const frame = node.callFrame || {};
-    const parserHere = csvParserFrame(frame);
-    const parser = parserInStack || parserHere;
-    const size = Number(node.selfSize || 0);
-    if (Number.isFinite(size) && size > 0) {
-      totalSampledAllocatedBytes += size;
-      allocationNodes += 1;
-      if (parser) parserSampledAllocatedBytes += size;
-    }
-    if (parserHere) parserFrames.add(frame.functionName || frame.url || "<anonymous CSV parser frame>");
-    for (const child of node.children || []) visit(child, parser);
+function summarizeHeapUsage(before, after, requestCount) {
+  const fields = ["usedSize", "totalSize", "embedderHeapUsedSize", "backingStorageSize"];
+  const beforeMetrics = {};
+  const afterMetrics = {};
+  const deltas = {};
+  for (const field of fields) {
+    assert.ok(Number.isFinite(before?.[field]) && before[field] >= 0,
+      "Workerd Runtime.getHeapUsage must return a valid before." + field + ".");
+    assert.ok(Number.isFinite(after?.[field]) && after[field] >= 0,
+      "Workerd Runtime.getHeapUsage must return a valid after." + field + ".");
+    beforeMetrics[field] = before[field];
+    afterMetrics[field] = after[field];
+    deltas[field] = Number((after[field] - before[field]).toFixed(1));
   }
-  if (profile?.head) visit(profile.head);
   return {
     requests: requestCount,
-    sampledAllocationNodes: allocationNodes,
-    sampledAllocatedBytesPerRequest: Number((totalSampledAllocatedBytes / requestCount).toFixed(1)),
-    parserAttributedSampledAllocationBytesPerRequest: parserFrames.size
-      ? Number((parserSampledAllocatedBytes / requestCount).toFixed(1))
-      : null,
-    parserFrames: [...parserFrames].slice(0, 20),
-    note: "V8 HeapProfiler sampled allocations on local Workerd; this is allocated-byte sampling, not retained heap, total isolate memory, or hosted per-invocation memory.",
+    before: beforeMetrics,
+    after: afterMetrics,
+    deltaBytes: deltas,
+    usedHeapDeltaBytesPerRequest: Number((deltas.usedSize / requestCount).toFixed(1)),
+    note: "Workerd Runtime.getHeapUsage before and after the serial request batch; this is net isolate heap usage change, not sampled allocations, retained-object attribution, or hosted per-invocation memory.",
   };
 }
 
@@ -542,8 +535,8 @@ async function profileCsvCase(cdp, fixture, mode) {
     await fetchCsvProfileCase(fixture, mode, "warmup-" + (index + 1));
   }
 
+  const heapBefore = await cdp.send("Runtime.getHeapUsage");
   await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
-  await cdp.send("HeapProfiler.startSampling", { samplingInterval: 4096 });
   await cdp.send("Profiler.start");
 
   const responseSummaries = [];
@@ -562,16 +555,15 @@ async function profileCsvCase(cdp, fixture, mode) {
   }
 
   const cpuResult = await cdp.send("Profiler.stop");
-  const heapResult = await cdp.send("HeapProfiler.stopSampling");
+  const heapAfter = await cdp.send("Runtime.getHeapUsage");
   assert.ok(cpuResult.profile?.samples?.length, fixture + "/" + mode + " CPU profile must contain samples.");
-  assert.ok(heapResult.profile?.head, fixture + "/" + mode + " heap allocation profile must contain a root.");
   return {
     fixture,
     mode,
     requestCount: CSV_PROFILE_REQUESTS,
     response: responseSummaries[0],
     cpu: summarizeCpuProfile(cpuResult.profile, CSV_PROFILE_REQUESTS),
-    heap: summarizeHeapAllocationProfile(heapResult.profile, CSV_PROFILE_REQUESTS),
+    heap: summarizeHeapUsage(heapBefore, heapAfter, CSV_PROFILE_REQUESTS),
   };
 }
 
@@ -579,7 +571,6 @@ async function runWorkerdCsvPerformanceProfile() {
   const cdp = await connectCdpClient();
   try {
     await cdp.send("Profiler.enable");
-    await cdp.send("HeapProfiler.enable");
     const cases = [
       await profileCsvCase(cdp, "small", "baseline"),
       await profileCsvCase(cdp, "small", "spans"),
