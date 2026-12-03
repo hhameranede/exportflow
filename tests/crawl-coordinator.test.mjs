@@ -204,6 +204,12 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(firstPageFragment.provenanceStatus, "page_record");
     assert.equal(firstPageFragment.inspection.result, "indicators_found");
     assert.equal(Object.hasOwn(firstPageFragment, "value"), false);
+    assert.ok(firstPageSet.untrustedContent.coverage.inspectedCharacters <=
+      firstPageSet.untrustedContent.coverage.maxTotalCharacters);
+    assert.equal(firstPageSet.untrustedContent.coverage.inspectedCharacters,
+      firstPageSet.untrustedContent.fragments.reduce(
+        (total, item) => total + item.inspection.inspectedCharacters, 0,
+      ));
     assert.equal(firstPageSet.hasMore, true);
     assert.match(firstPageSet.nextCursor, /^c1_/);
 
