@@ -181,6 +181,20 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     return true;
   };
 
+  if (!traversalStopped) {
+    for (let index = 0; index < normalizedSources.length; index += 1) {
+      const source = normalizedSources[index];
+      if (typeof source.title !== "string" || source.title.length === 0) continue;
+      if (!add({
+        valuePath: "$.sources[" + index + "].title",
+        value: source.title,
+        url: source.url,
+        retrievedAt: source.retrievedAt,
+        mediaType: sourceMediaType(source),
+      })) break;
+    }
+  }
+
   if (isRecord(data)) {
     if (typeof data.body === "string") {
       add({
