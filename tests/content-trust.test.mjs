@@ -590,3 +590,74 @@ test("incomplete parser-provided byte spans are marked invalid, not unavailable"
   assert.equal(result.untrustedContent.fragments[0].provenance.span.start, null);
   assert.equal(result.untrustedContent.fragments[0].provenance.span.end, null);
 });
+
+test("duplicate normalized source URLs are never resolved to an arbitrary source record", () => {
+  const url = "https://example.com/final";
+  const digestA = "a".repeat(64);
+  const digestB = "b".repeat(64);
+  const result = normalizeResult({
+    data: { body: "Fetched body", finalUrl: url },
+    sources: [
+      {
+        url,
+        retrievedAt: "2026-12-03T10:00:00.000Z",
+        title: "First source title",
+        evidence: [{ type: "http_response", status: 200, bytes: 10, responseSha256: digestA, contentType: "text/html" }],
+      },
+      {
+        url,
+        retrievedAt: "2026-12-03T10:01:00.000Z",
+        title: "Second source title",
+        evidence: [{ type: "http_response", status: 200, bytes: 20, responseSha256: digestB, contentType: "text/html" }],
+      },
+    ],
+  });
+
+  const body = result.untrustedContent.fragments.find((item) => item.valuePath === "$.data.body");
+  assert.equal(body.sourceId, null);
+  assert.equal(body.sourceUrl, url);
+  assert.equal(body.provenanceStatus, "ambiguous_source_records");
+  assert.equal(body.provenance.response.digest.status, "not_recorded");
+
+  const firstTitle = result.untrustedContent.fragments.find((item) => item.valuePath === "$.sources[0].title");
+  const secondTitle = result.untrustedContent.fragments.find((item) => item.valuePath === "$.sources[1].title");
+  assert.equal(firstTitle.sourceId, "source-1");
+  assert.equal(firstTitle.provenance.response.digest.value, digestA);
+  assert.equal(secondTitle.sourceId, "source-2");
+  assert.equal(secondTitle.provenance.response.digest.value, digestB);
+});
+
+test("incomplete source indexes do not claim a unique URL-to-source match", () => {
+  const sources = Array.from({ length: CONTENT_INSPECTION_LIMITS.maxFragments + 1 }, (_, index) => ({
+    url: "https://example.com/source-" + index,
+  }));
+  const result = normalizeResult({
+    data: { body: "Body from a URL whose source index is incomplete", finalUrl: sources[0].url },
+    sources,
+  });
+  const fragment = result.untrustedContent.fragments[0];
+
+  assert.equal(result.untrustedContent.coverage.status, "truncated");
+  assert.equal(fragment.sourceId, null);
+  assert.equal(fragment.provenanceStatus, "source_index_incomplete");
+});
+
+test("Crawl page digest is retained even when the normalized source record is absent", () => {
+  const digest = "c".repeat(64);
+  const result = normalizeResult({
+    data: {
+      pages: [{
+        url: "https://example.com/crawl-page",
+        status: 200,
+        bytes: 512,
+        responseSha256: digest,
+        contentType: "text/html",
+        body: "Crawled page body",
+      }],
+    },
+  });
+  const fragment = result.untrustedContent.fragments[0];
+
+  assert.equal(fragment.provenance.response.digest.status, "available");
+  assert.equal(fragment.provenance.response.digest.value, digest);
+});
