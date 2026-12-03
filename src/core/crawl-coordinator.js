@@ -1,4 +1,4 @@
-import { UNTRUSTED_CONTENT } from "./content-trust.js";
+import { createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -237,8 +237,7 @@ export class CrawlCoordinator {
       accepted: true,
       replayed: false,
       status: this.statusFor(body.taskId, body.tenantId),
-    }, 202);
-  }
+    }, 202);  }
 
   async initializeSeed(state) {
     const now = Date.now();
@@ -401,16 +400,33 @@ export class CrawlCoordinator {
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
+    const pages = selected.map(page => ({
+      ...page,
+      seq: Number(page.seq),
+      bytes: Number(page.bytes),
+      depth: Number(page.depth),
+      contentBoundary: UNTRUSTED_CONTENT,
+      contentFragmentId: "crawl-page-" + Number(page.seq),
+    }));
+    const fragments = pages.map((page, index) => createUntrustedFragment({
+      id: page.contentFragmentId,
+      valuePath: "$.pages[" + index + "].body",
+      value: typeof page.body === "string" ? page.body : "",
+      sourceId: page.contentFragmentId,
+      sourceUrl: page.url,
+      retrievedAt: page.retrievedAt || null,
+      mediaType: page.contentType || null,
+      provenanceStatus: "page_record",
+    }));
     return json({
       taskId: body.taskId,
       contentBoundary: UNTRUSTED_CONTENT,
-      pages: selected.map(page => ({
-        ...page,
-        seq: Number(page.seq),
-        bytes: Number(page.bytes),
-        depth: Number(page.depth),
+      untrustedContent: {
+        schemaVersion: 1,
         contentBoundary: UNTRUSTED_CONTENT,
-      })),
+        fragments,
+      },
+      pages,
       nextCursor: hasMore ? "c1_" + lastSeq : null,
       hasMore,
     });
@@ -477,8 +493,7 @@ export class CrawlCoordinator {
       try {
         const result = await fetchCrawlCoordinatorPage(item, { ...session, totalBytes }, {
           ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
-            ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }
-            : {}),
+            ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }            : {}),
           onUsageReceipt: receipt => {
             requestsAttempted += 1;
             if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
@@ -717,8 +732,7 @@ export class CrawlCoordinator {
         maxPages: Number(state.max_pages),
         maxDepth: Number(state.max_depth),
       },
-      sources: [],
-      warnings: safeJson(state.warnings_json, []),
+      sources: [],      warnings: safeJson(state.warnings_json, []),
     };
     const execution = {
       path: "durable-object",
