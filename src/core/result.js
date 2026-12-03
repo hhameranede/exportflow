@@ -1,4 +1,5 @@
 import {
+  CONTENT_INSPECTION_LIMITS,
   createUntrustedFragment,
   UNTRUSTED_CONTENT,
 } from "./content-trust.js";
@@ -55,17 +56,16 @@ function buildCallerPolicyAndReceipt(data, status) {
       returnedProperties,
       missingFields,
       missingRequired,
-      truncated: data.truncated === true,
-    },
-  };
-}
-
-function buildUntrustedContentEnvelope(data, normalizedSources) {
+      truncated: data.truncafunction buildUntrustedContentEnvelope(data, normalizedSources) {
   const fragments = [];
   const sourcesByUrl = new Map(normalizedSources.map((source) => [source.url, source]));
+  let remainingCharacters = CONTENT_INSPECTION_LIMITS.maxTotalCharacters;
+  let inspectedCharacters = 0;
+  let candidateFragments = 0;
+  let omittedFragments = 0;
+  let coverageTruncated = false;
 
   const add = ({
-    id,
     valuePath,
     value,
     url = null,
@@ -74,6 +74,15 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     allowUrlOnly = true,
   }) => {
     if (typeof value !== "string" || value.length === 0) return;
+    candidateFragments += 1;
+    if (
+      fragments.length >= CONTENT_INSPECTION_LIMITS.maxFragments ||
+      remainingCharacters < 1
+    ) {
+      omittedFragments += 1;
+      coverageTruncated = true;
+      return;
+    }
     const matchingSource = typeof url === "string" ? sourcesByUrl.get(url) : null;
     const fallbackSource = !matchingSource && !url && normalizedSources.length === 1
       ? normalizedSources[0]
@@ -83,7 +92,11 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     const sourceId = source?.sourceId ?? null;
     const sourceTimestamp = retrievedAt ?? source?.retrievedAt ?? null;
     const sourceType = sourceMediaType(source, mediaType);
-    fragments.push(createUntrustedFragment({
+    const inspectionMaxCharacters = Math.min(
+      CONTENT_INSPECTION_LIMITS.maxCharacters,
+      remainingCharacters,
+    );
+    const fragment = createUntrustedFragment({
       id: "fragment-" + String(fragments.length + 1).padStart(4, "0"),
       valuePath,
       value,
@@ -96,87 +109,105 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
         : sourceUrl
           ? "url_present_without_source_record"
           : "source_missing",
-    }));
+      inspectionMaxCharacters,
+    });
+    fragments.push(fragment);
+    inspectedCharacters += fragment.inspection.inspectedCharacters;
+    remainingCharacters -= fragment.inspection.inspectedCharacters;
+    if (fragment.inspection.status === "truncated") coverageTruncated = true;
   };
 
-  if (!isRecord(data)) return { schemaVersion: 1, contentBoundary: UNTRUSTED_CONTENT, fragments };
+  if (isRecord(data)) {
+    if (typeof data.body === "string") {
+      add({
+        valuePath: "$.data.body",
+        value: data.body,
+        url: data.finalUrl ?? data.url ?? null,
+        mediaType: data.contentType ?? null,
+      });
+    }
 
-  if (typeof data.body === "string") {
-    add({
-      valuePath: "$.data.body",
-      value: data.body,
-      url: data.finalUrl ?? data.url ?? null,
-      mediaType: data.contentType ?? null,
-    });
-  }
-
-  if (isRecord(data.fields)) {
-    const evidence = Array.isArray(data.fieldEvidence) ? data.fieldEvidence : [];
-    for (const [field, value] of Object.entries(data.fields)) {
-      const fieldEvidence = evidence.find((item) => item?.field === field) ?? null;
-      const fieldUrl = fieldEvidence?.url ?? data.url ?? null;
-      const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
-      const basePath = pathForProperty("$.data.fields", field);
-      if (typeof value === "string") {
-        add({
-          valuePath: basePath,
-          value,
-          url: fieldUrl,
-          mediaType: fieldMediaType,
-        });
-      } else if (Array.isArray(value)) {
-        value.forEach((item, index) => {
-          if (typeof item !== "string") return;
+    if (isRecord(data.fields)) {
+      const evidence = Array.isArray(data.fieldEvidence) ? data.fieldEvidence : [];
+      for (const [field, value] of Object.entries(data.fields)) {
+        const fieldEvidence = evidence.find((item) => item?.field === field) ?? null;
+        const fieldUrl = fieldEvidence?.url ?? data.url ?? null;
+        const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
+        const basePath = pathForProperty("$.data.fields", field);
+        if (typeof value === "string") {
           add({
-            valuePath: basePath + "[" + index + "]",
-            value: item,
+            valuePath: basePath,
+            value,
             url: fieldUrl,
             mediaType: fieldMediaType,
           });
-        });
+        } else if (Array.isArray(value)) {
+          value.forEach((item, index) => {
+            if (typeof item !== "string") return;
+            add({
+              valuePath: basePath + "[" + index + "]",
+              value: item,
+              url: fieldUrl,
+              mediaType: fieldMediaType,
+            });
+          });
+        }
       }
     }
-  }
 
-  if (isRecord(data.article) && typeof data.article.textContent === "string") {
-    add({
-      valuePath: "$.data.article.textContent",
-      value: data.article.textContent,
-      url: data.url ?? null,
-      mediaType: "text/plain",
-    });
-  }
-
-  if (Array.isArray(data.pages)) {
-    data.pages.forEach((page, index) => {
-      if (!isRecord(page) || typeof page.body !== "string") return;
+    if (isRecord(data.article) && typeof data.article.textContent === "string") {
       add({
-        valuePath: "$.data.pages[" + index + "].body",
-        value: page.body,
-        url: page.url ?? null,
-        retrievedAt: page.retrievedAt ?? null,
-        mediaType: page.contentType ?? null,
+        valuePath: "$.data.article.textContent",
+        value: data.article.textContent,
+        url: data.url ?? null,
+        mediaType: "text/plain",
       });
-    });
-  }
+    }
 
-  if (Array.isArray(data.results)) {
-    data.results.forEach((item, index) => {
-      if (!isRecord(item)) return;
-      for (const property of ["title", "description"]) {
-        if (typeof item[property] !== "string" || item[property].length === 0) continue;
+    if (Array.isArray(data.pages)) {
+      data.pages.forEach((page, index) => {
+        if (!isRecord(page) || typeof page.body !== "string") return;
         add({
-          valuePath: "$.data.results[" + index + "]." + property,
-          value: item[property],
-          url: item.url ?? null,
+          valuePath: "$.data.pages[" + index + "].body",
+          value: page.body,
+          url: page.url ?? null,
+          retrievedAt: page.retrievedAt ?? null,
+          mediaType: page.contentType ?? null,
         });
-      }
-    });
+      });
+    }
+
+    if (Array.isArray(data.results)) {
+      data.results.forEach((item, index) => {
+        if (!isRecord(item)) return;
+        for (const property of ["title", "description"]) {
+          if (typeof item[property] !== "string" || item[property].length === 0) continue;
+          add({
+            valuePath: "$.data.results[" + index + "]." + property,
+            value: item[property],
+            url: item.url ?? null,
+          });
+        }
+      });
+    }
   }
 
   return {
     schemaVersion: 1,
     contentBoundary: UNTRUSTED_CONTENT,
+    coverage: {
+      status: coverageTruncated ? "truncated" : "complete",
+      candidateFragments,
+      includedFragments: fragments.length,
+      omittedFragments,
+      inspectedCharacters,
+      maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
+      maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
+    },
+    fragments,
+  };
+}
+NTENT,
     fragments,
   };
 }
