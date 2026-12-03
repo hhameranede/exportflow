@@ -239,3 +239,61 @@ test("Office Extract diagnostics omit unknown codes, parser names and malformed 
   assert.equal(summary.data.parserVersion, null);
   assert.equal(summary.data.inputBytes, null);
 });
+
+
+test("failed Extract Task diagnostics retain sanitized HTTP response MIME evidence", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_extract_mime_415",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    errors: [{ code: "UNSUPPORTED_CONTENT_TYPE" }],
+    result: {
+      status: "failed",
+      data: {
+        errorCode: "UNSUPPORTED_CONTENT_TYPE",
+        requestedUrl: "https://fixture.example/private/path?token=must-not-leak",
+      },
+      warnings: ["Fetched content type is not supported by the deterministic extractor."],
+      sources: [{
+        url: "https://fixture.example/private/path?token=must-not-leak",
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          contentType: "text/plain; charset=utf-8",
+        }],
+      }],
+    },
+  });
+
+  assert.deepEqual(summary.errorCodes, ["UNSUPPORTED_CONTENT_TYPE"]);
+  assert.equal(summary.data.errorCode, "UNSUPPORTED_CONTENT_TYPE");
+  assert.equal(summary.sources[0].httpResponse.status, 200);
+  assert.equal(summary.sources[0].httpResponse.contentType, "text/plain");
+  assert.equal(summary.sources[0].url, "https://fixture.example");
+  const serialized = JSON.stringify(summary);
+  assert.equal(serialized.includes("/private/path"), false);
+  assert.equal(serialized.includes("must-not-leak"), false);
+});
+
+test("failed Extract Task diagnostics reject malformed response Content-Type values", () => {
+  const summary = summarizeTaskFailure({
+    id: "task_extract_mime_invalid",
+    state: "failed",
+    execution: { operation: "extract", adapterId: "web.extract.v1" },
+    result: {
+      status: "failed",
+      sources: [{
+        url: "https://fixture.example/article",
+        evidence: [{
+          type: "http_response",
+          status: 999,
+          contentType: "text/plain\\r\\nset-cookie: secret",
+        }],
+      }],
+    },
+  });
+
+  assert.equal(summary.sources[0].httpResponse.status, null);
+  assert.equal(summary.sources[0].httpResponse.contentType, null);
+  assert.equal(JSON.stringify(summary).includes("set-cookie"), false);
+});
