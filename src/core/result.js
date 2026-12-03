@@ -18,6 +18,35 @@ function sourceMediaType(source, fallback = null) {
   return value.split(";")[0].trim().toLowerCase() || null;
 }
 
+function sourceEvidence(source, type) {
+  if (!Array.isArray(source?.evidence)) return null;
+  return source.evidence.find((item) => item && item.type === type) ?? null;
+}
+
+function buildFragmentProvenance({ source, data, fieldEvidence = null, extractionMethod = null }) {
+  const http = sourceEvidence(source, "http_response");
+  const parserEvidence = Array.isArray(source?.evidence)
+    ? source.evidence.find((item) => item &&
+      (typeof item.parser === "string" || typeof item.parserVersion === "string"))
+    : null;
+  const articleEvidence = sourceEvidence(source, "article_text");
+  return {
+    httpStatus: http?.status ?? data?.httpStatus ?? null,
+    responseBytes: http?.bytes ?? data?.inputBytes ?? data?.bytes ?? null,
+    responseSha256: http?.responseSha256 ?? http?.sha256 ?? null,
+    byteStart: fieldEvidence?.byteStart ?? null,
+    byteEnd: fieldEvidence?.byteEnd ?? null,
+    extractionMethod: fieldEvidence?.extractionMethod ??
+      fieldEvidence?.sourceType ??
+      articleEvidence?.method ??
+      extractionMethod ??
+      null,
+    extractionPath: fieldEvidence?.path ?? null,
+    parser: parserEvidence?.parser ?? data?.parser ?? null,
+    parserVersion: parserEvidence?.parserVersion ?? data?.parserVersion ?? null,
+  };
+}
+
 function pathForProperty(base, property) {
   if (typeof base !== "string") return null;
   const path = base + "[" + JSON.stringify(property) + "]";
@@ -95,14 +124,14 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     return true;
   };
 
-  const visitFieldValue = (value, valuePath, depth, url, mediaType) => {
+  const visitFieldValue = (value, valuePath, depth, url, mediaType, fieldEvidence = null) => {
     if (!visitCandidate()) return false;
     if (typeof value === "string") {
       if (typeof valuePath !== "string") {
         coverageTruncated = true;
         return true;
       }
-      return add({ valuePath, value, url, mediaType }, true);
+      return add({ valuePath, value, url, mediaType, fieldEvidence }, true);
     }
     if (!Array.isArray(value) && !isRecord(value)) return true;
     if (typeof valuePath !== "string" || depth >= CONTENT_INSPECTION_LIMITS.maxValueDepth) {
@@ -112,7 +141,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length; index += 1) {
-        if (!visitFieldValue(value[index], pathForIndex(valuePath, index), depth + 1, url, mediaType)) {
+        if (!visitFieldValue(value[index], pathForIndex(valuePath, index), depth + 1, url, mediaType, fieldEvidence)) {
           return false;
         }
       }
@@ -121,7 +150,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     for (const property in value) {
       if (!Object.hasOwn(value, property)) continue;
-      if (!visitFieldValue(value[property], pathForProperty(valuePath, property), depth + 1, url, mediaType)) {
+      if (!visitFieldValue(value[property], pathForProperty(valuePath, property), depth + 1, url, mediaType, fieldEvidence)) {
         return false;
       }
     }
@@ -134,6 +163,8 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     url = null,
     retrievedAt = null,
     mediaType = null,
+    fieldEvidence = null,
+    extractionMethod = null,
   }, candidateAlreadyVisited = false) => {
     if (!candidateAlreadyVisited && !visitCandidate()) return false;
     if (typeof value !== "string" || value.length === 0) return true;
@@ -172,6 +203,12 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
         : sourceUrl
           ? "url_present_without_source_record"
           : "source_missing",
+      provenance: buildFragmentProvenance({
+        source,
+        data,
+        fieldEvidence,
+        extractionMethod,
+      }),
       inspectionMaxCharacters,
     });
     fragments.push(fragment);
@@ -188,6 +225,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
         value: data.body,
         url: data.finalUrl ?? data.url ?? null,
         mediaType: data.contentType ?? null,
+        extractionMethod: "fetch_body",
       });
     }
 
@@ -209,7 +247,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
         const fieldUrl = fieldEvidence?.url ?? data.url ?? null;
         const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
         const basePath = pathForProperty("$.data.fields", field);
-        if (!visitFieldValue(data.fields[field], basePath, 0, fieldUrl, fieldMediaType)) break;
+        if (!visitFieldValue(data.fields[field], basePath, 0, fieldUrl, fieldMediaType, fieldEvidence)) break;
         if (traversalStopped) break;
       }
     }
@@ -221,6 +259,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
         value: data.article.textContent,
         url: data.url ?? null,
         mediaType: "text/plain",
+        extractionMethod: data.article.method ?? "article_text",
       });
     }
 
@@ -235,6 +274,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
           url: page.url ?? null,
           retrievedAt: page.retrievedAt ?? null,
           mediaType: page.contentType ?? null,
+          extractionMethod: "crawl_page_body",
         }, true)) break;
       }
     }
