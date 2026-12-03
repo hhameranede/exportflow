@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
-import { verifyCrawlPageProvenance } from "./crawl-page-provenance.mjs";
+import { verifyCrawlPageProvenance, verifyCrawlTaskSummary } from "./crawl-page-provenance.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -556,11 +556,7 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     assert.ok(Array.isArray(data.urls) && data.urls.length <= (args.maxUrls || 5));
     for (const item of data.urls) assert.equal(new URL(item.url).origin, data.origin);
   } else if (operation === "crawl") {
-    assert.equal(data.origin, "https://example.com");
-    assert.ok(Array.isArray(data.pages) && data.pages.length > 0);
-    assert.ok(data.pages.length <= (args.maxPages || 3));
-    for (const page of data.pages) assert.equal(new URL(page.url).origin, data.origin);
-    assert.ok(Number.isSafeInteger(data.totalBytes) && data.totalBytes <= 1_048_576);
+    verifyCrawlTaskSummary(task, transport, args);
   } else if (operation === "search") {
     assert.equal(data.source, args.source, transport + " Search provider mismatch.");
     assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
