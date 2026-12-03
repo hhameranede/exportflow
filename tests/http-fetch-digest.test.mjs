@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
+import { extractStructuredData } from "../src/core/extract.js";
 
 function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
@@ -62,4 +63,45 @@ test("Fetch records the SHA-256 digest of an empty response body", async () => {
   assert.equal(result.body, "");
   assert.equal(result.bytes, 0);
   assert.equal(result.responseSha256, sha256(empty));
+});
+
+
+test("Extract carries the fetched response digest into fragment provenance", async () => {
+  const url = "https://example.com/article";
+  const encoder = new TextEncoder();
+  const body = "<html><head><meta name=\"description\" content=\"A source-backed description\"></head><body>Article</body></html>";
+  const responseBytes = encoder.encode(body);
+  const digest = sha256(responseBytes);
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: {
+        description: { type: "string", "x-source": "meta:description" },
+      },
+    },
+  }, {
+    fetchResource: async () => ({
+      ok: true,
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body,
+      bytes: responseBytes.byteLength,
+      responseSha256: digest,
+      finalUrl: url,
+      retrievedAt: "2026-12-03T12:00:00.000Z",
+      cacheStatus: "miss",
+      redirects: [],
+    }),
+  });
+
+  const fragment = result.untrustedContent.fragments.find(
+    item => item.valuePath === '$.data.fields["description"]',
+  );
+  assert.ok(fragment);
+  assert.equal(fragment.provenance.response.httpStatus, 200);
+  assert.equal(fragment.provenance.response.bytes, responseBytes.byteLength);
+  assert.equal(fragment.provenance.response.digest.status, "available");
+  assert.equal(fragment.provenance.response.digest.value, digest);
+  assert.equal(fragment.provenance.extraction.method, "meta");
 });
