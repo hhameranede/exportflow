@@ -21,7 +21,7 @@ Status: bounded advisory inspection only. This document describes the implemente
 | Zero-width insertion or Unicode homoglyph substitution | No normalization; may return `no_known_indicators` | Explicit documented blind-spot fixtures |
 | Double percent encoding / nested encodings | Only one decoding pass; may return `no_known_indicators` | Explicit documented blind-spot fixture |
 | Semantic paraphrases that do not match the selected expressions | No semantic classifier; may return `no_known_indicators` | Explicit documented blind-spot fixture |
-| CSS-class or ARIA-only hidden state | Text may still match, but hidden context is not recognized | Explicit context-label fixture |
+| CSS-class-only hidden state | Text may still match, but hidden context is not recognized | Explicit context-label fixture |
 | JavaScript-generated DOM, external CSS, SVG/Shadow DOM, images/OCR, or text not exposed by an upstream parser | Not interpreted by this detector | Out of scope; not tested as detection coverage |
 | Other languages, novel phrasing, split tokens, or content beyond the inspection budget | May be missed | Known limitation; truncation is reported only when a budget is exceeded |
 
