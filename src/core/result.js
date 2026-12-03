@@ -115,7 +115,9 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
   let inspectedCharacters = 0;
   let candidateFragmentsVisited = 0;
   let traversalStopped = false;
-  let coverageTruncated = false;
+  // Source lookup is intentionally bounded to maxFragments. Report incomplete
+  // provenance coverage whenever additional source records cannot be indexed.
+  let coverageTruncated = normalizedSources.length > CONTENT_INSPECTION_LIMITS.maxFragments;
 
   const visitCandidate = () => {
     if (candidateFragmentsVisited >= CONTENT_INSPECTION_LIMITS.maxCandidateValues) {
