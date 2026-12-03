@@ -5,6 +5,7 @@ import {
   parseCsvText,
 } from "../../src/core/open-source-parsers.js";
 import { extractStructuredData } from "../../src/core/extract.js";
+import { fetchPublicResource } from "../../src/core/http-fetch.js";
 import { normalizeResult } from "../../src/core/result.js";
 import { syntheticDocx, syntheticXlsx } from "../../tests/fixtures/synthetic-office-documents.mjs";
 import { visualContextFixtures } from "../../tests/fixtures/visual-context-pages.mjs";
@@ -230,6 +231,12 @@ export default {
       { url: "https://parser-fixture.invalid/article" }
     );
     const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
+    const digestSmoke = await fetchPublicResource("https://example.com/sha256-workerd-smoke", {
+      fetchImpl: async () => new Response("abc", {
+        status: 200,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      }),
+    });
     const contentTrustFixtureUrl = "https://parser-fixture.invalid/untrusted-content";
     const contentTrustResult = normalizeResult({
       status: "succeeded",
@@ -263,6 +270,7 @@ export default {
       articleHasExpectedText: article.textContent.includes("bounded extraction"),
       csvMethod: csv.method,
       csvRows: csv.rowCount,
+      httpFetchDigest: { bytes: digestSmoke.bytes, sha256: digestSmoke.responseSha256 },
       contentTrust: {
         detector: contentTrustFragment.inspection.detector,
         detectorVersion: contentTrustFragment.inspection.detectorVersion,
