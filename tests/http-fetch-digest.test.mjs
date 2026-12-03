@@ -105,3 +105,27 @@ test("Extract carries the fetched response digest into fragment provenance", asy
   assert.equal(fragment.provenance.response.digest.value, digest);
   assert.equal(fragment.provenance.extraction.method, "meta");
 });
+
+
+test("Extract does not claim zero response bytes when an upstream error omits byte accounting", async () => {
+  const url = "https://example.com/unavailable";
+  const result = await extractStructuredData({
+    url,
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+    },
+  }, {
+    fetchResource: async () => ({
+      ok: false,
+      status: 503,
+      contentType: "text/html",
+      finalUrl: url,
+      retrievedAt: "2026-12-03T12:00:00.000Z",
+      cacheStatus: null,
+    }),
+  });
+
+  assert.equal(result.sources[0].evidence[0].bytes, null);
+  assert.equal(result.sources[0].evidence[0].responseSha256, null);
+});
