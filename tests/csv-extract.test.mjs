@@ -343,3 +343,35 @@ test("CSV parser limits byte-span evidence to the requested envelope budget in f
   assert.ok(parsed.cellByteSpans.every((row) => !row[1]));
 });
 
+
+
+test("CSV byte spans preserve parsed row identity across greedy blank records", () => {
+  const csv = [
+    "SKU;Name",
+    ";  ",
+    "001;duplicate",
+    "002;duplicate",
+  ].join("\\r\\n") + "\\r\\n";
+  const sourceBytes = new TextEncoder().encode(csv);
+  const parsed = parseCsvText(csv, {
+    inputBytes: sourceBytes.byteLength,
+    sourceBytes,
+  });
+
+  assert.deepEqual(parsed.rows.map((row) => row.SKU), ["001", "002"]);
+  assert.equal(parsed.cellByteSpans.length, 2);
+  const firstDuplicate = csv.indexOf("duplicate");
+  const secondDuplicate = csv.indexOf("duplicate", firstDuplicate + 1);
+  const byteOffset = (characterOffset) =>
+    new TextEncoder().encode(csv.slice(0, characterOffset)).byteLength;
+
+  assert.equal(parsed.cellByteSpans[0][0].byteStart, byteOffset(csv.indexOf("001")));
+  assert.equal(parsed.cellByteSpans[1][0].byteStart, byteOffset(csv.indexOf("002")));
+  assert.equal(parsed.cellByteSpans[0][1].byteStart, byteOffset(firstDuplicate));
+  assert.equal(parsed.cellByteSpans[1][1].byteStart, byteOffset(secondDuplicate));
+  assert.notEqual(
+    parsed.cellByteSpans[0][1].byteStart,
+    parsed.cellByteSpans[1][1].byteStart,
+    "Repeated values must retain distinct offsets for their own parsed rows.",
+  );
+});
