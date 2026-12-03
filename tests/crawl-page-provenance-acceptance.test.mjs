@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { verifyCrawlPageProvenance } from "../scripts/acceptance/crawl-page-provenance.mjs";
+import { verifyCrawlPageProvenance, verifyCrawlTaskSummary } from "../scripts/acceptance/crawl-page-provenance.mjs";
 
 const boundary = {
   classification: "untrusted_external_content",
@@ -98,4 +98,55 @@ test("Crawl page acceptance rejects a mismatched Task id", () => {
     () => verifyCrawlPageProvenance(payload, "REST", "task_crawl_other"),
     /must refer to the requested Task/,
   );
+});
+
+function taskSummaryFixture() {
+  return {
+    id: "task_crawl_123456",
+    state: "succeeded",
+    execution: { operation: "crawl", adapterId: "web.crawl.v1" },
+    usage: { responseBytes: 256 },
+    result: {
+      status: "succeeded",
+      data: {
+        requestedUrl: "https://example.com/",
+        origin: "https://example.com",
+        pageCount: 2,
+        totalBytes: 256,
+        pagesAvailable: true,
+        pagesEndpoint: "/api/v1/tasks/task_crawl_123456/pages",
+        pageSize: 10,
+        maxPages: 2,
+        maxDepth: 1,
+      },
+      sources: [],
+      warnings: [],
+    },
+  };
+}
+
+test("Crawl Task summary verifies compact DO-backed page metadata without expecting inline page bodies", () => {
+  const result = verifyCrawlTaskSummary(taskSummaryFixture(), "REST", { maxPages: 2 });
+  assert.equal(result.summaryVerified, true);
+  assert.equal(result.pageCount, 2);
+  assert.equal(result.pagesAvailable, true);
+  assert.equal(result.pagesEndpoint, "/api/v1/tasks/task_crawl_123456/pages");
+});
+
+test("Crawl Task summary rejects a missing pages-available marker", () => {
+  const task = taskSummaryFixture();
+  task.result.data.pagesAvailable = false;
+  assert.throws(() => verifyCrawlTaskSummary(task, "MCP", { maxPages: 2 }), /must advertise retained pages/);
+});
+
+test("Crawl Task summary rejects a page count above the requested cap", () => {
+  const task = taskSummaryFixture();
+  task.result.data.pageCount = 3;
+  assert.throws(() => verifyCrawlTaskSummary(task, "REST", { maxPages: 2 }), /respect the requested maxPages/);
+});
+
+test("Crawl Task summary rejects an incorrect page endpoint", () => {
+  const task = taskSummaryFixture();
+  task.result.data.pagesEndpoint = "/api/v1/tasks/other-task/pages";
+  assert.throws(() => verifyCrawlTaskSummary(task, "REST", { maxPages: 2 }), /dedicated page-read endpoint/);
 });
