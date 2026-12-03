@@ -88,13 +88,13 @@ function findHiddenRanges(value) {
     ranges.push({ start: match.index, end: match.index + match[0].length, kind: "html_comment" });
   }
 
-  const elements = /<([a-z][a-z0-9-]*)\\b([^>]*)>([\\s\\S]{0,2048}?)<\\/\\1\\s*>/giu;
+  const elements = /<([a-z][a-z0-9-]*)\b([^>]*)>([\s\S]{0,2048}?)<\/\1\s*>/giu;
   for (const match of value.matchAll(elements)) {
     const attributes = match[2] || "";
-    const hasHiddenAttribute = /(?:^|\\s)hidden(?:\\s|=|\\/?$)/iu.test(attributes);
-    const styleAttribute = attributes.match(/(?:^|\\s)style\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/iu);
+    const hasHiddenAttribute = /(?:^|\s)hidden(?:\s|=|\/?$)/iu.test(attributes);
+    const styleAttribute = attributes.match(/(?:^|\s)style\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu);
     const style = styleAttribute?.[1] ?? styleAttribute?.[2] ?? styleAttribute?.[3] ?? "";
-    const hasHiddenStyle = /(?:display\\s*:\\s*none|visibility\\s*:\\s*hidden)\\b/iu.test(style);
+    const hasHiddenStyle = /(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu.test(style);
     if (!hasHiddenAttribute && !hasHiddenStyle) continue;
     ranges.push({ start: match.index, end: match.index + match[0].length, kind: "hidden_html" });
   }
