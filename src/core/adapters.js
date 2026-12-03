@@ -103,6 +103,8 @@ registerAdapter({
         evidence: [{
           type: "http_response",
           status: response.status,
+          requestedUrl: response.originalUrl,
+          finalUrl: response.finalUrl,
           contentType: response.contentType,
           bytes: response.bytes,
           cacheStatus: response.cacheStatus,
