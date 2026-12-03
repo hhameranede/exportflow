@@ -267,6 +267,7 @@ function runCsvProfileFixture(fixtureName, mode) {
   if (!fixture || !["baseline", "spans"].includes(mode)) {
     return Response.json({ error: "invalid_csv_profile_case" }, { status: 400 });
   }
+  const parseStartedAt = performance.now();
   const parsed = parseCsvText(fixture.text, {
     inputBytes: fixture.sourceBytes.byteLength,
     ...(mode === "spans" ? {
@@ -276,7 +277,10 @@ function runCsvProfileFixture(fixtureName, mode) {
       maxCandidateValues: 128,
     } : {}),
   });
+  const parseWallTimeMs = performance.now() - parseStartedAt;
+  const evidenceStartedAt = performance.now();
   const evidence = buildCsvProfileEvidence(parsed);
+  const evidenceWallTimeMs = performance.now() - evidenceStartedAt;
   const cellSpanCount = Array.isArray(parsed.cellByteSpans)
     ? parsed.cellByteSpans.reduce((count, row) =>
       count + row.filter(Boolean).length, 0)
@@ -291,6 +295,8 @@ function runCsvProfileFixture(fixtureName, mode) {
     rows: parsed.rowCount,
     columns: fixture.columnCount,
     spanCount: cellSpanCount,
+    parseWallTimeMs: Number(parseWallTimeMs.toFixed(4)),
+    evidenceWallTimeMs: Number(evidenceWallTimeMs.toFixed(4)),
     parserResultJsonBytes: new TextEncoder().encode(JSON.stringify(parsed)).byteLength,
     selectedEvidenceJsonBytes: new TextEncoder().encode(JSON.stringify(evidence)).byteLength,
   });
