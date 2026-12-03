@@ -36,7 +36,7 @@ function buildFragmentProvenance({ source, data, fieldEvidence = null, extractio
   return {
     httpStatus: http?.status ?? fieldEvidence?.httpStatus ?? data?.httpStatus ?? null,
     responseBytes: http?.bytes ?? fieldEvidence?.responseBytes ?? null,
-    responseSha256: http?.responseSha256 ?? http?.sha256 ?? null,
+    responseSha256: http?.responseSha256 ?? http?.sha256 ?? fieldEvidence?.responseSha256 ?? null,
     byteStart: fieldEvidence?.byteStart ?? null,
     byteEnd: fieldEvidence?.byteEnd ?? null,
     extractionMethod: fieldEvidence?.extractionMethod ??
@@ -105,17 +105,24 @@ function buildCallerPolicyAndReceipt(data, status) {
 export function buildUntrustedContentEnvelope(data, normalizedSources) {
   const fragments = [];
   const sourcesByUrl = new Map();
+  const ambiguousSourceUrls = new Set();
+  const sourceIndexIncomplete = normalizedSources.length > CONTENT_INSPECTION_LIMITS.maxFragments;
   for (let index = 0; index < normalizedSources.length &&
        index < CONTENT_INSPECTION_LIMITS.maxFragments; index += 1) {
     const source = normalizedSources[index];
-    sourcesByUrl.set(source.url, source);
+    if (sourcesByUrl.has(source.url)) {
+      sourcesByUrl.delete(source.url);
+      ambiguousSourceUrls.add(source.url);
+    } else if (!ambiguousSourceUrls.has(source.url)) {
+      sourcesByUrl.set(source.url, source);
+    }
   }
 
   let remainingCharacters = CONTENT_INSPECTION_LIMITS.maxTotalCharacters;
   let inspectedCharacters = 0;
   let candidateFragmentsVisited = 0;
   let traversalStopped = false;
-  let coverageTruncated = false;
+  let coverageTruncated = sourceIndexIncomplete;
 
   const visitCandidate = () => {
     if (candidateFragmentsVisited >= CONTENT_INSPECTION_LIMITS.maxCandidateValues) {
@@ -168,6 +175,7 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
     mediaType = null,
     fieldEvidence = null,
     extractionMethod = null,
+    sourceRecord = null,
   }, candidateAlreadyVisited = false) => {
     if (!candidateAlreadyVisited && !visitCandidate()) return false;
     if (typeof value !== "string" || value.length === 0) return true;
@@ -181,10 +189,18 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
     }
 
     const matchingSource = typeof url === "string" ? sourcesByUrl.get(url) : null;
-    const fallbackSource = !matchingSource && !url && normalizedSources.length === 1
+    const ambiguousSource = typeof url === "string" && ambiguousSourceUrls.has(url);
+    const incompleteSourceLookup = typeof url === "string" &&
+      sourceIndexIncomplete && sourcesByUrl.has(url);
+    const fallbackSource = !sourceRecord && !ambiguousSource && !incompleteSourceLookup &&
+      !matchingSource && !url && normalizedSources.length === 1
       ? normalizedSources[0]
       : null;
-    const source = matchingSource || fallbackSource;
+    const source = sourceRecord ?? (
+      ambiguousSource || incompleteSourceLookup
+        ? null
+        : matchingSource ?? fallbackSource
+    );
     const sourceUrl = source?.url ?? (typeof url === "string" ? url : null);
     const sourceId = source?.sourceId ?? null;
     const sourceTimestamp = retrievedAt ?? source?.retrievedAt ?? null;
@@ -201,11 +217,15 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
       sourceUrl,
       retrievedAt: sourceTimestamp,
       mediaType: sourceType,
-      provenanceStatus: source
+      provenanceStatus: sourceRecord || source
         ? "linked_source_record"
-        : sourceUrl
-          ? "url_present_without_source_record"
-          : "source_missing",
+        : ambiguousSource
+          ? "ambiguous_source_records"
+          : incompleteSourceLookup
+            ? "source_index_incomplete"
+            : sourceUrl
+              ? "url_present_without_source_record"
+              : "source_missing",
       provenance: buildFragmentProvenance({
         source,
         data,
@@ -280,6 +300,7 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
           fieldEvidence: {
             httpStatus: page.status,
             responseBytes: page.bytes,
+            responseSha256: page.responseSha256,
           },
           extractionMethod: "crawl_page_body",
         }, true)) break;
@@ -315,6 +336,7 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
         url: source.url,
         retrievedAt: source.retrievedAt,
         mediaType: sourceMediaType(source),
+        sourceRecord: source,
       })) break;
     }
   }
