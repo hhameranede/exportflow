@@ -6,7 +6,9 @@ import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 
 const port = Number(process.env.PARSER_COMPAT_PORT || 8789);
+const inspectorPort = Number(process.env.PARSER_COMPAT_INSPECTOR_PORT || 9230);
 const origin = "http://127.0.0.1:" + port;
+const inspectorOrigin = "http://127.0.0.1:" + inspectorPort;
 const executable = process.platform === "win32" ? "npx.cmd" : "npx";
 const diagnosticLimit = 16 * 1024;
 let stdoutTail = "";
@@ -32,6 +34,299 @@ function diagnosticDetails() {
   ].join("\n");
 }
 
+const CSV_PROFILE_REQUESTS = 25;
+const CSV_PROFILE_WARMUP_REQUESTS = 3;
+
+async function waitForInspectorTarget() {
+  let lastError;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    for (const suffix of ["/json", "/json/list"]) {
+      try {
+        const response = await fetch(inspectorOrigin + suffix, {
+          headers: { accept: "application/json" },
+          signal: AbortSignal.timeout(1_500),
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const targets = await response.json();
+        if (Array.isArray(targets)) {
+          const target = targets.find((item) =>
+            typeof item.webSocketDebuggerUrl === "string" &&
+            (item.type === "worker" || item.type === "service_worker" ||
+             /exportflow-parser-compat|parser-compat/i.test(item.title || ""))
+          ) || targets.find((item) => typeof item.webSocketDebuggerUrl === "string");
+          if (target) return target.webSocketDebuggerUrl;
+        }
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    await delay(250);
+  }
+  throw new Error("Wrangler Workerd inspector did not expose a DevTools target: " + String(lastError || "no target returned"));
+}
+
+function createCdpClient(webSocketUrl) {
+  assert.equal(typeof globalThis.WebSocket, "function",
+    "Node.js 24 WebSocket support is required for the local Workerd profiler.");
+  const socket = new WebSocket(webSocketUrl);
+  const pending = new Map();
+  let nextId = 0;
+  let closed = false;
+
+  const opened = new Promise((resolve, reject) => {
+    socket.addEventListener("open", resolve, { once: true });
+    socket.addEventListener("error", () => reject(new Error("Could not connect to the Workerd DevTools WebSocket.")), { once: true });
+  });
+
+  socket.addEventListener("message", (event) => {
+    let message;
+    try {
+      message = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    if (!Number.isInteger(message.id)) return;
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    clearTimeout(waiter.timeout);
+    if (message.error) {
+      waiter.reject(new Error("Workerd DevTools " + waiter.method + " failed: " +
+        (message.error.message || "unknown protocol error")));
+    } else {
+      waiter.resolve(message.result || {});
+    }
+  });
+
+  socket.addEventListener("close", () => {
+    closed = true;
+    for (const waiter of pending.values()) {
+      clearTimeout(waiter.timeout);
+      waiter.reject(new Error("Workerd DevTools WebSocket closed during profiling."));
+    }
+    pending.clear();
+  });
+
+  return {
+    async send(method, params = {}) {
+      await opened;
+      if (closed || socket.readyState !== WebSocket.OPEN) {
+        throw new Error("Workerd DevTools WebSocket is not open.");
+      }
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error("Workerd DevTools timed out waiting for " + method + "."));
+        }, 30_000);
+        pending.set(id, { method, resolve, reject, timeout });
+        try {
+          socket.send(JSON.stringify({ id, method, params }));
+        } catch (error) {
+          clearTimeout(timeout);
+          pending.delete(id);
+          reject(error);
+        }
+      });
+    },
+    async close() {
+      if (!closed && socket.readyState === WebSocket.OPEN) socket.close();
+    },
+  };
+}
+
+async function fetchCsvProfileCase(fixture, mode) {
+  const response = await fetch(origin + "/csv-profile?fixture=" +
+    encodeURIComponent(fixture) + "&mode=" + encodeURIComponent(mode), {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+  assert.equal(response.status, 200, fixture + "/" + mode + " Workerd CSV profile endpoint.");
+  const result = await response.json();
+  assert.equal(result.status, "ok", fixture + "/" + mode + " Workerd CSV profile status.");
+  assert.equal(result.fixture, fixture);
+  assert.equal(result.mode, mode);
+  assert.equal(result.parser, "papaparse");
+  assert.equal(result.parserVersion, "5.7.1");
+  assert.ok(Number.isSafeInteger(result.inputBytes) && result.inputBytes > 0);
+  assert.ok(Number.isSafeInteger(result.parserResultJsonBytes) && result.parserResultJsonBytes > 0);
+  assert.ok(Number.isSafeInteger(result.selectedEvidenceJsonBytes) && result.selectedEvidenceJsonBytes > 0);
+  if (mode === "baseline") assert.equal(result.spanCount, 0);
+  else assert.ok(result.spanCount > 0, fixture + " span mode must emit verified cell spans.");
+  return result;
+}
+
+function csvParserFrame(frame) {
+  const name = typeof frame?.functionName === "string" ? frame.functionName : "";
+  const url = typeof frame?.url === "string" ? frame.url : "";
+  return /parseCsvText|buildVerifiedCsvCellByteSpans|decodeCsvLexicalCell/i.test(name) ||
+    /(?:^|[/\\])csv-parser\\.js(?:[?:]|$)/i.test(url);
+}
+
+function summarizeCpuProfile(profile, requestCount) {
+  const nodes = new Map((profile.nodes || []).map((node) => [node.id, node]));
+  const parents = new Map();
+  for (const node of nodes.values()) {
+    for (const child of node.children || []) parents.set(child, node.id);
+  }
+  const samples = Array.isArray(profile.samples) ? profile.samples : [];
+  const deltas = Array.isArray(profile.timeDeltas) ? profile.timeDeltas : [];
+  const sampleCount = Math.min(samples.length, deltas.length);
+  let sampledCpuMicros = 0;
+  let parserSampledCpuMicros = 0;
+  let parserSampleCount = 0;
+  const parserFrames = new Set();
+  for (let index = 0; index < sampleCount; index += 1) {
+    const delta = Number(deltas[index]);
+    if (!Number.isFinite(delta) || delta < 0) continue;
+    let nodeId = samples[index];
+    let idle = false;
+    let parser = false;
+    const visited = new Set();
+    while (nodeId !== undefined && !visited.has(nodeId)) {
+      visited.add(nodeId);
+      const node = nodes.get(nodeId);
+      if (!node) break;
+      const frame = node.callFrame || {};
+      const name = frame.functionName || "";
+      if (name === "(idle)" || name === "(sleep)") idle = true;
+      if (csvParserFrame(frame)) {
+        parser = true;
+        parserFrames.add(name || frame.url || "<anonymous CSV parser frame>");
+      }
+      nodeId = parents.get(nodeId);
+    }
+    if (!idle) sampledCpuMicros += delta;
+    if (parser && !idle) {
+      parserSampledCpuMicros += delta;
+      parserSampleCount += 1;
+    }
+  }
+  const parserAttributionAvailable = parserFrames.size > 0;
+  return {
+    requests: requestCount,
+    samples: sampleCount,
+    sampledActiveCpuMsPerRequest: Number((sampledCpuMicros / 1000 / requestCount).toFixed(4)),
+    parserAttributedSampledCpuMsPerRequest: parserAttributionAvailable
+      ? Number((parserSampledCpuMicros / 1000 / requestCount).toFixed(4))
+      : null,
+    parserAttributedSamples: parserSampleCount,
+    parserFrames: [...parserFrames].slice(0, 20),
+    profileWindowMs: Number((((profile.endTime || 0) - (profile.startTime || 0)) / 1000).toFixed(3)),
+    note: "V8 DevTools sampled CPU on local Workerd; per-request value is sampled active CPU time divided by serial requests, not hosted Cloudflare CPU telemetry.",
+  };
+}
+
+function summarizeHeapAllocationProfile(profile, requestCount) {
+  const parserFrames = new Set();
+  let totalSampledAllocatedBytes = 0;
+  let parserSampledAllocatedBytes = 0;
+  let allocationNodes = 0;
+  function visit(node, parserInStack = false) {
+    const frame = node.callFrame || {};
+    const parserHere = csvParserFrame(frame);
+    const parser = parserInStack || parserHere;
+    const size = Number(node.selfSize || 0);
+    if (Number.isFinite(size) && size > 0) {
+      totalSampledAllocatedBytes += size;
+      allocationNodes += 1;
+      if (parser) parserSampledAllocatedBytes += size;
+    }
+    if (parserHere) parserFrames.add(frame.functionName || frame.url || "<anonymous CSV parser frame>");
+    for (const child of node.children || []) visit(child, parser);
+  }
+  if (profile?.head) visit(profile.head);
+  return {
+    requests: requestCount,
+    sampledAllocationNodes: allocationNodes,
+    sampledAllocatedBytesPerRequest: Number((totalSampledAllocatedBytes / requestCount).toFixed(1)),
+    parserAttributedSampledAllocationBytesPerRequest: parserFrames.size
+      ? Number((parserSampledAllocatedBytes / requestCount).toFixed(1))
+      : null,
+    parserFrames: [...parserFrames].slice(0, 20),
+    note: "V8 HeapProfiler sampled allocations on local Workerd; this is allocated-byte sampling, not retained heap, total isolate memory, or hosted per-invocation memory.",
+  };
+}
+
+async function profileCsvCase(cdp, fixture, mode) {
+  for (let index = 0; index < CSV_PROFILE_WARMUP_REQUESTS; index += 1) {
+    await fetchCsvProfileCase(fixture, mode);
+  }
+
+  await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
+  await cdp.send("HeapProfiler.startSampling", { samplingInterval: 4096 });
+  await cdp.send("Profiler.start");
+
+  const responseSummaries = [];
+  for (let index = 0; index < CSV_PROFILE_REQUESTS; index += 1) {
+    const result = await fetchCsvProfileCase(fixture, mode);
+    if (index === 0 || index === CSV_PROFILE_REQUESTS - 1) {
+      responseSummaries.push({
+        inputBytes: result.inputBytes,
+        rows: result.rows,
+        columns: result.columns,
+        spanCount: result.spanCount,
+        parserResultJsonBytes: result.parserResultJsonBytes,
+        selectedEvidenceJsonBytes: result.selectedEvidenceJsonBytes,
+      });
+    }
+  }
+
+  const cpuResult = await cdp.send("Profiler.stop");
+  const heapResult = await cdp.send("HeapProfiler.stopSampling");
+  assert.ok(cpuResult.profile?.samples?.length, fixture + "/" + mode + " CPU profile must contain samples.");
+  assert.ok(heapResult.profile?.head, fixture + "/" + mode + " heap allocation profile must contain a root.");
+  return {
+    fixture,
+    mode,
+    requestCount: CSV_PROFILE_REQUESTS,
+    response: responseSummaries[0],
+    cpu: summarizeCpuProfile(cpuResult.profile, CSV_PROFILE_REQUESTS),
+    heap: summarizeHeapAllocationProfile(heapResult.profile, CSV_PROFILE_REQUESTS),
+  };
+}
+
+async function runWorkerdCsvPerformanceProfile() {
+  const targetUrl = await waitForInspectorTarget();
+  const cdp = createCdpClient(targetUrl);
+  try {
+    await cdp.send("Profiler.enable");
+    await cdp.send("HeapProfiler.enable");
+    const cases = [
+      await profileCsvCase(cdp, "small", "baseline"),
+      await profileCsvCase(cdp, "small", "spans"),
+      await profileCsvCase(cdp, "large", "spans"),
+      await profileCsvCase(cdp, "large", "baseline"),
+    ];
+    assert.equal(cases.length, 4);
+    for (const fixture of ["small", "large"]) {
+      const baseline = cases.find((item) => item.fixture === fixture && item.mode === "baseline");
+      const spans = cases.find((item) => item.fixture === fixture && item.mode === "spans");
+      assert.ok(baseline.cpu.sampledActiveCpuMsPerRequest > 0, fixture + " baseline CPU profile must be non-zero.");
+      assert.ok(spans.cpu.sampledActiveCpuMsPerRequest > 0, fixture + " span CPU profile must be non-zero.");
+      assert.ok(baseline.heap.sampledAllocatedBytesPerRequest >= 0);
+      assert.ok(spans.heap.sampledAllocatedBytesPerRequest >= 0);
+    }
+    return {
+      runtime: "Cloudflare Workerd local via Wrangler dev inspector",
+      benchmark: "PapaParse CSV Extract: parser call without source spans vs parser call with verified source spans",
+      requestsPerCase: CSV_PROFILE_REQUESTS,
+      warmupRequestsPerCase: CSV_PROFILE_WARMUP_REQUESTS,
+      cpuProfilerSamplingIntervalMicros: 1000,
+      heapProfilerSamplingIntervalBytes: 4096,
+      cases,
+      interpretation: [
+        "CPU values are V8 DevTools sampled CPU on this local machine, averaged across serial Worker requests; they are not Cloudflare-hosted CPU telemetry.",
+        "Heap values are V8 sampled allocation bytes, not retained heap or the Worker's total 128 MB isolate memory.",
+        "The fixture and selected-evidence sizes are reported beside CPU and allocation profiles so the span overhead can be interpreted.",
+        "Compare baseline and spans within the same fixture; machine scheduling and sampling noise mean small differences are not a production guarantee.",
+      ],
+    };
+  } finally {
+    await cdp.close();
+  }
+}
+
 const child = spawn(executable, [
   "--yes",
   "wrangler@4",
@@ -41,6 +336,8 @@ const child = spawn(executable, [
   "127.0.0.1",
   "--port",
   String(port),
+  "--inspector-port",
+  String(inspectorPort),
   "--config",
   "cloudflare/parser-compat/wrangler.toml",
 ], {
@@ -134,6 +431,9 @@ try {
 
   const health = await healthResponse.json();
   assert.equal(health.status, "ok");
+
+  const workerdCsvProfile = await runWorkerdCsvPerformanceProfile();
+  console.log("workerd-csv-performance-profile: " + JSON.stringify(workerdCsvProfile));
 
   let parseResponse;
   try {
