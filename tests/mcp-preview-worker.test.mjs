@@ -302,7 +302,7 @@ test("web_crawl_pages preserves the untrusted fragment envelope through MCP stru
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(body.result.isError, undefined);
+  assert.equal(body.result.isError, undefined, JSON.stringify(body.result.structuredContent));
   assert.deepEqual(body.result.structuredContent.untrustedContent.fragments, [fragment]);
   assert.equal(body.result.structuredContent.pages[0].contentFragmentId, fragment.id);
   assert.equal(body.result.structuredContent.untrustedContent.coverage.status, "complete");
