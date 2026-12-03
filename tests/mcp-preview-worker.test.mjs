@@ -247,7 +247,7 @@ test("web_extract forwards CSV column mappings through the shared MCP task path"
     arguments: {
       url: "https://example.com/catalog.csv",
       schema,
-    },  }), { headers: {
+    }), { headers: {
     "cf-connecting-ip": "203.0.113.43",
     authorization: "Bearer " + TENANT_TOKEN,
   } }), env);
@@ -745,7 +745,8 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
     planCode: "test",
     policyVersion: "test-v1",
     quotaPeriod: "daily",
-    requestLimit: 10,    scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"],
+    requestLimit: 10,
+    scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"],
   };
   const worker = createExportFlowPreviewWorker({
     executeWebTask: (input, taskOptions) => executeSharedWebTask(input, {
