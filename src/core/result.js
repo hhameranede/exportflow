@@ -56,7 +56,7 @@ function buildCallerPolicyAndReceipt(data, status) {
       returnedProperties,
       missingFields,
       missingRequired,
-      truncated: data.truncated: data.truncated === true,
+      truncated: data.truncated === true,
     },
   };
 }
