@@ -1,4 +1,5 @@
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "./egress-guard.js";
+import { digestResponseBody } from "./content-trust.js";
 
 export class FetchAdapterError extends Error {
   constructor(code, message, httpStatus = 400) {
@@ -500,6 +501,7 @@ export async function fetchPublicResource(input, options = {}) {
         if (callerCancelled) throw new FetchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
         if (timedOut) throw new FetchAdapterError("UPSTREAM_TIMEOUT", "Upstream request timed out.", 504);
         const retrievedAt = new Date().toISOString();
+        const responseDigest = await digestResponseBody(bodyBytes, { basis: "response_body_bytes" });
         emitReceipt("response");
         return {
           ok: response.ok,
@@ -507,6 +509,7 @@ export async function fetchPublicResource(input, options = {}) {
           contentType,
           cacheStatus: normalizeCacheStatus(response.headers.get("cf-cache-status")),
           bodyBytes,
+          responseDigest,
           bytes,
           originalUrl: initialUrl.href,
           finalUrl: currentUrl.href,
@@ -538,6 +541,7 @@ export async function fetchPublicResource(input, options = {}) {
         throw new FetchAdapterError("UPSTREAM_TIMEOUT", "Upstream request timed out.", 504);
       }
       const retrievedAt = new Date().toISOString();
+      const responseDigest = await digestResponseBody(text, { basis: "decoded_text_utf8" });
       emitReceipt("response");
 
       return {
@@ -546,6 +550,7 @@ export async function fetchPublicResource(input, options = {}) {
         contentType,
         cacheStatus: normalizeCacheStatus(response.headers.get("cf-cache-status")),
         body: text,
+        responseDigest,
         bytes,
         originalUrl: initialUrl.href,
         finalUrl: currentUrl.href,
