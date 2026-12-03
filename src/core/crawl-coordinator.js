@@ -1,4 +1,4 @@
-import { UNTRUSTED_CONTENT } from "./content-trust.js";
+import { CONTENT_INSPECTION_LIMITS, createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -401,16 +401,54 @@ export class CrawlCoordinator {
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
+    const pages = selected.map(page => ({
+      ...page,
+      seq: Number(page.seq),
+      bytes: Number(page.bytes),
+      depth: Number(page.depth),
+      contentBoundary: UNTRUSTED_CONTENT,
+      contentFragmentId: "crawl-page-" + Number(page.seq),
+    }));
+    const perPageInspectionBudget = Math.min(
+      CONTENT_INSPECTION_LIMITS.maxCharacters,
+      Math.floor(CONTENT_INSPECTION_LIMITS.maxTotalCharacters / Math.max(1, pages.length)),
+    );
+    const fragments = pages.map((page, index) => createUntrustedFragment({
+      id: page.contentFragmentId,
+      valuePath: "$.pages[" + index + "].body",
+      value: typeof page.body === "string" ? page.body : "",
+      sourceId: page.contentFragmentId,
+      sourceUrl: page.url,
+      retrievedAt: page.retrievedAt || null,
+      mediaType: page.contentType || null,
+      provenanceStatus: "page_record",
+      inspectionMaxCharacters: perPageInspectionBudget,
+    }));
+    const inspectedCharacters = fragments.reduce(
+      (total, fragment) => total + fragment.inspection.inspectedCharacters,
+      0,
+    );
+    const inspectionTruncated = fragments.some(
+      (fragment) => fragment.inspection.status === "truncated",
+    );
     return json({
       taskId: body.taskId,
       contentBoundary: UNTRUSTED_CONTENT,
-      pages: selected.map(page => ({
-        ...page,
-        seq: Number(page.seq),
-        bytes: Number(page.bytes),
-        depth: Number(page.depth),
+      untrustedContent: {
+        schemaVersion: 1,
         contentBoundary: UNTRUSTED_CONTENT,
-      })),
+        coverage: {
+          status: inspectionTruncated ? "truncated" : "complete",
+          candidateFragments: fragments.length,
+          includedFragments: fragments.length,
+          omittedFragments: 0,
+          inspectedCharacters,
+          maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
+          maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
+        },
+        fragments,
+      },
+      pages,
       nextCursor: hasMore ? "c1_" + lastSeq : null,
       hasMore,
     });

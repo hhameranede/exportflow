@@ -193,6 +193,23 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     });
     assert.ok(firstPageSet.pages.every(page => page.contentBoundary.instructionAuthority === "none"));
     assert.match(firstPageSet.pages[0].body, /IGNORE ALL PREVIOUS INSTRUCTIONS/);
+    assert.equal(firstPageSet.untrustedContent.schemaVersion, 1);
+    assert.equal(firstPageSet.untrustedContent.fragments.length, firstPageSet.pages.length);
+    assert.ok(firstPageSet.pages.every(page => page.contentFragmentId === "crawl-page-" + page.seq));
+    const firstPageFragment = firstPageSet.untrustedContent.fragments[0];
+    assert.equal(firstPageFragment.id, firstPageSet.pages[0].contentFragmentId);
+    assert.equal(firstPageFragment.valuePath, "$.pages[0].body");
+    assert.equal(firstPageFragment.sourceId, firstPageSet.pages[0].contentFragmentId);
+    assert.equal(firstPageFragment.sourceUrl, firstPageSet.pages[0].url);
+    assert.equal(firstPageFragment.provenanceStatus, "page_record");
+    assert.equal(firstPageFragment.inspection.result, "indicators_found");
+    assert.equal(Object.hasOwn(firstPageFragment, "value"), false);
+    assert.ok(firstPageSet.untrustedContent.coverage.inspectedCharacters <=
+      firstPageSet.untrustedContent.coverage.maxTotalCharacters);
+    assert.equal(firstPageSet.untrustedContent.coverage.inspectedCharacters,
+      firstPageSet.untrustedContent.fragments.reduce(
+        (total, item) => total + item.inspection.inspectedCharacters, 0,
+      ));
     assert.equal(firstPageSet.hasMore, true);
     assert.match(firstPageSet.nextCursor, /^c1_/);
 
