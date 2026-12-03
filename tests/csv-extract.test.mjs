@@ -375,3 +375,23 @@ test("CSV byte spans preserve parsed row identity across greedy blank records", 
     "Repeated values must retain distinct offsets for their own parsed rows.",
   );
 });
+
+
+test("CSV byte offsets account for four-byte Unicode code points before selected cells", () => {
+  const csv = "SKU,Emoji,Name\\r\\n001,🚀,launch\\r\\n";
+  const sourceBytes = new TextEncoder().encode(csv);
+  const parsed = parseCsvText(csv, {
+    inputBytes: sourceBytes.byteLength,
+    sourceBytes,
+    spanColumns: ["Name"],
+  });
+  const span = parsed.cellByteSpans?.[0]?.[2];
+  assert.ok(span);
+  const nameCharacterOffset = csv.indexOf("launch");
+  const expectedByteStart = new TextEncoder().encode(csv.slice(0, nameCharacterOffset)).byteLength;
+  assert.equal(span.byteStart, expectedByteStart);
+  assert.equal(
+    new TextDecoder().decode(sourceBytes.subarray(span.byteStart, span.byteEnd)),
+    "launch",
+  );
+});
