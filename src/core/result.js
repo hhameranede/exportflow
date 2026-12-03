@@ -63,12 +63,28 @@ function buildCallerPolicyAndReceipt(data, status) {
 
 function buildUntrustedContentEnvelope(data, normalizedSources) {
   const fragments = [];
-  const sourcesByUrl = new Map(normalizedSources.map((source) => [source.url, source]));
+  const sourcesByUrl = new Map();
+  for (let index = 0; index < normalizedSources.length &&
+       index < CONTENT_INSPECTION_LIMITS.maxFragments; index += 1) {
+    const source = normalizedSources[index];
+    sourcesByUrl.set(source.url, source);
+  }
+
   let remainingCharacters = CONTENT_INSPECTION_LIMITS.maxTotalCharacters;
   let inspectedCharacters = 0;
   let candidateFragmentsVisited = 0;
   let traversalStopped = false;
   let coverageTruncated = false;
+
+  const visitCandidate = () => {
+    if (candidateFragmentsVisited >= CONTENT_INSPECTION_LIMITS.maxCandidateValues) {
+      traversalStopped = true;
+      coverageTruncated = true;
+      return false;
+    }
+    candidateFragmentsVisited += 1;
+    return true;
+  };
 
   const add = ({
     valuePath,
@@ -76,10 +92,9 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
     url = null,
     retrievedAt = null,
     mediaType = null,
-    allowUrlOnly = true,
-  }) => {
+  }, candidateAlreadyVisited = false) => {
+    if (!candidateAlreadyVisited && !visitCandidate()) return false;
     if (typeof value !== "string" || value.length === 0) return true;
-    candidateFragmentsVisited += 1;
     if (
       fragments.length >= CONTENT_INSPECTION_LIMITS.maxFragments ||
       remainingCharacters < 1
@@ -88,12 +103,13 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
       coverageTruncated = true;
       return false;
     }
+
     const matchingSource = typeof url === "string" ? sourcesByUrl.get(url) : null;
     const fallbackSource = !matchingSource && !url && normalizedSources.length === 1
       ? normalizedSources[0]
       : null;
     const source = matchingSource || fallbackSource;
-    const sourceUrl = source?.url ?? (allowUrlOnly && typeof url === "string" ? url : null);
+    const sourceUrl = source?.url ?? (typeof url === "string" ? url : null);
     const sourceId = source?.sourceId ?? null;
     const sourceTimestamp = retrievedAt ?? source?.retrievedAt ?? null;
     const sourceType = sourceMediaType(source, mediaType);
@@ -135,15 +151,17 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     if (!traversalStopped && isRecord(data.fields)) {
       const evidence = Array.isArray(data.fieldEvidence) ? data.fieldEvidence : [];
-      for (const [field, value] of Object.entries(data.fields)) {
+      for (const field in data.fields) {
+        if (!Object.hasOwn(data.fields, field)) continue;
+        const value = data.fields[field];
         const fieldEvidence = evidence.find((item) => item?.field === field) ?? null;
         const fieldUrl = fieldEvidence?.url ?? data.url ?? null;
         const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
         const basePath = pathForProperty("$.data.fields", field);
-        if (typeof value === "string") {
-          if (!add({ valuePath: basePath, value, url: fieldUrl, mediaType: fieldMediaType })) break;
-        } else if (Array.isArray(value)) {
+
+        if (Array.isArray(value)) {
           for (let index = 0; index < value.length; index += 1) {
+            if (!visitCandidate()) break;
             const item = value[index];
             if (typeof item !== "string") continue;
             if (!add({
@@ -151,14 +169,22 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
               value: item,
               url: fieldUrl,
               mediaType: fieldMediaType,
-            })) break;
+            }, true)) break;
           }
+        } else if (typeof value === "string") {
+          if (!add({
+            valuePath: basePath,
+            value,
+            url: fieldUrl,
+            mediaType: fieldMediaType,
+          })) break;
         }
         if (traversalStopped) break;
       }
     }
 
-    if (!traversalStopped && isRecord(data.article) && typeof data.article.textContent === "string") {
+    if (!traversalStopped && isRecord(data.article) &&
+        typeof data.article.textContent === "string") {
       add({
         valuePath: "$.data.article.textContent",
         value: data.article.textContent,
@@ -169,6 +195,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     if (!traversalStopped && Array.isArray(data.pages)) {
       for (let index = 0; index < data.pages.length; index += 1) {
+        if (!visitCandidate()) break;
         const page = data.pages[index];
         if (!isRecord(page) || typeof page.body !== "string") continue;
         if (!add({
@@ -177,19 +204,21 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
           url: page.url ?? null,
           retrievedAt: page.retrievedAt ?? null,
           mediaType: page.contentType ?? null,
-        })) break;
+        }, true)) break;
       }
     }
 
     if (!traversalStopped && Array.isArray(data.results)) {
       for (let index = 0; index < data.results.length; index += 1) {
+        if (!visitCandidate()) break;
         const item = data.results[index];
         if (!isRecord(item)) continue;
         for (const property of ["title", "description"]) {
-          if (typeof item[property] !== "string" || item[property].length === 0) continue;
+          const value = item[property];
+          if (typeof value !== "string" || value.length === 0) continue;
           if (!add({
             valuePath: "$.data.results[" + index + "]." + property,
-            value: item[property],
+            value,
             url: item.url ?? null,
           })) break;
         }
@@ -207,6 +236,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
       includedFragments: fragments.length,
       inspectedCharacters,
       maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
+      maxCandidateValues: CONTENT_INSPECTION_LIMITS.maxCandidateValues,
       maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
     },
     fragments,
