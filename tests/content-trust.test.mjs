@@ -417,3 +417,48 @@ test("fragment provenance accepts only validated response digests and byte spans
   assert.equal(fragment.provenance.extraction.method, "json");
   assert.equal(fragment.provenance.extraction.sourcePath, "record.title");
 });
+
+
+test("Crawl page fragments retain per-page response status and byte counts", () => {
+  const result = normalizeResult({
+    data: {
+      pages: [{
+        url: "https://example.com/page",
+        status: 200,
+        bytes: 512,
+        contentType: "text/html",
+        retrievedAt: "2026-12-03T10:10:00.000Z",
+        body: "Crawled page body",
+      }],
+    },
+  });
+  const fragment = result.untrustedContent.fragments[0];
+
+  assert.equal(fragment.provenance.response.httpStatus, 200);
+  assert.equal(fragment.provenance.response.bytes, 512);
+  assert.equal(fragment.provenance.extraction.method, "crawl_page_body");
+  assert.equal(fragment.sourceUrl, "https://example.com/page");
+});
+
+test("fragment provenance rejects byte spans that exceed the observed response size", () => {
+  const result = normalizeResult({
+    data: {
+      fields: { title: "Outside span" },
+      fieldEvidence: [{
+        field: "title",
+        sourceType: "json",
+        path: "title",
+        byteStart: 10,
+        byteEnd: 65,
+        url: "https://example.com/data.json",
+      }],
+    },
+    sources: [{
+      url: "https://example.com/data.json",
+      evidence: [{ type: "http_response", bytes: 64 }],
+    }],
+  });
+  assert.equal(result.untrustedContent.fragments[0].provenance.span.status, "not_exposed_by_parser");
+  assert.equal(result.untrustedContent.fragments[0].provenance.span.start, null);
+  assert.equal(result.untrustedContent.fragments[0].provenance.span.end, null);
+});
