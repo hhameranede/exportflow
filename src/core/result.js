@@ -249,6 +249,7 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
       inspectedCharacters,
       maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
       maxCandidateValues: CONTENT_INSPECTION_LIMITS.maxCandidateValues,
+      maxEvidenceEntries: CONTENT_INSPECTION_LIMITS.maxEvidenceEntries,
       maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
     },
     fragments,
