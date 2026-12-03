@@ -583,8 +583,8 @@ async function runWorkerdCsvPerformanceProfile() {
       const spans = cases.find((item) => item.fixture === fixture && item.mode === "spans");
       assert.ok(baseline.cpu.sampledActiveCpuMsPerRequest > 0, fixture + " baseline CPU profile must be non-zero.");
       assert.ok(spans.cpu.sampledActiveCpuMsPerRequest > 0, fixture + " span CPU profile must be non-zero.");
-      assert.ok(baseline.heap.sampledAllocatedBytesPerRequest >= 0);
-      assert.ok(spans.heap.sampledAllocatedBytesPerRequest >= 0);
+      assert.ok(Number.isFinite(baseline.heap.usedHeapDeltaBytesPerRequest));
+      assert.ok(Number.isFinite(spans.heap.usedHeapDeltaBytesPerRequest));
     }
     return {
       runtime: "Cloudflare Workerd local via Wrangler dev inspector",
@@ -592,12 +592,12 @@ async function runWorkerdCsvPerformanceProfile() {
       requestsPerCase: CSV_PROFILE_REQUESTS,
       warmupRequestsPerCase: CSV_PROFILE_WARMUP_REQUESTS,
       cpuProfilerSamplingIntervalMicros: 1000,
-      heapProfilerSamplingIntervalBytes: 4096,
+      heapMetric: "Runtime.getHeapUsage (before/after request batch)",
       cases,
       interpretation: [
         "CPU values are V8 DevTools sampled CPU on this local machine, averaged across serial Worker requests; they are not Cloudflare-hosted CPU telemetry.",
-        "Heap values are V8 sampled allocation bytes, not retained heap or the Worker's total 128 MB isolate memory.",
-        "The fixture and selected-evidence sizes are reported beside CPU and allocation profiles so the span overhead can be interpreted.",
+        "Heap values are net isolate usage deltas from Workerd Runtime.getHeapUsage, not sampled allocations or hosted per-invocation memory.",
+        "The fixture and selected-evidence sizes are reported beside CPU profiles and net heap deltas so the span overhead can be interpreted.",
         "Compare baseline and spans within the same fixture; machine scheduling and sampling noise mean small differences are not a production guarantee.",
       ],
     };
