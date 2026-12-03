@@ -60,7 +60,7 @@ function buildVerifiedCsvCellByteSpans(
 
   const requestedGroups = Array.isArray(options.spanColumnGroups)
     ? options.spanColumnGroups
-    : [Array.isArray(options.spanColumns) ? options.spanColumns : headers];
+    : (Array.isArray(options.spanColumns) ? options.spanColumns.map((name) => [name]) : headers.map((name) => [name]));
   const requestedColumns = [];
   const seenColumns = new Set();
   for (const group of requestedGroups) {
