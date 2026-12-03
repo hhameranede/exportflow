@@ -29,12 +29,17 @@ const KEY_HASH = createHash("sha256").update("exportflow-api-key-v1:" + API_TOKE
 
 export const ACCEPTANCE_WORKER_PINS = Object.freeze({
   [PLATFORM_WORKER]: Object.freeze({
-    versionId: "af14c8d6-983e-4f4e-86b5-4bcd9e472f24",
-    versionNumber: 35,
-    scriptEtag: "61f9b00fdd0a886209549a68a0abaffb536e8b7e892b7114ca079d12b7ffdb76",
+    versionId: "08251662-54d7-4d70-a1ea-a2be835395c7",
+    versionNumber: 50,
+    scriptEtag: "54875e448aa37d6546f10e90a5db98ba3a880d2d26554df21d62b0efbe096779",
     bindings: Object.freeze({
       EXPORTFLOW_ACCEPTANCE_RUN: Object.freeze({ type: "plain_text", text: "durable-task-20261124" }),
       EXPORTFLOW_AUTH_DB: Object.freeze({ type: "d1", database_id: DATABASE_ID }),
+      CRAWL_COORDINATOR: Object.freeze({
+        type: "durable_object_namespace",
+        namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+        class_name: "CrawlCoordinator",
+      }),
       TENANT_BURST_LIMITER: Object.freeze({
         type: "durable_object_namespace",
         namespace_id: "270bb3e75d254ddcac7e1dce8ab5201e",
@@ -43,11 +48,17 @@ export const ACCEPTANCE_WORKER_PINS = Object.freeze({
     }),
   }),
   [MCP_WORKER]: Object.freeze({
-    versionId: "579787e1-d3e1-4e8c-aee8-01f5e41b3eff",
-    versionNumber: 35,
-    scriptEtag: "4f5eb6814fd18060c7b9385e70bcb4e8855ea5b90d17214085e282a57272996c",
+    versionId: "e954707b-14dd-4885-9541-b973f427399e",
+    versionNumber: 39,
+    scriptEtag: "57064198b525a0bc37d1197dd81c2d2db85b22960221678f5efa04466649aedf",
     bindings: Object.freeze({
       EXPORTFLOW_AUTH_DB: Object.freeze({ type: "d1", database_id: DATABASE_ID }),
+      CRAWL_COORDINATOR: Object.freeze({
+        type: "durable_object_namespace",
+        namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+        class_name: "CrawlCoordinator",
+        script_name: PLATFORM_WORKER,
+      }),
       MCP_RATE_LIMITER: Object.freeze({
         type: "ratelimit",
         namespace_id: "91420018",
