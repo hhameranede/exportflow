@@ -425,7 +425,7 @@ test("Crawl seed discovers a bounded same-origin frontier from the supplied URL"
 });
 
 
-test("CrawlCoordinator adds the response digest column to existing page storage", () => {
+test("CrawlCoordinator adds response digests without losing existing page records", () => {
   const storage = makeSqlStorage();
   try {
     storage.database.exec(`
@@ -442,9 +442,33 @@ test("CrawlCoordinator adds the response digest column to existing page storage"
         body TEXT NOT NULL
       )
     `);
+    storage.database.prepare(
+      "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body) VALUES (?,?,?,?,?,?,?,?,?)",
+    ).run(
+      "https://example.com/legacy",
+      200,
+      "text/html",
+      123,
+      "miss",
+      0,
+      null,
+      "2026-12-02T10:00:00.000Z",
+      "<p>Legacy page body remains stored</p>",
+    );
+
     new CrawlCoordinator({ storage: storage.storage }, {});
     const columns = storage.database.prepare("PRAGMA table_info(crawl_pages)").all();
     assert.ok(columns.some(column => column.name === "response_sha256"));
+    const retained = storage.database.prepare(
+      "SELECT url,status,bytes,body,response_sha256 FROM crawl_pages WHERE url=?",
+    ).get("https://example.com/legacy");
+    assert.deepEqual(retained, {
+      url: "https://example.com/legacy",
+      status: 200,
+      bytes: 123,
+      body: "<p>Legacy page body remains stored</p>",
+      response_sha256: null,
+    });
   } finally {
     storage.close();
   }
