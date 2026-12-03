@@ -24,6 +24,17 @@ The three WPT legacy pages are bounded below ExportFlow's 1 MiB response ceiling
 
 The WPT Live host may be unavailable or rate-limited from a Worker region. Such a result is reported as a failed probe and must not be replaced with an unverified claim. The runner requires each live page's actual `Content-Type` charset to match its expected `shift-jis`, `euc-jp` or `euc-kr` label before reporting the decoded snippet as verified. The site-specific URLs and expected snippets can be revised only with new source/charset evidence.
 
+## Refreshed isolated Acceptance baseline — 4 December 2026
+
+A read-only Cloudflare API inventory was taken before refreshing this runner. These are the currently active versions on the dedicated Task Acceptance Workers, not Production:
+
+- Platform `exportflow-task-platform-acceptance-20261124`: version 50, ID `08251662-54d7-4d70-a1ea-a2be835395c7`, ETag `54875e448aa37d6546f10e90a5db98ba3a880d2d26554df21d62b0efbe096779`, 100% traffic.
+- MCP `exportflow-task-mcp-acceptance-20261124`: version 39, ID `e954707b-14dd-4885-9541-b973f427399e`, ETag `57064198b525a0bc37d1197dd81c2d2db85b22960221678f5efa04466649aedf`, 100% traffic.
+- Both versions retain `global_fetch_strictly_public` and bind only to Acceptance D1 `1f94eee0-219e-4a41-86ce-49c29067ef06`.
+- Both expose the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`; MCP binds it to the Platform Acceptance Worker. The runner allowlist includes this binding rather than rejecting the current valid inventory.
+- Platform retains the `durable-task-20261124` acceptance marker and `TENANT_BURST_LIMITER`; MCP retains the 30/60 `MCP_RATE_LIMITER` and shared tenant limiter.
+- This baseline refresh is read-only. No Worker, binding, D1 schema/data, secret, or traffic was changed.
+
 ## How to run the isolated live Acceptance
 
 From a reviewed checkout of this branch, use Node 22+ and an authenticated Wrangler CLI session with access to the ExportFlow Cloudflare account. Provide `CLOUDFLARE_API_TOKEN` (or `CF_API_TOKEN`) in the process environment. The token needs **Workers Scripts Read** for the read-only version preflight and **D1 Write** for the run-scoped remote `INSERT`/`DELETE` statements executed by Wrangler. Restrict its D1 write access to the dedicated Acceptance database `1f94eee0-219e-4a41-86ce-49c29067ef06` wherever token resource scoping permits; it must not need Production D1 write access. The token is never printed.
@@ -32,7 +43,7 @@ From a reviewed checkout of this branch, use Node 22+ and an authenticated Wrang
 node scripts/acceptance/stage1-fetch-corpus.mjs
 ```
 
-The runner first verifies both checked-in Wrangler configs against the dedicated Acceptance Worker names and D1 ID, then performs a read-only Cloudflare API preflight. The preflight requires the current Platform and MCP deployments to match the reviewed Version 35 IDs, script ETags, 100% traffic allocation, public-only Fetch flag, exact D1 ID and exact binding inventory. The Platform Worker's `EXPORTFLOW_ACCEPTANCE_RUN` plain-text variable is explicitly pinned to `durable-task-20261124`; unexpected or additional bindings are rejected. It fails closed before any D1 write if either Worker has drifted. These pins must be deliberately re-reviewed and updated with a new read-only inventory after an approved Acceptance Worker deployment.
+The runner first verifies both checked-in Wrangler configs against the dedicated Acceptance Worker names and D1 ID, then performs a read-only Cloudflare API preflight. The preflight requires the current Platform and MCP deployments to match the refreshed baseline recorded below, including version IDs, script ETags, 100% traffic allocation, public-only Fetch flag, exact D1 ID and exact binding inventory. The Platform Worker's `EXPORTFLOW_ACCEPTANCE_RUN` plain-text variable is explicitly pinned to `durable-task-20261124`; unexpected or additional bindings are rejected. It fails closed before any D1 write if either Worker has drifted. These pins must be deliberately re-reviewed and updated with a new read-only inventory after an approved Acceptance Worker deployment.
 
 It then:
 
