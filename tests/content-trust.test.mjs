@@ -172,6 +172,25 @@ test("result envelope caps fragment count and cumulative inspection characters",
   ));
 });
 
+test("result envelope bounds non-string array traversal as well as fragment scanning", () => {
+  const veryLargeArray = new Array(1_000_000).fill(null);
+  const result = normalizeResult({
+    data: { fields: { ignored: veryLargeArray } },
+  });
+
+  assert.equal(result.untrustedContent.fragments.length, 0);
+  assert.equal(
+    result.untrustedContent.coverage.candidateFragmentsVisited,
+    CONTENT_INSPECTION_LIMITS.maxCandidateValues,
+  );
+  assert.equal(result.untrustedContent.coverage.status, "truncated");
+  assert.equal(
+    result.untrustedContent.coverage.candidateFragmentsVisited <=
+      CONTENT_INSPECTION_LIMITS.maxCandidateValues,
+    true,
+  );
+});
+
 test("fragments without a normalized source record disclose the provenance gap", () => {
   const result = normalizeResult({
     data: { body: "Orphaned text", finalUrl: "https://example.com/orphan" },
