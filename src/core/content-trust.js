@@ -203,7 +203,6 @@ function normalizeFragmentProvenance(provenance = {}) {
       ? "invalid"
       : "not_recorded";
   const responseBytes = safeByteCount(details.responseBytes);
-  const responseBytesProvided = details.responseBytes !== undefined && details.responseBytes !== null;
   const byteSpanProvided = (details.byteStart !== undefined && details.byteStart !== null) ||
     (details.byteEnd !== undefined && details.byteEnd !== null);
   const byteStart = safeByteCount(details.byteStart);
