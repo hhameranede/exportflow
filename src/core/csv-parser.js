@@ -35,7 +35,8 @@ function decodeCsvLexicalCell(text, start, end) {
 }
 
 function scanCsvLexicalRows(text, delimiter) {
-  if (typeof delimiter !== "string" || delimiter.length !== 1) return null;
+  if (typeof delimiter !== "string" ||
+      (delimiter.length !== 1 && !(delimiter.length === 0 && headers.length === 1))) return null;
   const rows = [];
   let cells = [];
   let rowStart = 0;
@@ -65,7 +66,7 @@ function scanCsvLexicalRows(text, delimiter) {
       quoted = !quoted;
       continue;
     }
-    if (!quoted && character === delimiter) {
+    if (!quoted && delimiter && character === delimiter) {
       pushCell(index);
       cellStart = index + 1;
       continue;

@@ -303,3 +303,23 @@ test("Extract attaches verified CSV cell byte spans to each untrusted array frag
   assert.equal(notesFragment.provenance.extraction.sourcePath, "Product Notes");
 });
 
+
+
+test("CSV parser emits byte spans for a one-column file with no detected delimiter", () => {
+  const csv = "sku\r\n0012\r\n0003\r\n";
+  const sourceBytes = new TextEncoder().encode(csv);
+  const parsed = parseCsvText(csv, {
+    inputBytes: sourceBytes.byteLength,
+    sourceBytes,
+  });
+  assert.deepEqual(parsed.headers, ["sku"]);
+  assert.equal(parsed.cellByteSpans.length, 2);
+  assert.equal(
+    new TextDecoder().decode(sourceBytes.subarray(
+      parsed.cellByteSpans[0][0].byteStart,
+      parsed.cellByteSpans[0][0].byteEnd,
+    )),
+    "0012",
+  );
+});
+
