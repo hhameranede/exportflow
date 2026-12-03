@@ -193,15 +193,32 @@ async function connectCdpClient(webSocketUrl) {
     String(lastError || "unknown connection error") + "\n" + diagnosticDetails()
   );
 }
-async function fetchCsvProfileCase(fixture, mode) {
-  const response = await fetch(origin + "/csv-profile?fixture=" +
-    encodeURIComponent(fixture) + "&mode=" + encodeURIComponent(mode), {
+async function fetchCsvProfileCase(fixture, mode, stage) {
+  const requestUrl = origin + "/csv-profile?fixture=" +
+    encodeURIComponent(fixture) + "&mode=" + encodeURIComponent(mode);
+  const startedAt = performance.now();
+  let response;
+  try {
+    response = await fetch(requestUrl, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(15_000),
     });
-  assert.equal(response.status, 200, fixture + "/" + mode + " Workerd CSV profile endpoint.");
+  } catch (error) {
+    const elapsedMs = Number((performance.now() - startedAt).toFixed(1));
+    throw new Error(
+      "CSV profile request failed: fixture=" + fixture +
+      ", mode=" + mode +
+      ", stage=" + stage +
+      ", elapsedMs=" + elapsedMs +
+      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)),
+      { cause: error }
+    );
+  }
+  assert.equal(response.status, 200, fixture + "/" + mode + "/" + stage +
+    " Workerd CSV profile endpoint.");
   const result = await response.json();
-  assert.equal(result.status, "ok", fixture + "/" + mode + " Workerd CSV profile status.");
+  assert.equal(result.status, "ok", fixture + "/" + mode + "/" + stage +
+    " Workerd CSV profile status.");
   assert.equal(result.fixture, fixture);
   assert.equal(result.mode, mode);
   assert.equal(result.parser, "papaparse");
@@ -307,8 +324,11 @@ function summarizeHeapAllocationProfile(profile, requestCount) {
 }
 
 async function profileCsvCase(cdp, fixture, mode) {
+  console.log("[parser-smoke] CSV profile start fixture=" + fixture +
+    " mode=" + mode + " warmupRequests=" + CSV_PROFILE_WARMUP_REQUESTS +
+    " measuredRequests=" + CSV_PROFILE_REQUESTS);
   for (let index = 0; index < CSV_PROFILE_WARMUP_REQUESTS; index += 1) {
-    await fetchCsvProfileCase(fixture, mode);
+    await fetchCsvProfileCase(fixture, mode, "warmup-" + (index + 1));
   }
 
   await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
@@ -317,7 +337,7 @@ async function profileCsvCase(cdp, fixture, mode) {
 
   const responseSummaries = [];
   for (let index = 0; index < CSV_PROFILE_REQUESTS; index += 1) {
-    const result = await fetchCsvProfileCase(fixture, mode);
+    const result = await fetchCsvProfileCase(fixture, mode, "sample-" + (index + 1));
     if (index === 0 || index === CSV_PROFILE_REQUESTS - 1) {
       responseSummaries.push({
         inputBytes: result.inputBytes,
