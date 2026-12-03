@@ -85,7 +85,7 @@ test("Crawl page acceptance rejects a digest that does not match the fetched pag
 
 test("Crawl page acceptance rejects page content without the data-only boundary", () => {
   const payload = fixture();
-  payload.pages[0].contentBoundary.instructionAuthority = "trusted";
+  payload.pages[0].contentBoundary = { ...boundary, instructionAuthority: "trusted" };
   assert.throws(
     () => verifyCrawlPageProvenance(payload, "REST", payload.taskId),
     /must carry the data-only boundary/,
