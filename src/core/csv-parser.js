@@ -34,6 +34,23 @@ function decodeCsvLexicalCell(text, start, end) {
   return raw;
 }
 
+function isGreedyEmptyCsvRow(source, starts, ends) {
+  for (let cellIndex = 0; cellIndex < starts.length; cellIndex += 1) {
+    let start = starts[cellIndex];
+    let end = ends[cellIndex];
+    if (end - start >= 2 && source[start] === '"' && source[end - 1] === '"') {
+      start += 1;
+      end -= 1;
+    }
+    for (let index = start; index < end; index += 1) {
+      // An escaped quote decodes to a literal quote, which is non-whitespace.
+      if (source[index] === '"' && source[index + 1] === '"') return false;
+      if (source[index].trim().length > 0) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Derives only the byte spans the bounded result envelope can publish.
  * The scan retains one row of lexical boundaries at a time and at most
@@ -129,10 +146,7 @@ function buildVerifiedCsvCellByteSpans(
     // Match PapaParse's skipEmptyLines: "greedy": records made only of
     // empty/whitespace cell values (including delimiter-only lines) do not
     // consume a parsed data-row index.
-    const joinedCellValues = cellStarts.map((start, index) =>
-      decodeCsvLexicalCell(source, start, cellEnds[index])
-    ).join("");
-    if (joinedCellValues.trim().length === 0) {
+    if (isGreedyEmptyCsvRow(source, cellStarts, cellEnds)) {
       cellStarts.length = 0;
       cellEnds.length = 0;
       return true;
