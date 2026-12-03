@@ -351,7 +351,7 @@ test("CSV byte spans preserve parsed row identity across greedy blank records", 
     ";  ",
     "001;duplicate",
     "002;duplicate",
-  ].join("\\r\\n") + "\\r\\n";
+  ].join("\r\n") + "\r\n";
   const sourceBytes = new TextEncoder().encode(csv);
   const parsed = parseCsvText(csv, {
     inputBytes: sourceBytes.byteLength,
