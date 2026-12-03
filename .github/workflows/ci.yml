@@ -81,6 +81,10 @@ jobs:
       retention-days: 7
    - run: npm test
    - run: npm run check
+   - name: Syntax-check the untrusted-content overhead diagnostic
+     run: node --check scripts/benchmarks/content-trust-overhead.mjs
+   - name: Measure bounded untrusted-content envelope overhead (Node diagnostic only)
+     run: node --expose-gc scripts/benchmarks/content-trust-overhead.mjs
    - name: Syntax-check the Cloudflare Durable Object usage receipt collector
      run: node --check scripts/acceptance/durable-object-usage-receipts.mjs
    - name: Syntax-check the Production REST and MCP Extract acceptance runner before any release
