@@ -16,6 +16,7 @@ function makeSource(url, index = 1) {
       status: 200,
       contentType: "text/html",
       bytes: 262_144,
+      responseSha256: "a".repeat(64),
     }],
   };
 }
@@ -136,9 +137,9 @@ function measureFixture(fixture) {
 
 const report = {
   benchmark: "untrusted-content-envelope-overhead",
-  version: 1,
+  version: 2,
   runtime: process.version,
-  measurementScope: "Node.js diagnostic only; not Workerd or Cloudflare Production measurements",
+  measurementScope: "Node.js diagnostic only; includes per-fragment response SHA-256 metadata; not Workerd or Cloudflare Production measurements",
   heapMeasurement: "Average immediate heapUsed delta across eight simultaneously retained envelope objects after a pre-measurement GC; a coarse heap proxy, not a precise allocation profile.",
   gcAvailable: typeof globalThis.gc === "function",
   limits: CONTENT_INSPECTION_LIMITS,
