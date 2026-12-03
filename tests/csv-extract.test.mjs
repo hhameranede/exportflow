@@ -378,7 +378,7 @@ test("CSV byte spans preserve parsed row identity across greedy blank records", 
 
 
 test("CSV byte offsets account for four-byte Unicode code points before selected cells", () => {
-  const csv = "SKU,Emoji,Name\\r\\n001,🚀,launch\\r\\n";
+  const csv = "SKU,Emoji,Name\r\n001,🚀,launch\r\n";
   const sourceBytes = new TextEncoder().encode(csv);
   const parsed = parseCsvText(csv, {
     inputBytes: sourceBytes.byteLength,
