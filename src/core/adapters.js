@@ -1,4 +1,5 @@
 import { fetchPublicResource, HTTP_FETCH_LIMITS } from "./http-fetch.js";
+import { inspectUntrustedContent } from "./content-trust.js";
 import { normalizeResult } from "./result.js";
 import { extractAdapter } from "./extract.js";
 import { mapWebsite, crawlWebsite, MAP_CRAWL_LIMITS } from "./map-crawl.js";
@@ -92,6 +93,8 @@ registerAdapter({
         requestedUrl: response.originalUrl,
         finalUrl: response.finalUrl,
         redirects: response.redirects,
+        responseDigest: response.responseDigest ?? null,
+        contentInspection: typeof response.body === "string" ? inspectUntrustedContent(response.body) : null,
       },
       sources: [{
         url: response.finalUrl,
@@ -104,6 +107,7 @@ registerAdapter({
           bytes: response.bytes,
           cacheStatus: response.cacheStatus,
           redirectCount: response.redirects.length,
+          responseDigest: response.responseDigest ?? null,
         }],
       }],
       warnings: response.ok ? [] : ["Upstream returned HTTP " + response.status + "."],
