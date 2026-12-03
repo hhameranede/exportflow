@@ -460,6 +460,25 @@ test("fragment provenance accepts only validated response digests and byte spans
   assert.equal(fragment.provenance.extraction.sourcePath, "record.title");
 });
 
+test("malformed supplied response digests are disclosed as invalid", () => {
+  const result = normalizeResult({
+    data: { fields: { title: "A value" } },
+    sources: [{
+      url: "https://example.com/page",
+      evidence: [{
+        type: "http_response",
+        status: 200,
+        bytes: 12,
+        responseSha256: "not-a-sha256-digest",
+      }],
+    }],
+  });
+  const digest = result.untrustedContent.fragments[0].provenance.response.digest;
+  assert.equal(digest.algorithm, "sha-256");
+  assert.equal(digest.value, null);
+  assert.equal(digest.status, "invalid");
+});
+
 
 test("Crawl page fragments retain per-page response status and byte counts", () => {
   const result = normalizeResult({
