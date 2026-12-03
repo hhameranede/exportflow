@@ -174,14 +174,21 @@ test("MCP initialize negotiates a supported protocol version", async () => {
   assert.equal(response.headers.get("access-control-allow-origin"), "https://chatgpt.com");
 });
 
-test("tools/list exposes only the currently implemented read-only tools", async () => {
+test("tools/list exposes accurate annotations for read-only and task-creating tools", async () => {
   const { worker, env } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const body = await response.json();
   const tools = body.result.tools;
   assert.equal(response.status, 200);
   assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
-  assert.ok(tools.every((tool) => tool.annotations.readOnlyHint === true));
+  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_task_status", "web_crawl_pages"]);
+  for (const tool of tools) {
+    const readOnly = readOnlyToolNames.has(tool.name);
+    assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
+    assert.equal(tool.annotations.destructiveHint, false, `${tool.name} destructiveHint`);
+    assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
+    assert.equal(tool.annotations.openWorldHint, true, `${tool.name} openWorldHint`);
+  }
   const capabilityTool = tools.find((tool) => tool.name === "exportflow_capabilities");
   assert.equal(capabilityTool._meta.securitySchemes[0].type, "noauth");
   for (const tool of tools.filter((item) => item.name !== "exportflow_capabilities")) {
