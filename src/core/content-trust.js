@@ -105,11 +105,11 @@ function addMatches(value, encoding, ranges, indicators, seen) {
   for (const item of INDICATOR_PATTERNS) {
     const expression = new RegExp(item.expression.source, item.expression.flags);
     for (const match of value.matchAll(expression)) {
-      if (indicators.length >= CONTENT_INSPECTION_LIMITS.maxIndicators) return;
       const offset = Number.isInteger(match.index) ? match.index : 0;
       const context = contextAt(offset, ranges);
       const key = [item.category, encoding, offset, context].join(":");
       if (seen.has(key)) continue;
+      if (indicators.length >= CONTENT_INSPECTION_LIMITS.maxIndicators) return true;
       seen.add(key);
       indicators.push({
         category: item.category,
@@ -120,6 +120,7 @@ function addMatches(value, encoding, ranges, indicators, seen) {
       });
     }
   }
+  return false;
 }
 
 /**
@@ -142,17 +143,17 @@ export function inspectUntrustedText(value, options = {}) {
   const seen = new Set();
   const hiddenRanges = findHiddenRanges(inspected);
 
-  addMatches(inspected, "literal", hiddenRanges, indicators, seen);
-  if (indicators.length < CONTENT_INSPECTION_LIMITS.maxIndicators) {
+  let indicatorsTruncated = addMatches(inspected, "literal", hiddenRanges, indicators, seen);
+  if (!indicatorsTruncated) {
     const entityDecoded = decodeHtmlEntities(inspected);
     if (entityDecoded !== inspected) {
-      addMatches(entityDecoded, "html_entity_decoded", [], indicators, seen);
+      indicatorsTruncated = addMatches(entityDecoded, "html_entity_decoded", [], indicators, seen);
     }
   }
-  if (indicators.length < CONTENT_INSPECTION_LIMITS.maxIndicators) {
+  if (!indicatorsTruncated) {
     const percentDecoded = decodePercentEncoding(inspected);
     if (percentDecoded !== inspected) {
-      addMatches(percentDecoded, "percent_decoded", [], indicators, seen);
+      indicatorsTruncated = addMatches(percentDecoded, "percent_decoded", [], indicators, seen);
     }
   }
 
@@ -163,6 +164,7 @@ export function inspectUntrustedText(value, options = {}) {
     result: indicators.length ? "indicators_found" : "no_known_indicators",
     inspectedCharacters: inspected.length,
     totalCharacters: text.length,
+    indicatorsTruncated,
     indicators,
   };
 }
