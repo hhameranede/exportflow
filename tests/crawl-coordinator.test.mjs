@@ -462,7 +462,8 @@ test("CrawlCoordinator adds response digests without losing existing page record
     const retained = storage.database.prepare(
       "SELECT url,status,bytes,body,response_sha256 FROM crawl_pages WHERE url=?",
     ).get("https://example.com/legacy");
-    assert.deepEqual(retained, {
+    // SQLite returns rows with a null prototype; compare the persisted fields as a plain object.
+    assert.deepEqual({ ...retained }, {
       url: "https://example.com/legacy",
       status: 200,
       bytes: 123,
