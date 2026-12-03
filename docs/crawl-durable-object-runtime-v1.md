@@ -1,6 +1,6 @@
 # Resumable Crawl with SQLite-backed Durable Objects
 
-**Status:** Implemented on the isolated branch `feat/p0-durable-object-crawl-20261201`, stacked on Extract PR #189. This is a proposed runtime change, not a production capability until exact-head CI, Wrangler dry-runs, isolated Acceptance and measured resource tests pass.
+**Status:** Implemented and merged into `main` through PR #203; expanded multi-Alarm Acceptance was merged through PR #204. The isolated Cloudflare Acceptance evidence is recorded below. This implementation is **not deployed to official Production**; the active Production Workers still require a separately approved release. The stated page/depth/byte ceilings are defensive bounds, not a throughput promise or service-level guarantee.
 
 ## Why this runtime
 
@@ -69,3 +69,14 @@ The quotas are shared with the rest of the account. This design intentionally mi
 - Record DO request counts, SQLite rows read/written, bytes stored, duration and Worker subrequests. Test progressively before treating 10,000 pages as a safe operational cap.
 
 No Production namespace, migration, Worker binding, deployment or traffic change is part of this branch.
+
+
+## Verified implementation status — 3 December 2026
+
+- The SQLite-backed Durable Object coordinator and paginated REST/MCP Crawl reads are merged into `main` through PR #203. The expanded multi-Alarm Acceptance harness is merged through PR #204.
+- Isolated Cloudflare Acceptance Run [#1919](https://github.com/hhameranede/exportflow/actions/runs/46950201851) passed with both a REST-created and an MCP-created task reaching **31 pages** across multiple Alarm invocations. Cross-transport task reads, pagination, bounded partial-result semantics, run-scoped cleanup and Acceptance Worker recovery completed successfully.
+- Current main Worker CI [#1954](https://github.com/hhameranede/exportflow/actions/runs/47081200548) passed **570/570 tests** and all required Wrangler dry-run bundles.
+- The 31-page Acceptance run does **not** demonstrate the proposed 100-page or 10,000-page ceiling, forced live isolate-crash recovery during an active Crawl, or sustained account-level throughput/cost. Restart and terminal-persistence recovery are covered by automated coordinator tests, not a destructive live Production fault-injection exercise.
+- The official Production Platform and MCP Workers remain on their previously deployed 30 November versions. No Production Crawl deployment, migration, binding change, D1 mutation, DNS, secret, permission or traffic change is implied by these merged code changes.
+
+Treat the 10,000-page limit as a hard validation ceiling only. Do not publish it as demonstrated throughput. Before raising defaults or making capacity claims, run progressively larger isolated Acceptance tests with per-task resource attribution for DO requests, SQLite rows read/written, retained bytes, alarms, retries and wall time.
