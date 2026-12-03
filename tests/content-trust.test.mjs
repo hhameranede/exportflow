@@ -126,6 +126,21 @@ test("normalized results link text fragments to source records without copying s
   assert.equal(bodyFragment.inspection.detector, "bounded_deterministic_advisory");
 });
 
+test("validation receipt remains partial when required fields are reported missing", () => {
+  const result = normalizeResult({
+    status: "succeeded",
+    data: {
+      fields: {},
+      schemaProperties: ["required_title"],
+      missingFields: [],
+      missingRequired: ["required_title"],
+      truncated: false,
+    },
+  });
+
+  assert.equal(result.validationReceipt.status, "partial");
+});
+
 test("normalized results attach page, article and search-result references", () => {
   const result = normalizeResult({
     data: {
