@@ -191,6 +191,36 @@ test("result envelope bounds non-string array traversal as well as fragment scan
   );
 });
 
+test("result envelope bounds traversal of non-text fields", () => {
+  const fields = Object.fromEntries(
+    Array.from({ length: 1_024 }, (_, index) => ["ignored_" + index, index]),
+  );
+  const result = normalizeResult({ data: { fields } });
+
+  assert.equal(result.untrustedContent.fragments.length, 0);
+  assert.equal(
+    result.untrustedContent.coverage.candidateFragmentsVisited,
+    CONTENT_INSPECTION_LIMITS.maxCandidateValues,
+  );
+  assert.equal(result.untrustedContent.coverage.status, "truncated");
+});
+
+test("result envelope bounds source-field evidence indexing", () => {
+  const fieldEvidence = Array.from(
+    { length: CONTENT_INSPECTION_LIMITS.maxEvidenceEntries + 10 },
+    (_, index) => ({ field: "field_" + index, url: "https://example.com/" + index }),
+  );
+  const result = normalizeResult({
+    data: { fields: { title: "bounded evidence fixture" }, fieldEvidence },
+  });
+
+  assert.equal(
+    result.untrustedContent.coverage.maxEvidenceEntries,
+    CONTENT_INSPECTION_LIMITS.maxEvidenceEntries,
+  );
+  assert.equal(result.untrustedContent.coverage.status, "truncated");
+});
+
 test("fragments without a normalized source record disclose the provenance gap", () => {
   const result = normalizeResult({
     data: { body: "Orphaned text", finalUrl: "https://example.com/orphan" },
