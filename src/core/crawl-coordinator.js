@@ -151,9 +151,14 @@ export class CrawlCoordinator {
         depth INTEGER NOT NULL,
         discovered_from TEXT,
         retrieved_at TEXT,
-        body TEXT NOT NULL
+        body TEXT NOT NULL,
+        response_sha256 TEXT
       )
     `);
+    const crawlPageColumns = rows(this.sql.exec("PRAGMA table_info(crawl_pages)"));
+    if (!crawlPageColumns.some(column => column.name === "response_sha256")) {
+      this.sql.exec("ALTER TABLE crawl_pages ADD COLUMN response_sha256 TEXT");
+    }
   }
 
   one(statement, ...params) {
@@ -288,7 +293,7 @@ export class CrawlCoordinator {
         if (seed.initialPage) {
           const page = seed.initialPage;
           this.sql.exec(
-            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body) VALUES (?,?,?,?,?,0,NULL,?,?) ON CONFLICT(url) DO NOTHING",
+            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body,response_sha256) VALUES (?,?,?,?,?,0,NULL,?,?,?) ON CONFLICT(url) DO NOTHING",
             page.url,
             page.status,
             page.contentType || null,
@@ -296,6 +301,7 @@ export class CrawlCoordinator {
             page.cacheStatus || null,
             page.retrievedAt || updatedAt,
             page.body || "",
+            page.responseSha256 || null,
           );
         }
         this.sql.exec(
@@ -394,7 +400,7 @@ export class CrawlCoordinator {
     )) return json({ error: "task_not_found" }, 404);
 
     const found = rows(this.sql.exec(
-      "SELECT seq,url,status,content_type AS contentType,bytes,cache_status AS cacheStatus,depth,discovered_from AS discoveredFrom,retrieved_at AS retrievedAt,body FROM crawl_pages WHERE seq>? ORDER BY seq LIMIT ?",
+      "SELECT seq,url,status,content_type AS contentType,bytes,cache_status AS cacheStatus,depth,discovered_from AS discoveredFrom,retrieved_at AS retrievedAt,body,response_sha256 AS responseSha256 FROM crawl_pages WHERE seq>? ORDER BY seq LIMIT ?",
       cursor,
       limit + 1,
     ));
@@ -422,6 +428,12 @@ export class CrawlCoordinator {
       retrievedAt: page.retrievedAt || null,
       mediaType: page.contentType || null,
       provenanceStatus: "page_record",
+      provenance: {
+        httpStatus: page.status,
+        responseBytes: page.bytes,
+        responseSha256: page.responseSha256,
+        extractionMethod: "crawl_page_body",
+      },
       inspectionMaxCharacters: perPageInspectionBudget,
     }));
     const inspectedCharacters = fragments.reduce(
@@ -598,7 +610,7 @@ export class CrawlCoordinator {
         let insertedPage = false;
         this.ctx.storage.transactionSync(() => {
           insertedPage = Boolean(this.one(
-            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
+            "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body,response_sha256) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
             page.url,
             page.status,
             page.contentType || null,
@@ -608,6 +620,7 @@ export class CrawlCoordinator {
             page.discoveredFrom || null,
             page.retrievedAt || new Date().toISOString(),
             page.body || "",
+            page.responseSha256 || null,
           ));
           this.sql.exec("UPDATE crawl_urls SET state='done',attempts=attempts+1 WHERE seq=?", item.seq);
           if (insertedPage) {

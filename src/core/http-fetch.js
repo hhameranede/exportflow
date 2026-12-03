@@ -140,6 +140,19 @@ function cancelReader(reader) {
   cancelBestEffort(() => reader.cancel());
 }
 
+async function sha256Hex(bytes) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle || typeof subtle.digest !== "function") return null;
+  try {
+    const digest = await subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest), value =>
+      value.toString(16).padStart(2, "0"),
+    ).join("");
+  } catch {
+    // Provenance hashing is best-effort and must not turn a successful fetch into a failure.
+    return null;
+  }
+}
 
 async function readBinaryBody(response, maxBytes, signal, getAbortCode, onBytesRead) {
   const declaredLength = response.headers.get("content-length");
@@ -147,7 +160,10 @@ async function readBinaryBody(response, maxBytes, signal, getAbortCode, onBytesR
     cancelBody(response);
     throw new FetchAdapterError("RESPONSE_TOO_LARGE", "Upstream response exceeds the configured size limit.", 413);
   }
-  if (!response.body) return { bodyBytes: new Uint8Array(0), bytes: 0 };
+  if (!response.body) {
+    const bodyBytes = new Uint8Array(0);
+    return { bodyBytes, bytes: 0, responseSha256: await sha256Hex(bodyBytes) };
+  }
   const reader = response.body.getReader();
   const chunks = [];
   let totalBytes = 0;
@@ -191,7 +207,11 @@ async function readBinaryBody(response, maxBytes, signal, getAbortCode, onBytesR
     bodyBytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return { bodyBytes, bytes: totalBytes };
+  return {
+    bodyBytes,
+    bytes: totalBytes,
+    responseSha256: await sha256Hex(bodyBytes),
+  };
 }
 
 async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRead, decoder) {
@@ -202,7 +222,8 @@ async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRea
   }
 
   if (!response.body) {
-    return { text: "", bytes: 0 };
+    const bodyBytes = new Uint8Array(0);
+    return { text: "", bytes: 0, responseSha256: await sha256Hex(bodyBytes) };
   }
 
   const reader = response.body.getReader();
@@ -256,6 +277,7 @@ async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRea
   return {
     text: decoder.decode(merged),
     bytes: totalBytes,
+    responseSha256: await sha256Hex(merged),
   };
 }
 
@@ -490,7 +512,7 @@ export async function fetchPublicResource(input, options = {}) {
       }
 
       if (isBinaryExtractPayload) {
-        const { bodyBytes, bytes } = await readBinaryBody(
+        const { bodyBytes, bytes, responseSha256 } = await readBinaryBody(
           response,
           maxBytes,
           controller.signal,
@@ -508,6 +530,7 @@ export async function fetchPublicResource(input, options = {}) {
           cacheStatus: normalizeCacheStatus(response.headers.get("cf-cache-status")),
           bodyBytes,
           bytes,
+          responseSha256,
           originalUrl: initialUrl.href,
           finalUrl: currentUrl.href,
           redirects: redirectChain,
@@ -523,7 +546,7 @@ export async function fetchPublicResource(input, options = {}) {
         cancelBody(response);
         throw error;
       }
-      const { text, bytes } = await readTextBody(
+      const { text, bytes, responseSha256 } = await readTextBody(
         response,
         maxBytes,
         controller.signal,
@@ -547,6 +570,7 @@ export async function fetchPublicResource(input, options = {}) {
         cacheStatus: normalizeCacheStatus(response.headers.get("cf-cache-status")),
         body: text,
         bytes,
+        responseSha256,
         originalUrl: initialUrl.href,
         finalUrl: currentUrl.href,
         redirects: redirectChain,

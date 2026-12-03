@@ -151,6 +151,10 @@ try {
   assert.equal(result.articleHasExpectedText, true);
   assert.equal(result.csvMethod, "papaparse");
   assert.equal(result.csvRows, 2);
+  assert.deepEqual(result.httpFetchDigest, {
+    bytes: 3,
+    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  });
   assert.equal(result.contentTrust.detector, "bounded_deterministic_advisory");
   assert.equal(result.contentTrust.detectorVersion, "1");
   assert.equal(result.contentTrust.result, "indicators_found");

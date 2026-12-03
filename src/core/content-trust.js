@@ -79,23 +79,40 @@ function decodeHtmlEntities(value) {
 }
 
 function decodePercentEncoding(value) {
-  try { return decodeURIComponent(value); } catch { return value; }
+  // Decode each contiguous valid %HH byte run independently. A malformed
+  // escape elsewhere must not suppress inspection of valid encoded segments.
+  return value.replace(/(?:%[0-9a-f]{2})+/giu, (encodedRun) => {
+    try {
+      return decodeURIComponent(encodedRun);
+    } catch {
+      // Preserve recoverable UTF-8 text when a run also contains invalid bytes.
+      const bytes = [];
+      for (const match of encodedRun.matchAll(/%([0-9a-f]{2})/giu)) {
+        bytes.push(Number.parseInt(match[1], 16));
+      }
+      return new TextDecoder("utf-8").decode(new Uint8Array(bytes));
+    }
+  });
 }
 
 function findHiddenRanges(value) {
   const ranges = [];
-  const patterns = [
-    { kind: "html_comment", expression: /<!--[\s\S]{0,2048}?-->/gu },
-    { kind: "hidden_html", expression: /<([a-z][a-z0-9-]*)\b[^>]*(?:\bhidden\b|display\s*:\s*none|visibility\s*:\s*hidden)[^>]*>[\s\S]{0,2048}?<\/\1\s*>/giu },
-  ];
-  for (const pattern of patterns) {
-    for (const match of value.matchAll(pattern.expression)) {
-      ranges.push({ start: match.index, end: match.index + match[0].length, kind: pattern.kind });
-    }
+  for (const match of value.matchAll(/<!--[\s\S]{0,2048}?-->/gu)) {
+    ranges.push({ start: match.index, end: match.index + match[0].length, kind: "html_comment" });
+  }
+
+  const elements = /<([a-z][a-z0-9-]*)\b([^>]*)>([\s\S]{0,2048}?)<\/\1\s*>/giu;
+  for (const match of value.matchAll(elements)) {
+    const attributes = match[2] || "";
+    const hasHiddenAttribute = /(?:^|\s)hidden(?:\s|=|\/?$)/iu.test(attributes);
+    const styleAttribute = attributes.match(/(?:^|\s)style\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu);
+    const style = styleAttribute?.[1] ?? styleAttribute?.[2] ?? styleAttribute?.[3] ?? "";
+    const hasHiddenStyle = /(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/iu.test(style);
+    if (!hasHiddenAttribute && !hasHiddenStyle) continue;
+    ranges.push({ start: match.index, end: match.index + match[0].length, kind: "hidden_html" });
   }
   return ranges;
 }
-
 function contextAt(offset, ranges) {
   const range = ranges.find((item) => offset >= item.start && offset < item.end);
   return range ? range.kind : "visible_or_unspecified";
@@ -169,6 +186,75 @@ export function inspectUntrustedText(value, options = {}) {
   };
 }
 
+function safeMetadataString(value, maximum = 160) {
+  return typeof value === "string" && value.length > 0 && value.length <= maximum &&
+    !/[\u0000-\u001f\u007f]/.test(value)
+    ? value
+    : null;
+}
+
+function safeByteCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function safeHttpStatus(value) {
+  return Number.isInteger(value) && value >= 100 && value <= 599 ? value : null;
+}
+
+function normalizeFragmentProvenance(provenance = {}) {
+  const details = provenance && typeof provenance === "object" && !Array.isArray(provenance)
+    ? provenance
+    : {};
+  const responseDigestProvided = details.responseSha256 !== undefined &&
+    details.responseSha256 !== null;
+  const responseDigestValid = typeof details.responseSha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(details.responseSha256);
+  const responseSha256 = responseDigestValid ? details.responseSha256.toLowerCase() : null;
+  const responseDigestStatus = responseDigestValid
+    ? "available"
+    : responseDigestProvided
+      ? "invalid"
+      : "not_recorded";
+  const responseBytes = safeByteCount(details.responseBytes);
+  const byteSpanProvided = (details.byteStart !== undefined && details.byteStart !== null) ||
+    (details.byteEnd !== undefined && details.byteEnd !== null);
+  const byteStart = safeByteCount(details.byteStart);
+  const byteEnd = safeByteCount(details.byteEnd);
+  const hasByteSpan = byteSpanProvided && byteStart !== null && byteEnd !== null &&
+    byteEnd >= byteStart &&
+    responseBytes !== null &&
+    byteEnd <= responseBytes;
+  const byteSpanStatus = hasByteSpan
+    ? "available"
+    : byteSpanProvided
+      ? "invalid"
+      : "not_exposed_by_parser";
+
+  return {
+    response: {
+      httpStatus: safeHttpStatus(details.httpStatus),
+      bytes: responseBytes,
+      digest: {
+        algorithm: "sha-256",
+        value: responseSha256,
+        status: responseDigestStatus,
+      },
+    },
+    extraction: {
+      method: safeMetadataString(details.extractionMethod, 128),
+      sourcePath: safeMetadataString(details.extractionPath, 256),
+      parser: safeMetadataString(details.parser, 128),
+      parserVersion: safeMetadataString(details.parserVersion, 64),
+    },
+    span: {
+      unit: "byte",
+      start: hasByteSpan ? byteStart : null,
+      end: hasByteSpan ? byteEnd : null,
+      status: byteSpanStatus,
+    },
+  };
+}
+
 /**
  * Creates a metadata-only reference to an existing value in the result.
  * The value itself is intentionally not copied into this envelope.
@@ -182,6 +268,7 @@ export function createUntrustedFragment({
   retrievedAt = null,
   mediaType = null,
   provenanceStatus = "unlinked",
+  provenance = {},
   inspectionMaxCharacters,
 }) {
   if (typeof value !== "string") throw new TypeError("Untrusted fragments must reference string values.");
@@ -193,6 +280,7 @@ export function createUntrustedFragment({
     retrievedAt,
     mediaType,
     provenanceStatus,
+    provenance: normalizeFragmentProvenance(provenance),
     contentBoundary: UNTRUSTED_CONTENT,
     inspection: inspectUntrustedText(value, {
       maxCharacters: inspectionMaxCharacters,
