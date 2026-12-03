@@ -437,86 +437,11 @@ async function fetchCsvProfileCase(fixture, mode, stage) {
   assert.ok(Number.isSafeInteger(result.inputBytes) && result.inputBytes > 0);
   assert.ok(Number.isSafeInteger(result.parserResultJsonBytes) && result.parserResultJsonBytes > 0);
   assert.ok(Number.isSafeInteger(result.selectedEvidenceJsonBytes) && result.selectedEvidenceJsonBytes > 0);
+  assert.ok(Number.isFinite(result.parseWallTimeMs) && result.parseWallTimeMs >= 0);
+  assert.ok(Number.isFinite(result.evidenceWallTimeMs) && result.evidenceWallTimeMs >= 0);
   if (mode === "baseline") assert.equal(result.spanCount, 0);
   else assert.ok(result.spanCount > 0, fixture + " span mode must emit verified cell spans.");
   return result;
-}
-
-function csvParserFrame(frame) {
-  const name = typeof frame?.functionName === "string" ? frame.functionName : "";
-  const url = typeof frame?.url === "string" ? frame.url : "";
-  return /parseCsvText|buildVerifiedCsvCellByteSpans|decodeCsvLexicalCell/i.test(name) ||
-    /(?:^|[/\\])csv-parser\\.js(?:[?:]|$)/i.test(url);
-}
-
-function summarizeCpuProfile(profile, requestCount) {
-  const safeProfile = profile && typeof profile === "object" ? profile : {};
-  const nodes = new Map((Array.isArray(safeProfile.nodes) ? safeProfile.nodes : [])
-    .map((node) => [node.id, node]));
-  const parents = new Map();
-  for (const node of nodes.values()) {
-    for (const child of node.children || []) parents.set(child, node.id);
-  }
-  const samples = Array.isArray(safeProfile.samples) ? safeProfile.samples : [];
-  const deltas = Array.isArray(safeProfile.timeDeltas) ? safeProfile.timeDeltas : [];
-  const sampleCount = Math.min(samples.length, deltas.length);
-  if (sampleCount === 0) {
-    return {
-      requests: requestCount,
-      samples: 0,
-      sampledActiveCpuMsPerRequest: null,
-      parserAttributedSampledCpuMsPerRequest: null,
-      parserAttributedSamples: 0,
-      parserFrames: [],
-      profileWindowMs: Number.isFinite(safeProfile.startTime) && Number.isFinite(safeProfile.endTime)
-        ? Number(((safeProfile.endTime - safeProfile.startTime) / 1000).toFixed(3))
-        : null,
-      note: "No V8 CPU samples were recorded; this workload is below the profiler's useful sampling resolution.",
-    };
-  }
-  let sampledCpuMicros = 0;
-  let parserSampledCpuMicros = 0;
-  let parserSampleCount = 0;
-  const parserFrames = new Set();
-  for (let index = 0; index < sampleCount; index += 1) {
-    const delta = Number(deltas[index]);
-    if (!Number.isFinite(delta) || delta < 0) continue;
-    let nodeId = samples[index];
-    let idle = false;
-    let parser = false;
-    const visited = new Set();
-    while (nodeId !== undefined && !visited.has(nodeId)) {
-      visited.add(nodeId);
-      const node = nodes.get(nodeId);
-      if (!node) break;
-      const frame = node.callFrame || {};
-      const name = frame.functionName || "";
-      if (name === "(idle)" || name === "(sleep)") idle = true;
-      if (csvParserFrame(frame)) {
-        parser = true;
-        parserFrames.add(name || frame.url || "<anonymous CSV parser frame>");
-      }
-      nodeId = parents.get(nodeId);
-    }
-    if (!idle) sampledCpuMicros += delta;
-    if (parser && !idle) {
-      parserSampledCpuMicros += delta;
-      parserSampleCount += 1;
-    }
-  }
-  const parserAttributionAvailable = parserFrames.size > 0;
-  return {
-    requests: requestCount,
-    samples: sampleCount,
-    sampledActiveCpuMsPerRequest: Number((sampledCpuMicros / 1000 / requestCount).toFixed(4)),
-    parserAttributedSampledCpuMsPerRequest: parserAttributionAvailable
-      ? Number((parserSampledCpuMicros / 1000 / requestCount).toFixed(4))
-      : null,
-    parserAttributedSamples: parserSampleCount,
-    parserFrames: [...parserFrames].slice(0, 20),
-    profileWindowMs: Number((((safeProfile.endTime || 0) - (safeProfile.startTime || 0)) / 1000).toFixed(3)),
-    note: "V8 DevTools sampled CPU on local Workerd; per-request value is sampled active CPU time divided by serial requests, not hosted Cloudflare CPU telemetry.",
-  };
 }
 
 function summarizeHeapUsage(before, after, requestCount) {
@@ -543,8 +468,20 @@ function summarizeHeapUsage(before, after, requestCount) {
   };
 }
 
-async function profileCsvCase(cdp, fixture, mode) {
-  console.log("[parser-smoke] CSV profile start fixture=" + fixture +
+function summarizeTimingSamples(samples) {
+  assert.ok(Array.isArray(samples) && samples.length > 0, "Workerd timing sample set must not be empty.");
+  const sorted = [...samples].sort((left, right) => left - right);
+  const sum = sorted.reduce((total, value) => total + value, 0);
+  return {
+    samples: sorted.length,
+    medianMs: Number(sorted[Math.floor((sorted.length - 1) / 2)].toFixed(4)),
+    p95Ms: Number(sorted[Math.ceil(sorted.length * 0.95) - 1].toFixed(4)),
+    meanMs: Number((sum / sorted.length).toFixed(4)),
+  };
+}
+
+async function measureCsvCase(cdp, fixture, mode) {
+  console.log("[parser-smoke] CSV runtime metrics start fixture=" + fixture +
     " mode=" + mode + " warmupRequests=" + CSV_PROFILE_WARMUP_REQUESTS +
     " measuredRequests=" + CSV_PROFILE_REQUESTS);
   for (let index = 0; index < CSV_PROFILE_WARMUP_REQUESTS; index += 1) {
@@ -552,45 +489,51 @@ async function profileCsvCase(cdp, fixture, mode) {
   }
 
   const heapBefore = await cdp.send("Runtime.getHeapUsage");
-  await cdp.send("Profiler.setSamplingInterval", { interval: 1000 });
-  await cdp.send("Profiler.start");
-
-  const responseSummaries = [];
+  const parseSamples = [];
+  const evidenceSamples = [];
+  const totalSyncSamples = [];
+  let responseSummary = null;
   for (let index = 0; index < CSV_PROFILE_REQUESTS; index += 1) {
     const result = await fetchCsvProfileCase(fixture, mode, "sample-" + (index + 1));
-    if (index === 0 || index === CSV_PROFILE_REQUESTS - 1) {
-      responseSummaries.push({
+    parseSamples.push(result.parseWallTimeMs);
+    evidenceSamples.push(result.evidenceWallTimeMs);
+    totalSyncSamples.push(result.parseWallTimeMs + result.evidenceWallTimeMs);
+    if (index === 0) {
+      responseSummary = {
         inputBytes: result.inputBytes,
         rows: result.rows,
         columns: result.columns,
         spanCount: result.spanCount,
         parserResultJsonBytes: result.parserResultJsonBytes,
         selectedEvidenceJsonBytes: result.selectedEvidenceJsonBytes,
-      });
+      };
     }
   }
 
-  const cpuResult = await cdp.send("Profiler.stop");
   const heapAfter = await cdp.send("Runtime.getHeapUsage");
   return {
     fixture,
     mode,
     requestCount: CSV_PROFILE_REQUESTS,
-    response: responseSummaries[0],
-    cpu: summarizeCpuProfile(cpuResult.profile, CSV_PROFILE_REQUESTS),
+    response: responseSummary,
+    synchronousWorkerWallTime: {
+      parse: summarizeTimingSamples(parseSamples),
+      evidenceBuilding: summarizeTimingSamples(evidenceSamples),
+      parsePlusEvidence: summarizeTimingSamples(totalSyncSamples),
+      note: "performance.now() around synchronous Worker code in local Workerd; these timings exclude await/network and response serialization, but are wall-clock timings rather than Cloudflare CPU telemetry.",
+    },
     heap: summarizeHeapUsage(heapBefore, heapAfter, CSV_PROFILE_REQUESTS),
   };
 }
 
-async function runWorkerdCsvPerformanceProfile() {
+async function runWorkerdCsvRuntimeMetrics() {
   const cdp = await connectCdpClient();
   try {
-    await cdp.send("Profiler.enable");
     const cases = [
-      await profileCsvCase(cdp, "small", "baseline"),
-      await profileCsvCase(cdp, "small", "spans"),
-      await profileCsvCase(cdp, "large", "spans"),
-      await profileCsvCase(cdp, "large", "baseline"),
+      await measureCsvCase(cdp, "small", "baseline"),
+      await measureCsvCase(cdp, "small", "spans"),
+      await measureCsvCase(cdp, "large", "spans"),
+      await measureCsvCase(cdp, "large", "baseline"),
     ];
     assert.equal(cases.length, 4);
     for (const fixture of ["small", "large"]) {
@@ -599,42 +542,49 @@ async function runWorkerdCsvPerformanceProfile() {
       assert.ok(Number.isFinite(baseline.heap.usedHeapDeltaBytesPerRequest));
       assert.ok(Number.isFinite(spans.heap.usedHeapDeltaBytesPerRequest));
     }
-    const cpuComparisons = ["small", "large"].map((fixture) => {
+    const comparisons = ["small", "large"].map((fixture) => {
       const baseline = cases.find((item) => item.fixture === fixture && item.mode === "baseline");
       const spans = cases.find((item) => item.fixture === fixture && item.mode === "spans");
-      const adequatelySampled = baseline.cpu.samples >= 10 && spans.cpu.samples >= 10 &&
-        Number.isFinite(baseline.cpu.sampledActiveCpuMsPerRequest) &&
-        Number.isFinite(spans.cpu.sampledActiveCpuMsPerRequest);
-      const baselineMs = adequatelySampled ? baseline.cpu.sampledActiveCpuMsPerRequest : null;
-      const spansMs = adequatelySampled ? spans.cpu.sampledActiveCpuMsPerRequest : null;
+      const baselineTotal = baseline.synchronousWorkerWallTime.parsePlusEvidence.medianMs;
+      const spansTotal = spans.synchronousWorkerWallTime.parsePlusEvidence.medianMs;
+      const baselineParse = baseline.synchronousWorkerWallTime.parse.medianMs;
+      const spansParse = spans.synchronousWorkerWallTime.parse.medianMs;
+      const baselineEvidence = baseline.synchronousWorkerWallTime.evidenceBuilding.medianMs;
+      const spansEvidence = spans.synchronousWorkerWallTime.evidenceBuilding.medianMs;
       return {
         fixture,
-        status: adequatelySampled ? "sampled" : "inconclusive",
-        minimumSamplesPerMode: 10,
-        baselineSamples: baseline.cpu.samples,
-        spansSamples: spans.cpu.samples,
-        baselineSampledActiveCpuMsPerRequest: baselineMs,
-        spansSampledActiveCpuMsPerRequest: spansMs,
-        changePercent: adequatelySampled && baselineMs > 0
-          ? Number((((spansMs - baselineMs) / baselineMs) * 100).toFixed(2))
+        samplesPerMode: CSV_PROFILE_REQUESTS,
+        baselineParseMedianMs: baselineParse,
+        spansParseMedianMs: spansParse,
+        parseChangePercent: baselineParse > 0
+          ? Number((((spansParse - baselineParse) / baselineParse) * 100).toFixed(2))
+          : null,
+        baselineEvidenceMedianMs: baselineEvidence,
+        spansEvidenceMedianMs: spansEvidence,
+        evidenceChangePercent: baselineEvidence > 0
+          ? Number((((spansEvidence - baselineEvidence) / baselineEvidence) * 100).toFixed(2))
+          : null,
+        baselineParsePlusEvidenceMedianMs: baselineTotal,
+        spansParsePlusEvidenceMedianMs: spansTotal,
+        totalChangePercent: baselineTotal > 0
+          ? Number((((spansTotal - baselineTotal) / baselineTotal) * 100).toFixed(2))
           : null,
       };
     });
     return {
       runtime: "Cloudflare Workerd local via Wrangler dev inspector",
-      benchmark: "PapaParse CSV Extract: parser call without source spans vs parser call with verified source spans",
+      benchmark: "PapaParse CSV Extract: parser and selected evidence without source spans vs with verified source spans",
       requestsPerCase: CSV_PROFILE_REQUESTS,
       warmupRequestsPerCase: CSV_PROFILE_WARMUP_REQUESTS,
-      cpuProfilerSamplingIntervalMicros: 1000,
+      timingMetric: "performance.now() around synchronous Worker parse and evidence-building sections",
       heapMetric: "Runtime.getHeapUsage (before/after request batch)",
-      cpuComparisons,
+      comparisons,
       cases,
       interpretation: [
-        "CPU values are V8 DevTools sampled CPU on this local machine, averaged across serial Worker requests; they are not Cloudflare-hosted CPU telemetry.",
-        "CPU comparisons are marked sampled only when both baseline and spans modes contain at least ten V8 samples; otherwise the comparison is explicitly inconclusive and does not fail the parser compatibility smoke.",
+        "Synchronous Worker wall-clock timings are measured locally with performance.now(); no await or network is inside the measured sections, but they are not Cloudflare-hosted CPU telemetry.",
+        "Compare medians within the same fixture; scheduling, JIT and local machine noise mean small differences are directional, not production guarantees.",
         "Heap values are net isolate usage deltas from Workerd Runtime.getHeapUsage, not sampled allocations or hosted per-invocation memory.",
-        "The fixture and selected-evidence sizes are reported beside CPU profiles and net heap deltas so the span overhead can be interpreted.",
-        "Compare baseline and spans within the same fixture; machine scheduling and sampling noise mean small differences are not a production guarantee.",
+        "The fixture and selected-evidence sizes are reported beside timing medians and net heap deltas.",
       ],
     };
   } finally {
@@ -747,8 +697,8 @@ try {
   const health = await healthResponse.json();
   assert.equal(health.status, "ok");
 
-  const workerdCsvProfile = await runWorkerdCsvPerformanceProfile();
-  console.log("workerd-csv-performance-profile: " + JSON.stringify(workerdCsvProfile));
+  const workerdCsvMetrics = await runWorkerdCsvRuntimeMetrics();
+  console.log("workerd-csv-runtime-metrics: " + JSON.stringify(workerdCsvMetrics));
 
   let parseResponse;
   try {
