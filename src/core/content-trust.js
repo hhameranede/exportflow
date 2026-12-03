@@ -79,7 +79,11 @@ function decodeHtmlEntities(value) {
 }
 
 function decodePercentEncoding(value) {
-  try { return decodeURIComponent(value); } catch { return value; }
+  // Decode each contiguous valid %HH byte run independently. A malformed
+  // escape elsewhere must not suppress inspection of valid encoded segments.
+  return value.replace(/(?:%[0-9a-f]{2})+/giu, (encodedRun) => {
+    try { return decodeURIComponent(encodedRun); } catch { return encodedRun; }
+  });
 }
 
 function findHiddenRanges(value) {
