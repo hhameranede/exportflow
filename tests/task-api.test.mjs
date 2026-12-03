@@ -258,7 +258,8 @@ test("REST task execution is persisted and an idempotent retry returns the origi
     ), { EXPORTFLOW_AUTH_DB: fixture.db });
     const status = await statusResponse.json();
     assert.equal(statusResponse.status, 200);
-    assert.equal(status.id, first.id);    assert.equal(status.state, "succeeded");
+    assert.equal(status.id, first.id);
+    assert.equal(status.state, "succeeded");
     assert.match(status.result.data.body, /durable task test/);
 
     const otherTenantResponse = await worker.fetch(new Request(
@@ -507,7 +508,8 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
           properties: { title: { type: "string", "x-source": "page:title" } },
           required: ["title"],
         },
-      }),    }), { EXPORTFLOW_AUTH_DB: fixture.db });
+      }),
+    }), { EXPORTFLOW_AUTH_DB: fixture.db });
     const task = await response.json();
 
     assert.equal(response.status, 200);
