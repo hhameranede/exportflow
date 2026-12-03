@@ -247,7 +247,8 @@ test("web_extract forwards CSV column mappings through the shared MCP task path"
     arguments: {
       url: "https://example.com/catalog.csv",
       schema,
-    }), { headers: {
+    },
+  }), { headers: {
     "cf-connecting-ip": "203.0.113.43",
     authorization: "Bearer " + TENANT_TOKEN,
   } }), env);
