@@ -31,8 +31,9 @@ A read-only Cloudflare API inventory was taken before refreshing this runner. Th
 - Platform `exportflow-task-platform-acceptance-20261124`: version 50, ID `08251662-54d7-4d70-a1ea-a2be835395c7`, ETag `54875e448aa37d6546f10e90a5db98ba3a880d2d26554df21d62b0efbe096779`, 100% traffic.
 - MCP `exportflow-task-mcp-acceptance-20261124`: version 39, ID `e954707b-14dd-4885-9541-b973f427399e`, ETag `57064198b525a0bc37d1197dd81c2d2db85b22960221678f5efa04466649aedf`, 100% traffic.
 - Both versions retain `global_fetch_strictly_public` and bind only to Acceptance D1 `1f94eee0-219e-4a41-86ce-49c29067ef06`.
-- Both expose the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`; MCP binds it to the Platform Acceptance Worker. The runner allowlist includes this binding rather than rejecting the current valid inventory.
+- Platform v50 exposes the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`. MCP v39 does **not** expose that binding in its active version, even though a newer uploaded preview version (v54) and the current script settings list it. The active deployment inventory and version detail are authoritative for this Fetch-only runner, so its MCP allowlist intentionally matches v39 without `CRAWL_COORDINATOR`.
 - Platform retains the `durable-task-20261124` acceptance marker and `TENANT_BURST_LIMITER`; MCP retains the 30/60 `MCP_RATE_LIMITER` and shared tenant limiter.
+- The newer MCP preview v54 is not deployed (100% traffic remains on v39); this runner does not promote or deploy it. Crawl Acceptance remains a separate gate.
 - This baseline refresh is read-only. No Worker, binding, D1 schema/data, secret, or traffic was changed.
 
 ## How to run the isolated live Acceptance
