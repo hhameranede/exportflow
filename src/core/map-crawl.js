@@ -1,4 +1,5 @@
 import { validatePublicHttpUrl, fetchPublicResource } from "./http-fetch.js";
+import { inspectUntrustedContent } from "./content-trust.js";
 
 export const MAP_CRAWL_LIMITS = Object.freeze({
   maxPages: 5,
@@ -307,6 +308,7 @@ function makeSource(url, response, evidenceType) {
       contentType: response.contentType,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
+      responseDigest: response.responseDigest ?? null,
     }],
   };
 }
@@ -595,6 +597,8 @@ export async function fetchCrawlCoordinatorPage(item, session, options = {}) {
     contentType: response.contentType,
     bytes: response.bytes || 0,
     cacheStatus: response.cacheStatus ?? null,
+    responseDigest: response.responseDigest ?? null,
+    contentInspection: inspectUntrustedContent(response.body || ""),
     depth: item.depth,
     discoveredFrom: item.discoveredFrom || null,
     retrievedAt: response.retrievedAt,
@@ -743,6 +747,8 @@ export async function crawlWebsite(input, options = {}) {
       contentType: response.contentType,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
+      responseDigest: response.responseDigest ?? null,
+      contentInspection: inspectUntrustedContent(response.body || ""),
       depth: item.depth,
       discoveredFrom: item.discoveredFrom,
       body: response.body,
