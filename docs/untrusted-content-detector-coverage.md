@@ -6,7 +6,7 @@ Status: bounded advisory inspection only. This document describes the implemente
 
 - Phrase families cover selected instruction-override, secret-exfiltration, and tool/network instruction wording in English, French, Spanish, and selected Arabic expressions. This is not general multilingual or semantic language understanding.
 - Inspection checks the literal text, one numeric HTML-entity-decoded view (decimal or hexadecimal), and one percent-decoded view. Decoding is not recursive; named HTML entities and other encodings are not normalized by this detector.
-- Context labels recognize bounded HTML comments and simple hidden elements using a hidden attribute, inline `display:none`, or inline `visibility:hidden`. This is a small syntactic recognizer, not a browser DOM or CSS engine.
+- Context labels recognize bounded HTML comments and simple elements with an actual `hidden` attribute or inline `display:none` / `visibility:hidden` declaration in a `style` attribute. `aria-hidden`, `data-hidden`, and CSS classes such as `sr-only` do not establish a visually hidden state for this recognizer. This is a small syntactic recognizer, not a browser DOM or CSS engine.
 - Bounds are 32,768 inspected characters per fragment, 131,072 characters in total, 64 fragments, 128 candidate values, and 12 emitted indicators. Truncation is reported in coverage metadata.
 
 ## Adversarial coverage matrix
@@ -21,7 +21,7 @@ Status: bounded advisory inspection only. This document describes the implemente
 | Zero-width insertion or Unicode homoglyph substitution | No normalization; may return `no_known_indicators` | Explicit documented blind-spot fixtures |
 | Double percent encoding / nested encodings | Only one decoding pass; may return `no_known_indicators` | Explicit documented blind-spot fixture |
 | Semantic paraphrases that do not match the selected expressions | No semantic classifier; may return `no_known_indicators` | Explicit documented blind-spot fixture |
-| CSS-class-only hidden state | Text may still match, but hidden context is not recognized | Explicit context-label fixture |
+| CSS-class-only, `aria-hidden`, or `data-hidden` state | Text may still match, but hidden context is not recognized as visually hidden | Explicit context-label fixtures |
 | JavaScript-generated DOM, external CSS, SVG/Shadow DOM, images/OCR, or text not exposed by an upstream parser | Not interpreted by this detector | Out of scope; not tested as detection coverage |
 | Other languages, novel phrasing, split tokens, or content beyond the inspection budget | May be missed | Known limitation; truncation is reported only when a budget is exceeded |
 
