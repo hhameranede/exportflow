@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import { request as httpRequest } from "node:http";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -68,6 +69,55 @@ async function waitForInspectorTarget() {
 function inspectorTargetSummary(webSocketUrl) {
   const url = new URL(webSocketUrl);
   return { protocol: url.protocol, hostname: url.hostname, port: url.port || String(inspectorPort), path: url.pathname };
+}
+
+function probeInspectorUpgrade(webSocketUrl) {
+  const url = new URL(normalizeInspectorWebSocketUrl(webSocketUrl));
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+    const request = httpRequest({
+      hostname: url.hostname,
+      port: Number(url.port || inspectorPort),
+      path: url.pathname + url.search,
+      method: "GET",
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": "ZXhwb3J0Zmxvdy1wYXJzZXItc21va2U=",
+      },
+    }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => {
+        if (body.length < 512) body += chunk.slice(0, 512 - body.length);
+      });
+      response.on("end", () => finish({
+        statusCode: response.statusCode,
+        upgrade: response.headers.upgrade || null,
+        connection: response.headers.connection || null,
+        body: body.slice(0, 512),
+      }));
+    });
+    request.on("upgrade", (response, socket) => {
+      finish({
+        statusCode: response.statusCode,
+        upgrade: response.headers.upgrade || null,
+        connection: response.headers.connection || null,
+      });
+      socket.destroy();
+    });
+    request.on("error", (error) => finish({
+      error: error?.code || error?.message || "unknown HTTP upgrade probe error",
+    }));
+    request.setTimeout(1_500, () => request.destroy(new Error("HTTP upgrade probe timed out")));
+    request.end();
+  });
 }
 
 function normalizeInspectorWebSocketUrl(webSocketUrl) {
@@ -198,6 +248,14 @@ async function connectCdpClient() {
       lastError = error;
       console.warn("[parser-smoke] Workerd inspector attach attempt=" + attempt +
         " failed: " + (error?.message || String(error)));
+      if (attempt === 1) {
+        const probeTarget = await waitForInspectorTarget().catch(() => null);
+        if (probeTarget) {
+          const probe = await probeInspectorUpgrade(probeTarget);
+          console.warn("[parser-smoke] Workerd inspector raw HTTP Upgrade probe=" +
+            JSON.stringify(probe));
+        }
+      }
       if (attempt < 6) await delay(300);
     }
   }
