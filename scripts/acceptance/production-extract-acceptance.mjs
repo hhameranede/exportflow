@@ -41,13 +41,19 @@ const xlsxSchema = {
   },
   required: ["workbook"],
 };
-const officeFixtureBase = "https://raw.githubusercontent.com/hhameranede/exportflow/";
+// Production Workers fetch these without GitHub credentials. Keep the fixtures
+// in a public CC0 repository and pin an immutable commit; the ExportFlow source
+// repository is private and its raw URLs return 404 to unauthenticated fetches.
+const officeFixtureBase = "https://raw.githubusercontent.com/domdomegg/sample-files/d2baa46a5927e00df94f95c6785cefd37d44b360/";
 
 function acceptanceFixtureUrl(filename) {
-  const fixtureRef = String(process.env.EXPORTFLOW_ACCEPTANCE_FIXTURE_REF || "");
-  assert.match(fixtureRef, /^[0-9a-f]{40}$/i,
-    "Production acceptance fixture ref must be the exact workflow commit SHA.");
-  return officeFixtureBase + fixtureRef + "/tests/fixtures/" + filename;
+  const files = {
+    "acceptance-office-sample.docx": "sample.docx",
+    "acceptance-office-sample.xlsx": "sample.xlsx",
+  };
+  const publicFilename = files[filename];
+  assert.ok(publicFilename, "Unknown Production Office acceptance fixture.");
+  return officeFixtureBase + publicFilename;
 }
 
 const runScope = String(process.env.GITHUB_RUN_ID || ("local-" + randomUUID()))
@@ -435,7 +441,12 @@ function verifyOffice(task, transport, { format, fieldName, expectedText, url })
   assert.equal(task.usage.responseBytes, data.inputBytes);
   const extractedText = data.fields?.[fieldName];
   assert.equal(typeof extractedText, "string");
-  assert.ok(extractedText.includes(expectedText), transport + " extracted Office text must contain its fixture marker.");
+  assert.ok(
+    typeof expectedText === "string" && expectedText.length > 0
+      ? extractedText.includes(expectedText)
+      : extractedText.trim().length > 0,
+    transport + " extracted Office text must contain its expected content."
+  );
   assert.ok(data.fieldEvidence?.some((item) =>
     item.field === fieldName && item.sourceType === format && item.path === "text" && item.url === url
   ), transport + " field-level Office provenance.");
@@ -450,9 +461,8 @@ function verifyOffice(task, transport, { format, fieldName, expectedText, url })
   ), transport + " extracted-field provenance.");
   if (format === "xlsx") {
     assert.equal(data.sheetCount, 1);
-    assert.ok(extractedText.includes("Inventory"));
-    assert.ok(extractedText.includes("0012"));
-    assert.ok(extractedText.includes("0003"));
+    assert.ok(extractedText.includes("Test"));
+    assert.ok(extractedText.includes("42"));
   }
   assertUsageAndSource(task, transport + " " + format.toUpperCase());
   return {
@@ -822,8 +832,8 @@ async function main() {
     await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);
     await testRest("pdf", pdfUrl, pdfSchema, verifyPdf);
     await testMcp("pdf", pdfUrl, pdfSchema, verifyPdf, 2001);
-    await testOffice("docx", "acceptance-office-sample.docx", "content", "ExportFlow DOCX fixture", docxSchema, 3001);
-    await testOffice("xlsx", "acceptance-office-sample.xlsx", "workbook", "Inventory", xlsxSchema, 4001);
+    await testOffice("docx", "acceptance-office-sample.docx", "content", "Hello, this is a sample Word document!", docxSchema, 3001);
+    await testOffice("xlsx", "acceptance-office-sample.xlsx", "workbook", "Test", xlsxSchema, 4001);
 
     console.log(JSON.stringify({
       acceptance: "production-unified-rest-mcp-all-capabilities-and-csv-pdf-docx-xlsx-extract",

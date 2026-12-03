@@ -921,7 +921,6 @@ jobs:
   env:
    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
    CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-   EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.sha }}
   steps:
    - uses: actions/checkout@v4
      with:
@@ -950,7 +949,6 @@ jobs:
   env:
    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
    CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-   EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.sha }}
    EXPECTED_PLATFORM_VERSION: 0c80ad62-0699-40de-9f44-fa3288058223
    EXPECTED_MCP_VERSION: 5db6fb9e-ce8c-405d-b6d0-a89543097ecd
   steps:
