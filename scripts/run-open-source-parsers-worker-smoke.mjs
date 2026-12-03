@@ -3,7 +3,7 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -145,101 +145,231 @@ function normalizeInspectorWebSocketUrl(webSocketUrl) {
   return url.toString();
 }
 
+function encodeWebSocketFrame(payload, opcode = 0x1) {
+  const bytes = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+  const mask = randomBytes(4);
+  const extendedLengthBytes = bytes.length < 126 ? 0 : bytes.length <= 0xffff ? 2 : 8;
+  const headerLength = 2 + extendedLengthBytes + mask.length;
+  const frame = Buffer.allocUnsafe(headerLength + bytes.length);
+  frame[0] = 0x80 | opcode;
+  if (extendedLengthBytes === 0) {
+    frame[1] = 0x80 | bytes.length;
+  } else if (extendedLengthBytes === 2) {
+    frame[1] = 0x80 | 126;
+    frame.writeUInt16BE(bytes.length, 2);
+  } else {
+    frame[1] = 0x80 | 127;
+    frame.writeBigUInt64BE(BigInt(bytes.length), 2);
+  }
+  const maskOffset = 2 + extendedLengthBytes;
+  mask.copy(frame, maskOffset);
+  for (let index = 0; index < bytes.length; index += 1) {
+    frame[headerLength + index] = bytes[index] ^ mask[index % mask.length];
+  }
+  return frame;
+}
+
 async function createCdpClient(webSocketUrl) {
-  assert.equal(typeof globalThis.WebSocket, "function",
-    "Node.js 24 WebSocket support is required for the local Workerd profiler.");
-  const normalizedUrl = normalizeInspectorWebSocketUrl(webSocketUrl);
-  const target = inspectorTargetSummary(normalizedUrl);
-  const socket = new WebSocket(normalizedUrl);
+  const normalizedUrl = new URL(normalizeInspectorWebSocketUrl(webSocketUrl));
+  const target = inspectorTargetSummary(normalizedUrl.toString());
+  const key = randomBytes(16).toString("base64");
+  const expectedAccept = createHash("sha1")
+    .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+    .digest("base64");
   const pending = new Map();
+  const maxFrameBytes = 64 * 1024 * 1024;
   let nextId = 0;
   let closed = false;
+  let incoming = Buffer.alloc(0);
+  let fragmentedText = [];
 
-  const opened = new Promise((resolve, reject) => {
+  return await new Promise((resolve, reject) => {
     let settled = false;
+    let socket;
     const finish = (callback, value) => {
       if (settled) return;
       settled = true;
-      clearTimeout(openTimeout);
       callback(value);
     };
-    const openTimeout = setTimeout(() => {
-      try { socket.close(); } catch { /* The connection may already be closed. */ }
-      finish(reject, new Error("Timed out opening the Workerd DevTools WebSocket."));
-    }, 4_000);
-    socket.addEventListener("open", () => finish(resolve), { once: true });
-    socket.addEventListener("error", (event) => {
-      const detail = event?.message ||
-        (event?.error && typeof event.error.message === "string" ? event.error.message : "no handshake details exposed");
-      finish(reject, new Error(
-        "Could not connect to the Workerd DevTools WebSocket at " +
-        target.hostname + ":" + target.port + target.path + " (" + detail + ")."));
-    }, { once: true });
-    socket.addEventListener("close", (event) => finish(reject, new Error(
-      "Workerd DevTools WebSocket closed before opening (code " + event.code + ").")), { once: true });
-  });
-
-  try {
-    await opened;
-  } catch (error) {
-    try { socket.close(); } catch { /* The handshake may already have closed the socket. */ }
-    throw error;
-  }
-
-  socket.addEventListener("message", (event) => {
-    let message;
-    try {
-      message = JSON.parse(String(event.data));
-    } catch {
-      return;
-    }
-    if (!Number.isInteger(message.id)) return;
-    const waiter = pending.get(message.id);
-    if (!waiter) return;
-    pending.delete(message.id);
-    clearTimeout(waiter.timeout);
-    if (message.error) {
-      waiter.reject(new Error("Workerd DevTools " + waiter.method + " failed: " +
-        (message.error.message || "unknown protocol error")));
-    } else {
-      waiter.resolve(message.result || {});
-    }
-  });
-
-  socket.addEventListener("close", () => {
-    closed = true;
-    for (const waiter of pending.values()) {
-      clearTimeout(waiter.timeout);
-      waiter.reject(new Error("Workerd DevTools WebSocket closed during profiling."));
-    }
-    pending.clear();
-  });
-
-  return {
-    async send(method, params = {}) {
-      if (closed || socket.readyState !== WebSocket.OPEN) {
-        throw new Error("Workerd DevTools WebSocket is not open.");
+    const failPending = (error) => {
+      closed = true;
+      for (const waiter of pending.values()) {
+        clearTimeout(waiter.timeout);
+        waiter.reject(error);
       }
-      const id = ++nextId;
-      return new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => {
-          pending.delete(id);
-          reject(new Error("Workerd DevTools timed out waiting for " + method + "."));
-        }, 30_000);
-        pending.set(id, { method, resolve, reject, timeout });
+      pending.clear();
+    };
+    const dispatchText = (payload) => {
+      let message;
+      try {
+        message = JSON.parse(payload.toString("utf8"));
+      } catch {
+        return;
+      }
+      if (!Number.isInteger(message.id)) return;
+      const waiter = pending.get(message.id);
+      if (!waiter) return;
+      pending.delete(message.id);
+      clearTimeout(waiter.timeout);
+      if (message.error) {
+        waiter.reject(new Error("Workerd DevTools " + waiter.method + " failed: " +
+          (message.error.message || "unknown protocol error")));
+      } else {
+        waiter.resolve(message.result || {});
+      }
+    };
+    const handleIncoming = (chunk) => {
+      incoming = incoming.length ? Buffer.concat([incoming, chunk]) : Buffer.from(chunk);
+      while (incoming.length >= 2) {
+        const first = incoming[0];
+        const second = incoming[1];
+        const finalFrame = (first & 0x80) !== 0;
+        const opcode = first & 0x0f;
+        const masked = (second & 0x80) !== 0;
+        if ((first & 0x70) !== 0) throw new Error("Workerd inspector sent an unsupported compressed/reserved WebSocket frame.");
+        let payloadLength = second & 0x7f;
+        let offset = 2;
+        if (payloadLength === 126) {
+          if (incoming.length < 4) return;
+          payloadLength = incoming.readUInt16BE(2);
+          offset = 4;
+        } else if (payloadLength === 127) {
+          if (incoming.length < 10) return;
+          const extendedLength = incoming.readBigUInt64BE(2);
+          if (extendedLength > BigInt(maxFrameBytes)) {
+            throw new Error("Workerd inspector WebSocket frame exceeded the 64 MiB smoke-test limit.");
+          }
+          payloadLength = Number(extendedLength);
+          offset = 10;
+        }
+        if (payloadLength > maxFrameBytes) {
+          throw new Error("Workerd inspector WebSocket frame exceeded the 64 MiB smoke-test limit.");
+        }
+        const maskLength = masked ? 4 : 0;
+        const frameLength = offset + maskLength + payloadLength;
+        if (incoming.length < frameLength) return;
+        let payload = Buffer.from(incoming.subarray(offset + maskLength, frameLength));
+        if (masked) {
+          const maskKey = incoming.subarray(offset, offset + 4);
+          for (let index = 0; index < payload.length; index += 1) {
+            payload[index] ^= maskKey[index % 4];
+          }
+        }
+        incoming = incoming.subarray(frameLength);
+        if (opcode === 0x8) {
+          try { socket.write(encodeWebSocketFrame(payload, 0x8)); } catch { /* Socket may already be closing. */ }
+          socket.end();
+          failPending(new Error("Workerd inspector closed the WebSocket connection."));
+          return;
+        }
+        if (opcode === 0x9) {
+          socket.write(encodeWebSocketFrame(payload, 0xA));
+          continue;
+        }
+        if (opcode === 0xA) continue;
+        if (opcode === 0x1) {
+          if (finalFrame) dispatchText(payload);
+          else fragmentedText = [payload];
+        } else if (opcode === 0x0 && fragmentedText.length) {
+          fragmentedText.push(payload);
+          if (finalFrame) {
+            dispatchText(Buffer.concat(fragmentedText));
+            fragmentedText = [];
+          }
+        }
+      }
+    };
+
+    const request = httpRequest({
+      hostname: normalizedUrl.hostname,
+      port: Number(normalizedUrl.port || inspectorPort),
+      path: normalizedUrl.pathname + normalizedUrl.search,
+      method: "GET",
+      headers: {
+        connection: "Upgrade",
+        upgrade: "websocket",
+        "sec-websocket-version": "13",
+        "sec-websocket-key": key,
+      },
+    }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => {
+        if (body.length < 512) body += chunk.slice(0, 512 - body.length);
+      });
+      response.on("end", () => finish(reject, new Error(
+        "Workerd inspector rejected the WebSocket upgrade (HTTP " +
+        response.statusCode + "): " + body.slice(0, 512))));
+    });
+
+    request.once("upgrade", (response, upgradedSocket, head) => {
+      const accept = response.headers["sec-websocket-accept"];
+      if (response.statusCode !== 101 ||
+          String(response.headers.upgrade || "").toLowerCase() !== "websocket" ||
+          accept !== expectedAccept) {
+        upgradedSocket.destroy();
+        finish(reject, new Error("Workerd inspector returned an invalid WebSocket upgrade response."));
+        return;
+      }
+      socket = upgradedSocket;
+      socket.setNoDelay(true);
+      socket.on("data", (chunk) => {
         try {
-          socket.send(JSON.stringify({ id, method, params }));
+          handleIncoming(chunk);
         } catch (error) {
-          clearTimeout(timeout);
-          pending.delete(id);
-          reject(error);
+          socket.destroy();
+          failPending(error);
         }
       });
-    },
-    async close() {
-      if (!closed && socket.readyState === WebSocket.OPEN) socket.close();
-    },
-  };
+      socket.on("error", (error) => failPending(new Error(
+        "Workerd inspector WebSocket transport failed: " + (error?.message || String(error)))));
+      socket.on("close", () => failPending(new Error(
+        "Workerd inspector WebSocket closed during profiling.")));
+
+      const client = {
+        async send(method, params = {}) {
+          if (closed || socket.destroyed) {
+            throw new Error("Workerd DevTools WebSocket is not open.");
+          }
+          const id = ++nextId;
+          return new Promise((sendResolve, sendReject) => {
+            const timeout = setTimeout(() => {
+              pending.delete(id);
+              sendReject(new Error("Workerd DevTools timed out waiting for " + method + "."));
+            }, 30_000);
+            pending.set(id, { method, resolve: sendResolve, reject: sendReject, timeout });
+            try {
+              socket.write(encodeWebSocketFrame(JSON.stringify({ id, method, params })));
+            } catch (error) {
+              clearTimeout(timeout);
+              pending.delete(id);
+              sendReject(error);
+            }
+          });
+        },
+        async close() {
+          if (closed || socket.destroyed) return;
+          try { socket.write(encodeWebSocketFrame(Buffer.alloc(0), 0x8)); } catch { /* Best-effort close handshake. */ }
+          socket.end();
+        },
+      };
+      finish(resolve, client);
+      if (head?.length) {
+        try {
+          handleIncoming(head);
+        } catch (error) {
+          socket.destroy();
+          failPending(error);
+        }
+      }
+    });
+
+    request.once("error", (error) => finish(reject, new Error(
+      "Could not connect to the Workerd inspector at " + target.hostname + ":" +
+      target.port + target.path + ": " + (error?.message || String(error)))));
+    request.setTimeout(4_000, () => request.destroy(new Error("Workerd inspector HTTP upgrade timed out.")));
+    request.end();
+  });
 }
 
 async function connectCdpClient() {
