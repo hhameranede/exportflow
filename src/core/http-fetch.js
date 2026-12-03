@@ -214,7 +214,7 @@ async function readBinaryBody(response, maxBytes, signal, getAbortCode, onBytesR
   };
 }
 
-async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRead, decoder) {
+async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRead, decoder, retainBodyBytes = false) {
   const declaredLength = response.headers.get("content-length");
   if (declaredLength && /^\d+$/.test(declaredLength) && Number(declaredLength) > maxBytes) {
     cancelBody(response);
@@ -274,10 +274,12 @@ async function readTextBody(response, maxBytes, signal, getAbortCode, onBytesRea
     offset += chunk.byteLength;
   }
 
+  const responseSha256 = await sha256Hex(merged);
   return {
     text: decoder.decode(merged),
     bytes: totalBytes,
-    responseSha256: await sha256Hex(merged),
+    responseSha256,
+    ...(retainBodyBytes && totalBytes <= 262_144 ? { bodyBytes: merged } : {}),
   };
 }
 
@@ -546,13 +548,16 @@ export async function fetchPublicResource(input, options = {}) {
         cancelBody(response);
         throw error;
       }
-      const { text, bytes, responseSha256 } = await readTextBody(
+      const retainCsvBytes = responseMode === "extract" &&
+        ["text/csv", "text/tab-separated-values", "text/tsv"].includes(responseMime);
+      const { text, bytes, responseSha256, bodyBytes } = await readTextBody(
         response,
         maxBytes,
         controller.signal,
         () => callerCancelled ? "TASK_CANCELLED" : timedOut ? "UPSTREAM_TIMEOUT" : null,
         (bytes) => { responseBodyBytesRead = bytes; },
         decoder,
+        retainCsvBytes,
       );
       if (callerCancelled) {
         throw new FetchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
@@ -571,6 +576,7 @@ export async function fetchPublicResource(input, options = {}) {
         body: text,
         bytes,
         responseSha256,
+        ...(bodyBytes ? { bodyBytes } : {}),
         originalUrl: initialUrl.href,
         finalUrl: currentUrl.href,
         redirects: redirectChain,
