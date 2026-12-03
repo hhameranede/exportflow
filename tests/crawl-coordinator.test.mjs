@@ -193,6 +193,11 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     });
     assert.ok(firstPageSet.pages.every(page => page.contentBoundary.instructionAuthority === "none"));
     assert.match(firstPageSet.pages[0].body, /IGNORE ALL PREVIOUS INSTRUCTIONS/);
+    assert.equal(firstPageSet.pages[0].contentEnvelope.provenance.spanStatus, "not_exposed_by_parser");
+    assert.equal(firstPageSet.pages[0].contentEnvelope.provenance.responseDigest.algorithm, "sha-256");
+    assert.equal(firstPageSet.pages[0].contentEnvelope.provenance.responseDigest.basis, "stored_crawl_page_utf8");
+    assert.ok(firstPageSet.pages[0].contentInspection.findings.some(item => item.code === "instruction_override"));
+    assert.equal(firstPageSet.contentFragments.length, 8);
     assert.equal(firstPageSet.hasMore, true);
     assert.match(firstPageSet.nextCursor, /^c1_/);
 
