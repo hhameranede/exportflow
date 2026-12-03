@@ -151,6 +151,14 @@ try {
   assert.equal(result.articleHasExpectedText, true);
   assert.equal(result.csvMethod, "papaparse");
   assert.equal(result.csvRows, 2);
+  assert.equal(result.contentTrust.detector, "bounded_deterministic_advisory");
+  assert.equal(result.contentTrust.detectorVersion, "1");
+  assert.equal(result.contentTrust.result, "indicators_found");
+  assert.equal(result.contentTrust.sourceId, "source-1");
+  assert.equal(result.contentTrust.provenanceStatus, "linked_source_record");
+  assert.equal(result.contentTrust.boundaryClassification, "untrusted_external_content");
+  assert.deepEqual(result.contentTrust.callerPolicyProperties, ["content"]);
+  assert.equal(result.contentTrust.validationReceiptStatus, "complete");
   assert.equal(result.docxExtractStatus, "succeeded");
   assert.equal(result.docxFormat, "docx");
   assert.equal(result.docxParser, "officeparser");
