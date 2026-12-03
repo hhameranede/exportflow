@@ -190,8 +190,8 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     const matchingSource = typeof url === "string" ? sourcesByUrl.get(url) : null;
     const ambiguousSource = typeof url === "string" && ambiguousSourceUrls.has(url);
-    const incompleteSourceLookup = typeof url === "string" &&
-      sourceIndexIncomplete && sourcesByUrl.has(url);
+    // With a truncated index, no URL can be proven present or absent uniquely.
+    const incompleteSourceLookup = typeof url === "string" && sourceIndexIncomplete;
     const fallbackSource = !sourceRecord && !ambiguousSource && !incompleteSourceLookup &&
       !matchingSource && !url && normalizedSources.length === 1
       ? normalizedSources[0]
