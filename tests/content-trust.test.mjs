@@ -637,19 +637,22 @@ test("duplicate normalized source URLs are never resolved to an arbitrary source
   assert.equal(secondTitle.provenance.response.digest.value, digestB);
 });
 
-test("incomplete source indexes do not claim a unique URL-to-source match", () => {
+test("incomplete source indexes never claim unique URL matches inside or beyond the bound", () => {
   const sources = Array.from({ length: CONTENT_INSPECTION_LIMITS.maxFragments + 1 }, (_, index) => ({
     url: "https://example.com/source-" + index,
   }));
-  const result = normalizeResult({
-    data: { body: "Body from a URL whose source index is incomplete", finalUrl: sources[0].url },
-    sources,
-  });
-  const fragment = result.untrustedContent.fragments[0];
 
-  assert.equal(result.untrustedContent.coverage.status, "truncated");
-  assert.equal(fragment.sourceId, null);
-  assert.equal(fragment.provenanceStatus, "source_index_incomplete");
+  for (const url of [sources[0].url, sources[sources.length - 1].url]) {
+    const result = normalizeResult({
+      data: { body: "Body from a URL whose source index is incomplete", finalUrl: url },
+      sources,
+    });
+    const fragment = result.untrustedContent.fragments[0];
+
+    assert.equal(result.untrustedContent.coverage.status, "truncated");
+    assert.equal(fragment.sourceId, null);
+    assert.equal(fragment.provenanceStatus, "source_index_incomplete");
+  }
 });
 
 test("Crawl page digest is retained even when the normalized source record is absent", () => {
