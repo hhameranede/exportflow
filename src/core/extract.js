@@ -1,5 +1,6 @@
 import { fetchPublicResource } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
+import { inspectUntrustedContent } from "./content-trust.js";
 import { CSV_PARSE_LIMITS, CSV_PARSER_VERSION, CsvParserError, parseCsvText } from "./csv-parser.js";
 import { extractPdfText, PDF_PARSE_LIMITS, PdfParserError } from "./pdf-parser.js";
 import { extractOfficeDocument, OFFICE_DOCUMENT_LIMITS, OfficeDocumentParserError, isOfficeZipContainer } from "./office-document-parser.js";
@@ -778,6 +779,7 @@ export async function extractStructuredData(input, options = {}) {
         evidence: [{
           type: "http_response",
           status: response.status,
+          responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           cacheStatus: response.cacheStatus ?? null,
         }],
@@ -834,6 +836,7 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
           cacheStatus: response.cacheStatus ?? null,
@@ -871,6 +874,7 @@ export async function extractStructuredData(input, options = {}) {
         characters: parsedPdf.text.length,
         truncated: parsedPdf.truncated,
         fields: extractedPdf.data,
+        contentInspection: inspectUntrustedContent(parsedPdf.text),
         fieldEvidence: extractedPdf.fieldEvidence,
         missingFields: extractedPdf.missingFields,
         missingRequired: extractedPdf.missingRequired,
@@ -930,6 +934,7 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
           cacheStatus: response.cacheStatus ?? null,
@@ -968,6 +973,7 @@ export async function extractStructuredData(input, options = {}) {
         truncated: parsedOffice.truncated,
         ...(parsedOffice.sheetCount !== null ? { sheetCount: parsedOffice.sheetCount } : {}),
         fields: extractedOffice.data,
+        contentInspection: inspectUntrustedContent(parsedOffice.text),
         fieldEvidence: extractedOffice.fieldEvidence,
         missingFields: extractedOffice.missingFields,
         missingRequired: extractedOffice.missingRequired,
@@ -1005,6 +1011,7 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
           cacheStatus: response.cacheStatus ?? null,
@@ -1043,6 +1050,7 @@ export async function extractStructuredData(input, options = {}) {
         truncated: extractedCsv.truncated,
         parseErrors: extractedCsv.parseErrors,
         fields: extractedCsv.data,
+        contentInspection: inspectUntrustedContent(response.body || ""),
         fieldEvidence: extractedCsv.fieldEvidence,
         missingFields: extractedCsv.missingFields,
         missingRequired: extractedCsv.missingRequired,
@@ -1158,6 +1166,7 @@ export async function extractStructuredData(input, options = {}) {
     {
       type: "http_response",
       status: response.status,
+          responseDigest: response.responseDigest ?? null,
       contentType: response.contentType,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
@@ -1234,6 +1243,7 @@ export async function extractStructuredData(input, options = {}) {
       ...(metadata.xmlParse ? { parser: "saxes+linkedom", rootElement: metadata.xmlParse.rootName, xmlNodes: metadata.xmlParse.nodeCount } : {}),
       ...(metadata.textTruncated ? { truncated: true } : {}),
       fields: extracted.data,
+      contentInspection: inspectUntrustedContent(response.body || ""),
       fieldEvidence: extracted.fieldEvidence,
       missingFields: extracted.missingFields,
       missingRequired: extracted.missingRequired,
