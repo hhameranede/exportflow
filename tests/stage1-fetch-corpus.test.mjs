@@ -215,7 +215,7 @@ test("Acceptance runtime preflight pins active version, script ETag, public Fetc
 });
 
 
-test("refreshed Acceptance pins include the shared Crawl Coordinator namespace", () => {
+test("Acceptance pins match each active deployed version's exact binding inventory", () => {
   const platform = ACCEPTANCE_WORKER_PINS["exportflow-task-platform-acceptance-20261124"];
   const mcp = ACCEPTANCE_WORKER_PINS["exportflow-task-mcp-acceptance-20261124"];
   assert.equal(platform.versionNumber, 50);
@@ -225,10 +225,10 @@ test("refreshed Acceptance pins include the shared Crawl Coordinator namespace",
     namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
     class_name: "CrawlCoordinator",
   });
-  assert.deepEqual(mcp.bindings.CRAWL_COORDINATOR, {
-    type: "durable_object_namespace",
-    namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
-    class_name: "CrawlCoordinator",
-    script_name: "exportflow-task-platform-acceptance-20261124",
-  });
+  assert.equal(mcp.bindings.CRAWL_COORDINATOR, undefined);
+  assert.deepEqual(Object.keys(mcp.bindings).sort(), [
+    "EXPORTFLOW_AUTH_DB",
+    "MCP_RATE_LIMITER",
+    "TENANT_BURST_LIMITER",
+  ]);
 });
