@@ -213,3 +213,22 @@ test("Acceptance runtime preflight pins active version, script ETag, public Fetc
     );
   }
 });
+
+
+test("refreshed Acceptance pins include the shared Crawl Coordinator namespace", () => {
+  const platform = ACCEPTANCE_WORKER_PINS["exportflow-task-platform-acceptance-20261124"];
+  const mcp = ACCEPTANCE_WORKER_PINS["exportflow-task-mcp-acceptance-20261124"];
+  assert.equal(platform.versionNumber, 50);
+  assert.equal(mcp.versionNumber, 39);
+  assert.deepEqual(platform.bindings.CRAWL_COORDINATOR, {
+    type: "durable_object_namespace",
+    namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+    class_name: "CrawlCoordinator",
+  });
+  assert.deepEqual(mcp.bindings.CRAWL_COORDINATOR, {
+    type: "durable_object_namespace",
+    namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+    class_name: "CrawlCoordinator",
+    script_name: "exportflow-task-platform-acceptance-20261124",
+  });
+});
