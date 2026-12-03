@@ -58,14 +58,21 @@ function buildVerifiedCsvCellByteSpans(
   }
   if (decodedSource !== source) return null;
 
-  const requestedNames = Array.isArray(options.spanColumns) ? options.spanColumns : headers;
+  const requestedGroups = Array.isArray(options.spanColumnGroups)
+    ? options.spanColumnGroups
+    : [Array.isArray(options.spanColumns) ? options.spanColumns : headers];
   const requestedColumns = [];
   const seenColumns = new Set();
-  for (const name of requestedNames) {
-    const columnIndex = headers.indexOf(name);
-    if (columnIndex >= 0 && !seenColumns.has(columnIndex)) {
-      seenColumns.add(columnIndex);
-      requestedColumns.push(columnIndex);
+  for (const group of requestedGroups) {
+    if (!Array.isArray(group)) continue;
+    let selectedColumn = -1;
+    for (const name of group) {
+      selectedColumn = headers.indexOf(name);
+      if (selectedColumn >= 0) break;
+    }
+    if (selectedColumn >= 0 && !seenColumns.has(selectedColumn)) {
+      seenColumns.add(selectedColumn);
+      requestedColumns.push(selectedColumn);
     }
   }
   if (requestedColumns.length === 0 || rows.length === 0) return null;
@@ -309,6 +316,7 @@ export function parseCsvText(csv, options = {}) {
     inputBytes,
     {
       spanColumns: options.spanColumns,
+      spanColumnGroups: options.spanColumnGroups,
       maxSpanCells: options.maxSpanCells,
       maxCandidateValues: options.maxCandidateValues,
     },

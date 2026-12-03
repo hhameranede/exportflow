@@ -998,13 +998,13 @@ export async function extractStructuredData(input, options = {}) {
 
   if (CSV_MIME_TYPES.has(mime)) {
     const checkedCsvSchema = validateExtractionSchema(input.schema);
-    const csvSpanColumns = [];
+    const csvSpanColumnGroups = [];
     for (const field of checkedCsvSchema.fields) {
       const csvSources = field.sources.filter((source) => source.sourceType === "csv");
       if (csvSources.length > 0) {
-        for (const source of csvSources) csvSpanColumns.push(source.path);
+        csvSpanColumnGroups.push(csvSources.map((source) => source.path));
       } else if (!field.explicitSources) {
-        csvSpanColumns.push(field.name);
+        csvSpanColumnGroups.push([field.name]);
       }
     }
     let parsedCsv;
@@ -1013,7 +1013,7 @@ export async function extractStructuredData(input, options = {}) {
         ...(Number.isInteger(response.bytes) ? { inputBytes: response.bytes } : {}),
         ...(response.bodyBytes instanceof Uint8Array ? {
           sourceBytes: response.bodyBytes,
-          spanColumns: csvSpanColumns,
+          spanColumnGroups: csvSpanColumnGroups,
           maxSpanCells: CONTENT_INSPECTION_LIMITS.maxFragments,
           maxCandidateValues: CONTENT_INSPECTION_LIMITS.maxCandidateValues,
         } : {}),
