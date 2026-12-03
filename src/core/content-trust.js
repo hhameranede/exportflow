@@ -7,6 +7,8 @@ export const UNTRUSTED_CONTENT = Object.freeze({
 
 export const CONTENT_INSPECTION_LIMITS = Object.freeze({
   maxCharacters: 32_768,
+  maxTotalCharacters: 131_072,
+  maxFragments: 64,
   maxIndicators: 12,
   maxHiddenBlockCharacters: 2_048,
 });
@@ -121,9 +123,16 @@ function addMatches(value, encoding, ranges, indicators, seen) {
  * "No indicators" means no match in the inspected representations, not proof
  * that content is safe or free from prompt injection.
  */
-export function inspectUntrustedText(value) {
+export function inspectUntrustedText(value, options = {}) {
   const text = typeof value === "string" ? value : "";
-  const inspected = text.slice(0, CONTENT_INSPECTION_LIMITS.maxCharacters);
+  const requestedLimit = Number.isInteger(options.maxCharacters)
+    ? options.maxCharacters
+    : CONTENT_INSPECTION_LIMITS.maxCharacters;
+  const maxCharacters = Math.max(0, Math.min(
+    requestedLimit,
+    CONTENT_INSPECTION_LIMITS.maxCharacters,
+  ));
+  const inspected = text.slice(0, maxCharacters);
   const truncated = text.length > inspected.length;
   const indicators = [];
   const seen = new Set();
@@ -167,6 +176,7 @@ export function createUntrustedFragment({
   retrievedAt = null,
   mediaType = null,
   provenanceStatus = "unlinked",
+  inspectionMaxCharacters,
 }) {
   if (typeof value !== "string") throw new TypeError("Untrusted fragments must reference string values.");
   return {
@@ -178,6 +188,8 @@ export function createUntrustedFragment({
     mediaType,
     provenanceStatus,
     contentBoundary: UNTRUSTED_CONTENT,
-    inspection: inspectUntrustedText(value),
+    inspection: inspectUntrustedText(value, {
+      maxCharacters: inspectionMaxCharacters,
+    }),
   };
 }
