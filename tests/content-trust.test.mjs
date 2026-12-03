@@ -460,6 +460,22 @@ test("fragment provenance accepts only validated response digests and byte spans
   assert.equal(fragment.provenance.extraction.sourcePath, "record.title");
 });
 
+
+test("fragment provenance does not mislabel parser input bytes as HTTP response bytes", () => {
+  const result = normalizeResult({
+    data: {
+      url: "https://example.com/uploaded-document",
+      inputBytes: 1_024,
+      bytes: 2_048,
+      fields: { document: "Text extracted from a locally supplied document" },
+    },
+  });
+  const fragment = result.untrustedContent.fragments[0];
+  assert.ok(fragment);
+  assert.equal(fragment.provenance.response.bytes, null);
+  assert.equal(fragment.provenance.response.digest.status, "not_recorded");
+});
+
 test("malformed supplied response digests are disclosed as invalid", () => {
   const result = normalizeResult({
     data: { fields: { title: "A value" } },
