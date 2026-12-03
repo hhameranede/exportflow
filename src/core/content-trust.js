@@ -192,10 +192,16 @@ function normalizeFragmentProvenance(provenance = {}) {
   const details = provenance && typeof provenance === "object" && !Array.isArray(provenance)
     ? provenance
     : {};
-  const responseSha256 = typeof details.responseSha256 === "string" &&
-    /^[a-f0-9]{64}$/i.test(details.responseSha256)
-    ? details.responseSha256.toLowerCase()
-    : null;
+  const responseDigestProvided = details.responseSha256 !== undefined &&
+    details.responseSha256 !== null;
+  const responseDigestValid = typeof details.responseSha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(details.responseSha256);
+  const responseSha256 = responseDigestValid ? details.responseSha256.toLowerCase() : null;
+  const responseDigestStatus = responseDigestValid
+    ? "available"
+    : responseDigestProvided
+      ? "invalid"
+      : "not_recorded";
   const responseBytes = safeByteCount(details.responseBytes);
   const responseBytesProvided = details.responseBytes !== undefined && details.responseBytes !== null;
   const byteSpanProvided = (details.byteStart !== undefined && details.byteStart !== null) ||
@@ -218,7 +224,7 @@ function normalizeFragmentProvenance(provenance = {}) {
       digest: {
         algorithm: "sha-256",
         value: responseSha256,
-        status: responseSha256 ? "available" : "not_recorded",
+        status: responseDigestStatus,
       },
     },
     extraction: {
