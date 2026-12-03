@@ -125,8 +125,18 @@ function buildVerifiedCsvCellByteSpans(
   };
 
   const consumeRow = (end) => {
-    if (source.slice(rowStart, end).trim().length === 0) return true;
     pushCell(end);
+    // Match PapaParse's skipEmptyLines: "greedy": records made only of
+    // empty/whitespace cell values (including delimiter-only lines) do not
+    // consume a parsed data-row index.
+    const joinedCellValues = cellStarts.map((start, index) =>
+      decodeCsvLexicalCell(source, start, cellEnds[index])
+    ).join("");
+    if (joinedCellValues.trim().length === 0) {
+      cellStarts.length = 0;
+      cellEnds.length = 0;
+      return true;
+    }
 
     if (!headerSeen) {
       if (cellStarts.length !== headers.length) return false;
