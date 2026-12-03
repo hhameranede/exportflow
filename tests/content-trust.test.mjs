@@ -154,7 +154,7 @@ test("result envelope caps fragment count and cumulative inspection characters",
   const countLimited = normalizeResult({ data: { fields: manyShortFields } });
   assert.equal(countLimited.untrustedContent.fragments.length, CONTENT_INSPECTION_LIMITS.maxFragments);
   assert.equal(countLimited.untrustedContent.coverage.status, "truncated");
-  assert.equal(countLimited.untrustedContent.coverage.omittedFragments, 36);
+  assert.equal(countLimited.untrustedContent.coverage.candidateFragmentsVisited, 65);
 
   const manyLongFields = Object.fromEntries(
     Array.from({ length: 40 }, (_, index) => ["long" + index, "x".repeat(5_000)]),
