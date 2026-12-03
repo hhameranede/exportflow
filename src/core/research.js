@@ -307,6 +307,7 @@ export function createResearchPipeline({
           fetchStatus: best.fetched.data.status,
           fields: best.extracted.data,
           fieldEvidence: best.extracted.fieldEvidence,
+          contentInspection: best.fetched.data.contentInspection || null,
           missingFields: best.extracted.missingFields,
           missingRequired: best.extracted.missingRequired,
           attempts,
