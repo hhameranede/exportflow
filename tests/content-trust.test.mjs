@@ -476,6 +476,33 @@ test("fragment provenance does not mislabel parser input bytes as HTTP response 
   assert.equal(fragment.provenance.response.digest.status, "not_recorded");
 });
 
+test("parser byte spans are not marked available without an observed response size", () => {
+  const result = normalizeResult({
+    data: {
+      fields: { title: "A value with offsets but no response length" },
+      fieldEvidence: [{
+        field: "title",
+        sourceType: "json",
+        path: "record.title",
+        byteStart: 10,
+        byteEnd: 24,
+        url: "https://example.com/data.json",
+      }],
+    },
+    sources: [{
+      url: "https://example.com/data.json",
+      evidence: [{ type: "http_response", status: 200 }],
+    }],
+  });
+  const span = result.untrustedContent.fragments[0].provenance.span;
+  assert.deepEqual(span, {
+    unit: "byte",
+    start: null,
+    end: null,
+    status: "invalid",
+  });
+});
+
 test("malformed supplied response digests are disclosed as invalid", () => {
   const result = normalizeResult({
     data: { fields: { title: "A value" } },
