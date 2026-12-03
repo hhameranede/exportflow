@@ -65,18 +65,62 @@ async function waitForInspectorTarget() {
   throw new Error("Wrangler Workerd inspector did not expose a DevTools target: " + String(lastError || "no target returned"));
 }
 
-function createCdpClient(webSocketUrl) {
+function inspectorTargetSummary(webSocketUrl) {
+  const url = new URL(webSocketUrl);
+  return { protocol: url.protocol, hostname: url.hostname, port: url.port || String(inspectorPort), path: url.pathname };
+}
+
+function normalizeInspectorWebSocketUrl(webSocketUrl) {
+  const url = new URL(webSocketUrl);
+  assert.equal(url.protocol, "ws:", "Local Workerd inspector must use an unencrypted WebSocket.");
+  assert.equal(url.username, "", "Inspector WebSocket URL must not contain credentials.");
+  assert.equal(url.password, "", "Inspector WebSocket URL must not contain credentials.");
+  const hostname = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+  assert.ok(["127.0.0.1", "localhost", "::1", "0.0.0.0"].includes(hostname),
+    "Refusing a non-loopback Workerd inspector target: " + hostname);
+  const inspector = new URL(inspectorOrigin);
+  // Wrangler may advertise localhost even though its inspector listener is bound to IPv4 loopback.
+  // Pin the socket destination to the same explicit loopback address used for /json discovery.
+  url.hostname = inspector.hostname;
+  url.port = inspector.port;
+  return url.toString();
+}
+
+async function createCdpClient(webSocketUrl) {
   assert.equal(typeof globalThis.WebSocket, "function",
     "Node.js 24 WebSocket support is required for the local Workerd profiler.");
-  const socket = new WebSocket(webSocketUrl);
+  const normalizedUrl = normalizeInspectorWebSocketUrl(webSocketUrl);
+  const target = inspectorTargetSummary(normalizedUrl);
+  const socket = new WebSocket(normalizedUrl);
   const pending = new Map();
   let nextId = 0;
   let closed = false;
 
   const opened = new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true });
-    socket.addEventListener("error", () => reject(new Error("Could not connect to the Workerd DevTools WebSocket.")), { once: true });
+    let settled = false;
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(openTimeout);
+      callback(value);
+    };
+    const openTimeout = setTimeout(() => {
+      try { socket.close(); } catch { /* The connection may already be closed. */ }
+      finish(reject, new Error("Timed out opening the Workerd DevTools WebSocket."));
+    }, 4_000);
+    socket.addEventListener("open", () => finish(resolve), { once: true });
+    socket.addEventListener("error", () => finish(reject, new Error(
+      "Could not connect to the Workerd DevTools WebSocket at " + target.hostname + ":" + target.port + target.path + ".")), { once: true });
+    socket.addEventListener("close", (event) => finish(reject, new Error(
+      "Workerd DevTools WebSocket closed before opening (code " + event.code + ").")), { once: true });
   });
+
+  try {
+    await opened;
+  } catch (error) {
+    try { socket.close(); } catch { /* The handshake may already have closed the socket. */ }
+    throw error;
+  }
 
   socket.addEventListener("message", (event) => {
     let message;
@@ -109,7 +153,6 @@ function createCdpClient(webSocketUrl) {
 
   return {
     async send(method, params = {}) {
-      await opened;
       if (closed || socket.readyState !== WebSocket.OPEN) {
         throw new Error("Workerd DevTools WebSocket is not open.");
       }
@@ -135,6 +178,21 @@ function createCdpClient(webSocketUrl) {
   };
 }
 
+async function connectCdpClient(webSocketUrl) {
+  let lastError;
+  for (let attempt = 1; attempt <= 6; attempt += 1) {
+    try {
+      return await createCdpClient(webSocketUrl);
+    } catch (error) {
+      lastError = error;
+      if (attempt < 6) await delay(300);
+    }
+  }
+  throw new Error(
+    "Could not attach to the local Workerd inspector after 6 loopback attempts: " +
+    String(lastError || "unknown connection error") + "\\n" + diagnosticDetails()
+  );
+}
 async function fetchCsvProfileCase(fixture, mode) {
   const response = await fetch(origin + "/csv-profile?fixture=" +
     encodeURIComponent(fixture) + "&mode=" + encodeURIComponent(mode), {
@@ -288,7 +346,7 @@ async function profileCsvCase(cdp, fixture, mode) {
 
 async function runWorkerdCsvPerformanceProfile() {
   const targetUrl = await waitForInspectorTarget();
-  const cdp = createCdpClient(targetUrl);
+  const cdp = await connectCdpClient(targetUrl);
   try {
     await cdp.send("Profiler.enable");
     await cdp.send("HeapProfiler.enable");
