@@ -99,7 +99,7 @@ function buildCallerPolicyAndReceipt(data, status) {
   };
 }
 
-function buildUntrustedContentEnvelope(data, normalizedSources) {
+export function buildUntrustedContentEnvelope(data, normalizedSources) {
   const fragments = [];
   const sourcesByUrl = new Map();
   for (let index = 0; index < normalizedSources.length &&
