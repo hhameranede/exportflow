@@ -109,8 +109,13 @@ async function createCdpClient(webSocketUrl) {
       finish(reject, new Error("Timed out opening the Workerd DevTools WebSocket."));
     }, 4_000);
     socket.addEventListener("open", () => finish(resolve), { once: true });
-    socket.addEventListener("error", () => finish(reject, new Error(
-      "Could not connect to the Workerd DevTools WebSocket at " + target.hostname + ":" + target.port + target.path + ".")), { once: true });
+    socket.addEventListener("error", (event) => {
+      const detail = event?.message ||
+        (event?.error && typeof event.error.message === "string" ? event.error.message : "no handshake details exposed");
+      finish(reject, new Error(
+        "Could not connect to the Workerd DevTools WebSocket at " +
+        target.hostname + ":" + target.port + target.path + " (" + detail + ")."));
+    }, { once: true });
     socket.addEventListener("close", (event) => finish(reject, new Error(
       "Workerd DevTools WebSocket closed before opening (code " + event.code + ").")), { once: true });
   });
@@ -178,18 +183,26 @@ async function createCdpClient(webSocketUrl) {
   };
 }
 
-async function connectCdpClient(webSocketUrl) {
+async function connectCdpClient() {
   let lastError;
   for (let attempt = 1; attempt <= 6; attempt += 1) {
     try {
+      // Wrangler can hot-reload Workerd after the health endpoint first becomes ready.
+      // Re-discover the target on every attempt so a stale /json target is not retried.
+      const webSocketUrl = await waitForInspectorTarget();
+      const target = inspectorTargetSummary(normalizeInspectorWebSocketUrl(webSocketUrl));
+      console.log("[parser-smoke] Workerd inspector attach attempt=" + attempt +
+        " target=" + JSON.stringify(target));
       return await createCdpClient(webSocketUrl);
     } catch (error) {
       lastError = error;
+      console.warn("[parser-smoke] Workerd inspector attach attempt=" + attempt +
+        " failed: " + (error?.message || String(error)));
       if (attempt < 6) await delay(300);
     }
   }
   throw new Error(
-    "Could not attach to the local Workerd inspector after 6 loopback attempts: " +
+    "Could not attach to the local Workerd inspector after 6 fresh-target attempts: " +
     String(lastError || "unknown connection error") + "\n" + diagnosticDetails()
   );
 }
@@ -365,8 +378,7 @@ async function profileCsvCase(cdp, fixture, mode) {
 }
 
 async function runWorkerdCsvPerformanceProfile() {
-  const targetUrl = await waitForInspectorTarget();
-  const cdp = await connectCdpClient(targetUrl);
+  const cdp = await connectCdpClient();
   try {
     await cdp.send("Profiler.enable");
     await cdp.send("HeapProfiler.enable");
