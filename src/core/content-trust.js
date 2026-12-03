@@ -169,13 +169,9 @@ export function inspectUntrustedText(value, options = {}) {
   };
 }
 
-/**
- * Creates a metadata-only reference to an existing value in the result.
- * The value itself is intentionally not copied into this envelope.
- */
 function safeMetadataString(value, maximum = 160) {
   return typeof value === "string" && value.length > 0 && value.length <= maximum &&
-    !/[\\u0000-\\u001f\\u007f]/.test(value)
+    !/[\u0000-\u001f\u007f]/.test(value)
     ? value
     : null;
 }
@@ -189,18 +185,23 @@ function safeHttpStatus(value) {
 }
 
 function normalizeFragmentProvenance(provenance = {}) {
-  const responseSha256 = typeof provenance.responseSha256 === "string" &&
-    /^[a-f0-9]{64}$/i.test(provenance.responseSha256)
-    ? provenance.responseSha256.toLowerCase()
+  const details = provenance && typeof provenance === "object" && !Array.isArray(provenance)
+    ? provenance
+    : {};
+  const responseSha256 = typeof details.responseSha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(details.responseSha256)
+    ? details.responseSha256.toLowerCase()
     : null;
-  const byteStart = safeByteCount(provenance.byteStart);
-  const byteEnd = safeByteCount(provenance.byteEnd);
-  const hasByteSpan = byteStart !== null && byteEnd !== null && byteEnd >= byteStart;
+  const responseBytes = safeByteCount(details.responseBytes);
+  const byteStart = safeByteCount(details.byteStart);
+  const byteEnd = safeByteCount(details.byteEnd);
+  const hasByteSpan = byteStart !== null && byteEnd !== null && byteEnd >= byteStart &&
+    (responseBytes === null || byteEnd <= responseBytes);
 
   return {
     response: {
-      httpStatus: safeHttpStatus(provenance.httpStatus),
-      bytes: safeByteCount(provenance.responseBytes),
+      httpStatus: safeHttpStatus(details.httpStatus),
+      bytes: responseBytes,
       digest: {
         algorithm: "sha-256",
         value: responseSha256,
@@ -208,10 +209,10 @@ function normalizeFragmentProvenance(provenance = {}) {
       },
     },
     extraction: {
-      method: safeMetadataString(provenance.extractionMethod, 128),
-      sourcePath: safeMetadataString(provenance.extractionPath, 256),
-      parser: safeMetadataString(provenance.parser, 128),
-      parserVersion: safeMetadataString(provenance.parserVersion, 64),
+      method: safeMetadataString(details.extractionMethod, 128),
+      sourcePath: safeMetadataString(details.extractionPath, 256),
+      parser: safeMetadataString(details.parser, 128),
+      parserVersion: safeMetadataString(details.parserVersion, 64),
     },
     span: {
       unit: "byte",
