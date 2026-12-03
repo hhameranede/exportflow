@@ -20,14 +20,14 @@ function createFieldFragment(evidence, index, data, sources) {
   const id = "field-" + String(index + 1);
   const envelope = createUntrustedContentEnvelope({
     id,
-    requestedUrl: data.requestedUrl || data.originalUrl || source?.url,
-    finalUrl: evidence.url || data.finalUrl || source?.url,
+    requestedUrl: http?.requestedUrl || data.requestedUrl || data.originalUrl || source?.url,
+    finalUrl: http?.finalUrl || evidence.url || data.finalUrl || source?.url,
     retrievedAt: source?.retrievedAt,
     httpStatus: http?.status ?? data.httpStatus,
     contentType: evidence.contentType || http?.contentType,
     responseBytes: http?.bytes ?? data.bytes ?? data.inputBytes,
     responseDigest: http?.responseDigest || data.responseDigest,
-    parser: data.parser || (data.format === "html" ? "html-metadata" : data.format === "json" ? "JSON.parse" : null),
+    parser: data.parser || ({ html: "html-metadata-parser", json: "JSON.parse", jsonl: "JSON.parse-per-line", txt: "UTF-8 text decoder" }[data.format] || null),
     parserVersion: data.parserVersion,
     extractionMethod: "schema_field_extraction",
     locator: {
@@ -54,8 +54,8 @@ function createPageFragment(page, index, data, sources) {
   const inspection = page.contentInspection || inspectUntrustedContent(page.body || "");
   return createUntrustedContentEnvelope({
     id: "crawl-page-" + String(page.seq ?? index + 1),
-    requestedUrl: page.url,
-    finalUrl: page.url,
+    requestedUrl: page.requestedUrl || page.url,
+    finalUrl: page.finalUrl || page.url,
     retrievedAt: page.retrievedAt || source?.retrievedAt,
     httpStatus: page.status ?? http?.status,
     contentType: page.contentType || http?.contentType,
