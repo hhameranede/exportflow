@@ -306,6 +306,7 @@ function makeSource(url, response, evidenceType) {
       status: response.status,
       contentType: response.contentType,
       bytes: response.bytes,
+      responseSha256: response.responseSha256 ?? null,
       cacheStatus: response.cacheStatus ?? null,
     }],
   };
@@ -484,6 +485,7 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
         status: context.homepage.status,
         contentType: context.homepage.contentType,
         bytes: context.homepage.bytes || 0,
+        responseSha256: context.homepage.responseSha256 ?? null,
         cacheStatus: context.homepage.cacheStatus ?? null,
         depth: 0,
         discoveredFrom: null,
@@ -594,6 +596,7 @@ export async function fetchCrawlCoordinatorPage(item, session, options = {}) {
     status: response.status,
     contentType: response.contentType,
     bytes: response.bytes || 0,
+    responseSha256: response.responseSha256 ?? null,
     cacheStatus: response.cacheStatus ?? null,
     depth: item.depth,
     discoveredFrom: item.discoveredFrom || null,
