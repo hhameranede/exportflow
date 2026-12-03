@@ -325,3 +325,95 @@ test("result envelope reports truncation when nested value depth or path bounds 
   assert.equal(pathResult.untrustedContent.coverage.status, "truncated");
   assert.equal(pathResult.untrustedContent.fragments.length, 0);
 });
+
+
+test("fragments expose available HTTP and parser provenance and disclose missing digest and spans", () => {
+  const result = normalizeResult({
+    data: {
+      format: "docx",
+      parser: "officeparser",
+      parserVersion: "8.9.0",
+      httpStatus: 200,
+      inputBytes: 1_024,
+      fields: { document: "Extracted document text" },
+      fieldEvidence: [{
+        field: "document",
+        sourceType: "docx",
+        path: "text",
+        url: "https://example.com/document.docx",
+        contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      }],
+    },
+    sources: [{
+      url: "https://example.com/document.docx",
+      retrievedAt: "2026-12-03T10:00:00.000Z",
+      evidence: [
+        { type: "http_response", status: 200, bytes: 1_024, contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" },
+        { type: "office_document", parser: "officeparser", parserVersion: "8.9.0" },
+        { type: "extracted_field", field: "document", sourceType: "docx", path: "text" },
+      ],
+    }],
+  });
+  const fragment = result.untrustedContent.fragments.find(
+    (item) => item.valuePath === '$.data.fields["document"]',
+  );
+
+  assert.ok(fragment);
+  assert.deepEqual(fragment.provenance, {
+    response: {
+      httpStatus: 200,
+      bytes: 1_024,
+      digest: { algorithm: "sha-256", value: null, status: "not_recorded" },
+    },
+    extraction: {
+      method: "docx",
+      sourcePath: "text",
+      parser: "officeparser",
+      parserVersion: "8.9.0",
+    },
+    span: {
+      unit: "byte",
+      start: null,
+      end: null,
+      status: "not_exposed_by_parser",
+    },
+  });
+  assert.equal(Object.hasOwn(fragment, "value"), false);
+});
+
+test("fragment provenance accepts only validated response digests and byte spans", () => {
+  const result = normalizeResult({
+    data: {
+      fields: { title: "Evidence-backed field" },
+      fieldEvidence: [{
+        field: "title",
+        sourceType: "json",
+        path: "record.title",
+        byteStart: 10,
+        byteEnd: 24,
+        url: "https://example.com/data.json",
+      }],
+    },
+    sources: [{
+      url: "https://example.com/data.json",
+      evidence: [{
+        type: "http_response",
+        status: 200,
+        bytes: 64,
+        responseSha256: "A".repeat(64),
+      }],
+    }],
+  });
+  const fragment = result.untrustedContent.fragments[0];
+
+  assert.equal(fragment.provenance.response.digest.status, "available");
+  assert.equal(fragment.provenance.response.digest.value, "a".repeat(64));
+  assert.deepEqual(fragment.provenance.span, {
+    unit: "byte",
+    start: 10,
+    end: 24,
+    status: "available",
+  });
+  assert.equal(fragment.provenance.extraction.method, "json");
+  assert.equal(fragment.provenance.extraction.sourcePath, "record.title");
+});
