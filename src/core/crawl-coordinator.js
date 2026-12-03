@@ -1,4 +1,4 @@
-import { UNTRUSTED_CONTENT } from "./content-trust.js";
+import { UNTRUSTED_CONTENT, createUntrustedContentEnvelope, digestResponseBody, inspectUntrustedContent } from "./content-trust.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -401,16 +401,46 @@ export class CrawlCoordinator {
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
-    return json({
-      taskId: body.taskId,
-      contentBoundary: UNTRUSTED_CONTENT,
-      pages: selected.map(page => ({
+    const pages = await Promise.all(selected.map(async page => {
+      const bodyText = String(page.body || "");
+      const inspection = inspectUntrustedContent(bodyText);
+      const responseDigest = await digestResponseBody(bodyText, { basis: "stored_crawl_page_utf8" });
+      const pageSeq = Number(page.seq);
+      const pageUrl = String(page.url || "");
+      const contentEnvelope = createUntrustedContentEnvelope({
+        id: "crawl-page-" + String(pageSeq),
+        requestedUrl: pageUrl,
+        finalUrl: pageUrl,
+        retrievedAt: page.retrievedAt,
+        httpStatus: Number(page.status),
+        contentType: page.contentType,
+        responseBytes: Number(page.bytes),
+        responseDigest,
+        extractionMethod: "durable_crawl_page_body",
+        locator: {
+          kind: "crawl_page",
+          sequence: pageSeq,
+          depth: Number(page.depth),
+          discoveredFrom: page.discoveredFrom || null,
+        },
+        inspection,
+      });
+      return {
         ...page,
-        seq: Number(page.seq),
+        seq: pageSeq,
         bytes: Number(page.bytes),
         depth: Number(page.depth),
         contentBoundary: UNTRUSTED_CONTENT,
-      })),
+        responseDigest,
+        contentInspection: inspection,
+        contentEnvelope,
+      };
+    }));
+    return json({
+      taskId: body.taskId,
+      contentBoundary: UNTRUSTED_CONTENT,
+      pages,
+      contentFragments: pages.map(page => page.contentEnvelope),
       nextCursor: hasMore ? "c1_" + lastSeq : null,
       hasMore,
     });
