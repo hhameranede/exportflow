@@ -19,7 +19,15 @@ function sourceMediaType(source, fallback = null) {
 }
 
 function pathForProperty(base, property) {
-  return base + "[" + JSON.stringify(property) + "]";
+  if (typeof base !== "string") return null;
+  const path = base + "[" + JSON.stringify(property) + "]";
+  return path.length <= CONTENT_INSPECTION_LIMITS.maxValuePathCharacters ? path : null;
+}
+
+function pathForIndex(base, index) {
+  if (typeof base !== "string") return null;
+  const path = base + "[" + index + "]";
+  return path.length <= CONTENT_INSPECTION_LIMITS.maxValuePathCharacters ? path : null;
 }
 
 function buildCallerPolicyAndReceipt(data, status) {
@@ -84,6 +92,39 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
       return false;
     }
     candidateFragmentsVisited += 1;
+    return true;
+  };
+
+  const visitFieldValue = (value, valuePath, depth, url, mediaType) => {
+    if (!visitCandidate()) return false;
+    if (typeof value === "string") {
+      if (typeof valuePath !== "string") {
+        coverageTruncated = true;
+        return true;
+      }
+      return add({ valuePath, value, url, mediaType }, true);
+    }
+    if (!Array.isArray(value) && !isRecord(value)) return true;
+    if (typeof valuePath !== "string" || depth >= CONTENT_INSPECTION_LIMITS.maxValueDepth) {
+      coverageTruncated = true;
+      return true;
+    }
+
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length; index += 1) {
+        if (!visitFieldValue(value[index], pathForIndex(valuePath, index), depth + 1, url, mediaType)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    for (const property in value) {
+      if (!Object.hasOwn(value, property)) continue;
+      if (!visitFieldValue(value[property], pathForProperty(valuePath, property), depth + 1, url, mediaType)) {
+        return false;
+      }
+    }
     return true;
   };
 
@@ -164,33 +205,11 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
 
       for (const field in data.fields) {
         if (!Object.hasOwn(data.fields, field)) continue;
-        if (!visitCandidate()) break;
-        const value = data.fields[field];
         const fieldEvidence = evidenceByField.get(field) ?? null;
         const fieldUrl = fieldEvidence?.url ?? data.url ?? null;
         const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
         const basePath = pathForProperty("$.data.fields", field);
-
-        if (Array.isArray(value)) {
-          for (let index = 0; index < value.length; index += 1) {
-            if (!visitCandidate()) break;
-            const item = value[index];
-            if (typeof item !== "string") continue;
-            if (!add({
-              valuePath: basePath + "[" + index + "]",
-              value: item,
-              url: fieldUrl,
-              mediaType: fieldMediaType,
-            }, true)) break;
-          }
-        } else if (typeof value === "string") {
-          if (!add({
-            valuePath: basePath,
-            value,
-            url: fieldUrl,
-            mediaType: fieldMediaType,
-          }, true)) break;
-        }
+        if (!visitFieldValue(data.fields[field], basePath, 0, fieldUrl, fieldMediaType)) break;
         if (traversalStopped) break;
       }
     }
@@ -250,6 +269,8 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
       maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
       maxCandidateValues: CONTENT_INSPECTION_LIMITS.maxCandidateValues,
       maxEvidenceEntries: CONTENT_INSPECTION_LIMITS.maxEvidenceEntries,
+      maxValueDepth: CONTENT_INSPECTION_LIMITS.maxValueDepth,
+      maxValuePathCharacters: CONTENT_INSPECTION_LIMITS.maxValuePathCharacters,
       maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
     },
     fragments,
