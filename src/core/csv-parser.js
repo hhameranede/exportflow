@@ -34,32 +34,137 @@ function decodeCsvLexicalCell(text, start, end) {
   return raw;
 }
 
-function scanCsvLexicalRows(text, delimiter) {
+/**
+ * Derives only the byte spans the bounded result envelope can publish.
+ * The scan retains one row of lexical boundaries at a time and at most
+ * maxSpanCells completed spans, rather than materializing every CSV cell.
+ */
+function buildVerifiedCsvCellByteSpans(
+  source, sourceBytes, delimiter, headers, rows, inputBytes, options = {},
+) {
+  if (!(sourceBytes instanceof Uint8Array) ||
+      sourceBytes.byteLength > CSV_PARSE_LIMITS.maxBytes ||
+      sourceBytes.byteLength !== inputBytes) return null;
   if (typeof delimiter !== "string" ||
       (delimiter.length !== 1 && !(delimiter.length === 0 && headers.length === 1))) return null;
-  const rows = [];
-  let cells = [];
+
+  const hasUtf8Bom = sourceBytes.byteLength >= 3 &&
+    sourceBytes[0] === 0xef && sourceBytes[1] === 0xbb && sourceBytes[2] === 0xbf;
+  let decodedSource;
+  try {
+    decodedSource = new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
+  } catch {
+    return null;
+  }
+  if (decodedSource !== source) return null;
+
+  const requestedNames = Array.isArray(options.spanColumns) ? options.spanColumns : headers;
+  const requestedColumns = [];
+  const seenColumns = new Set();
+  for (const name of requestedNames) {
+    const columnIndex = headers.indexOf(name);
+    if (columnIndex >= 0 && !seenColumns.has(columnIndex)) {
+      seenColumns.add(columnIndex);
+      requestedColumns.push(columnIndex);
+    }
+  }
+  if (requestedColumns.length === 0 || rows.length === 0) return null;
+
+  const maxSpanCells = options.maxSpanCells === undefined
+    ? Number.MAX_SAFE_INTEGER
+    : options.maxSpanCells;
+  const maxCandidateValues = options.maxCandidateValues === undefined
+    ? Number.MAX_SAFE_INTEGER
+    : options.maxCandidateValues;
+  if (!Number.isSafeInteger(maxSpanCells) || maxSpanCells < 0 ||
+      !Number.isSafeInteger(maxCandidateValues) || maxCandidateValues < 0) return null;
+
+  // Match envelope traversal: schema field order, then array row order.
+  // Empty strings do not create fragments and therefore do not consume span slots.
+  const selectedRowsByColumn = new Map();
+  let candidateCount = 0;
+  let selectedSpanCount = 0;
+  for (const columnIndex of requestedColumns) {
+    if (candidateCount >= maxCandidateValues || selectedSpanCount >= maxSpanCells) break;
+    candidateCount += 1; // the field array itself is a traversal candidate
+    const selectedRows = new Set();
+    const columnName = headers[columnIndex];
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      if (candidateCount >= maxCandidateValues || selectedSpanCount >= maxSpanCells) break;
+      candidateCount += 1;
+      const row = rows[rowIndex];
+      const value = row && Object.hasOwn(row, columnName) ? row[columnName] : "";
+      if (typeof value === "string" && value.length > 0) {
+        selectedRows.add(rowIndex);
+        selectedSpanCount += 1;
+      }
+    }
+    if (selectedRows.size > 0) selectedRowsByColumn.set(columnIndex, selectedRows);
+  }
+  if (selectedSpanCount === 0) return null;
+
+  const spans = [];
+  const cellStarts = [];
+  const cellEnds = [];
   let rowStart = 0;
   let cellStart = 0;
   let quoted = false;
+  let headerSeen = false;
+  let dataRowIndex = 0;
 
   const pushCell = (end) => {
-    cells.push({
-      value: decodeCsvLexicalCell(text, cellStart, end),
-      start: cellStart,
-      end,
-    });
-  };
-  const pushRow = (end) => {
-    pushCell(end);
-    rows.push({ start: rowStart, end, cells });
-    cells = [];
+    cellStarts.push(cellStart);
+    cellEnds.push(end);
   };
 
-  for (let index = 0; index < text.length; index += 1) {
-    const character = text[index];
+  const consumeRow = (end) => {
+    if (source.slice(rowStart, end).trim().length === 0) return true;
+    pushCell(end);
+
+    if (!headerSeen) {
+      if (cellStarts.length !== headers.length) return false;
+      for (let columnIndex = 0; columnIndex < headers.length; columnIndex += 1) {
+        const header = decodeCsvLexicalCell(source, cellStarts[columnIndex], cellEnds[columnIndex]);
+        if (header.trim() !== headers[columnIndex]) return false;
+      }
+      headerSeen = true;
+    } else {
+      if (cellStarts.length > headers.length) return false;
+      if (dataRowIndex < rows.length) {
+        const parsedRow = rows[dataRowIndex];
+        if (parsedRow === null || typeof parsedRow !== "object") return false;
+        for (const [columnIndex, selectedRows] of selectedRowsByColumn) {
+          if (!selectedRows.has(dataRowIndex)) continue;
+          const hasCell = columnIndex < cellStarts.length;
+          const parsedValue = Object.hasOwn(parsedRow, headers[columnIndex])
+            ? parsedRow[headers[columnIndex]]
+            : "";
+          const lexicalValue = hasCell
+            ? decodeCsvLexicalCell(source, cellStarts[columnIndex], cellEnds[columnIndex])
+            : "";
+          if (typeof parsedValue !== "string" || lexicalValue !== parsedValue || !hasCell) return false;
+          spans.push({
+            rowIndex: dataRowIndex,
+            columnIndex,
+            charStart: cellStarts[columnIndex],
+            charEnd: cellEnds[columnIndex],
+            byteStart: null,
+            byteEnd: null,
+          });
+        }
+      }
+      dataRowIndex += 1;
+    }
+
+    cellStarts.length = 0;
+    cellEnds.length = 0;
+    return true;
+  };
+
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
     if (character === '"') {
-      if (quoted && text[index + 1] === '"') {
+      if (quoted && source[index + 1] === '"') {
         index += 1;
         continue;
       }
@@ -72,87 +177,46 @@ function scanCsvLexicalRows(text, delimiter) {
       continue;
     }
     if (!quoted && (character === "\r" || character === "\n")) {
-      pushRow(index);
-      if (character === "\r" && text[index + 1] === "\n") index += 1;
+      if (!consumeRow(index)) return null;
+      if (character === "\r" && source[index + 1] === "\n") index += 1;
       rowStart = index + 1;
       cellStart = rowStart;
     }
   }
 
-  if (rowStart < text.length || cells.length > 0 || cellStart < text.length) {
-    pushRow(text.length);
+  if (quoted) return null;
+  if (rowStart < source.length || cellStarts.length > 0 || cellStart < source.length) {
+    if (!consumeRow(source.length)) return null;
   }
-  return rows;
-}
+  if (!headerSeen || dataRowIndex < rows.length || spans.length === 0) return null;
 
-/**
- * Return exact half-open UTF-8 byte ranges for CSV lexical cells only when a
- * strict UTF-8 round-trip and every parsed header/data cell match PapaParse.
- * Offsets include surrounding CSV quotes/escapes and exclude delimiters and
- * record terminators. Any unsupported/mismatched input yields no spans.
- */
-function buildVerifiedCsvCellByteSpans(source, sourceBytes, delimiter, headers, rows, inputBytes) {
-  if (!(sourceBytes instanceof Uint8Array) ||
-      sourceBytes.byteLength > CSV_PARSE_LIMITS.maxBytes ||
-      sourceBytes.byteLength !== inputBytes) return null;
-
-  const hasUtf8Bom = sourceBytes.byteLength >= 3 &&
-    sourceBytes[0] === 0xef && sourceBytes[1] === 0xbb && sourceBytes[2] === 0xbf;
-  let decodedSource;
-  try {
-    decodedSource = new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
-  } catch {
-    return null;
+  // Convert only selected boundaries from UTF-16 string indices to UTF-8 bytes.
+  const byteTargets = [];
+  for (const span of spans) {
+    byteTargets.push({ charIndex: span.charStart, span, property: "byteStart" });
+    byteTargets.push({ charIndex: span.charEnd, span, property: "byteEnd" });
   }
-  if (decodedSource !== source) return null;
-
-  const byteOffsets = new Uint32Array(source.length + 1);
+  byteTargets.sort((left, right) => left.charIndex - right.charIndex);
+  let charIndex = 0;
   let byteOffset = hasUtf8Bom ? 3 : 0;
-  byteOffsets[0] = byteOffset;
-  for (let index = 0; index < source.length;) {
-    const codePoint = source.codePointAt(index);
-    const units = codePoint > 0xffff ? 2 : 1;
-    if (units === 2) byteOffsets[index + 1] = byteOffset;
-    byteOffset += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
-    index += units;
-    byteOffsets[index] = byteOffset;
-  }
-  if (byteOffset !== sourceBytes.byteLength) return null;
-
-  const scannedRows = scanCsvLexicalRows(source, delimiter);
-  if (!scannedRows) return null;
-  const nonEmptyRows = scannedRows.filter((record) =>
-    !record.cells.every((cell) => cell.value.trim().length === 0)
-  );
-  if (nonEmptyRows.length < rows.length + 1) return null;
-
-  const headerCells = nonEmptyRows[0].cells;
-  if (headerCells.length !== headers.length) return null;
-  for (let column = 0; column < headers.length; column += 1) {
-    if (headerCells[column].value.trim() !== headers[column]) return null;
-  }
-
-  const output = [];
-  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
-    const record = nonEmptyRows[rowIndex + 1];
-    const parsedRow = rows[rowIndex];
-    if (!record || record.cells.length > headers.length ||
-        parsedRow === null || typeof parsedRow !== "object") return null;
-
-    const spans = [];
-    for (let column = 0; column < headers.length; column += 1) {
-      const cell = record.cells[column] ?? null;
-      const parsedValue = Object.hasOwn(parsedRow, headers[column])
-        ? parsedRow[headers[column]]
-        : "";
-      const lexicalValue = cell ? cell.value : "";
-      if (typeof parsedValue !== "string" || lexicalValue !== parsedValue) return null;
-      spans.push(cell ? {
-        byteStart: byteOffsets[cell.start],
-        byteEnd: byteOffsets[cell.end],
-      } : null);
+  for (const point of byteTargets) {
+    while (charIndex < point.charIndex) {
+      const codePoint = source.codePointAt(charIndex);
+      const codeUnits = codePoint > 0xffff ? 2 : 1;
+      if (charIndex + codeUnits > point.charIndex) return null;
+      byteOffset += codePoint <= 0x7f ? 1 : codePoint <= 0x7ff ? 2 : codePoint <= 0xffff ? 3 : 4;
+      charIndex += codeUnits;
     }
-    output.push(spans);
+    if (charIndex !== point.charIndex) return null;
+    point.span[point.property] = byteOffset;
+  }
+
+  const output = Array.from({ length: rows.length }, () => []);
+  for (const span of spans) {
+    output[span.rowIndex][span.columnIndex] = {
+      byteStart: span.byteStart,
+      byteEnd: span.byteEnd,
+    };
   }
   return output;
 }
@@ -237,7 +301,17 @@ export function parseCsvText(csv, options = {}) {
     row: Number.isInteger(error.row) ? error.row : null,
   }));
   const cellByteSpans = buildVerifiedCsvCellByteSpans(
-    source, sourceBytes, parsed.meta?.delimiter ?? ",", headers, rows, inputBytes,
+    source,
+    sourceBytes,
+    parsed.meta?.delimiter ?? ",",
+    headers,
+    rows,
+    inputBytes,
+    {
+      spanColumns: options.spanColumns,
+      maxSpanCells: options.maxSpanCells,
+      maxCandidateValues: options.maxCandidateValues,
+    },
   );
   return {
     status: errors.length > 0 ? "partial" : "succeeded",

@@ -1,5 +1,6 @@
 import { fetchPublicResource } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
+import { CONTENT_INSPECTION_LIMITS } from "./content-trust.js";
 import { CSV_PARSE_LIMITS, CSV_PARSER_VERSION, CsvParserError, parseCsvText } from "./csv-parser.js";
 import { extractPdfText, PDF_PARSE_LIMITS, PdfParserError } from "./pdf-parser.js";
 import { extractOfficeDocument, OFFICE_DOCUMENT_LIMITS, OfficeDocumentParserError, isOfficeZipContainer } from "./office-document-parser.js";
@@ -534,8 +535,8 @@ function buildExtracted({ metadata, nodes, url, contentType, schema, warnings = 
 }
 
 
-function buildCsvExtracted({ parsed, url, contentType, schema }) {
-  const checkedSchema = validateExtractionSchema(schema);
+function buildCsvExtracted({ parsed, url, contentType, schema, checkedSchema: validatedSchema }) {
+  const checkedSchema = validatedSchema ?? validateExtractionSchema(schema);
   const data = {};
   const fieldEvidence = [];
   const missingFields = [];
@@ -573,19 +574,24 @@ function buildCsvExtracted({ parsed, url, contentType, schema }) {
         : ""
     );
     data[field.name] = values;
+    const byteSpansByRow = Object.create(null);
     const cellByteSpans = Array.isArray(parsed.cellByteSpans) ? parsed.cellByteSpans : null;
+    if (cellByteSpans) {
+      for (let rowIndex = 0; rowIndex < values.length; rowIndex += 1) {
+        const span = cellByteSpans[rowIndex]?.[columnIndex];
+        if (span) byteSpansByRow[String(rowIndex)] = {
+          byteStart: span.byteStart,
+          byteEnd: span.byteEnd,
+        };
+      }
+    }
     fieldEvidence.push({
       field: field.name,
       sourceType: "csv",
       path: columnName,
       columnIndex,
       rowCount: values.length,
-      ...(cellByteSpans ? {
-        items: values.map((value, rowIndex) => {
-          const span = cellByteSpans[rowIndex]?.[columnIndex];
-          return span ? { rowIndex, byteStart: span.byteStart, byteEnd: span.byteEnd } : null;
-        }),
-      } : {}),
+      ...(Object.keys(byteSpansByRow).length ? { byteSpansByRow } : {}),
       url,
       contentType: contentType || null,
     });
@@ -991,11 +997,26 @@ export async function extractStructuredData(input, options = {}) {
   }
 
   if (CSV_MIME_TYPES.has(mime)) {
+    const checkedCsvSchema = validateExtractionSchema(input.schema);
+    const csvSpanColumns = [];
+    for (const field of checkedCsvSchema.fields) {
+      const csvSources = field.sources.filter((source) => source.sourceType === "csv");
+      if (csvSources.length > 0) {
+        for (const source of csvSources) csvSpanColumns.push(source.path);
+      } else if (!field.explicitSources) {
+        csvSpanColumns.push(field.name);
+      }
+    }
     let parsedCsv;
     try {
       parsedCsv = parseCsvText(response.body, {
         ...(Number.isInteger(response.bytes) ? { inputBytes: response.bytes } : {}),
-        ...(response.bodyBytes instanceof Uint8Array ? { sourceBytes: response.bodyBytes } : {}),
+        ...(response.bodyBytes instanceof Uint8Array ? {
+          sourceBytes: response.bodyBytes,
+          spanColumns: csvSpanColumns,
+          maxSpanCells: CONTENT_INSPECTION_LIMITS.maxFragments,
+          maxCandidateValues: CONTENT_INSPECTION_LIMITS.maxCandidateValues,
+        } : {}),
       });
     } catch (error) {
       if (error instanceof CsvParserError) {
@@ -1008,6 +1029,7 @@ export async function extractStructuredData(input, options = {}) {
       url: response.finalUrl || url,
       contentType: response.contentType,
       schema: input.schema,
+      checkedSchema: checkedCsvSchema,
     });
     const csvSource = {
       url: response.finalUrl || url,

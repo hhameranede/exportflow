@@ -32,6 +32,11 @@ function parseWithSpans(fixture) {
   return parseCsvText(fixture.text, {
     inputBytes: fixture.bytes.byteLength,
     sourceBytes: fixture.bytes,
+    spanColumns: Array.from({ length: Math.min(SELECTED_EXTRACT_COLUMNS, fixture.columnCount) }, (_, index) =>
+      "c" + String(index).padStart(3, "0")
+    ),
+    maxSpanCells: 64,
+    maxCandidateValues: 128,
   });
 }
 
@@ -78,19 +83,23 @@ function buildSelectedColumnEvidence(parsed) {
       Object.hasOwn(row, name) && typeof row[name] === "string" ? row[name] : ""
     );
     fields[name] = values;
-    const items = parsed.cellByteSpans
-      ? values.map((_, rowIndex) => {
+    const byteSpansByRow = Object.create(null);
+    if (parsed.cellByteSpans) {
+      for (let rowIndex = 0; rowIndex < values.length; rowIndex += 1) {
         const span = parsed.cellByteSpans[rowIndex]?.[columnIndex];
-        return span ? { rowIndex, byteStart: span.byteStart, byteEnd: span.byteEnd } : null;
-      })
-      : undefined;
+        if (span) byteSpansByRow[String(rowIndex)] = {
+          byteStart: span.byteStart,
+          byteEnd: span.byteEnd,
+        };
+      }
+    }
     fieldEvidence.push({
       field: name,
       sourceType: "csv",
       path: name,
       columnIndex,
       rowCount: values.length,
-      ...(items ? { items } : {}),
+      ...(Object.keys(byteSpansByRow).length ? { byteSpansByRow } : {}),
     });
   }
   return { fields, fieldEvidence };

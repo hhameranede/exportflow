@@ -323,3 +323,23 @@ test("CSV parser emits byte spans for a one-column file with no detected delimit
   );
 });
 
+
+
+test("CSV parser limits byte-span evidence to the requested envelope budget in field order", () => {
+  const lines = ["sku,name"];
+  for (let row = 0; row < 80; row += 1) lines.push("sku-" + row + ",name-" + row);
+  const csv = lines.join("\r\n") + "\r\n";
+  const sourceBytes = new TextEncoder().encode(csv);
+  const parsed = parseCsvText(csv, {
+    inputBytes: sourceBytes.byteLength,
+    sourceBytes,
+    spanColumns: ["sku", "name"],
+    maxSpanCells: 64,
+    maxCandidateValues: 128,
+  });
+  const emitted = parsed.cellByteSpans.flatMap((row) => row.filter(Boolean));
+  assert.equal(emitted.length, 64);
+  assert.ok(parsed.cellByteSpans.slice(0, 64).every((row) => row[0]));
+  assert.ok(parsed.cellByteSpans.every((row) => !row[1]));
+});
+

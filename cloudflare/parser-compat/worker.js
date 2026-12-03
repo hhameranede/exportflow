@@ -235,6 +235,9 @@ export default {
     const csvEvidence = parseCsvText(new TextDecoder().decode(csvEvidenceBytes), {
       inputBytes: csvEvidenceBytes.byteLength,
       sourceBytes: csvEvidenceBytes,
+      spanColumns: ["Name"],
+      maxSpanCells: 64,
+      maxCandidateValues: 128,
     });
     const csvEvidenceSpan = csvEvidence.cellByteSpans?.[0]?.[1] ?? null;
     const csvEvidenceValue = csvEvidenceSpan

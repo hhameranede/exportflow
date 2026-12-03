@@ -152,10 +152,11 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length; index += 1) {
         let itemFieldEvidence = fieldEvidence;
-        if (Array.isArray(fieldEvidence?.items)) {
-          const { items, ...sharedEvidence } = fieldEvidence;
-          itemFieldEvidence = isRecord(items[index])
-            ? { ...sharedEvidence, ...items[index] }
+        if (isRecord(fieldEvidence?.byteSpansByRow)) {
+          const { byteSpansByRow, ...sharedEvidence } = fieldEvidence;
+          const byteSpan = byteSpansByRow[String(index)];
+          itemFieldEvidence = isRecord(byteSpan)
+            ? { ...sharedEvidence, ...byteSpan }
             : sharedEvidence;
         }
         if (!visitFieldValue(
