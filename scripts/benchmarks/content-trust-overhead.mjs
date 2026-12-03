@@ -98,15 +98,22 @@ function measureFixture(fixture) {
   const baseJsonBytes = Buffer.byteLength(JSON.stringify(baseResult));
   const withEnvelopeJsonBytes = Buffer.byteLength(JSON.stringify(resultWithEnvelope));
 
-  let retainedHeapDeltaBytes = null;
+  let heapUsedDeltaBytesImmediatelyAfterBuild = null;
   if (typeof globalThis.gc === "function") {
     globalThis.gc();
     const before = process.memoryUsage().heapUsed;
-    const retainedEnvelope = buildUntrustedContentEnvelope(fixture.data, fixture.sources);
-    globalThis.gc();
-    retainedHeapDeltaBytes = process.memoryUsage().heapUsed - before;
-    // Keep the metadata object alive through the measurement.
-    if (retainedEnvelope.fragments.length < 0) throw new Error("Unreachable envelope assertion.");
+    const retainedEnvelopes = [];
+    for (let index = 0; index < 8; index += 1) {
+      retainedEnvelopes.push(buildUntrustedContentEnvelope(fixture.data, fixture.sources));
+    }
+    const after = process.memoryUsage().heapUsed;
+    heapUsedDeltaBytesImmediatelyAfterBuild = Math.round(
+      (after - before) / retainedEnvelopes.length,
+    );
+    // Keep all sampled envelopes reachable until after the heap reading.
+    if (retainedEnvelopes.some((item) => !Array.isArray(item.fragments))) {
+      throw new Error("Retained envelope sample is invalid.");
+    }
   }
 
   return {
@@ -120,7 +127,7 @@ function measureFixture(fixture) {
       p95: Number(percentile(sortedTimes, 0.95).toFixed(4)),
       mean: Number((buildTimes.reduce((sum, value) => sum + value, 0) / buildTimes.length).toFixed(4)),
     },
-    retainedHeapDeltaBytes,
+    heapUsedDeltaBytesImmediatelyAfterBuild,
     serializedResponseBytesWithoutEnvelope: baseJsonBytes,
     serializedResponseBytesWithEnvelope: withEnvelopeJsonBytes,
     serializedEnvelopeOverheadBytes: withEnvelopeJsonBytes - baseJsonBytes,
@@ -132,6 +139,7 @@ const report = {
   version: 1,
   runtime: process.version,
   measurementScope: "Node.js diagnostic only; not Workerd or Cloudflare Production measurements",
+  heapMeasurement: "Average immediate heapUsed delta across eight simultaneously retained envelope objects after a pre-measurement GC; a coarse heap proxy, not a precise allocation profile.",
   gcAvailable: typeof globalThis.gc === "function",
   limits: CONTENT_INSPECTION_LIMITS,
   fixtures: [
