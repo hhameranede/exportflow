@@ -234,7 +234,8 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     }));
     assert.equal(denied.status, 404);
 
-    const stored = fixture.sqlite.prepare("SELECT state,response_json,result_available FROM tasks WHERE task_id=?").get(accepted.task.id);    assert.equal(stored.state, "succeeded");
+    const stored = fixture.sqlite.prepare("SELECT state,response_json,result_available FROM tasks WHERE task_id=?").get(accepted.task.id);
+    assert.equal(stored.state, "succeeded");
     assert.equal(stored.result_available, 1);
     const terminal = JSON.parse(stored.response_json);
     assert.equal(terminal.execution.path, "durable-object");
