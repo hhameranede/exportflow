@@ -24,7 +24,10 @@ function sourceEvidence(source, type) {
 }
 
 function buildFragmentProvenance({ source, data, fieldEvidence = null, extractionMethod = null }) {
-  const http = sourceEvidence(source, "http_response");
+  const http = sourceEvidence(source, "http_response") ??
+    (Array.isArray(source?.evidence)
+      ? source.evidence.find((item) => item && typeof item.responseSha256 === "string") ?? null
+      : null);
   const parserEvidence = Array.isArray(source?.evidence)
     ? source.evidence.find((item) => item &&
       (typeof item.parser === "string" || typeof item.parserVersion === "string"))
