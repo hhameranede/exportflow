@@ -210,7 +210,8 @@ function normalizeFragmentProvenance(provenance = {}) {
   const byteEnd = safeByteCount(details.byteEnd);
   const hasByteSpan = byteSpanProvided && byteStart !== null && byteEnd !== null &&
     byteEnd >= byteStart &&
-    (!responseBytesProvided || (responseBytes !== null && byteEnd <= responseBytes));
+    responseBytes !== null &&
+    byteEnd <= responseBytes;
   const byteSpanStatus = hasByteSpan
     ? "available"
     : byteSpanProvided
