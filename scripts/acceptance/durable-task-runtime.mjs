@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import Papa from "papaparse";
 import { createHash, randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
@@ -58,6 +59,8 @@ const XLSX_SCHEMA = Object.freeze({
   required: ["workbook"],
 });
 const OFFICE_FIXTURE_BASE = "https://raw.githubusercontent.com/hhameranede/exportflow/";
+const CSV_FIXTURE_URL = "https://payloads.mochavi.com/v1/projects.csv";
+const CSV_FIXTURE_SHA256 = "152f69c43e509114d7ee49b0dc014a2a3e28d7ac02e1173a71b965cf2d6c4f17";
 const TENANTS = {
   alpha: "qa_task_alpha_" + RUN_ID,
   beta: "qa_task_beta_" + RUN_ID,
@@ -490,7 +493,7 @@ async function findWorkingFetchTarget(token) {
   throw new Error("No deterministic public Fetch endpoint passed real Worker Acceptance: " + JSON.stringify(failures));
 }
 
-async function mcpCall(token, id, name, args = {}) {
+async function mcpRpc(token, id, method, params = {}) {
   const response = await fetch(MCP_URL, {
     method: "POST",
     headers: {
@@ -499,15 +502,14 @@ async function mcpCall(token, id, name, args = {}) {
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2025-11-25",
     },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
     signal: AbortSignal.timeout(30_000),
   });
-  return readJson(response, "MCP " + name);
+  return readJson(response, "MCP " + method);
+}
+
+async function mcpCall(token, id, name, args = {}) {
+  return mcpRpc(token, id, "tools/call", { name, arguments: args });
 }
 
 function pdfSampleUrl(name) {
@@ -758,6 +760,218 @@ async function runOfficeExtractAcceptance(token) {
       expectedUrl: url, expectedFormat: fixture.format, fieldName: fixture.fieldName, expectedText: fixture.expectedText }));
   }
   console.log("Isolated live DOCX/XLSX Extract Acceptance passed across REST and MCP: " + JSON.stringify(reports));
+}
+
+function verifyMcpToolAnnotations(tools) {
+  const expectedReadOnly = new Set([
+    "exportflow_capabilities",
+    "web_task_status",
+    "web_crawl_pages",
+  ]);
+  const expectedTaskCreators = new Set([
+    "web_fetch",
+    "web_map",
+    "web_crawl",
+    "web_extract",
+    "web_search",
+    "web_research",
+  ]);
+  const expectedNames = new Set([...expectedReadOnly, ...expectedTaskCreators]);
+  assert.equal(tools.length, expectedNames.size, "MCP tools/list must expose exactly nine tools.");
+  const actualNames = new Set(tools.map((tool) => tool.name));
+  assert.deepEqual([...actualNames].sort(), [...expectedNames].sort(), "MCP tool catalog names.");
+  for (const tool of tools) {
+    const expectedReadOnlyHint = expectedReadOnly.has(tool.name);
+    assert.equal(tool.annotations?.readOnlyHint, expectedReadOnlyHint, tool.name + " readOnlyHint.");
+    assert.equal(tool.annotations?.destructiveHint, false, tool.name + " destructiveHint.");
+    assert.equal(tool.annotations?.idempotentHint, expectedReadOnlyHint, tool.name + " idempotentHint.");
+    assert.equal(tool.annotations?.openWorldHint, true, tool.name + " openWorldHint.");
+  }
+  return { total: tools.length, readOnly: expectedReadOnly.size,
+    taskCreating: expectedTaskCreators.size, annotationsVerified: true };
+}
+
+async function loadCsvAcceptanceFixture() {
+  const response = await fetch(CSV_FIXTURE_URL, {
+    headers: { accept: "text/csv" },
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  assert.equal(response.status, 200, "Published CC0 CSV fixture HTTP status.");
+  const contentType = response.headers.get("content-type") || "";
+  assert.match(contentType, /^text\/csv(?:;|$)/i, "Published CSV fixture MIME type.");
+  const sourceBytes = new Uint8Array(await response.arrayBuffer());
+  assert.equal(sourceBytes.byteLength, 366, "Published CSV fixture byte length.");
+  const responseSha256 = createHash("sha256").update(sourceBytes).digest("hex");
+  assert.equal(responseSha256, CSV_FIXTURE_SHA256, "Published CSV fixture SHA-256.");
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
+  const parsed = Papa.parse(text, {
+    header: true,
+    skipEmptyLines: true,
+    dynamicTyping: false,
+  });
+  assert.equal(parsed.errors.length, 0, "Published CSV fixture must parse without PapaParse errors.");
+  assert.ok(Array.isArray(parsed.meta.fields) && parsed.meta.fields.length >= 2,
+    "Published CSV fixture must expose at least two columns.");
+  assert.ok(Array.isArray(parsed.data) && parsed.data.length > 0,
+    "Published CSV fixture must include at least one data row.");
+  const selectedHeaders = parsed.meta.fields.slice(0, 2);
+  const schema = {
+    type: "object",
+    properties: Object.fromEntries(selectedHeaders.map((header, index) => [
+      "csv_column_" + String(index + 1),
+      { type: "array", items: { type: "string" }, "x-source": "csv:" + header },
+    ])),
+    required: ["csv_column_1"],
+  };
+  return {
+    url: CSV_FIXTURE_URL,
+    sourceBytes,
+    responseSha256,
+    contentType,
+    delimiter: parsed.meta.delimiter,
+    selectedHeaders,
+    rows: parsed.data,
+    schema,
+  };
+}
+
+function assertSuccessfulCsvTask({ transport, httpStatus, task, fixture, toolIsError = false }) {
+  assert.equal(httpStatus, 200, transport + " CSV Extract HTTP status.");
+  assert.equal(toolIsError, false, transport + " CSV Extract must not be an MCP tool error.");
+  assert.equal(task?.state, "succeeded", transport + " CSV Task state.");
+  assert.equal(task?.result?.status, "succeeded", transport + " CSV result state.");
+  const data = task.result.data;
+  assert.equal(data?.format, "csv");
+  assert.equal(data?.parser, "papaparse");
+  assert.equal(data?.parserVersion, "5.7.1");
+  assert.equal(data?.url, fixture.url);
+  assert.equal(data?.inputBytes, fixture.sourceBytes.byteLength);
+  assert.equal(task?.usage?.responseBytes, fixture.sourceBytes.byteLength);
+  assert.deepEqual(data?.headers?.slice(0, fixture.selectedHeaders.length), fixture.selectedHeaders);
+  const fragments = task.result.untrustedContent?.fragments;
+  assert.ok(Array.isArray(fragments), transport + " must return untrusted-content fragments.");
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let verifiedSpanCount = 0;
+  for (const [columnIndex, header] of fixture.selectedHeaders.entries()) {
+    const fieldName = "csv_column_" + String(columnIndex + 1);
+    const values = fixture.rows.map((row) => typeof row[header] === "string" ? row[header] : "");
+    assert.deepEqual(data.fields?.[fieldName], values, transport + " parsed values for " + header + ".");
+    assert.ok(data.fieldEvidence?.some((item) =>
+      item.field === fieldName && item.sourceType === "csv" && item.path === header && item.columnIndex === columnIndex
+    ), transport + " source field evidence for " + header + ".");
+    for (let rowIndex = 0; rowIndex < values.length; rowIndex += 1) {
+      if (values[rowIndex].length === 0) continue;
+      const valuePath = '$.data.fields["' + fieldName + '"][' + rowIndex + ']';
+      const fragment = fragments.find((item) => item.valuePath === valuePath);
+      assert.ok(fragment, transport + " fragment for " + valuePath + ".");
+      const span = fragment.provenance?.span;
+      assert.equal(span?.status, "available", transport + " verified byte span for " + valuePath + ".");
+      assert.ok(Number.isSafeInteger(span.start) && Number.isSafeInteger(span.end),
+        transport + " byte offsets must be integers for " + valuePath + ".");
+      assert.ok(span.start >= 0 && span.end > span.start && span.end <= fixture.sourceBytes.byteLength,
+        transport + " byte span must be bounded and half-open for " + valuePath + ".");
+      const rawCell = decoder.decode(fixture.sourceBytes.subarray(span.start, span.end));
+      const parsedCell = Papa.parse(rawCell, {
+        delimiter: fixture.delimiter,
+        header: false,
+        skipEmptyLines: false,
+        dynamicTyping: false,
+      });
+      assert.equal(parsedCell.errors.length, 0, transport + " raw byte slice must remain a valid CSV cell.");
+      assert.equal(parsedCell.data?.[0]?.[0], values[rowIndex],
+        transport + " raw source byte slice must parse to the exact extracted cell value.");
+      assert.equal(fragment.provenance?.extraction?.sourcePath, header,
+        transport + " fragment must retain the exact source column path.");
+      verifiedSpanCount += 1;
+    }
+  }
+  const expectedSpanCount = fixture.selectedHeaders.reduce((count, header) =>
+    count + fixture.rows.filter((row) => typeof row[header] === "string" && row[header].length > 0).length, 0);
+  assert.equal(verifiedSpanCount, expectedSpanCount,
+    transport + " every non-empty selected cell must have a verified source-byte span.");
+  const source = task.result.sources?.find((item) => item.url === fixture.url);
+  assert.ok(source, transport + " CSV source provenance URL.");
+  assert.ok(source.evidence?.some((item) => item.type === "csv_table" && item.parser === "papaparse"),
+    transport + " CSV table evidence.");
+  return {
+    transport,
+    taskId: task.id,
+    parser: data.parser,
+    parserVersion: data.parserVersion,
+    responseBytes: task.usage.responseBytes,
+    verifiedCellSpans: verifiedSpanCount,
+    sha256: fixture.responseSha256,
+    sourceUrl: fixture.url,
+  };
+}
+
+async function runCsvAndMcpAnnotationAcceptance(token) {
+  const healthResponse = await fetch(PLATFORM_URL + "/api/v1/health", { signal: AbortSignal.timeout(15_000) });
+  assert.equal(healthResponse.status, 200, "Isolated Acceptance Platform health must be ready.");
+  const fixture = await loadCsvAcceptanceFixture();
+
+  const listed = await mcpRpc(token, 1, "tools/list", {});
+  assert.equal(listed.response.status, 200, "MCP tools/list HTTP status.");
+  assert.equal(listed.body.error, undefined, "MCP tools/list must not return a JSON-RPC error.");
+  const annotationsProof = verifyMcpToolAnnotations(listed.body.result?.tools ?? []);
+
+  const suffix = RUN_ID.slice(-24);
+  const restSubmission = await restPost(token, "rest-csv-byte-span-" + suffix,
+    fixture.url, "extract", fixture.schema);
+  assert.equal(restSubmission.response.status, 200, "REST CSV Extract task creation.");
+  const restCreated = taskFromApi(restSubmission, "REST CSV Extract submission.");
+  const restStatus = await waitForRestTask(token, restCreated.id);
+  const restProof = assertSuccessfulCsvTask({
+    transport: "REST",
+    httpStatus: restStatus.response.status,
+    task: restStatus.body,
+    fixture,
+  });
+
+  const mcpSubmission = await mcpCall(token, 2, "web_extract", {
+    url: fixture.url,
+    schema: fixture.schema,
+    idempotencyKey: "mcp-csv-byte-span-" + suffix,
+  });
+  assert.equal(mcpSubmission.response.status, 200, "MCP CSV Extract task creation.");
+  assert.equal(mcpSubmission.body.result?.isError || false, false, "MCP CSV Extract must not be a tool error.");
+  const mcpCreated = mcpSubmission.body.result?.structuredContent;
+  assert.ok(typeof mcpCreated?.id === "string", "MCP CSV Extract must return a durable Task.");
+  const mcpStatus = await waitForRestTask(token, mcpCreated.id);
+  const mcpProof = assertSuccessfulCsvTask({
+    transport: "MCP→REST",
+    httpStatus: mcpStatus.response.status,
+    task: mcpStatus.body,
+    fixture,
+  });
+  const mcpRead = await mcpCall(token, 3, "web_task_status", { taskId: mcpCreated.id });
+  assert.equal(mcpRead.response.status, 200, "MCP Task status HTTP status.");
+  assertSuccessfulCsvTask({
+    transport: "MCP status",
+    httpStatus: mcpRead.response.status,
+    task: mcpRead.body.result?.structuredContent,
+    fixture,
+    toolIsError: mcpRead.body.result?.isError || false,
+  });
+  console.log("Real Cloudflare CSV byte-span and MCP annotation Acceptance passed: " +
+    JSON.stringify({
+      fixture: {
+        bytes: fixture.sourceBytes.byteLength,
+        sha256: fixture.responseSha256,
+        contentType: fixture.contentType,
+        selectedHeaders: fixture.selectedHeaders,
+      },
+      annotations: annotationsProof,
+      rest: restProof,
+      mcp: mcpProof,
+    }));
+}
+
+async function csvSmoke() {
+  const alpha = process.env.EF_TASK_ALPHA_TOKEN;
+  assert.ok(alpha, "CSV Acceptance API-key fixture is missing.");
+  await runCsvAndMcpAnnotationAcceptance(alpha);
 }
 
 async function officeSmoke() {
@@ -1084,6 +1298,7 @@ const mode = process.argv[2];
 if (mode === "seed") await seed();
 else if (mode === "smoke") await smoke();
 else if (mode === "office-smoke") await officeSmoke();
+else if (mode === "csv-smoke") await csvSmoke();
 else if (mode === "crawl-smoke") await crawlSmoke();
 else if (mode === "cleanup") await cleanup();
-else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|crawl-smoke|cleanup>");
+else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|csv-smoke|crawl-smoke|cleanup>");
