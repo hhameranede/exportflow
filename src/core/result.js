@@ -61,8 +61,8 @@ function buildCallerPolicyAndReceipt(data, status) {
   const sourcesByUrl = new Map(normalizedSources.map((source) => [source.url, source]));
   let remainingCharacters = CONTENT_INSPECTION_LIMITS.maxTotalCharacters;
   let inspectedCharacters = 0;
-  let candidateFragments = 0;
-  let omittedFragments = 0;
+  let candidateFragmentsVisited = 0;
+  let traversalStopped = false;
   let coverageTruncated = false;
 
   const add = ({
@@ -73,15 +73,15 @@ function buildCallerPolicyAndReceipt(data, status) {
     mediaType = null,
     allowUrlOnly = true,
   }) => {
-    if (typeof value !== "string" || value.length === 0) return;
-    candidateFragments += 1;
+    if (typeof value !== "string" || value.length === 0) return true;
+    candidateFragmentsVisited += 1;
     if (
       fragments.length >= CONTENT_INSPECTION_LIMITS.maxFragments ||
       remainingCharacters < 1
     ) {
-      omittedFragments += 1;
+      traversalStopped = true;
       coverageTruncated = true;
-      return;
+      return false;
     }
     const matchingSource = typeof url === "string" ? sourcesByUrl.get(url) : null;
     const fallbackSource = !matchingSource && !url && normalizedSources.length === 1
@@ -115,6 +115,7 @@ function buildCallerPolicyAndReceipt(data, status) {
     inspectedCharacters += fragment.inspection.inspectedCharacters;
     remainingCharacters -= fragment.inspection.inspectedCharacters;
     if (fragment.inspection.status === "truncated") coverageTruncated = true;
+    return true;
   };
 
   if (isRecord(data)) {
@@ -127,7 +128,7 @@ function buildCallerPolicyAndReceipt(data, status) {
       });
     }
 
-    if (isRecord(data.fields)) {
+    if (!traversalStopped && isRecord(data.fields)) {
       const evidence = Array.isArray(data.fieldEvidence) ? data.fieldEvidence : [];
       for (const [field, value] of Object.entries(data.fields)) {
         const fieldEvidence = evidence.find((item) => item?.field === field) ?? null;
@@ -135,27 +136,24 @@ function buildCallerPolicyAndReceipt(data, status) {
         const fieldMediaType = fieldEvidence?.contentType ?? data.contentType ?? null;
         const basePath = pathForProperty("$.data.fields", field);
         if (typeof value === "string") {
-          add({
-            valuePath: basePath,
-            value,
-            url: fieldUrl,
-            mediaType: fieldMediaType,
-          });
+          if (!add({ valuePath: basePath, value, url: fieldUrl, mediaType: fieldMediaType })) break;
         } else if (Array.isArray(value)) {
-          value.forEach((item, index) => {
-            if (typeof item !== "string") return;
-            add({
+          for (let index = 0; index < value.length; index += 1) {
+            const item = value[index];
+            if (typeof item !== "string") continue;
+            if (!add({
               valuePath: basePath + "[" + index + "]",
               value: item,
               url: fieldUrl,
               mediaType: fieldMediaType,
-            });
-          });
+            })) break;
+          }
         }
+        if (traversalStopped) break;
       }
     }
 
-    if (isRecord(data.article) && typeof data.article.textContent === "string") {
+    if (!traversalStopped && isRecord(data.article) && typeof data.article.textContent === "string") {
       add({
         valuePath: "$.data.article.textContent",
         value: data.article.textContent,
@@ -164,31 +162,34 @@ function buildCallerPolicyAndReceipt(data, status) {
       });
     }
 
-    if (Array.isArray(data.pages)) {
-      data.pages.forEach((page, index) => {
-        if (!isRecord(page) || typeof page.body !== "string") return;
-        add({
+    if (!traversalStopped && Array.isArray(data.pages)) {
+      for (let index = 0; index < data.pages.length; index += 1) {
+        const page = data.pages[index];
+        if (!isRecord(page) || typeof page.body !== "string") continue;
+        if (!add({
           valuePath: "$.data.pages[" + index + "].body",
           value: page.body,
           url: page.url ?? null,
           retrievedAt: page.retrievedAt ?? null,
           mediaType: page.contentType ?? null,
-        });
-      });
+        })) break;
+      }
     }
 
-    if (Array.isArray(data.results)) {
-      data.results.forEach((item, index) => {
-        if (!isRecord(item)) return;
+    if (!traversalStopped && Array.isArray(data.results)) {
+      for (let index = 0; index < data.results.length; index += 1) {
+        const item = data.results[index];
+        if (!isRecord(item)) continue;
         for (const property of ["title", "description"]) {
           if (typeof item[property] !== "string" || item[property].length === 0) continue;
-          add({
+          if (!add({
             valuePath: "$.data.results[" + index + "]." + property,
             value: item[property],
             url: item.url ?? null,
-          });
+          })) break;
         }
-      });
+        if (traversalStopped) break;
+      }
     }
   }
 
@@ -197,17 +198,12 @@ function buildCallerPolicyAndReceipt(data, status) {
     contentBoundary: UNTRUSTED_CONTENT,
     coverage: {
       status: coverageTruncated ? "truncated" : "complete",
-      candidateFragments,
+      candidateFragmentsVisited,
       includedFragments: fragments.length,
-      omittedFragments,
       inspectedCharacters,
       maxFragments: CONTENT_INSPECTION_LIMITS.maxFragments,
       maxTotalCharacters: CONTENT_INSPECTION_LIMITS.maxTotalCharacters,
     },
-    fragments,
-  };
-}
-NTENT,
     fragments,
   };
 }
