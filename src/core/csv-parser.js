@@ -108,6 +108,7 @@ function buildVerifiedCsvCellByteSpans(
   const selectedRowsByColumn = new Map();
   let candidateCount = 0;
   let selectedSpanCount = 0;
+  let lastSelectedRowIndex = -1;
   for (const columnIndex of requestedColumns) {
     if (candidateCount >= maxCandidateValues || selectedSpanCount >= maxSpanCells) break;
     candidateCount += 1; // the field array itself is a traversal candidate
@@ -120,12 +121,13 @@ function buildVerifiedCsvCellByteSpans(
       const value = row && Object.hasOwn(row, columnName) ? row[columnName] : "";
       if (typeof value === "string" && value.length > 0) {
         selectedRows.add(rowIndex);
+        lastSelectedRowIndex = Math.max(lastSelectedRowIndex, rowIndex);
         selectedSpanCount += 1;
       }
     }
     if (selectedRows.size > 0) selectedRowsByColumn.set(columnIndex, selectedRows);
   }
-  if (selectedSpanCount === 0) return null;
+  if (selectedSpanCount === 0 || lastSelectedRowIndex < 0) return null;
 
   const spans = [];
   const cellStarts = [];
@@ -192,6 +194,7 @@ function buildVerifiedCsvCellByteSpans(
     return true;
   };
 
+  let selectedRowsScanned = false;
   for (let index = 0; index < source.length; index += 1) {
     const character = source[index];
     if (character === '"') {
@@ -212,14 +215,20 @@ function buildVerifiedCsvCellByteSpans(
       if (character === "\r" && source[index + 1] === "\n") index += 1;
       rowStart = index + 1;
       cellStart = rowStart;
+      if (headerSeen && dataRowIndex > lastSelectedRowIndex) {
+        selectedRowsScanned = true;
+        break;
+      }
     }
   }
 
-  if (quoted) return null;
-  if (rowStart < source.length || cellStarts.length > 0 || cellStart < source.length) {
-    if (!consumeRow(source.length)) return null;
+  if (!selectedRowsScanned) {
+    if (quoted) return null;
+    if (rowStart < source.length || cellStarts.length > 0 || cellStart < source.length) {
+      if (!consumeRow(source.length)) return null;
+    }
   }
-  if (!headerSeen || dataRowIndex < rows.length || spans.length === 0) return null;
+  if (!headerSeen || dataRowIndex <= lastSelectedRowIndex || spans.length !== selectedSpanCount) return null;
 
   // Convert only selected boundaries from UTF-16 string indices to UTF-8 bytes.
   const byteTargets = [];
