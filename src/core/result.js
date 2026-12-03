@@ -31,8 +31,8 @@ function buildFragmentProvenance({ source, data, fieldEvidence = null, extractio
     : null;
   const articleEvidence = sourceEvidence(source, "article_text");
   return {
-    httpStatus: http?.status ?? data?.httpStatus ?? null,
-    responseBytes: http?.bytes ?? data?.inputBytes ?? data?.bytes ?? null,
+    httpStatus: http?.status ?? fieldEvidence?.httpStatus ?? data?.httpStatus ?? null,
+    responseBytes: http?.bytes ?? fieldEvidence?.responseBytes ?? data?.inputBytes ?? data?.bytes ?? null,
     responseSha256: http?.responseSha256 ?? http?.sha256 ?? null,
     byteStart: fieldEvidence?.byteStart ?? null,
     byteEnd: fieldEvidence?.byteEnd ?? null,
@@ -274,6 +274,10 @@ function buildUntrustedContentEnvelope(data, normalizedSources) {
           url: page.url ?? null,
           retrievedAt: page.retrievedAt ?? null,
           mediaType: page.contentType ?? null,
+          fieldEvidence: {
+            httpStatus: page.status,
+            responseBytes: page.bytes,
+          },
           extractionMethod: "crawl_page_body",
         }, true)) break;
       }
