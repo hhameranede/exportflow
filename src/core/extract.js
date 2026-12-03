@@ -779,7 +779,7 @@ export async function extractStructuredData(input, options = {}) {
           type: "http_response",
           status: response.status,
           contentType: response.contentType,
-          bytes: response.bytes ?? 0,
+          bytes: response.bytes ?? null,
           responseSha256: response.responseSha256 ?? null,
           cacheStatus: response.cacheStatus ?? null,
         }],
