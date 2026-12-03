@@ -151,21 +151,7 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
 
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length; index += 1) {
-        let itemFieldEvidence = fieldEvidence;
-        if (Array.isArray(fieldEvidence?.items)) {
-          const { items, ...sharedEvidence } = fieldEvidence;
-          itemFieldEvidence = isRecord(items[index])
-            ? { ...sharedEvidence, ...items[index] }
-            : sharedEvidence;
-        }
-        if (!visitFieldValue(
-          value[index],
-          pathForIndex(valuePath, index),
-          depth + 1,
-          url,
-          mediaType,
-          itemFieldEvidence,
-        )) {
+        if (!visitFieldValue(value[index], pathForIndex(valuePath, index), depth + 1, url, mediaType, fieldEvidence)) {
           return false;
         }
       }

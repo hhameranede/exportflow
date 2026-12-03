@@ -231,6 +231,18 @@ export default {
       { url: "https://parser-fixture.invalid/article" }
     );
     const csv = parseCsvText("name,value\nalpha,1\nbeta,2\n");
+    const csvEvidenceBytes = new TextEncoder().encode("\uFEFFSKU;Name\r\n0012;café");
+    const csvEvidence = parseCsvText(new TextDecoder().decode(csvEvidenceBytes), {
+      inputBytes: csvEvidenceBytes.byteLength,
+      sourceBytes: csvEvidenceBytes,
+    });
+    const csvEvidenceSpan = csvEvidence.cellByteSpans?.[0]?.[1] ?? null;
+    const csvEvidenceValue = csvEvidenceSpan
+      ? new TextDecoder().decode(csvEvidenceBytes.subarray(
+        csvEvidenceSpan.byteStart,
+        csvEvidenceSpan.byteEnd,
+      ))
+      : null;
     const digestSmoke = await fetchPublicResource("https://example.com/sha256-workerd-smoke", {
       fetchImpl: async () => new Response("abc", {
         status: 200,
@@ -270,6 +282,11 @@ export default {
       articleHasExpectedText: article.textContent.includes("bounded extraction"),
       csvMethod: csv.method,
       csvRows: csv.rowCount,
+      csvByteSpanStatus: csvEvidenceSpan ? "available" : "unavailable",
+      csvByteSpanValue: csvEvidenceValue,
+      csvByteSpanBounded: Boolean(csvEvidenceSpan &&
+        csvEvidenceSpan.byteStart >= 0 &&
+        csvEvidenceSpan.byteEnd <= csvEvidenceBytes.byteLength),
       httpFetchDigest: { bytes: digestSmoke.bytes, sha256: digestSmoke.responseSha256 },
       contentTrust: {
         detector: contentTrustFragment.inspection.detector,
