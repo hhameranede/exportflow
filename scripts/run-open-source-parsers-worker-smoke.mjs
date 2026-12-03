@@ -303,6 +303,7 @@ async function createCdpClient(webSocketUrl) {
     });
 
     request.once("upgrade", (response, upgradedSocket, head) => {
+      request.setTimeout(0);
       const accept = response.headers["sec-websocket-accept"];
       if (response.statusCode !== 101 ||
           String(response.headers.upgrade || "").toLowerCase() !== "websocket" ||
