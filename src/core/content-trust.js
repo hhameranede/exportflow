@@ -84,7 +84,7 @@ function decodePercentEncoding(value) {
 
 function findHiddenRanges(value) {
   const ranges = [];
-  for (const match of value.matchAll(/<!--[\\s\\S]{0,2048}?-->/gu)) {
+  for (const match of value.matchAll(/<!--[\s\S]{0,2048}?-->/gu)) {
     ranges.push({ start: match.index, end: match.index + match[0].length, kind: "html_comment" });
   }
 
