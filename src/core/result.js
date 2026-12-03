@@ -47,7 +47,7 @@ function buildCallerPolicyAndReceipt(data, status) {
 
   const receiptStatus = status === "failed"
     ? "failed"
-    : status === "succeeded" && missingFields.length === 0 && data.truncated !== true
+    : status === "succeeded" && missingFields.length === 0 && missingRequired.length === 0 && data.truncated !== true
       ? "complete"
       : "partial";
 
