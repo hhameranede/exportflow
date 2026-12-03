@@ -75,7 +75,7 @@ function normalizeInspectorWebSocketUrl(webSocketUrl) {
   assert.equal(url.protocol, "ws:", "Local Workerd inspector must use an unencrypted WebSocket.");
   assert.equal(url.username, "", "Inspector WebSocket URL must not contain credentials.");
   assert.equal(url.password, "", "Inspector WebSocket URL must not contain credentials.");
-  const hostname = url.hostname.toLowerCase().replace(/^\\[|\\]$/g, "");
+  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   assert.ok(["127.0.0.1", "localhost", "::1", "0.0.0.0"].includes(hostname),
     "Refusing a non-loopback Workerd inspector target: " + hostname);
   const inspector = new URL(inspectorOrigin);
@@ -190,7 +190,7 @@ async function connectCdpClient(webSocketUrl) {
   }
   throw new Error(
     "Could not attach to the local Workerd inspector after 6 loopback attempts: " +
-    String(lastError || "unknown connection error") + "\\n" + diagnosticDetails()
+    String(lastError || "unknown connection error") + "\n" + diagnosticDetails()
   );
 }
 async function fetchCsvProfileCase(fixture, mode) {
