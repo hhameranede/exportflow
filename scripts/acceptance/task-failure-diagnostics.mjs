@@ -58,6 +58,16 @@ function safeIdentifier(value) {
     : null;
 }
 
+function safeContentType(value) {
+  if (typeof value !== "string") return null;
+  const mime = value.split(";")[0].trim().toLowerCase();
+  const parts = mime.split("/");
+  return mime.length <= 100 && parts.length === 2 &&
+    parts.every((part) => /^[a-z0-9][a-z0-9.+-]{0,63}$/.test(part))
+    ? mime
+    : null;
+}
+
 export function sanitizeDiagnosticUrl(value) {
   if (typeof value !== "string" || !value) return null;
   try {
@@ -100,6 +110,7 @@ export function summarizeTaskFailure(task) {
       enumValue(data.errorCode, ALLOWED.errorCode),
     ].filter(Boolean))].slice(0, 5),
     data: {
+      errorCode: enumValue(data.errorCode, ALLOWED.errorCode),
       provider: enumValue(data.provider, ALLOWED.provider),
       format: enumValue(data.format, ALLOWED.format),
       parser: enumValue(data.parser, ALLOWED.parser),
@@ -126,6 +137,17 @@ export function summarizeTaskFailure(task) {
           evidenceTypes: Array.isArray(source?.evidence)
             ? source.evidence.slice(0, 12).map((item) => enumValue(item?.type, ALLOWED.evidence)).filter(Boolean)
             : [],
+          httpResponse: Array.isArray(source?.evidence)
+            ? (() => {
+                const response = source.evidence.find((item) => item?.type === "http_response");
+                return response ? {
+                  status: Number.isInteger(response.status) && response.status >= 100 && response.status <= 599
+                    ? response.status
+                    : null,
+                  contentType: safeContentType(response.contentType),
+                } : null;
+              })()
+            : null,
         }))
       : [],
     responseBytes: Number.isSafeInteger(task?.usage?.responseBytes) ? task.usage.responseBytes : null,
