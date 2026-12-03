@@ -63,14 +63,21 @@ function measureTime(parse) {
   };
 }
 
-function retainedHeapDelta(parse) {
-  if (typeof globalThis.gc !== "function") return null;
+function measureHeapUsage(parse) {
+  if (typeof globalThis.gc !== "function") {
+    return { immediateHeapUsedDeltaBytes: null, postGcRetainedHeapDeltaBytes: null };
+  }
   globalThis.gc();
   const before = process.memoryUsage().heapUsed;
   const retained = Array.from({ length: RETAINED_HEAP_SAMPLES }, () => parse());
-  const after = process.memoryUsage().heapUsed;
+  const immediateAfter = process.memoryUsage().heapUsed;
   assert.ok(retained.every((item) => Array.isArray(item.rows)));
-  return Math.round((after - before) / retained.length);
+  globalThis.gc();
+  const afterGc = process.memoryUsage().heapUsed;
+  return {
+    immediateHeapUsedDeltaBytes: Math.round((immediateAfter - before) / retained.length),
+    postGcRetainedHeapDeltaBytes: Math.round((afterGc - before) / retained.length),
+  };
 }
 
 function buildSelectedColumnEvidence(parsed) {
@@ -138,8 +145,8 @@ function measureFixture(name, fixture) {
     selectedExtractOutputBytesWithoutSpans: baselineOutputBytes,
     selectedExtractOutputBytesWithSpans: withSpansOutputBytes,
     selectedExtractSpanEvidenceOverheadBytes: withSpansOutputBytes - baselineOutputBytes,
-    retainedHeapDeltaBytesWithoutSpans: retainedHeapDelta(() => parseWithoutSpans(fixture)),
-    retainedHeapDeltaBytesWithSpans: retainedHeapDelta(() => parseWithSpans(fixture)),
+    heapUsageWithoutSpans: measureHeapUsage(() => parseWithoutSpans(fixture)),
+    heapUsageWithSpans: measureHeapUsage(() => parseWithSpans(fixture)),
   };
 }
 
