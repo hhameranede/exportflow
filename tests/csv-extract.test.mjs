@@ -210,3 +210,96 @@ test("CSV parser detects semicolon-delimited locale exports without coercing val
   assert.equal(parsed.rows[0].Description, "Widget");
 });
 
+
+
+test("CSV parser emits exact half-open UTF-8 byte spans for verified quoted, escaped and multiline cells", () => {
+  const csv = [
+    "\uFEFFSKU;Product Notes",
+    '0012;"café, widget"',
+    '"0003";"first line',
+    'second line"',
+    '0004;"say ""hello"""',
+  ].join("\r\n");
+  const sourceBytes = new TextEncoder().encode(csv);
+  const parsed = parseCsvText(csv, {
+    inputBytes: sourceBytes.byteLength,
+    sourceBytes,
+  });
+
+  assert.deepEqual(parsed.headers, ["SKU", "Product Notes"]);
+  assert.equal(parsed.cellByteSpans.length, 3);
+  const readRawCell = (span) => new TextDecoder().decode(
+    sourceBytes.subarray(span.byteStart, span.byteEnd),
+  );
+
+  assert.equal(readRawCell(parsed.cellByteSpans[0][0]), "0012");
+  assert.equal(readRawCell(parsed.cellByteSpans[0][1]), '"café, widget"');
+  assert.equal(readRawCell(parsed.cellByteSpans[1][1]), '"first line\r\nsecond line"');
+  assert.equal(readRawCell(parsed.cellByteSpans[2][1]), '"say ""hello"""');
+  for (const row of parsed.cellByteSpans) {
+    for (const span of row) {
+      assert.ok(span.byteStart >= 0);
+      assert.ok(span.byteEnd >= span.byteStart);
+      assert.ok(span.byteEnd <= sourceBytes.byteLength);
+    }
+  }
+});
+
+test("CSV parser withholds byte spans when raw bytes do not strictly match decoded text", () => {
+  const mismatchBytes = new TextEncoder().encode("sku\nwrong");
+  const mismatch = parseCsvText("sku\nright", {
+    inputBytes: mismatchBytes.byteLength,
+    sourceBytes: mismatchBytes,
+  });
+  assert.equal(Object.hasOwn(mismatch, "cellByteSpans"), false);
+
+  const malformedUtf8 = new Uint8Array([0x73, 0x6b, 0x75, 0x0a, 0xff]);
+  const invalid = parseCsvText("sku\n�", {
+    inputBytes: malformedUtf8.byteLength,
+    sourceBytes: malformedUtf8,
+  });
+  assert.equal(Object.hasOwn(invalid, "cellByteSpans"), false);
+});
+
+test("Extract attaches verified CSV cell byte spans to each untrusted array fragment", async () => {
+  const url = "https://data.example.test/byte-evidence.csv";
+  const body = 'SKU,Product Notes\r\n0012,"café, widget"\r\n';
+  const bodyBytes = new TextEncoder().encode(body);
+  const result = await extractStructuredData(
+    { url, schema },
+    {
+      fetchResource: async (requestedUrl) => ({
+        ...responseFor(requestedUrl, body),
+        bodyBytes,
+      }),
+    },
+  );
+
+  const skuFragment = result.untrustedContent.fragments.find(
+    (item) => item.valuePath === '$.data.fields["sku"][0]',
+  );
+  const notesFragment = result.untrustedContent.fragments.find(
+    (item) => item.valuePath === '$.data.fields["notes"][0]',
+  );
+  assert.ok(skuFragment);
+  assert.ok(notesFragment);
+  assert.equal(skuFragment.provenance.span.status, "available");
+  assert.equal(notesFragment.provenance.span.status, "available");
+  assert.equal(
+    new TextDecoder().decode(bodyBytes.subarray(
+      skuFragment.provenance.span.start,
+      skuFragment.provenance.span.end,
+    )),
+    "0012",
+  );
+  assert.equal(
+    new TextDecoder().decode(bodyBytes.subarray(
+      notesFragment.provenance.span.start,
+      notesFragment.provenance.span.end,
+    )),
+    '"café, widget"',
+  );
+  assert.equal(skuFragment.provenance.extraction.sourcePath, "SKU");
+  assert.equal(notesFragment.provenance.extraction.sourcePath, "Product Notes");
+});
+

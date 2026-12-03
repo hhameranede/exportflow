@@ -573,12 +573,19 @@ function buildCsvExtracted({ parsed, url, contentType, schema }) {
         : ""
     );
     data[field.name] = values;
+    const cellByteSpans = Array.isArray(parsed.cellByteSpans) ? parsed.cellByteSpans : null;
     fieldEvidence.push({
       field: field.name,
       sourceType: "csv",
       path: columnName,
       columnIndex,
       rowCount: values.length,
+      ...(cellByteSpans ? {
+        items: values.map((value, rowIndex) => {
+          const span = cellByteSpans[rowIndex]?.[columnIndex];
+          return span ? { rowIndex, byteStart: span.byteStart, byteEnd: span.byteEnd } : null;
+        }),
+      } : {}),
       url,
       contentType: contentType || null,
     });
@@ -986,9 +993,10 @@ export async function extractStructuredData(input, options = {}) {
   if (CSV_MIME_TYPES.has(mime)) {
     let parsedCsv;
     try {
-      parsedCsv = parseCsvText(response.body, Number.isInteger(response.bytes)
-        ? { inputBytes: response.bytes }
-        : {});
+      parsedCsv = parseCsvText(response.body, {
+        ...(Number.isInteger(response.bytes) ? { inputBytes: response.bytes } : {}),
+        ...(response.bodyBytes instanceof Uint8Array ? { sourceBytes: response.bodyBytes } : {}),
+      });
     } catch (error) {
       if (error instanceof CsvParserError) {
         throw new ExtractionError(error.code, error.message, error.httpStatus);

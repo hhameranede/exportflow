@@ -129,3 +129,27 @@ test("Extract does not claim zero response bytes when an upstream error omits by
   assert.equal(result.sources[0].evidence[0].bytes, null);
   assert.equal(result.sources[0].evidence[0].responseSha256, null);
 });
+
+
+test("Fetch retains the existing bounded raw byte buffer only for small CSV Extract responses", async () => {
+  const csv = "SKU,Name\n0012,Widget";
+  const csvResult = await fetchPublicResource("https://example.com/catalog.csv", {
+    responseMode: "extract",
+    fetchImpl: async () => new Response(csv, {
+      status: 200,
+      headers: { "content-type": "text/csv; charset=utf-8" },
+    }),
+  });
+  assert.ok(csvResult.bodyBytes instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(csvResult.bodyBytes), csv);
+
+  const textResult = await fetchPublicResource("https://example.com/article.txt", {
+    responseMode: "extract",
+    fetchImpl: async () => new Response("ordinary text", {
+      status: 200,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    }),
+  });
+  assert.equal(Object.hasOwn(textResult, "bodyBytes"), false);
+});
+
