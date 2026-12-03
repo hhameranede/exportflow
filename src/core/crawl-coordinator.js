@@ -237,7 +237,8 @@ export class CrawlCoordinator {
       accepted: true,
       replayed: false,
       status: this.statusFor(body.taskId, body.tenantId),
-    }, 202);  }
+    }, 202);
+  }
 
   async initializeSeed(state) {
     const now = Date.now();
@@ -514,7 +515,8 @@ export class CrawlCoordinator {
       try {
         const result = await fetchCrawlCoordinatorPage(item, { ...session, totalBytes }, {
           ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
-            ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }            : {}),
+            ? { fetchResource: this.env.CRAWL_FETCH_RESOURCE }
+            : {}),
           onUsageReceipt: receipt => {
             requestsAttempted += 1;
             if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
@@ -753,7 +755,8 @@ export class CrawlCoordinator {
         maxPages: Number(state.max_pages),
         maxDepth: Number(state.max_depth),
       },
-      sources: [],      warnings: safeJson(state.warnings_json, []),
+      sources: [],
+      warnings: safeJson(state.warnings_json, []),
     };
     const execution = {
       path: "durable-object",
