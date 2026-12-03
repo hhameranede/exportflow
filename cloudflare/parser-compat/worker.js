@@ -201,6 +201,101 @@ function runVisualContextFixture(fixture) {
   };
 }
 
+const CSV_PROFILE_FIXTURES = Object.freeze({
+  small: createCsvProfileFixture(40, 12),
+  large: createCsvProfileFixture(480, 100),
+});
+const CSV_PROFILE_SELECTED_COLUMNS = 20;
+
+function createCsvProfileFixture(rowCount, columnCount) {
+  const headers = Array.from({ length: columnCount }, (_, index) =>
+    "c" + String(index).padStart(3, "0")
+  );
+  const lines = [headers.join(",")];
+  for (let row = 0; row < rowCount; row += 1) {
+    lines.push(headers.map((_, column) =>
+      String((row * 17 + column) % 10_000).padStart(4, "0")
+    ).join(","));
+  }
+  const text = lines.join("\r\n") + "\r\n";
+  const sourceBytes = new TextEncoder().encode(text);
+  return Object.freeze({
+    text,
+    sourceBytes,
+    rowCount,
+    columnCount,
+    selectedHeaders: headers.slice(0, CSV_PROFILE_SELECTED_COLUMNS),
+  });
+}
+
+function buildCsvProfileEvidence(parsed) {
+  const fields = Object.create(null);
+  const fieldEvidence = [];
+  for (let columnIndex = 0; columnIndex < parsed.headers.length &&
+       columnIndex < CSV_PROFILE_SELECTED_COLUMNS; columnIndex += 1) {
+    const name = parsed.headers[columnIndex];
+    const values = parsed.rows.map((row) =>
+      Object.hasOwn(row, name) && typeof row[name] === "string" ? row[name] : ""
+    );
+    fields[name] = values;
+    const byteSpansByRow = Object.create(null);
+    if (parsed.cellByteSpans) {
+      for (let rowIndex = 0; rowIndex < values.length; rowIndex += 1) {
+        const span = parsed.cellByteSpans[rowIndex]?.[columnIndex];
+        if (span) {
+          byteSpansByRow[String(rowIndex)] = {
+            byteStart: span.byteStart,
+            byteEnd: span.byteEnd,
+          };
+        }
+      }
+    }
+    fieldEvidence.push({
+      field: name,
+      sourceType: "csv",
+      path: name,
+      columnIndex,
+      rowCount: values.length,
+      ...(Object.keys(byteSpansByRow).length ? { byteSpansByRow } : {}),
+    });
+  }
+  return { fields, fieldEvidence };
+}
+
+function runCsvProfileFixture(fixtureName, mode) {
+  const fixture = CSV_PROFILE_FIXTURES[fixtureName];
+  if (!fixture || !["baseline", "spans"].includes(mode)) {
+    return Response.json({ error: "invalid_csv_profile_case" }, { status: 400 });
+  }
+  const parsed = parseCsvText(fixture.text, {
+    inputBytes: fixture.sourceBytes.byteLength,
+    ...(mode === "spans" ? {
+      sourceBytes: fixture.sourceBytes,
+      spanColumns: fixture.selectedHeaders,
+      maxSpanCells: 64,
+      maxCandidateValues: 128,
+    } : {}),
+  });
+  const evidence = buildCsvProfileEvidence(parsed);
+  const cellSpanCount = Array.isArray(parsed.cellByteSpans)
+    ? parsed.cellByteSpans.reduce((count, row) =>
+      count + row.filter(Boolean).length, 0)
+    : 0;
+  return Response.json({
+    status: "ok",
+    fixture: fixtureName,
+    mode,
+    parser: parsed.method,
+    parserVersion: parsed.parserVersion,
+    inputBytes: fixture.sourceBytes.byteLength,
+    rows: parsed.rowCount,
+    columns: fixture.columnCount,
+    spanCount: cellSpanCount,
+    parserResultJsonBytes: new TextEncoder().encode(JSON.stringify(parsed)).byteLength,
+    selectedEvidenceJsonBytes: new TextEncoder().encode(JSON.stringify(evidence)).byteLength,
+  });
+}
+
 export default {
   async fetch(request) {
     const pathname = new URL(request.url).pathname;
@@ -208,6 +303,10 @@ export default {
     // Keep runtime readiness independent from parsers with request-scoped timers.
     if (pathname === "/health") {
       return Response.json({ status: "ok" });
+    }
+    if (pathname === "/csv-profile") {
+      const url = new URL(request.url);
+      return runCsvProfileFixture(url.searchParams.get("fixture"), url.searchParams.get("mode"));
     }
     if (pathname === "/benchmark") {
       const results = visualContextFixtures.map(runVisualContextFixture);
