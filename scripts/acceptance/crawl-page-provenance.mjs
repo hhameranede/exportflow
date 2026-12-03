@@ -81,3 +81,39 @@ export function verifyCrawlPageProvenance(payload, transport, expectedTaskId) {
     pages: verified,
   };
 }
+export function verifyCrawlTaskSummary(task, transport, args = {}) {
+  assert.ok(task && typeof task === "object", transport + " Crawl must return a Task.");
+  assert.equal(task.execution?.operation, "crawl", transport + " Crawl Task operation.");
+  assert.ok(["succeeded", "partial"].includes(task.state), transport + " Crawl Task state.");
+  assert.ok(["succeeded", "partial"].includes(task.result?.status), transport + " Crawl result state.");
+
+  const data = task.result?.data || {};
+  const maxPages = args.maxPages ?? 100;
+  assert.equal(data.origin, "https://example.com", transport + " Crawl summary origin.");
+  assert.ok(Number.isSafeInteger(data.pageCount) && data.pageCount > 0,
+    transport + " Crawl summary must report a positive retained pageCount.");
+  assert.ok(data.pageCount <= maxPages,
+    transport + " Crawl summary pageCount must respect the requested maxPages.");
+  assert.ok(Number.isSafeInteger(data.totalBytes) && data.totalBytes > 0 &&
+    data.totalBytes <= 67_108_864,
+    transport + " Crawl summary must report bounded retained page bytes.");
+  assert.equal(data.pagesAvailable, true,
+    transport + " Crawl summary must advertise retained pages.");
+  assert.equal(data.pagesEndpoint, "/api/v1/tasks/" + task.id + "/pages",
+    transport + " Crawl summary must expose the dedicated page-read endpoint.");
+  assert.ok(Number.isSafeInteger(data.maxPages) && data.maxPages >= data.pageCount,
+    transport + " Crawl summary must report its page cap.");
+  assert.ok(Number.isSafeInteger(task.usage?.responseBytes) && task.usage.responseBytes > 0,
+    transport + " Crawl Task must report observed upstream response bytes.");
+
+  return {
+    transport,
+    taskId: task.id,
+    pageCount: data.pageCount,
+    totalBytes: data.totalBytes,
+    pagesAvailable: data.pagesAvailable,
+    pagesEndpoint: data.pagesEndpoint,
+    responseBytes: task.usage.responseBytes,
+    summaryVerified: true,
+  };
+}
