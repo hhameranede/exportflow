@@ -56,7 +56,12 @@ function buildCallerPolicyAndReceipt(data, status) {
       returnedProperties,
       missingFields,
       missingRequired,
-      truncated: data.truncafunction buildUntrustedContentEnvelope(data, normalizedSources) {
+      truncated: data.truncated: data.truncated === true,
+    },
+  };
+}
+
+function buildUntrustedContentEnvelope(data, normalizedSources) {
   const fragments = [];
   const sourcesByUrl = new Map(normalizedSources.map((source) => [source.url, source]));
   let remainingCharacters = CONTENT_INSPECTION_LIMITS.maxTotalCharacters;
