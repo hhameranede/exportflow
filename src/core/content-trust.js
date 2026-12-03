@@ -9,6 +9,7 @@ export const CONTENT_INSPECTION_LIMITS = Object.freeze({
   maxCharacters: 32_768,
   maxTotalCharacters: 131_072,
   maxFragments: 64,
+  maxCandidateValues: 128,
   maxIndicators: 12,
   maxHiddenBlockCharacters: 2_048,
 });
