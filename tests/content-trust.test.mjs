@@ -147,6 +147,31 @@ test("normalized results attach page, article and search-result references", () 
   assert.equal(byPath.get("$.data.results[0].description").sourceUrl, "https://example.com/result");
 });
 
+test("result envelope caps fragment count and cumulative inspection characters", () => {
+  const manyShortFields = Object.fromEntries(
+    Array.from({ length: 100 }, (_, index) => ["field" + index, "x"]),
+  );
+  const countLimited = normalizeResult({ data: { fields: manyShortFields } });
+  assert.equal(countLimited.untrustedContent.fragments.length, CONTENT_INSPECTION_LIMITS.maxFragments);
+  assert.equal(countLimited.untrustedContent.coverage.status, "truncated");
+  assert.equal(countLimited.untrustedContent.coverage.omittedFragments, 36);
+
+  const manyLongFields = Object.fromEntries(
+    Array.from({ length: 40 }, (_, index) => ["long" + index, "x".repeat(5_000)]),
+  );
+  const sizeLimited = normalizeResult({ data: { fields: manyLongFields } });
+  assert.ok(sizeLimited.untrustedContent.coverage.inspectedCharacters <=
+    CONTENT_INSPECTION_LIMITS.maxTotalCharacters);
+  assert.equal(sizeLimited.untrustedContent.coverage.inspectedCharacters,
+    sizeLimited.untrustedContent.fragments.reduce(
+      (total, item) => total + item.inspection.inspectedCharacters, 0,
+    ));
+  assert.equal(sizeLimited.untrustedContent.coverage.status, "truncated");
+  assert.ok(sizeLimited.untrustedContent.fragments.some(
+    (item) => item.inspection.status === "truncated",
+  ));
+});
+
 test("fragments without a normalized source record disclose the provenance gap", () => {
   const result = normalizeResult({
     data: { body: "Orphaned text", finalUrl: "https://example.com/orphan" },
