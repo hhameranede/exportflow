@@ -105,10 +105,18 @@ function probeInspectorUpgrade(webSocketUrl) {
       }));
     });
     request.on("upgrade", (response, socket) => {
+      const accept = response.headers["sec-websocket-accept"] || null;
+      const expectedAccept = createHash("sha1")
+        .update("ZXhwb3J0Zmxvdy1wYXJzZXItc21va2U=" + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
       finish({
         statusCode: response.statusCode,
         upgrade: response.headers.upgrade || null,
         connection: response.headers.connection || null,
+        acceptPresent: Boolean(accept),
+        acceptMatchesRequestKey: accept === expectedAccept,
+        protocol: response.headers["sec-websocket-protocol"] || null,
+        extensions: response.headers["sec-websocket-extensions"] || null,
       });
       socket.destroy();
     });
