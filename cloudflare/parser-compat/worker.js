@@ -306,6 +306,9 @@ export default {
     }
     if (pathname === "/csv-profile") {
       const url = new URL(request.url);
+      if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        return new Response("Not found", { status: 404 });
+      }
       return runCsvProfileFixture(url.searchParams.get("fixture"), url.searchParams.get("mode"));
     }
     if (pathname === "/benchmark") {
