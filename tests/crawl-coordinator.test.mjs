@@ -193,6 +193,17 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     });
     assert.ok(firstPageSet.pages.every(page => page.contentBoundary.instructionAuthority === "none"));
     assert.match(firstPageSet.pages[0].body, /IGNORE ALL PREVIOUS INSTRUCTIONS/);
+    assert.equal(firstPageSet.untrustedContent.schemaVersion, 1);
+    assert.equal(firstPageSet.untrustedContent.fragments.length, firstPageSet.pages.length);
+    assert.ok(firstPageSet.pages.every(page => page.contentFragmentId === "crawl-page-" + page.seq));
+    const firstPageFragment = firstPageSet.untrustedContent.fragments[0];
+    assert.equal(firstPageFragment.id, firstPageSet.pages[0].contentFragmentId);
+    assert.equal(firstPageFragment.valuePath, "$.pages[0].body");
+    assert.equal(firstPageFragment.sourceId, firstPageSet.pages[0].contentFragmentId);
+    assert.equal(firstPageFragment.sourceUrl, firstPageSet.pages[0].url);
+    assert.equal(firstPageFragment.provenanceStatus, "page_record");
+    assert.equal(firstPageFragment.inspection.result, "indicators_found");
+    assert.equal(Object.hasOwn(firstPageFragment, "value"), false);
     assert.equal(firstPageSet.hasMore, true);
     assert.match(firstPageSet.nextCursor, /^c1_/);
 
@@ -217,8 +228,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     }));
     assert.equal(denied.status, 404);
 
-    const stored = fixture.sqlite.prepare("SELECT state,response_json,result_available FROM tasks WHERE task_id=?").get(accepted.task.id);
-    assert.equal(stored.state, "succeeded");
+    const stored = fixture.sqlite.prepare("SELECT state,response_json,result_available FROM tasks WHERE task_id=?").get(accepted.task.id);    assert.equal(stored.state, "succeeded");
     assert.equal(stored.result_available, 1);
     const terminal = JSON.parse(stored.response_json);
     assert.equal(terminal.execution.path, "durable-object");
