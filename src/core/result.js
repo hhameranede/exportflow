@@ -35,7 +35,7 @@ function buildFragmentProvenance({ source, data, fieldEvidence = null, extractio
   const articleEvidence = sourceEvidence(source, "article_text");
   return {
     httpStatus: http?.status ?? fieldEvidence?.httpStatus ?? data?.httpStatus ?? null,
-    responseBytes: http?.bytes ?? fieldEvidence?.responseBytes ?? data?.inputBytes ?? data?.bytes ?? null,
+    responseBytes: http?.bytes ?? fieldEvidence?.responseBytes ?? null,
     responseSha256: http?.responseSha256 ?? http?.sha256 ?? null,
     byteStart: fieldEvidence?.byteStart ?? null,
     byteEnd: fieldEvidence?.byteEnd ?? null,
