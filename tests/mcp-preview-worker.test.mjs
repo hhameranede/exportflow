@@ -279,21 +279,29 @@ test("web_crawl_pages preserves the untrusted fragment envelope through MCP stru
     nextCursor: null,
     hasMore: false,
   };
+  let coordinatorId = null;
+  let coordinatorGetCalled = false;
   let coordinatorRequest = null;
   env.CRAWL_COORDINATOR = {
-    idFromName: name => name,
-    get: () => ({
-      async fetch(request) {
-        coordinatorRequest = {
-          path: new URL(request.url).pathname,
-          payload: await request.json(),
-        };
-        return new Response(JSON.stringify(pageSet), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      },
-    }),
+    idFromName(name) {
+      coordinatorId = name;
+      return name;
+    },
+    get(id) {
+      coordinatorGetCalled = id === coordinatorId;
+      return {
+        async fetch(request) {
+          coordinatorRequest = {
+            path: new URL(request.url).pathname,
+            payload: await request.json(),
+          };
+          return new Response(JSON.stringify(pageSet), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          });
+        },
+      };
+    },
   };
 
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
@@ -306,7 +314,7 @@ test("web_crawl_pages preserves the untrusted fragment envelope through MCP stru
   const body = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(body.result.isError, undefined, JSON.stringify({ result: body.result.structuredContent, coordinatorRequest, execution: created.task.execution }));
+  assert.equal(body.result.isError, undefined, JSON.stringify({ result: body.result.structuredContent, coordinatorId, coordinatorGetCalled, coordinatorRequest, execution: created.task.execution }));
   assert.equal(coordinatorRequest.path, "/pages");
   assert.equal(coordinatorRequest.payload.taskId, taskId);
   assert.equal(coordinatorRequest.payload.tenantId, identity.tenantId);
