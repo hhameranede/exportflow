@@ -9,12 +9,13 @@ function isRecord(value) {
 }
 
 function sourceMediaType(source, fallback = null) {
-  if (typeof fallback === "string" && fallback.length > 0) return fallback;
   const evidence = Array.isArray(source?.evidence) ? source.evidence : [];
   const item = evidence.find((entry) =>
     entry && typeof entry.contentType === "string" && entry.contentType.length > 0
   );
-  return item?.contentType ?? null;
+  const value = item?.contentType ?? fallback;
+  if (typeof value !== "string" || value.trim().length === 0) return null;
+  return value.split(";")[0].trim().toLowerCase() || null;
 }
 
 function pathForProperty(base, property) {
