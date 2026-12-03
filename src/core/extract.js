@@ -779,6 +779,8 @@ export async function extractStructuredData(input, options = {}) {
         evidence: [{
           type: "http_response",
           status: response.status,
+          requestedUrl: response.originalUrl || url,
+          finalUrl: response.finalUrl || url,
           responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           cacheStatus: response.cacheStatus ?? null,
@@ -836,6 +838,8 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          requestedUrl: response.originalUrl || url,
+          finalUrl: response.finalUrl || url,
           responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
@@ -934,6 +938,8 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          requestedUrl: response.originalUrl || url,
+          finalUrl: response.finalUrl || url,
           responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
@@ -1011,6 +1017,8 @@ export async function extractStructuredData(input, options = {}) {
         {
           type: "http_response",
           status: response.status,
+          requestedUrl: response.originalUrl || url,
+          finalUrl: response.finalUrl || url,
           responseDigest: response.responseDigest ?? null,
           contentType: response.contentType,
           bytes: response.bytes,
@@ -1166,6 +1174,8 @@ export async function extractStructuredData(input, options = {}) {
     {
       type: "http_response",
       status: response.status,
+          requestedUrl: response.originalUrl || url,
+          finalUrl: response.finalUrl || url,
           responseDigest: response.responseDigest ?? null,
       contentType: response.contentType,
       bytes: response.bytes,
