@@ -15,23 +15,39 @@ class FakeSocket extends EventTarget {
     if (command.method === "Target.createBrowserContext") {
       result = { browserContextId: "context-" + (++this.state.created) };
       this.state.contextIds.push(result.browserContextId);
+      this.state.activeContexts += 1;
+      this.state.maxActiveContexts = Math.max(this.state.maxActiveContexts, this.state.activeContexts);
     } else if (command.method === "Target.createTarget") {
       result = { targetId: "target-" + n };
     } else if (command.method === "Target.attachToTarget") {
       result = { sessionId: "page-session-" + n };
     } else if (command.method === "Page.captureScreenshot") {
       result = { data: PNG_BASE64 };
+      this.state.captureRequests += 1;
     } else if (command.method === "Target.disposeBrowserContext") {
       this.state.disposed += 1;
+      this.state.activeContexts = Math.max(0, this.state.activeContexts - 1);
+    } else if (command.method === "Target.closeTarget") {
+      this.state.closedTargets += 1;
     }
-    queueMicrotask(() => {
-      this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ id: command.id, result }) }));
-      if (command.method === "Page.navigate") {
-        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
-          data: JSON.stringify({ method: "Page.domContentEventFired", sessionId: command.sessionId, params: {} }),
-        })));
-      }
-    });
+
+    const dispatchResponse = () => {
+      queueMicrotask(() => {
+        this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ id: command.id, result }) }));
+        if (command.method === "Page.navigate") {
+          queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
+            data: JSON.stringify({ method: "Page.domContentEventFired", sessionId: command.sessionId, params: {} }),
+          })));
+        }
+      });
+    };
+
+    if (command.method === "Page.captureScreenshot" && this.state.captureGate) {
+      if (this.state.captureRequests >= 2) this.state.releaseCaptureGate();
+      this.state.captureGate.then(dispatchResponse);
+      return;
+    }
+    dispatchResponse();
   }
   close() { this.dispatchEvent(new Event("close")); }
 }
@@ -62,7 +78,11 @@ function makeBrowser(state) {
 }
 
 function makeState() {
-  return { acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [] };
+  return {
+    acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
+    activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0,
+    captureGate: null, releaseCaptureGate: null,
+  };
 }
 
 async function capture(pool, url, viewport, tenantId) {
@@ -75,6 +95,36 @@ async function capture(pool, url, viewport, tenantId) {
     }),
   }));
 }
+
+test("Two tenants can capture concurrently on one warm browser with isolated contexts", async () => {
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.captureGate = new Promise((resolve) => { state.releaseCaptureGate = resolve; });
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    const [first, second] = await Promise.all([
+      capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
+      capture(pool, "https://example.org/two", undefined, "tenant-beta"),
+    ]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(first.headers.get("x-exportflow-browser-session-reused"), "false");
+    assert.equal(second.headers.get("x-exportflow-browser-session-reused"), "true");
+    assert.equal(Number(first.headers.get("x-exportflow-browser-session-capture-ms")) >= 0, true);
+    assert.equal(state.acquired, 1);
+    assert.equal(state.connections.length, 2);
+    assert.equal(state.maxActiveContexts, 2);
+    assert.equal(state.activeContexts, 0);
+    assert.equal(state.disposed, 2);
+    assert.equal(state.closedTargets, 0);
+    assert.notEqual(state.contextIds[0], state.contextIds[1]);
+  } finally {
+    Date.now = originalNow;
+  }
+});
 
 test("Single-request screenshots reuse one browser session while each request gets an isolated context", async () => {
   const originalNow = Date.now;
@@ -96,6 +146,7 @@ test("Single-request screenshots reuse one browser session while each request ge
     assert.deepEqual(state.connections, ["browser-1", "browser-1"]);
     assert.equal(state.created, 2);
     assert.equal(state.disposed, 2);
+    assert.equal(state.closedTargets, 0);
     assert.notEqual(state.contextIds[0], state.contextIds[1]);
   } finally {
     Date.now = originalNow;
@@ -125,6 +176,33 @@ test("Per-tenant admission keeps one tenant from occupying the entire shared Scr
     assert.equal(otherTenant.status, 200);
     assert.equal(state.acquired, 1);
     assert.equal(state.connections.length, 3);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("The warm session closes five seconds after last use once the 20-second creation window has passed", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 17_000;
+    const reused = await capture(pool, "https://example.org/");
+    assert.equal(reused.status, 200);
+    assert.equal(reused.headers.get("x-exportflow-browser-session-reused"), "true");
+
+    now += 4_999;
+    await pool.alarm();
+    assert.deepEqual(state.closed, []);
+
+    now += 1;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
   } finally {
     Date.now = originalNow;
   }
