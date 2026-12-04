@@ -8,7 +8,8 @@ export const SCREENSHOT_LIMITS = Object.freeze({
   minViewportHeight: 240,
   maxViewportHeight: 1_080,
   navigationTimeoutMs: 12_000,
-  sessionIdleTtlMs: 20_000,
+  sessionIdleTtlMs: 5_000,
+  sessionMinLifetimeMs: 20_000,
   browserDailyBudgetMs: 570_000,
   cacheTtlSec: 600,
 });
@@ -158,6 +159,7 @@ async function readScreenshotCache(cache, key, request, nowMs) {
       browserSessionReused: null,
       browserSessionAgeMs: null,
       browserSessionBudgetRemainingMs: null,
+      browserSessionCaptureMs: null,
       cached: true,
       cacheAgeMs: Math.max(0, nowMs - metadata.createdAtMs),
       cacheExpiresAtMs: metadata.expiresAtMs,
@@ -311,5 +313,6 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
     browserSessionReused: response.headers.get("x-exportflow-browser-session-reused") === "true",
     browserSessionAgeMs: numberHeader("x-exportflow-browser-session-age-ms"),
     browserSessionBudgetRemainingMs: numberHeader("x-exportflow-browser-session-budget-remaining-ms"),
+    browserSessionCaptureMs: numberHeader("x-exportflow-browser-session-capture-ms"),
   });
 }
