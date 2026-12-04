@@ -130,7 +130,7 @@ jobs:
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/parser-compat" --config cloudflare/parser-compat/wrangler.toml
    - name: Build PDF parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/pdf-parser-compat" --config cloudflare/pdf-parser-compat/wrangler.toml
-   - name: Assert and inventory all eleven Wrangler bundles
+   - name: Assert and inventory all twelve Wrangler bundles
      shell: bash
      run: |
       set -euo pipefail
