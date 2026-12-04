@@ -3,7 +3,7 @@ import test from "node:test";
 
 import assetsWorker from "../cloudflare/browser-run-guardrails-assets/worker.js";
 import targetWorker from "../cloudflare/browser-run-guardrails-target/worker.js";
-import { guardrailsResponseEvidence } from "../cloudflare/browser-run-guardrails-acceptance/worker.js";
+import { guardrailsResponseEvidence, screenshotPngEvidence } from "../cloudflare/browser-run-guardrails-acceptance/worker.js";
 
 const ASSETS_ORIGIN = "https://assets-fixture.example.workers.dev";
 
@@ -123,4 +123,22 @@ test("Guardrails response evidence records only the expected host and preserves 
   );
   assert.deepEqual(guardrailsResponseEvidence(events, "unknown.example.workers.dev"), []);
   assert.deepEqual(guardrailsResponseEvidence(null, "assets-fixture.example.workers.dev"), []);
+});
+
+test("Screenshot acceptance validates the PNG signature and enforces a byte ceiling", () => {
+  const signatureAndPayload = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
+  ]);
+  const encoded = btoa(String.fromCharCode(...signatureAndPayload));
+  assert.deepEqual(screenshotPngEvidence(encoded), {
+    pngSignatureValid: true,
+    bytes: signatureAndPayload.byteLength,
+  });
+
+  const invalid = btoa(String.fromCharCode(0x00, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00));
+  assert.throws(() => screenshotPngEvidence(invalid), /GUARDED_SCREENSHOT_INVALID_PNG/);
+  assert.throws(() => screenshotPngEvidence("not-base64"), /GUARDED_SCREENSHOT_INVALID_PNG/);
+
+  const oversized = "A".repeat(Math.ceil((5 * 1_024 * 1_024) * 4 / 3) + 9);
+  assert.throws(() => screenshotPngEvidence(oversized), /GUARDED_SCREENSHOT_INVALID_PNG/);
 });
