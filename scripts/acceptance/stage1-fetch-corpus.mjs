@@ -497,6 +497,17 @@ async function runMcpTarget(target) {
     idempotencyKey: "stage1-" + RUN_ID + "-" + target.id + "-mcp",
   });
   assert.equal(response.response.status, 200, target.id + " MCP transport HTTP status");
+  if (response.body.result?.isError) {
+    const failedTask = response.body.result?.structuredContent;
+    const failedData = failedTask?.result?.data;
+    console.error("[stage1-mcp-fetch-error]", JSON.stringify({
+      target: target.id,
+      state: failedTask?.state ?? null,
+      resultStatus: failedTask?.result?.status ?? null,
+      errorCode: failedTask?.errors?.[0]?.code ?? failedData?.errorCode ?? failedTask?.error ?? null,
+      upstreamHttpStatus: failedData?.httpStatus ?? null,
+    }));
+  }
   assert.equal(response.body.result?.isError || false, false, target.id + " MCP tool returned an error.");
   const accepted = response.body.result?.structuredContent;
   assert.ok(typeof accepted?.id === "string", target.id + " MCP response did not include a Task.");
