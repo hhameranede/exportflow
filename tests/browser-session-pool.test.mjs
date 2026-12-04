@@ -77,7 +77,9 @@ function makeBrowser(state) {
     async closeSession(id) { state.closed.push(id); return state.closeStatus || "closed"; },
     async getSession(id) {
       state.getSessionQueries.push(id);
-      return state.getSessionQueries.length <= state.closePollsBeforeClosed ? { sessionId: id } : null;
+      if (state.getSessionQueries.length <= state.closePollsBeforeClosed) return { sessionId: id };
+      if (state.returnClosedSessionMetadata) return { sessionId: id, endTime: Date.now() };
+      return null;
     },
   };
 }
@@ -86,7 +88,8 @@ function makeState() {
   return {
     acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
-    captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2, getSessionQueries: [],
+    captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2,
+    returnClosedSessionMetadata: false, getSessionQueries: [],
   };
 }
 
@@ -243,8 +246,10 @@ test("The pool confirms asynchronous Cloudflare session closing before recording
   Date.now = () => now;
   const state = makeState();
   state.closeStatus = "closing";
-  // Simulate a Browser Session that remains visible beyond the former 500 ms poll window.
+  // Simulate delayed closure where getSession returns an ended metadata record
+  // instead of immediately returning null.
   state.closePollsBeforeClosed = 8;
+  state.returnClosedSessionMetadata = true;
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
