@@ -93,6 +93,46 @@ function browserRunLimitsDiagnostic(limits) {
   };
 }
 
+// Cloudflare history includes session IDs and other provider metadata. Keep only
+// aggregate lifecycle counters so a provider rejection never leaks identifiers.
+function browserRunHistoryDiagnostic(history) {
+  const sessions = Array.isArray(history)
+    ? history
+    : Array.isArray(history?.sessions)
+      ? history.sessions
+      : null;
+  if (!sessions) return null;
+
+  const recent = sessions.slice(-20);
+  let normalClosureCount = 0;
+  let browserIdleCloseCount = 0;
+  let otherCloseReasonCount = 0;
+  let closedSessionDurationMs = 0;
+
+  for (const session of recent) {
+    const reason = session?.closeReasonText;
+    if (reason === "NormalClosure") normalClosureCount += 1;
+    else if (reason === "BrowserIdle") browserIdleCloseCount += 1;
+    else if (typeof reason === "string" && reason) otherCloseReasonCount += 1;
+
+    const startTime = session?.startTime;
+    const endTime = session?.endTime;
+    if (Number.isFinite(startTime) && Number.isFinite(endTime) &&
+        startTime >= 0 && endTime >= startTime) {
+      closedSessionDurationMs += endTime - startTime;
+    }
+  }
+
+  return {
+    totalSessionCount: sessions.length,
+    inspectedRecentSessionCount: recent.length,
+    normalClosureCount,
+    browserIdleCloseCount,
+    otherCloseReasonCount,
+    closedSessionDurationMs,
+  };
+}
+
 function safeProviderErrorDiagnostic(error) {
   const rawStatus = error?.status ?? error?.statusCode ?? error?.httpStatus;
   const status = Number.isSafeInteger(Number(rawStatus)) && Number(rawStatus) >= 100 && Number(rawStatus) <= 599
@@ -647,6 +687,16 @@ export class BrowserSessionPool {
     }
   }
 
+  async readBrowserRunHistoryDiagnostic() {
+    if (!this.browser || typeof this.browser.history !== "function") return null;
+    try {
+      return browserRunHistoryDiagnostic(await this.browser.history());
+    } catch {
+      // History is supplementary telemetry and must never replace the acquire error.
+      return null;
+    }
+  }
+
   async openSession(nowMs, hostname) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
@@ -660,6 +710,7 @@ export class BrowserSessionPool {
     }
 
     const preflightLimits = await this.readBrowserRunLimits();
+    const preflightLimitsDiagnostic = browserRunLimitsDiagnostic(preflightLimits);
     const preflightBlock = classifyBrowserRunLimits(preflightLimits);
     if (preflightBlock) {
       console.warn("browser-session-provider-preflight-blocked", JSON.stringify({
@@ -689,12 +740,19 @@ export class BrowserSessionPool {
       if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
           /429|rate.?limit|too many/i.test(message)) {
         const retryAfterSeconds = retryAfterSecondsFromProviderError(error);
-        const providerLimits = await this.readBrowserRunLimits();
+        const [providerLimits, providerHistory] = await Promise.all([
+          this.readBrowserRunLimits(),
+          this.readBrowserRunHistoryDiagnostic(),
+        ]);
         const limitClassification = classifyBrowserRunLimits(providerLimits);
         console.warn("browser-session-provider-acquire-rejected", JSON.stringify({
           classification: limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED",
           retryAfterSeconds,
           providerError: safeProviderErrorDiagnostic(error),
+          // Compare state immediately before acquire() with the state after the
+          // rejection. A post-failure snapshot alone can miss a short rate-limit window.
+          preflightLimits: preflightLimitsDiagnostic,
+          history: providerHistory,
           ...browserRunLimitsDiagnostic(providerLimits),
         }));
         const code = retryAfterSeconds !== null
