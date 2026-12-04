@@ -69,9 +69,9 @@ function secondsUntilNextUtcDay(nowMs = Date.now()) {
 
 function isMissingBrowserSessionError(error) {
   const status = Number(error?.status ?? error?.statusCode ?? error?.httpStatus);
-  if (status === 404) return true;
   const message = typeof error?.message === "string" ? error.message : "";
-  return /\b404\b/.test(message) && /session not found/i.test(message);
+  const isNotFound = status === 404 || /\b404\b/.test(message);
+  return isNotFound && /\bsession\s+not\s+found\b/i.test(message);
 }
 
 function utcDayKey(timestamp) {
