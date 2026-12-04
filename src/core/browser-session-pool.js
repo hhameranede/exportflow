@@ -582,9 +582,26 @@ export class BrowserSessionPool {
     }
   }
 
-  async getReusableSession(nowMs) {
+  async getReusableSession(nowMs, hostname) {
     const record = await this.ctx.storage.get("browser_session_record");
     if (!record?.sessionId) return { record: null, reused: false };
+
+    // A Browser Session's Guardrails are immutable. Never reuse a warm session
+    // for a different target hostname, even though each request has its own
+    // isolated BrowserContext.
+    if (record.hostname !== hostname) {
+      if (this.activeCaptures > 1) {
+        throw new Error("BROWSER_SESSION_HOST_BUSY");
+      }
+      const earliestNextAcquireAtMs = record.startedAtMs + SESSION_MIN_LIFETIME_MS;
+      if (nowMs < earliestNextAcquireAtMs) {
+        const rotationWait = new Error("BROWSER_SESSION_HOST_ROTATION_WAIT");
+        rotationWait.retryAfterSeconds = Math.max(1, Math.ceil((earliestNextAcquireAtMs - nowMs) / 1_000));
+        throw rotationWait;
+      }
+      await this.closeStoredSession(record);
+      return { record: null, reused: false };
+    }
 
     const expiredByIdle = nowMs >= sessionIdleDeadlineMs(record);
     const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
@@ -623,7 +640,7 @@ export class BrowserSessionPool {
     }
   }
 
-  async openSession(nowMs) {
+  async openSession(nowMs, hostname) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
         typeof this.browser.closeSession !== "function") {
@@ -650,6 +667,10 @@ export class BrowserSessionPool {
       session = await this.browser.acquire({
         keepAlive: SESSION_KEEP_ALIVE_MS,
         targets: true,
+        guardrails: {
+          allowedDomains: [hostname, `*.${hostname}`],
+          allowedDomainSets: ["common-cdns"],
+        },
       });
     } catch (error) {
       const message = String(error?.message || "");
@@ -688,16 +709,17 @@ export class BrowserSessionPool {
       startedAtMs: Number.isSafeInteger(session.startTime) ? session.startTime : createdAtMs,
       lastUsedAtMs: createdAtMs,
       dayKey: utcDayKey(createdAtMs),
+      hostname,
       reusedRequests: 0,
     };
     await this.ctx.storage.put("browser_session_record", record);
     return { record, reused: false };
   }
 
-  async getSessionForCapture() {
+  async getSessionForCapture(hostname) {
     return this.withSessionLock(async () => {
-      let current = await this.getReusableSession(Date.now());
-      if (!current.record) current = await this.openSession(Date.now());
+      let current = await this.getReusableSession(Date.now(), hostname);
+      if (!current.record) current = await this.openSession(Date.now(), hostname);
 
       const usage = await this.sessionUsage(current.record, Date.now());
       const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
@@ -776,7 +798,7 @@ export class BrowserSessionPool {
 
     let current;
     try {
-      current = await this.getSessionForCapture();
+      current = await this.getSessionForCapture(new URL(url).hostname);
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
@@ -803,6 +825,15 @@ export class BrowserSessionPool {
       }
       if (code === "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT") {
         return jsonResponse({ error: code }, 429);
+      }
+      if (code === "BROWSER_SESSION_HOST_BUSY") {
+        return jsonResponse({ error: code }, 429, { "retry-after": "2" });
+      }
+      if (code === "BROWSER_SESSION_HOST_ROTATION_WAIT") {
+        const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
+          ? Math.min(60, error.retryAfterSeconds)
+          : 1;
+        return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
       }
       if (code === "BROWSER_SESSION_ROTATING") {
         return jsonResponse({ error: code }, 429, { "retry-after": "2" });
