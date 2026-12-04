@@ -168,7 +168,32 @@ async function inspectPage(browser, sessionId, url, assetsHost, includeAssetStat
         fontRequested: fontRequest,
         fontResponseStatus: fontResponse?.params.response.status ?? null,
       };
-      return { navigation: firstNavigation, state };
+      const screenshotStartedAt = Date.now();
+      const screenshot = await cdp.send("Page.captureScreenshot", {
+        format: "png",
+        fromSurface: true,
+        captureBeyondViewport: false,
+      }, targetSessionId);
+      const pngBinary = atob(screenshot.data || "");
+      const pngValid = pngBinary.length > 8 &&
+        pngBinary.charCodeAt(0) === 0x89 &&
+        pngBinary.charCodeAt(1) === 0x50 &&
+        pngBinary.charCodeAt(2) === 0x4e &&
+        pngBinary.charCodeAt(3) === 0x47 &&
+        pngBinary.charCodeAt(4) === 0x0d &&
+        pngBinary.charCodeAt(5) === 0x0a &&
+        pngBinary.charCodeAt(6) === 0x1a &&
+        pngBinary.charCodeAt(7) === 0x0a;
+      if (!pngValid) throw new Error("GUARDED_SCREENSHOT_INVALID_PNG");
+      return {
+        navigation: firstNavigation,
+        state,
+        screenshot: {
+          validPng: true,
+          bytes: pngBinary.length,
+          captureMs: Math.max(0, Date.now() - screenshotStartedAt),
+        },
+      };
     }
     const location = await evaluate(cdp, targetSessionId, "({hostname:location.hostname,pathname:location.pathname,title:document.title})");
     return { navigation: firstNavigation, location };
@@ -243,6 +268,7 @@ async function runPhase(env, phase) {
       phase,
       policyDomains: allowedDomains,
       assets: page.state,
+      screenshot: page.screenshot,
       sameHostRedirect: {
         navigationError: sameHostRedirect.navigation.errorText,
         loadEvent: sameHostRedirect.navigation.loadEvent,
