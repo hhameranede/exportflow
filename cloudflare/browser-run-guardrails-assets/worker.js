@@ -1,4 +1,4 @@
-const FONT_WOFF2_BASE64 = "d09GMgABAAAAAAHAAAoAAAAABBwAAAF2AAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAPAp4bgE2AiQDDAsMAAQgBYMbBywbVgMAHgPuDJKbm4QTZqOYG44bTc9w4sHvxJ/k7qCvWCj1HdlE5zqzkQ1oHIhibO0dIpJMJDFUEo3SCIlGopX39qV+++bm2v5TWyhf6tMNGuXRIYPHybnhQouWsMlbvBvxS7vRQEN+Xwww/7Ab9qBECeQvYRdgQoFw1i7aWcf4KKV1FCl5eKLKx7gxMUraAF6LYFtXogeQJe8AcIsJBVcgZI0KsAqho7S7wbZsx3/0G8GFEzhgwQ0PwAAgKR0y0+EyOU8Gl+qN5//HPLasJNwMBASez+HfPZO/VQyfwG+gA+tOJd/6CEWBwBoYlj/7SiIAAJGPABAwWSmQAABwuiNA8EMAycJPgBITI8AQ1yLA5LBXgSUmxkCGDZFxrCPldkEGLVdk1PGATMK+fHO7fBtHQ39Rq+4kzMF/XHWMlu9vsHtFFKwb8Dc2aw22wkOB6Sb1ITsiGAdswS5uGgBVnNignqeP+BorBi+hbqSppkEVwdyeMiMrBwAAAAAA==";
+const FONT_PROBE_TEXT = "EXPORTFLOW-GUARDRAILS-FONT-REQUEST-PROBE-v1";
 
 function response(body, status = 200, headers = {}) {
   return new Response(body, {
@@ -11,10 +11,11 @@ function response(body, status = 200, headers = {}) {
   });
 }
 
-function fontBytes() {
-  const binary = atob(FONT_WOFF2_BASE64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+function fontProbeBytes() {
+  const bytes = new Uint8Array(128);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = FONT_PROBE_TEXT.charCodeAt(index % FONT_PROBE_TEXT.length);
+  }
   return bytes;
 }
 
@@ -71,7 +72,7 @@ export default {
       return response(svg("external"), 200, { "content-type": "image/svg+xml", ...CORS });
     }
     if (url.pathname === "/assets/third-party.woff2") {
-      return response(fontBytes(), 200, {
+      return response(fontProbeBytes(), 200, {
         "content-type": "font/woff2",
         "access-control-allow-origin": "*",
         "cross-origin-resource-policy": "cross-origin",
