@@ -235,6 +235,14 @@ function normalizeTargetUrl(value) {
   return parsed.href;
 }
 
+function requestHostname(value) {
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function decodeBase64(value) {
   if (typeof value !== "string" || value.length < 12 ||
       value.length > Math.ceil(MAX_SCREENSHOT_BYTES * 4 / 3) + 8) {
@@ -440,14 +448,27 @@ export class BrowserSessionPool {
     this.enableBrowserRunDiagnostics = env?.BROWSER_SESSION_DIAGNOSTICS === "true";
     this.waitingRequests = [];
     this.activeCaptures = 0;
+    this.activeHostname = null;
+    this.activeHostnameSet = false;
+    this.queueSettling = false;
     this.pendingRequests = 0;
     this.pendingByTenant = new Map();
     this.sessionLock = Promise.resolve();
   }
 
   drainQueue() {
+    if (this.queueSettling) return;
     while (this.activeCaptures < MAX_CONCURRENT_CAPTURES && this.waitingRequests.length > 0) {
+      // A shared Browser Session has one immutable hostname Guardrails policy.
+      // Drain a consecutive hostname batch, but never start a different-host
+      // request beside an active capture or leapfrog it in the FIFO queue.
+      if (this.activeHostnameSet && this.waitingRequests[0].hostname !== this.activeHostname) return;
+
       const entry = this.waitingRequests.shift();
+      if (!this.activeHostnameSet) {
+        this.activeHostname = entry.hostname;
+        this.activeHostnameSet = true;
+      }
       this.activeCaptures += 1;
       Promise.resolve()
         .then(entry.operation)
@@ -472,10 +493,15 @@ export class BrowserSessionPool {
     else this.pendingByTenant.delete(entry.tenantKey);
 
     if (this.activeCaptures === 0) {
+      this.queueSettling = true;
       try {
         await this.afterCaptureSettled();
       } catch (error) {
         console.error("browser-session-settlement-failed", error?.name || "Error");
+      } finally {
+        this.activeHostname = null;
+        this.activeHostnameSet = false;
+        this.queueSettling = false;
       }
     }
     this.drainQueue();
@@ -511,7 +537,7 @@ export class BrowserSessionPool {
     });
   }
 
-  enqueue(operation, tenantId) {
+  enqueue(operation, tenantId, hostname) {
     if (this.pendingRequests >= MAX_PENDING_REQUESTS) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_POOL_BUSY" }, 429, { "retry-after": "2" }));
     }
@@ -526,7 +552,7 @@ export class BrowserSessionPool {
     this.pendingRequests += 1;
     this.pendingByTenant.set(tenantKey, tenantPending + 1);
     return new Promise((resolve, reject) => {
-      this.waitingRequests.push({ operation, tenantKey, resolve, reject });
+      this.waitingRequests.push({ operation, tenantKey, hostname, resolve, reject });
       this.drainQueue();
     });
   }
@@ -650,12 +676,16 @@ export class BrowserSessionPool {
         throw new Error("BROWSER_SESSION_HOST_BUSY");
       }
       const earliestNextAcquireAtMs = record.startedAtMs + SESSION_MIN_LIFETIME_MS;
-      if (nowMs < earliestNextAcquireAtMs) {
+      // This session can never serve the requested hostname. Close it now so
+      // the account's Browser Time is not consumed during the remaining
+      // 20-second acquisition cooldown.
+      await this.closeStoredSession(record);
+      const remainingCooldownMs = earliestNextAcquireAtMs - Date.now();
+      if (remainingCooldownMs > 0) {
         const rotationWait = new Error("BROWSER_SESSION_HOST_ROTATION_WAIT");
-        rotationWait.retryAfterSeconds = Math.max(1, Math.ceil((earliestNextAcquireAtMs - nowMs) / 1_000));
+        rotationWait.retryAfterSeconds = Math.max(1, Math.ceil(remainingCooldownMs / 1_000));
         throw rotationWait;
       }
-      await this.closeStoredSession(record);
       return { record: null, reused: false };
     }
 
@@ -719,6 +749,16 @@ export class BrowserSessionPool {
     const { usedMs } = await this.sessionUsage(null, nowMs);
     if (DAILY_BROWSER_BUDGET_MS - usedMs < MIN_CAPTURE_BUDGET_MS) {
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
+    }
+
+    // Persist the account-wide 20-second acquisition cooldown locally as well.
+    // This lets us return an exact Retry-After without probing Browser Run or
+    // keeping an incompatible warm session open while waiting.
+    const nextAcquireAtMs = await this.ctx.storage.get("browser_session_next_acquire_at_ms");
+    if (Number.isSafeInteger(nextAcquireAtMs) && nowMs < nextAcquireAtMs) {
+      const rateLimit = new Error("BROWSER_SESSION_RATE_LIMITED");
+      rateLimit.retryAfterSeconds = Math.max(1, Math.ceil((nextAcquireAtMs - nowMs) / 1_000));
+      throw rateLimit;
     }
 
     const preflightLimits = await this.readBrowserRunLimits();
@@ -803,6 +843,10 @@ export class BrowserSessionPool {
       reusedRequests: 0,
     };
     await this.ctx.storage.put("browser_session_record", record);
+    await this.ctx.storage.put(
+      "browser_session_next_acquire_at_ms",
+      Math.max(createdAtMs, record.startedAtMs) + SESSION_MIN_LIFETIME_MS,
+    );
     return { record, reused: false };
   }
 
@@ -998,7 +1042,7 @@ export class BrowserSessionPool {
     let body;
     try { body = JSON.parse(raw); } catch { return jsonResponse({ error: "INVALID_JSON" }, 400); }
 
-    return this.enqueue(() => this.capture(body), body.tenantId);
+    return this.enqueue(() => this.capture(body), body.tenantId, requestHostname(body?.url));
   }
 
   async alarm() {
