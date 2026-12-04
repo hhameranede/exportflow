@@ -970,7 +970,7 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
   assert.equal(calls.tasks.length, 0);
 });
 
-test("ExportFlow capabilities expose Browser Sessions reuse for individual screenshots", async () => {
+test("ExportFlow capabilities expose host-scoped guarded Browser Session reuse", async () => {
   const { worker, env } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "exportflow_capabilities", arguments: {},
@@ -981,6 +981,12 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   assert.equal(policy.provider, "Cloudflare Browser Sessions");
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
+  assert.equal(policy.hostScopedSessionReuse, true);
+  assert.equal(policy.sessionPolicyVersion, "host-common-cdns-v1");
+  assert.equal(policy.allowedDomainSet, "common-cdns");
+  assert.equal(policy.maxActiveExportFlowSessions, 2);
+  assert.equal(policy.sessionCreateIntervalMs, 20_000);
+  assert.equal(policy.aggregateSessionLifetime, true);
   assert.equal(policy.perRequestIsolatedContext, true);
   assert.equal(policy.idleCloseMs, 20_000);
 });
