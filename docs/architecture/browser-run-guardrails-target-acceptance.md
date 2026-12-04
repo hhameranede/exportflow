@@ -9,12 +9,12 @@
 The test uses two controlled Workers on the same Cloudflare account, but different workers.dev hostnames:
 
 - A target-site fixture serves one deterministic HTML page, a same-host redirect, and a redirect to the asset fixture.
-- A third-party fixture serves CSS, JavaScript, SVG image, WOFF2 font, JSON API, and a redirect target.
+- A third-party fixture serves CSS, JavaScript, SVG image, a WOFF2 content-type network probe, JSON API, and a redirect target.
 - A short-lived Acceptance Worker creates Browser Sessions with explicit guardrails.allowedDomains and drives Chrome through the Browser Binding CDP connection.
 
-The strict phase allows only the target hostname. It must render the target page and same-host redirect, while third-party CSS, script, image, font declaration, API request, and cross-host redirect remain unavailable.
+The strict phase allows only the target hostname. It must render the target page and same-host redirect, while third-party CSS, script, image, font request, API request, and cross-host redirect remain unavailable.
 
-The permitted phase allows exactly the target and asset fixture hostnames. All four resource types plus the API must load, the same-host redirect must still work, and the explicitly allowed cross-host redirect must reach its target.
+The permitted phase allows exactly the target and asset fixture hostnames. CSS, JavaScript, SVG image, and API must load; the browser must also receive HTTP 200 for the controlled font-host probe, the same-host redirect must still work, and the explicitly allowed cross-host redirect must reach its target.
 
 ## Quota and cleanup controls
 
@@ -31,7 +31,7 @@ The CI job is gated to a one-time commit subject on the isolated branch feat/bro
 
 This matrix proves hostname Guardrails behavior for the controlled HTTP(S) requests observed in the test. It does not prove DNS-rebinding protection, connection-time private/link-local IP rejection, or safety for arbitrary real-world dependency graphs. Those are separate security gates and must remain unresolved unless independently demonstrated in the target runtime.
 
-The asset list is intentionally controlled and small. A successful result means those specific CSS, JavaScript, image, font, and API dependencies are compatible when explicitly allowed; it does not imply that common-cdns covers every website dependency.
+The asset list is intentionally controlled and small. The font endpoint uses deterministic probe bytes rather than a distributable typeface, so the test verifies hostname access and a successful HTTP response for the font resource, not font glyph decoding. A successful result means those specific CSS, JavaScript, image, font-request, and API dependencies are permitted when explicitly allowed; it does not imply that common-cdns covers every website dependency.
 
 ## Expected evidence
 
