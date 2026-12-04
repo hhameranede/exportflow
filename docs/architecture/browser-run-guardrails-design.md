@@ -69,6 +69,7 @@ This is a candidate architecture, not an approved implementation. The three-sess
 Use an isolated Acceptance Worker and synthetic controlled origins only; no Production deployment or real customer target is required.
 
 1. **Guardrail enforcement:** allowed target hostname succeeds; a disallowed navigation/redirect is blocked; disallowed subresource requests are blocked.
+   - For each expected denial, the target-runtime test must capture the corresponding CDP `Network.responseReceived` evidence and require HTTP 403 with `cf-mitigated: guardrails` and `cf-brapi-guardrails-reason: not-in-allowlist`. A failed request, missing resource, or CDP `loadingFailed` event alone is not sufficient proof that Guardrails caused the denial.
 2. **Redirect coverage:** same-host redirect succeeds; cross-host redirect is blocked unless the destination is explicitly allowed.
 3. **Resource fidelity:** first-party CSS, JS, image, font and API fixtures render when their hosts are allowed. A controlled third-party fixture is blocked by default and succeeds only when explicitly included.
 4. **Policy immutability:** reusing a session for the same policy succeeds; a different target host never reuses the old policy session.
