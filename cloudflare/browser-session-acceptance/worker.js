@@ -42,7 +42,7 @@ export default {
     } catch (error) {
       const name = typeof error?.name === "string" ? error.name.slice(0, 60) : "Error";
       const detail = typeof error?.message === "string"
-        ? error.message.replace(/https?:\\/\\/\\S+/gi, "[url]").slice(0, 180)
+        ? error.message.slice(0, 180)
         : "Durable Object request failed.";
       console.error("benchmark-pool-threw", name, detail);
       return json({ error: "benchmark_pool_threw", name, detail }, 502);
