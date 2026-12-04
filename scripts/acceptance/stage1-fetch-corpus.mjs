@@ -489,6 +489,25 @@ function assertExpectedHttpError(task, target, transport) {
   };
 }
 
+export function assertExpectedMcpHttpError(toolResult, target) {
+  const task = toolResult?.structuredContent;
+  assert.equal(toolResult?.isError, true, target.id + " MCP must mark the failed Fetch Task as a tool error.");
+  assert.ok(typeof task?.id === "string", target.id + " MCP error must retain the durable Task record.");
+  assert.equal(task.state, "failed", target.id + " MCP Task should be failed.");
+  assert.equal(task.result?.status, "failed", target.id + " MCP result should be failed.");
+  assert.equal(task.result?.data?.httpStatus, target.expectedHttpStatus,
+    target.id + " MCP must preserve the upstream HTTP status.");
+  return {
+    id: target.id,
+    transport: "MCP",
+    state: task.state,
+    httpStatus: task.result.data.httpStatus,
+    errorCode: task.result.data.errorCode || null,
+    preservedUpstreamStatus: true,
+    toolReportedFailedTask: true,
+  };
+}
+
 async function runRestTarget(target) {
   const submission = await restPost(target.url, "stage1-" + RUN_ID + "-" + target.id + "-rest");
   const accepted = taskFromRestSubmission(submission, target.id + " REST");
@@ -503,6 +522,9 @@ async function runMcpTarget(target) {
     idempotencyKey: "stage1-" + RUN_ID + "-" + target.id + "-mcp",
   });
   assert.equal(response.response.status, 200, target.id + " MCP transport HTTP status");
+  if (target.expectedTaskState === "failed") {
+    return assertExpectedMcpHttpError(response.body.result, target);
+  }
   if (response.body.result?.isError) {
     const failedTask = response.body.result?.structuredContent;
     const failedData = failedTask?.result?.data;
