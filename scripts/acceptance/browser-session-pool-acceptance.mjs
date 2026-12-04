@@ -29,13 +29,17 @@ async function waitForWorkerReady() {
   throw new Error("Acceptance Worker did not become ready; last HTTP status " + lastStatus + ".");
 }
 
-async function capture(url) {
-  const response = await fetch(baseUrl + "/capture", {
+async function requestCapture(url) {
+  return fetch(baseUrl + "/capture", {
     method: "POST",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify({ url, viewport: { width: 640, height: 480 } }),
     signal: AbortSignal.timeout(25_000),
   });
+}
+
+async function capture(url) {
+  const response = await requestCapture(url);
   if (response.status !== 200) {
     const detail = (await response.text()).slice(0, 400);
     throw new Error("Screenshot failed for " + url + " (HTTP " + response.status + "): " + detail);
@@ -59,30 +63,44 @@ let reachedCapture = false;
 let primaryError = null;
 try {
   await waitForWorkerReady();
+
   const first = await capture("https://example.com/");
   reachedCapture = true;
-  assert.equal(first.reused, "false", "The first individual request should create one Browser Session.");
+  assert.equal(first.reused, "false", "The first host request should create one guarded Browser Session.");
   assert.ok(Number.isFinite(first.ageMs) && first.ageMs >= 0);
   assert.ok(Number.isFinite(first.remainingMs) && first.remainingMs >= 0);
 
-  const second = await capture("https://example.org/");
-  assert.equal(second.reused, "true", "The second individual request should reuse the first Browser Session.");
-  assert.ok(Number.isFinite(second.ageMs) && second.ageMs >= first.ageMs);
-  assert.ok(Number.isFinite(second.remainingMs) && second.remainingMs >= 0);
-  console.log("browser-session-individual-reuse: PASS (example.com → example.org; one shared Browser Session)");
-  console.log("browser-session-second-request-reused: " + second.reused);
-  console.log("browser-session-png-bytes: " + first.bytes + ", " + second.bytes);
+  const sameHost = await capture("https://example.com/second");
+  assert.equal(sameHost.reused, "true", "The same hostname should reuse its guarded Browser Session.");
+  assert.ok(Number.isFinite(sameHost.ageMs) && sameHost.ageMs >= first.ageMs);
+  assert.ok(Number.isFinite(sameHost.remainingMs) && sameHost.remainingMs >= 0);
+  console.log("browser-session-same-host-policy-reuse: PASS (example.com; fresh BrowserContext per request)");
 
-  await new Promise((resolve) => setTimeout(resolve, 22_000));
-  const afterIdle = await capture("https://example.net/");
-  assert.equal(afterIdle.reused, "false",
-    "After 20 seconds idle, the prior Session must be closed and the next individual request must create a fresh Session.");
-  console.log("browser-session-idle-close: PASS (after 20 seconds idle, next request opened a fresh Session)");
+  const differentHost = await requestCapture("https://example.org/");
+  assert.equal(differentHost.status, 429,
+    "A different hostname must not reuse the first host's immutable Guardrails session inside the account create interval.");
+  const limited = await differentHost.json();
+  assert.equal(limited.error, "BROWSER_SESSION_RATE_LIMITED");
+  const retryAfterSec = Number(differentHost.headers.get("retry-after"));
+  assert.ok(Number.isInteger(retryAfterSec) && retryAfterSec >= 1 && retryAfterSec <= 20);
+  console.log("browser-session-cross-host-isolation: PASS (second host was rate-limited, not sent through the first host policy)");
+  console.log("browser-session-create-retry-after-sec: " + retryAfterSec);
+
+  await new Promise((resolve) => setTimeout(resolve, (retryAfterSec + 1) * 1_000));
+  const secondHost = await capture("https://example.org/");
+  assert.equal(secondHost.reused, "false",
+    "After the create interval and idle close, a new hostname must create a fresh guarded Browser Session.");
+  const secondHostReuse = await capture("https://example.org/second");
+  assert.equal(secondHostReuse.reused, "true",
+    "The newly created host policy must be reusable for subsequent same-host requests.");
+  console.log("browser-session-second-host-policy: PASS (example.org acquired a distinct guarded session)");
+  console.log("browser-session-png-bytes: " + first.bytes + ", " + sameHost.bytes + ", " + secondHost.bytes + ", " + secondHostReuse.bytes);
+  console.log("browser-session-budget-remaining-ms: " + secondHostReuse.remainingMs);
 } catch (error) {
   primaryError = error;
 } finally {
   if (reachedCapture) {
-    // Let the last acceptance session reach its idle TTL before the workflow deletes its Worker.
+    // Let the last guarded session reach its idle TTL before CI removes the Acceptance Worker.
     await new Promise((resolve) => setTimeout(resolve, 22_000));
   }
 }
