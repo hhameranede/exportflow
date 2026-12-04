@@ -150,6 +150,23 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   - name: Build Guardrails third-party asset fixture bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-guardrails-assets" --config cloudflare/browser-run-guardrails-assets/wrangler.toml
+   - name: Build Guardrails target-site fixture bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-guardrails-target" --config cloudflare/browser-run-guardrails-target/wrangler.toml
+   - name: Build Guardrails Acceptance Worker bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-guardrails-acceptance" --config cloudflare/browser-run-guardrails-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   - name: Verify all Guardrails fixture bundles were emitted
+     shell: bash
+     run: |
+      set -euo pipefail
+      for bundle in \
+       "$RUNNER_TEMP/exportflow-guardrails-assets/worker.js" \
+       "$RUNNER_TEMP/exportflow-guardrails-target/worker.js" \
+       "$RUNNER_TEMP/exportflow-guardrails-acceptance/worker.js"; do
+       test -s "$bundle" || { echo "::error::Missing Guardrails Worker bundle: $bundle"; exit 1; }
+       echo "$(basename "$(dirname "$bundle")"): $(stat -c '%s bytes' "$bundle")"
+      done
    - name: Upload all eleven Worker bundle artifacts
      if: always()
      uses: actions/upload-artifact@v4
