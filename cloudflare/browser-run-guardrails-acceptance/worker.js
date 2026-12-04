@@ -131,6 +131,32 @@ async function navigate(cdp, targetSessionId, url) {
   return { errorText: result.errorText || null, loadEvent };
 }
 
+export function guardrailsResponseEvidence(events, expectedBlockedHost) {
+  if (!Array.isArray(events) || typeof expectedBlockedHost !== "string" || !expectedBlockedHost) return [];
+  const evidence = [];
+  for (const event of events) {
+    if (event?.method !== "Network.responseReceived") continue;
+    const response = event.params?.response;
+    if (!response || typeof response.url !== "string") continue;
+    let parsed;
+    try { parsed = new URL(response.url); } catch { continue; }
+    if (parsed.hostname !== expectedBlockedHost) continue;
+    const headers = response.headers && typeof response.headers === "object" ? response.headers : {};
+    const header = (name) => {
+      const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name);
+      return entry ? String(entry[1]).slice(0, 120) : null;
+    };
+    evidence.push({
+      path: parsed.pathname.slice(0, 160),
+      status: Number(response.status),
+      cfMitigated: header("cf-mitigated"),
+      guardrailsReason: header("cf-brapi-guardrails-reason"),
+    });
+    if (evidence.length >= 25) break;
+  }
+  return evidence;
+}
+
 async function inspectPage(browser, sessionId, url, assetsHost, includeAssetState) {
   const connection = await browser.connectSession(sessionId);
   const response = await connection.webSocket.fetch("https://browser-binding.invalid", {
@@ -167,6 +193,7 @@ async function inspectPage(browser, sessionId, url, assetsHost, includeAssetStat
         ...pageState,
         fontRequested: fontRequest,
         fontResponseStatus: fontResponse?.params.response.status ?? null,
+        guardrailsResponses: guardrailsResponseEvidence(browserEvents, assetsHost),
       };
       const screenshotStartedAt = Date.now();
       const screenshot = await cdp.send("Page.captureScreenshot", {
@@ -196,7 +223,11 @@ async function inspectPage(browser, sessionId, url, assetsHost, includeAssetStat
       };
     }
     const location = await evaluate(cdp, targetSessionId, "({hostname:location.hostname,pathname:location.pathname,title:document.title})");
-    return { navigation: firstNavigation, location };
+    return {
+      navigation: firstNavigation,
+      location,
+      guardrailsResponses: guardrailsResponseEvidence(cdp.getEvents(), assetsHost),
+    };
   } finally {
     if (targetId) {
       try { await cdp.send("Target.closeTarget", { targetId }); } catch {}
@@ -278,6 +309,7 @@ async function runPhase(env, phase) {
         navigationError: crossHostRedirect.navigation.errorText,
         loadEvent: crossHostRedirect.navigation.loadEvent,
         location: crossHostRedirect.location,
+        guardrailsResponses: crossHostRedirect.guardrailsResponses,
       },
       startedAtMs: Number.isSafeInteger(session.startTime) ? session.startTime : acquiredAt,
     };
