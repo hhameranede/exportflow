@@ -17,6 +17,7 @@ const expected = [
   ["task-mcp-acceptance", "mcp.js"],
   ["parser-compat", "worker.js"],
   ["pdf-parser-compat", "worker.js"],
+  ["guardrails-acceptance", "worker.js"],
 ];
 
 async function collectFiles(directory) {
@@ -98,4 +99,4 @@ assert.ok(uploadBytes <= maxMcpUploadBytes,
 
 console.log("MCP Worker upload payload: " + uploadMiB.toFixed(2) +
   " MiB (guard: 52 MiB; Worker limit: 64 MiB)");
-console.log("Worker bundle artifact assertions passed: 11 entrypoints, lazy OfficeParser modules, no cross-build output.");
+console.log("Worker bundle artifact assertions passed: 12 entrypoints, lazy OfficeParser modules, no cross-build output.");
