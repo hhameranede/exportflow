@@ -33,7 +33,7 @@ async function waitForWorkerReady() {
       }
     } catch (error) {
       lastError = error;
-      if (error instanceof AssertionError) throw error;
+      if (lastStatus === 200 || error?.code === "ERR_ASSERTION") throw error;
     }
     await sleep(Math.min(2_000, attempt * 250));
   }
