@@ -193,6 +193,7 @@ async function writeScreenshotCache(cache, key, capture, nowMs) {
 export async function getOrCapturePublicScreenshot({
   sessionPoolNamespace,
   ownerId,
+  tenantId,
   url,
   viewport,
   cache,
@@ -209,7 +210,7 @@ export async function getOrCapturePublicScreenshot({
   try {
     captured = await capture({
       sessionPoolNamespace,
-      principalId: ownerId,
+      tenantId,
       url: request.url,
       viewport: request.viewport,
     });
@@ -235,7 +236,7 @@ export async function getOrCapturePublicScreenshot({
   return Object.freeze(result);
 }
 
-export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewport, principalId } = {}) {
+export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, url, viewport } = {}) {
   const request = validateScreenshotRequest({ url, ...(viewport ? { viewport } : {}) });
   if (!sessionPoolNamespace || typeof sessionPoolNamespace.idFromName !== "function" ||
       typeof sessionPoolNamespace.get !== "function") {
@@ -261,7 +262,7 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewp
       body: JSON.stringify({
         url: request.url,
         viewport: request.viewport,
-        ...(typeof principalId === "string" && principalId.length > 0 ? { principalId } : {}),
+        ...(typeof tenantId === "string" && tenantId.trim().length > 0 ? { tenantId } : {}),
       }),
     }));
   } catch {
