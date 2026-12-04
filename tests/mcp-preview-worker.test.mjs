@@ -288,7 +288,7 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   const { worker, env, calls } = makeWorker({
     captureScreenshot: async (input) => {
       captureInput = input;
-      return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
+      return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, engine: "quick-action", browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
     },
   });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
