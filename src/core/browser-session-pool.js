@@ -400,13 +400,16 @@ export class BrowserSessionPool {
           throw new Error("Browser Session close state cannot be verified.");
         }
         let closed = false;
-        for (let attempt = 0; attempt < 5; attempt += 1) {
+        // Cloudflare may acknowledge close immediately while the Browser Session
+        // remains visible briefly. Poll for up to five seconds before retrying;
+        // every millisecond until confirmed closure is still included in Browser Time.
+        for (let attempt = 0; attempt < 20; attempt += 1) {
           const active = await this.browser.getSession(record.sessionId);
           if (!active) {
             closed = true;
             break;
           }
-          await new Promise((resolve) => setTimeout(resolve, 100));
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
         if (!closed) throw new Error("Browser Session is still closing.");
       } else if (status !== "closed") {
