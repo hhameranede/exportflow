@@ -105,7 +105,7 @@ test("same-host screenshots reuse a guarded session and different hosts never sh
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
     const first = await capture(pool, "https://example.com/");
-    const second = await capture(pool, "https://EXAMPLE.com:8443/another");
+    const second = await capture(pool, "https://EXAMPLE.com:443/another");
     const blockedNewHost = await capture(pool, "https://example.org/");
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
@@ -167,18 +167,18 @@ test("the pool opens at most three host-policy sessions and returns a bounded re
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
-    assert.equal((await capture(pool, "https://one.example/")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/")).status, 200);
     now += 19_000;
-    assert.equal((await capture(pool, "https://one.example/again")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/again")).status, 200);
     now += 1_000;
-    assert.equal((await capture(pool, "https://two.example/")).status, 200);
+    assert.equal((await capture(pool, "https://two.example.com/")).status, 200);
     now += 18_000;
-    assert.equal((await capture(pool, "https://one.example/refresh")).status, 200);
-    assert.equal((await capture(pool, "https://two.example/refresh")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/refresh")).status, 200);
+    assert.equal((await capture(pool, "https://two.example.com/refresh")).status, 200);
     now += 2_000;
-    assert.equal((await capture(pool, "https://three.example/")).status, 200);
+    assert.equal((await capture(pool, "https://three.example.com/")).status, 200);
     now += 1_000;
-    const fourth = await capture(pool, "https://four.example/");
+    const fourth = await capture(pool, "https://four.example.com/");
     assert.equal(fourth.status, 429);
     assert.equal((await fourth.json()).error, "BROWSER_SESSION_POOL_FULL");
     assert.equal(Number(fourth.headers.get("retry-after")) >= 1, true);
@@ -309,18 +309,18 @@ test("aggregate Browser Time includes every open host session and idle lifetime"
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
-    assert.equal((await capture(pool, "https://one.example/")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/")).status, 200);
     now += 19_000;
-    assert.equal((await capture(pool, "https://one.example/refresh")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/refresh")).status, 200);
     now += 1_000;
-    assert.equal((await capture(pool, "https://two.example/")).status, 200);
+    assert.equal((await capture(pool, "https://two.example.com/")).status, 200);
     now += 18_000;
-    assert.equal((await capture(pool, "https://one.example/refresh-again")).status, 200);
-    assert.equal((await capture(pool, "https://two.example/refresh")).status, 200);
+    assert.equal((await capture(pool, "https://one.example.com/refresh-again")).status, 200);
+    assert.equal((await capture(pool, "https://two.example.com/refresh")).status, 200);
     now += 2_000;
-    assert.equal((await capture(pool, "https://three.example/")).status, 200);
+    assert.equal((await capture(pool, "https://three.example.com/")).status, 200);
     now += 1_000;
-    const latest = await capture(pool, "https://one.example/final-refresh");
+    const latest = await capture(pool, "https://one.example.com/final-refresh");
     assert.equal(latest.status, 200);
     // Open lifetimes: 41s + 21s + 1s = 63s, charged together.
     assert.equal(latest.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "507000");
