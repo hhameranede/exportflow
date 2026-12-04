@@ -18,7 +18,7 @@ test("Guardrails asset assertions require first-party resources and block third-
   assert.throws(() => assertGuardrailsAssets({
     ...base,
     scenario: "assets",
-    page: { cssColor: "rgb(1, 2, 3)", localScriptLoaded: true, inlineScriptLoaded: true, blockedScriptLoaded: false, blockedScriptErrored: true, imageNaturalWidth: 16 },
+    page: { cssColor: "rgb(1, 2, 3)", localScriptLoaded: true, inlineScriptLoaded: true, blockedScriptLoaded: true, blockedScriptErrored: false, imageNaturalWidth: 16 },
   }, base.allowedHost));
 });
 
