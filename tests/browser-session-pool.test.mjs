@@ -171,10 +171,10 @@ test("the pool opens at most three host-policy sessions and returns a bounded re
     assert.equal((await capture(pool, "https://one.example/again")).status, 200);
     now += 1_000;
     assert.equal((await capture(pool, "https://two.example/")).status, 200);
-    now += 19_000;
+    now += 18_000;
     assert.equal((await capture(pool, "https://one.example/refresh")).status, 200);
     assert.equal((await capture(pool, "https://two.example/refresh")).status, 200);
-    now += 1_000;
+    now += 2_000;
     assert.equal((await capture(pool, "https://three.example/")).status, 200);
     now += 1_000;
     const fourth = await capture(pool, "https://four.example/");
@@ -313,10 +313,10 @@ test("aggregate Browser Time includes every open host session and idle lifetime"
     assert.equal((await capture(pool, "https://one.example/refresh")).status, 200);
     now += 1_000;
     assert.equal((await capture(pool, "https://two.example/")).status, 200);
-    now += 19_000;
+    now += 18_000;
     assert.equal((await capture(pool, "https://one.example/refresh-again")).status, 200);
     assert.equal((await capture(pool, "https://two.example/refresh")).status, 200);
-    now += 1_000;
+    now += 2_000;
     assert.equal((await capture(pool, "https://three.example/")).status, 200);
     now += 1_000;
     const latest = await capture(pool, "https://one.example/final-refresh");
