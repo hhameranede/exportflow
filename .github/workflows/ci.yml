@@ -1193,6 +1193,7 @@ jobs:
        fi
       done
       echo "Isolated Worker names are unused; proceeding with temporary fixture deployment."
+      echo "GUARDRAILS_WORKERS_OWNED=true" >> "$GITHUB_ENV"
 
    - name: Deploy temporary third-party asset fixture
      run: npx --yes wrangler@4 deploy --config cloudflare/browser-run-guardrails-assets/wrangler.toml
@@ -1215,6 +1216,10 @@ jobs:
      shell: bash
      run: |
       set -euo pipefail
+      if [[ "${GUARDRAILS_WORKERS_OWNED:-false}" != "true" ]]; then
+       echo "Cleanup skipped: this run did not establish ownership of the temporary Worker names."
+       exit 0
+      fi
       failed=0
       for name in exportflow-browser-run-guardrails-acceptance exportflow-browser-run-guardrails-target exportflow-browser-run-guardrails-assets; do
        status="$(curl -sS -o "$RUNNER_TEMP/cleanup-$name.json" -w '%{http_code}' \
