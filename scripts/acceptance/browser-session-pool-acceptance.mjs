@@ -138,7 +138,6 @@ async function runProfile(profile) {
   return record;
 }
 
-let primaryError = null;
 async function preflightTargets() {
   for (const profile of PROFILES) {
     const targetUrl = TARGETS[profile];
