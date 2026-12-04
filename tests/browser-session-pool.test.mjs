@@ -556,7 +556,7 @@ test("Generic provider acquisition errors without status are not retried or expo
   );
   const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
   const response = await capture(pool, "https://example.com/");
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "BROWSER_SESSION_CREATE_FAILED");
   assert.equal(state.acquireAttempts, 1);
   assert.equal(state.acquired, 0);
