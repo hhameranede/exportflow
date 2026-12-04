@@ -73,7 +73,11 @@ function makeBrowser(state) {
       state.connections.push(id);
       return { webSocket: { async fetch() { return { webSocket: new FakeSocket(state) }; } } };
     },
-    async closeSession(id) { state.closed.push(id); return "closed"; },
+    async closeSession(id) { state.closed.push(id); return state.closeStatus || "closed"; },
+    async getSession(id) {
+      state.getSessionQueries.push(id);
+      return state.getSessionQueries.length < 3 ? { sessionId: id } : null;
+    },
   };
 }
 
@@ -81,7 +85,7 @@ function makeState() {
   return {
     acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0,
-    captureGate: null, releaseCaptureGate: null,
+    captureGate: null, releaseCaptureGate: null, closeStatus: "closed", getSessionQueries: [],
   };
 }
 
@@ -222,6 +226,27 @@ test("The pool closes an idle warm session and charges the whole session lifetim
     assert.deepEqual(state.closed, ["browser-1"]);
     assert.equal(await ctx.storage.get("browser_session_record"), undefined);
     assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 21_000);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("The pool confirms asynchronous Cloudflare session closing before recording its Browser Time", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.closeStatus = "closing";
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 22_000;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.deepEqual(state.getSessionQueries, ["browser-1", "browser-1", "browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
   } finally {
     Date.now = originalNow;
   }
