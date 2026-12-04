@@ -284,10 +284,14 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
     const message = code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED"
       ? "ExportFlow's daily Browser Session time budget has been reached."
       : code === "BROWSER_SESSION_RATE_LIMITED"
-        ? "Cloudflare is limiting new Browser Sessions. Reuse the warm session or retry after the indicated interval."
+        ? "The account-wide Browser Session creation interval is still active. Retry after the indicated interval."
         : code === "URL_NOT_ALLOWED"
           ? "Screenshot URL is not allowed."
-          : "Browser Session could not capture this page.";
+          : code === "BROWSER_SESSION_HOST_BUSY"
+            ? "Another Screenshot is using a Browser Session guarded for a different hostname."
+            : code === "BROWSER_SESSION_HOST_ROTATION_WAIT"
+              ? "The previous hostname's Browser Session has been closed. Wait for the remaining account-wide creation interval before capturing another hostname."
+              : "Browser Session could not capture this page.";
     throw new ScreenshotError(code, message, status, retryAfter);
   }
 

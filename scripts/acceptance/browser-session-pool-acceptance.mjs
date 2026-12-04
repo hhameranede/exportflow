@@ -168,9 +168,13 @@ function median(values) {
   return ordered.length % 2 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2;
 }
 
-async function runProfile(profile) {
+async function runProfile(profile, expectFreshSession = false) {
   const sequentialStartedAt = performance.now();
-  await capture(profile, "sequential-1", "benchmark-sequential");
+  const firstSequential = await capture(profile, "sequential-1", "benchmark-sequential");
+  assert.equal(firstSequential.sessionReused, !expectFreshSession,
+    expectFreshSession
+      ? "A new target hostname must acquire a fresh guarded Browser Session."
+      : "The first profile should reuse the guarded warm-up session.");
   await capture(profile, "sequential-2", "benchmark-sequential");
   const sequentialPairMs = performance.now() - sequentialStartedAt;
 
@@ -230,8 +234,14 @@ try {
   assert.equal(warmup.sessionReused, false, "Warm-up should create the first isolated Browser Session.");
 
   const profileSummaries = [];
-  for (const profile of PROFILES) {
-    profileSummaries.push(await runProfile(profile));
+  for (let index = 0; index < PROFILES.length; index += 1) {
+    profileSummaries.push(await runProfile(PROFILES[index], index > 0));
+    if (index < PROFILES.length - 1) {
+      // Guardrails are fixed for a session lifetime. Let the previous
+      // hostname-pinned session reach its bounded close deadline before the
+      // next profile acquires a session for a different hostname.
+      await sleep(22_000);
+    }
   }
 
   const allClientMs = results.map((x) => x.clientMs);

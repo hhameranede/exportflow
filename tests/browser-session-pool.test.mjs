@@ -77,11 +77,17 @@ function makeBrowser(state) {
       }
       return state.browserLimits;
     },
-    async acquire() {
+    async history() {
+      state.historyCalls += 1;
+      if (state.historyError) throw state.historyError;
+      return state.browserHistory;
+    },
+    async acquire(options) {
       state.acquireAttempts += 1;
+      state.acquireOptions.push(structuredClone(options));
       if (state.acquireError) throw state.acquireError;
       state.acquired += 1;
-      return { sessionId: "browser-" + state.acquired, startTime: Date.now() };
+      return { sessionId: "browser-" + state.acquired, startTime: Number.isSafeInteger(state.startTimeOverride) ? state.startTimeOverride : Date.now() };
     },
     async connectSession(id) {
       state.connections.push(id);
@@ -103,8 +109,9 @@ function makeBrowser(state) {
 
 function makeState() {
   return {
-    acquired: 0, acquireAttempts: 0, acquireError: null,
+    acquired: 0, acquireAttempts: 0, acquireError: null, acquireOptions: [], startTimeOverride: null,
     limitCalls: 0, limitsError: null, limitsSequence: null,
+    historyCalls: 0, historyError: null, browserHistory: [],
     browserLimits: {
       activeSessions: [],
       allowedBrowserAcquisitions: 1,
@@ -129,7 +136,29 @@ async function capture(pool, url, viewport, tenantId) {
   }));
 }
 
-test("Two tenants can capture concurrently on one warm browser with isolated contexts", async () => {
+test("The internal pool health route proves Durable Object dispatch without acquiring Browser Run", async () => {
+  const state = makeState();
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await pool.fetch(new Request("https://pool.internal/health"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "ok",
+    component: "browser-session-pool",
+    diagnosticsEnabled: false,
+  });
+  assert.equal(state.acquireAttempts, 0);
+  assert.equal(state.limitCalls, 0);
+});
+
+test("The diagnostics route is unavailable unless the isolated diagnostic flag is enabled", async () => {
+  const state = makeState();
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await pool.fetch(new Request("https://pool.internal/diagnostics"));
+  assert.equal(response.status, 404);
+  assert.equal(state.acquireAttempts, 0);
+});
+
+test("Two tenants can capture concurrently on one guarded warm browser for the same hostname", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
@@ -140,7 +169,7 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
   try {
     const [first, second] = await Promise.all([
       capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
-      capture(pool, "https://example.org/two", undefined, "tenant-beta"),
+      capture(pool, "https://example.com/two", undefined, "tenant-beta"),
     ]);
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
@@ -150,6 +179,10 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
     assert.equal(state.captureParams.length, 2);
     assert.equal(state.captureParams.every((params) => params.optimizeForSpeed === true), true);
     assert.equal(state.acquired, 1);
+    assert.deepEqual(state.acquireOptions[0].guardrails, {
+      allowedDomains: ["example.com", "*.example.com"],
+      allowedDomainSets: ["common-cdns"],
+    });
     assert.equal(state.connections.length, 2);
     assert.equal(state.maxActiveContexts, 2);
     assert.equal(state.activeContexts, 0);
@@ -173,7 +206,7 @@ test("Single-request screenshots reuse one browser session while each request ge
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
     const first = await capture(pool, "https://example.com/");
-    const second = await capture(pool, "https://example.org/", { width: 640, height: 480 });
+    const second = await capture(pool, "https://example.com/next", { width: 640, height: 480 });
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.deepEqual(new Uint8Array(await first.arrayBuffer()), PNG);
@@ -192,6 +225,118 @@ test("Single-request screenshots reuse one browser session while each request ge
 });
 
 
+test("A hostname change closes the old session immediately and preserves the 20-second acquisition cooldown", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.startTimeOverride = now - 5_000;
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    const first = await capture(pool, "https://example.com/");
+    assert.equal(first.status, 200);
+    assert.equal(state.acquireOptions[0].guardrails.allowedDomains[0], "example.com");
+    assert.equal(await ctx.storage.get("browser_session_next_acquire_at_ms"), now + 20_000);
+
+    now += 5_000;
+    const blocked = await capture(pool, "https://example.org/");
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.equal(blocked.headers.get("retry-after"), "15");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 10_000);
+    assert.equal(await ctx.storage.get("browser_session_next_acquire_at_ms"), now + 15_000);
+    assert.equal(state.acquired, 1);
+
+    const cooldown = await capture(pool, "https://example.org/retry");
+    assert.equal(cooldown.status, 429);
+    assert.equal((await cooldown.json()).error, "BROWSER_SESSION_RATE_LIMITED");
+    assert.equal(cooldown.headers.get("retry-after"), "15");
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 15_000;
+    const rotated = await capture(pool, "https://example.org/");
+    assert.equal(rotated.status, 200);
+    assert.equal(rotated.headers.get("x-exportflow-browser-session-reused"), "false");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.acquired, 2);
+    assert.deepEqual(state.acquireOptions[1].guardrails, {
+      allowedDomains: ["example.org", "*.example.org"],
+      allowedDomainSets: ["common-cdns"],
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("A legacy unguarded session record is never reused after the Guardrails upgrade", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    const legacyRecord = await ctx.storage.get("browser_session_record");
+    const { hostname: _discardedHostname, ...legacyWithoutGuardrails } = legacyRecord;
+    await ctx.storage.put("browser_session_record", legacyWithoutGuardrails);
+    await ctx.storage.delete("browser_session_next_acquire_at_ms");
+
+    const blocked = await capture(pool, "https://example.com/legacy-reuse");
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal(state.connections.length, 1);
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 20_000;
+    const guarded = await capture(pool, "https://example.com/after-upgrade");
+    assert.equal(guarded.status, 200);
+    assert.equal(guarded.headers.get("x-exportflow-browser-session-reused"), "false");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.deepEqual(state.acquireOptions[1].guardrails, {
+      allowedDomains: ["example.com", "*.example.com"],
+      allowedDomainSets: ["common-cdns"],
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("A different-host request waits behind the active hostname batch instead of racing it", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.captureGate = new Promise((resolve) => { state.releaseCaptureGate = resolve; });
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  try {
+    const firstPromise = capture(pool, "https://example.com/one");
+    while (state.captureRequests === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const secondPromise = capture(pool, "https://example.org/two");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(state.captureRequests, 1);
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 5_000;
+    state.releaseCaptureGate();
+    assert.equal((await firstPromise).status, 200);
+
+    const second = await secondPromise;
+    assert.equal(second.status, 429);
+    assert.equal((await second.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.equal(second.headers.get("retry-after"), "15");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.acquireAttempts, 1);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test("Per-tenant admission keeps one tenant from occupying the entire shared Screenshot queue", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
@@ -204,7 +349,7 @@ test("Per-tenant admission keeps one tenant from occupying the entire shared Scr
       capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
       capture(pool, "https://example.com/two", undefined, "tenant-alpha"),
       capture(pool, "https://example.com/three", undefined, "tenant-alpha"),
-      capture(pool, "https://example.org/other", undefined, "tenant-beta"),
+      capture(pool, "https://example.com/other", undefined, "tenant-beta"),
     ]);
     assert.equal(rejected.status, 429);
     assert.equal((await rejected.json()).error, "BROWSER_SESSION_TENANT_BUSY");
@@ -229,7 +374,7 @@ test("The warm session closes five seconds after last use once the 20-second cre
   try {
     assert.equal((await capture(pool, "https://example.com/")).status, 200);
     now += 17_000;
-    const reused = await capture(pool, "https://example.org/");
+    const reused = await capture(pool, "https://example.com/next");
     assert.equal(reused.status, 200);
     assert.equal(reused.headers.get("x-exportflow-browser-session-reused"), "true");
 
@@ -511,11 +656,30 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
       }),
     },
   );
+  state.browserHistory = [
+    {
+      sessionId: "private-session-id-do-not-log",
+      closeReasonText: "BrowserIdle",
+      startTime: 1_000,
+      endTime: 2_500,
+      url: "https://private.example/path",
+      token: "history-secret-do-not-log",
+    },
+    {
+      sessionId: "another-private-session-id",
+      closeReasonText: "NormalClosure",
+      startTime: 2_500,
+      endTime: 5_000,
+    },
+  ];
   const originalWarn = console.warn;
   const warnings = [];
   console.warn = (...args) => warnings.push(args);
   try {
-    const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+    const pool = new BrowserSessionPool(makeContext(), {
+      BROWSER: makeBrowser(state),
+      BROWSER_SESSION_DIAGNOSTICS: "true",
+    });
     const response = await capture(pool, "https://example.com/");
     assert.equal(response.status, 429);
     assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
@@ -540,9 +704,31 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
     assert.equal(diagnostic.activeSessionCount, 0);
     assert.equal(diagnostic.allowedBrowserAcquisitions, 1);
     assert.equal(diagnostic.maxConcurrentSessions, 3);
-    assert.equal(JSON.stringify(diagnostic).includes("private.example"), false);
-    assert.equal(JSON.stringify(diagnostic).includes("do-not-log"), false);
-    assert.equal(JSON.stringify(diagnostic).includes("must-not-log"), false);
+    assert.deepEqual(diagnostic.preflightLimits, {
+      activeSessionCount: 0,
+      allowedBrowserAcquisitions: 1,
+      maxConcurrentSessions: 3,
+      timeUntilNextAllowedBrowserAcquisition: 0,
+    });
+    assert.deepEqual(diagnostic.history, {
+      totalSessionCount: 2,
+      inspectedRecentSessionCount: 2,
+      normalClosureCount: 1,
+      browserIdleCloseCount: 1,
+      otherCloseReasonCount: 0,
+      closedSessionDurationMs: 4_000,
+    });
+    assert.equal(state.historyCalls, 1);
+    const serializedDiagnostic = JSON.stringify(diagnostic);
+    assert.equal(serializedDiagnostic.includes("private.example"), false);
+    assert.equal(serializedDiagnostic.includes("do-not-log"), false);
+    assert.equal(serializedDiagnostic.includes("must-not-log"), false);
+    assert.equal(serializedDiagnostic.includes("private-session-id"), false);
+    assert.equal(serializedDiagnostic.includes("history-secret"), false);
+
+    const diagnosticsResponse = await pool.fetch(new Request("https://pool.internal/diagnostics"));
+    assert.equal(diagnosticsResponse.status, 200);
+    assert.deepEqual(await diagnosticsResponse.json(), diagnostic);
   } finally {
     console.warn = originalWarn;
   }

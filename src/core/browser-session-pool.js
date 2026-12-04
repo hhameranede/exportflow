@@ -93,6 +93,46 @@ function browserRunLimitsDiagnostic(limits) {
   };
 }
 
+// Cloudflare history includes session IDs and other provider metadata. Keep only
+// aggregate lifecycle counters so a provider rejection never leaks identifiers.
+function browserRunHistoryDiagnostic(history) {
+  const sessions = Array.isArray(history)
+    ? history
+    : Array.isArray(history?.sessions)
+      ? history.sessions
+      : null;
+  if (!sessions) return null;
+
+  const recent = sessions.slice(-20);
+  let normalClosureCount = 0;
+  let browserIdleCloseCount = 0;
+  let otherCloseReasonCount = 0;
+  let closedSessionDurationMs = 0;
+
+  for (const session of recent) {
+    const reason = session?.closeReasonText;
+    if (reason === "NormalClosure") normalClosureCount += 1;
+    else if (reason === "BrowserIdle") browserIdleCloseCount += 1;
+    else if (typeof reason === "string" && reason) otherCloseReasonCount += 1;
+
+    const startTime = session?.startTime;
+    const endTime = session?.endTime;
+    if (Number.isFinite(startTime) && Number.isFinite(endTime) &&
+        startTime >= 0 && endTime >= startTime) {
+      closedSessionDurationMs += endTime - startTime;
+    }
+  }
+
+  return {
+    totalSessionCount: sessions.length,
+    inspectedRecentSessionCount: recent.length,
+    normalClosureCount,
+    browserIdleCloseCount,
+    otherCloseReasonCount,
+    closedSessionDurationMs,
+  };
+}
+
 function safeProviderErrorDiagnostic(error) {
   const rawStatus = error?.status ?? error?.statusCode ?? error?.httpStatus;
   const status = Number.isSafeInteger(Number(rawStatus)) && Number(rawStatus) >= 100 && Number(rawStatus) <= 599
@@ -193,6 +233,14 @@ function normalizeTargetUrl(value) {
   }
   if (!parsed || typeof parsed.href !== "string") throw new TypeError("URL_NOT_ALLOWED");
   return parsed.href;
+}
+
+function requestHostname(value) {
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 function decodeBase64(value) {
@@ -396,16 +444,31 @@ export class BrowserSessionPool {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.browser = env?.BROWSER;
+    // Persist diagnostic detail only for the explicitly isolated Acceptance Worker.
+    this.enableBrowserRunDiagnostics = env?.BROWSER_SESSION_DIAGNOSTICS === "true";
     this.waitingRequests = [];
     this.activeCaptures = 0;
+    this.activeHostname = null;
+    this.activeHostnameSet = false;
+    this.queueSettling = false;
     this.pendingRequests = 0;
     this.pendingByTenant = new Map();
     this.sessionLock = Promise.resolve();
   }
 
   drainQueue() {
+    if (this.queueSettling) return;
     while (this.activeCaptures < MAX_CONCURRENT_CAPTURES && this.waitingRequests.length > 0) {
+      // A shared Browser Session has one immutable hostname Guardrails policy.
+      // Drain a consecutive hostname batch, but never start a different-host
+      // request beside an active capture or leapfrog it in the FIFO queue.
+      if (this.activeHostnameSet && this.waitingRequests[0].hostname !== this.activeHostname) return;
+
       const entry = this.waitingRequests.shift();
+      if (!this.activeHostnameSet) {
+        this.activeHostname = entry.hostname;
+        this.activeHostnameSet = true;
+      }
       this.activeCaptures += 1;
       Promise.resolve()
         .then(entry.operation)
@@ -430,10 +493,15 @@ export class BrowserSessionPool {
     else this.pendingByTenant.delete(entry.tenantKey);
 
     if (this.activeCaptures === 0) {
+      this.queueSettling = true;
       try {
         await this.afterCaptureSettled();
       } catch (error) {
         console.error("browser-session-settlement-failed", error?.name || "Error");
+      } finally {
+        this.activeHostname = null;
+        this.activeHostnameSet = false;
+        this.queueSettling = false;
       }
     }
     this.drainQueue();
@@ -469,7 +537,7 @@ export class BrowserSessionPool {
     });
   }
 
-  enqueue(operation, tenantId) {
+  enqueue(operation, tenantId, hostname) {
     if (this.pendingRequests >= MAX_PENDING_REQUESTS) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_POOL_BUSY" }, 429, { "retry-after": "2" }));
     }
@@ -484,7 +552,7 @@ export class BrowserSessionPool {
     this.pendingRequests += 1;
     this.pendingByTenant.set(tenantKey, tenantPending + 1);
     return new Promise((resolve, reject) => {
-      this.waitingRequests.push({ operation, tenantKey, resolve, reject });
+      this.waitingRequests.push({ operation, tenantKey, hostname, resolve, reject });
       this.drainQueue();
     });
   }
@@ -582,21 +650,55 @@ export class BrowserSessionPool {
     }
   }
 
-  async getReusableSession(nowMs) {
+  async getReusableSession(nowMs, hostname) {
     const record = await this.ctx.storage.get("browser_session_record");
     if (!record?.sessionId) return { record: null, reused: false };
+
+    // A failed close leaves the provider-side session state unknown. This
+    // safety gate takes precedence over hostname rotation: never hide an
+    // unconfirmed close behind a cross-host retry response or reuse the session.
+    const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs);
+    const closeRetryDue = closeRetryPending && nowMs >= record.closeRetryAtMs;
+    if (closeRetryPending && !closeRetryDue) {
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
+    if (closeRetryDue) {
+      if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
+      await this.closeStoredSession(record);
+      return { record: null, reused: false };
+    }
+
+    // A Browser Session's Guardrails are immutable. Never reuse a warm session
+    // for a different target hostname, even though each request has its own
+    // isolated BrowserContext.
+    if (record.hostname !== hostname) {
+      if (this.activeCaptures > 1) {
+        throw new Error("BROWSER_SESSION_HOST_BUSY");
+      }
+      const persistedNextAcquireAtMs = await this.ctx.storage.get("browser_session_next_acquire_at_ms");
+      // Legacy records may predate the persisted account-wide timestamp. Use the
+      // later of provider start and last local use so fallback never shortens the interval.
+      const earliestNextAcquireAtMs = Number.isSafeInteger(persistedNextAcquireAtMs)
+        ? persistedNextAcquireAtMs
+        : Math.max(record.startedAtMs, Number.isSafeInteger(record.lastUsedAtMs) ? record.lastUsedAtMs : record.startedAtMs) +
+          SESSION_MIN_LIFETIME_MS;
+      // This session can never serve the requested hostname. Close it now so
+      // the account's Browser Time is not consumed during the remaining
+      // 20-second acquisition cooldown.
+      await this.closeStoredSession(record);
+      const remainingCooldownMs = earliestNextAcquireAtMs - Date.now();
+      if (remainingCooldownMs > 0) {
+        const rotationWait = new Error("BROWSER_SESSION_HOST_ROTATION_WAIT");
+        rotationWait.retryAfterSeconds = Math.max(1, Math.ceil(remainingCooldownMs / 1_000));
+        throw rotationWait;
+      }
+      return { record: null, reused: false };
+    }
 
     const expiredByIdle = nowMs >= sessionIdleDeadlineMs(record);
     const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
     const expiredByDay = record.dayKey !== utcDayKey(nowMs);
-    const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs);
-    const closeRetryDue = closeRetryPending && nowMs >= record.closeRetryAtMs;
-    // Once a close attempt has failed, the session is in an unknown/closing state.
-    // Do not reuse it while another admitted capture is waiting for the bounded retry.
-    if (closeRetryPending && !closeRetryDue) {
-      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
-    }
-    if (expiredByAge || expiredByDay || closeRetryDue) {
+    if (expiredByAge || expiredByDay) {
       if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
       await this.closeStoredSession(record);
       return { record: null, reused: false };
@@ -623,7 +725,27 @@ export class BrowserSessionPool {
     }
   }
 
-  async openSession(nowMs) {
+  async readBrowserRunHistoryDiagnostic() {
+    if (!this.browser || typeof this.browser.history !== "function") return null;
+    try {
+      return browserRunHistoryDiagnostic(await this.browser.history());
+    } catch {
+      // History is supplementary telemetry and must never replace the acquire error.
+      return null;
+    }
+  }
+
+  async storeBrowserRunDiagnostic(diagnostic) {
+    if (!this.enableBrowserRunDiagnostics) return;
+    try {
+      // Store only the already-sanitized, bounded summary; never raw provider objects.
+      await this.ctx.storage.put("browser_session_provider_diagnostic", diagnostic);
+    } catch {
+      // Diagnostics must never change whether a Screenshot capture is admitted.
+    }
+  }
+
+  async openSession(nowMs, hostname) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
         typeof this.browser.closeSession !== "function") {
@@ -635,13 +757,27 @@ export class BrowserSessionPool {
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
     }
 
+    // Persist the account-wide 20-second acquisition cooldown locally as well.
+    // This lets us return an exact Retry-After without probing Browser Run or
+    // keeping an incompatible warm session open while waiting.
+    const nextAcquireAtMs = await this.ctx.storage.get("browser_session_next_acquire_at_ms");
+    if (Number.isSafeInteger(nextAcquireAtMs) && nowMs < nextAcquireAtMs) {
+      const rateLimit = new Error("BROWSER_SESSION_RATE_LIMITED");
+      rateLimit.retryAfterSeconds = Math.max(1, Math.ceil((nextAcquireAtMs - nowMs) / 1_000));
+      throw rateLimit;
+    }
+
     const preflightLimits = await this.readBrowserRunLimits();
+    const preflightLimitsDiagnostic = browserRunLimitsDiagnostic(preflightLimits);
     const preflightBlock = classifyBrowserRunLimits(preflightLimits);
     if (preflightBlock) {
-      console.warn("browser-session-provider-preflight-blocked", JSON.stringify({
-        code: preflightBlock,
-        ...browserRunLimitsDiagnostic(preflightLimits),
-      }));
+      const diagnostic = {
+        phase: "acquire-preflight-blocked",
+        classification: preflightBlock,
+        preflightLimits: preflightLimitsDiagnostic,
+      };
+      await this.storeBrowserRunDiagnostic(diagnostic);
+      console.warn("browser-session-provider-preflight-blocked", JSON.stringify(diagnostic));
       throw new Error(preflightBlock);
     }
 
@@ -650,25 +786,46 @@ export class BrowserSessionPool {
       session = await this.browser.acquire({
         keepAlive: SESSION_KEEP_ALIVE_MS,
         targets: true,
+        guardrails: {
+          allowedDomains: [hostname, `*.${hostname}`],
+          allowedDomainSets: ["common-cdns"],
+        },
       });
     } catch (error) {
       const message = String(error?.message || "");
-      if (/browser time limit exceeded for today/i.test(message)) {
-        const dailyLimitError = new Error("BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
-        dailyLimitError.retryAfterSeconds = secondsUntilNextUtcDay(nowMs);
-        throw dailyLimitError;
-      }
       if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
-          /429|rate.?limit|too many/i.test(message)) {
-        const retryAfterSeconds = retryAfterSecondsFromProviderError(error);
-        const providerLimits = await this.readBrowserRunLimits();
+          /429|rate.?limit|too many|browser time limit exceeded for today/i.test(message)) {
+        const dailyLimit = /browser time limit exceeded for today/i.test(message);
+        const retryAfterSeconds = dailyLimit
+          ? secondsUntilNextUtcDay(nowMs)
+          : retryAfterSecondsFromProviderError(error);
+        const [providerLimits, providerHistory] = await Promise.all([
+          this.readBrowserRunLimits(),
+          this.readBrowserRunHistoryDiagnostic(),
+        ]);
         const limitClassification = classifyBrowserRunLimits(providerLimits);
-        console.warn("browser-session-provider-acquire-rejected", JSON.stringify({
-          classification: limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED",
+        const classification = dailyLimit
+          ? "BROWSER_SESSION_PROVIDER_DAILY_LIMIT"
+          : (limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+        const diagnostic = {
+          phase: "acquire-rejected",
+          classification,
           retryAfterSeconds,
           providerError: safeProviderErrorDiagnostic(error),
+          // Compare state immediately before acquire() with the state after the
+          // rejection. A post-failure snapshot alone can miss a short rate-limit window.
+          preflightLimits: preflightLimitsDiagnostic,
+          history: providerHistory,
           ...browserRunLimitsDiagnostic(providerLimits),
-        }));
+        };
+        await this.storeBrowserRunDiagnostic(diagnostic);
+        console.warn("browser-session-provider-acquire-rejected", JSON.stringify(diagnostic));
+
+        if (dailyLimit) {
+          const dailyLimitError = new Error("BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
+          dailyLimitError.retryAfterSeconds = retryAfterSeconds;
+          throw dailyLimitError;
+        }
         const code = retryAfterSeconds !== null
           ? "BROWSER_SESSION_RATE_LIMITED"
           : (limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
@@ -688,16 +845,21 @@ export class BrowserSessionPool {
       startedAtMs: Number.isSafeInteger(session.startTime) ? session.startTime : createdAtMs,
       lastUsedAtMs: createdAtMs,
       dayKey: utcDayKey(createdAtMs),
+      hostname,
       reusedRequests: 0,
     };
     await this.ctx.storage.put("browser_session_record", record);
+    await this.ctx.storage.put(
+      "browser_session_next_acquire_at_ms",
+      Math.max(createdAtMs, record.startedAtMs) + SESSION_MIN_LIFETIME_MS,
+    );
     return { record, reused: false };
   }
 
-  async getSessionForCapture() {
+  async getSessionForCapture(hostname) {
     return this.withSessionLock(async () => {
-      let current = await this.getReusableSession(Date.now());
-      if (!current.record) current = await this.openSession(Date.now());
+      let current = await this.getReusableSession(Date.now(), hostname);
+      if (!current.record) current = await this.openSession(Date.now(), hostname);
 
       const usage = await this.sessionUsage(current.record, Date.now());
       const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
@@ -776,7 +938,7 @@ export class BrowserSessionPool {
 
     let current;
     try {
-      current = await this.getSessionForCapture();
+      current = await this.getSessionForCapture(new URL(url).hostname);
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
@@ -803,6 +965,15 @@ export class BrowserSessionPool {
       }
       if (code === "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT") {
         return jsonResponse({ error: code }, 429);
+      }
+      if (code === "BROWSER_SESSION_HOST_BUSY") {
+        return jsonResponse({ error: code }, 429, { "retry-after": "2" });
+      }
+      if (code === "BROWSER_SESSION_HOST_ROTATION_WAIT") {
+        const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
+          ? Math.min(60, error.retryAfterSeconds)
+          : 1;
+        return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
       }
       if (code === "BROWSER_SESSION_ROTATING") {
         return jsonResponse({ error: code }, 429, { "retry-after": "2" });
@@ -860,6 +1031,24 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/health") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
+      }
+      return jsonResponse({
+        status: "ok",
+        component: "browser-session-pool",
+        diagnosticsEnabled: this.enableBrowserRunDiagnostics,
+      });
+    }
+    if (url.pathname === "/diagnostics") {
+      if (!this.enableBrowserRunDiagnostics) return jsonResponse({ error: "NOT_FOUND" }, 404);
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
+      }
+      const diagnostic = await this.ctx.storage.get("browser_session_provider_diagnostic");
+      return jsonResponse(diagnostic || { status: "no_provider_rejection_recorded" });
+    }
     if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
 
@@ -869,7 +1058,7 @@ export class BrowserSessionPool {
     let body;
     try { body = JSON.parse(raw); } catch { return jsonResponse({ error: "INVALID_JSON" }, 400); }
 
-    return this.enqueue(() => this.capture(body), body.tenantId);
+    return this.enqueue(() => this.capture(body), body.tenantId, requestHostname(body?.url));
   }
 
   async alarm() {
