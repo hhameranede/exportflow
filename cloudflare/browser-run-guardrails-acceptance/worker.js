@@ -1,3 +1,5 @@
+const MAX_ACCEPTANCE_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
+
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), {
     status,
@@ -157,7 +159,48 @@ export function guardrailsResponseEvidence(events, expectedBlockedHost) {
   return evidence;
 }
 
-async function inspectPage(browser, sessionId, url, assetsHost, includeAssetState) {
+export function screenshotPngEvidence(data) {
+  const maxEncodedLength = Math.ceil(MAX_ACCEPTANCE_SCREENSHOT_BYTES * 4 / 3) + 8;
+  if (typeof data !== "string" || data.length < 12 || data.length > maxEncodedLength) {
+    throw new Error("GUARDED_SCREENSHOT_INVALID_PNG");
+  }
+
+  let binary;
+  try {
+    binary = atob(data);
+  } catch {
+    throw new Error("GUARDED_SCREENSHOT_INVALID_PNG");
+  }
+
+  if (binary.length <= 8 || binary.length > MAX_ACCEPTANCE_SCREENSHOT_BYTES ||
+      binary.charCodeAt(0) !== 0x89 ||
+      binary.charCodeAt(1) !== 0x50 ||
+      binary.charCodeAt(2) !== 0x4e ||
+      binary.charCodeAt(3) !== 0x47 ||
+      binary.charCodeAt(4) !== 0x0d ||
+      binary.charCodeAt(5) !== 0x0a ||
+      binary.charCodeAt(6) !== 0x1a ||
+      binary.charCodeAt(7) !== 0x0a) {
+    throw new Error("GUARDED_SCREENSHOT_INVALID_PNG");
+  }
+
+  return { pngSignatureValid: true, bytes: binary.length };
+}
+
+async function capturePng(cdp, targetSessionId) {
+  const startedAt = Date.now();
+  const screenshot = await cdp.send("Page.captureScreenshot", {
+    format: "png",
+    fromSurface: true,
+    captureBeyondViewport: false,
+  }, targetSessionId);
+  return {
+    ...screenshotPngEvidence(screenshot?.data),
+    captureMs: Math.max(0, Date.now() - startedAt),
+  };
+}
+
+async function inspectPage(browser, sessionId, url, assetsHost, includeAssetState, includeScreenshot = false) {
   const connection = await browser.connectSession(sessionId);
   const response = await connection.webSocket.fetch("https://browser-binding.invalid", {
     headers: { Upgrade: "websocket" },
@@ -195,38 +238,20 @@ async function inspectPage(browser, sessionId, url, assetsHost, includeAssetStat
         fontResponseStatus: fontResponse?.params.response.status ?? null,
         guardrailsResponses: guardrailsResponseEvidence(browserEvents, assetsHost),
       };
-      const screenshotStartedAt = Date.now();
-      const screenshot = await cdp.send("Page.captureScreenshot", {
-        format: "png",
-        fromSurface: true,
-        captureBeyondViewport: false,
-      }, targetSessionId);
-      const pngBinary = atob(screenshot.data || "");
-      const pngValid = pngBinary.length > 8 &&
-        pngBinary.charCodeAt(0) === 0x89 &&
-        pngBinary.charCodeAt(1) === 0x50 &&
-        pngBinary.charCodeAt(2) === 0x4e &&
-        pngBinary.charCodeAt(3) === 0x47 &&
-        pngBinary.charCodeAt(4) === 0x0d &&
-        pngBinary.charCodeAt(5) === 0x0a &&
-        pngBinary.charCodeAt(6) === 0x1a &&
-        pngBinary.charCodeAt(7) === 0x0a;
-      if (!pngValid) throw new Error("GUARDED_SCREENSHOT_INVALID_PNG");
+      const screenshot = await capturePng(cdp, targetSessionId);
       return {
         navigation: firstNavigation,
         state,
-        screenshot: {
-          validPng: true,
-          bytes: pngBinary.length,
-          captureMs: Math.max(0, Date.now() - screenshotStartedAt),
-        },
+        screenshot,
       };
     }
     const location = await evaluate(cdp, targetSessionId, "({hostname:location.hostname,pathname:location.pathname,title:document.title})");
+    const screenshot = includeScreenshot ? await capturePng(cdp, targetSessionId) : null;
     return {
       navigation: firstNavigation,
       location,
       guardrailsResponses: guardrailsResponseEvidence(cdp.getEvents(), assetsHost),
+      ...(screenshot ? { screenshot } : {}),
     };
   } finally {
     if (targetId) {
@@ -295,11 +320,32 @@ async function runPhase(env, phase) {
       false,
     );
 
+    // Exercise repeated individual Screenshot calls against the same guarded
+    // Browser Session. Each call still gets a fresh BrowserContext and page.
+    const screenshotSequence = [];
+    for (let index = 1; index <= 4; index += 1) {
+      const requestStartedAt = Date.now();
+      const repeatedCapture = await inspectPage(
+        env.BROWSER,
+        session.sessionId,
+        target.origin + "/page?screenshot-sequence=" + index,
+        assets.hostname,
+        false,
+        true,
+      );
+      screenshotSequence.push({
+        index,
+        ...repeatedCapture.screenshot,
+        requestMs: Math.max(0, Date.now() - requestStartedAt),
+      });
+    }
+
     result = {
       phase,
       policyDomains: allowedDomains,
       assets: page.state,
       screenshot: page.screenshot,
+      screenshotSequence,
       sameHostRedirect: {
         navigationError: sameHostRedirect.navigation.errorText,
         loadEvent: sameHostRedirect.navigation.loadEvent,
