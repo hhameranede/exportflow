@@ -283,7 +283,7 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
     const message = code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED"
       ? "ExportFlow's daily Browser Session time budget has been reached."
       : code === "BROWSER_SESSION_RATE_LIMITED"
-        ? "Cloudflare is limiting new Browser Sessions. Reuse the warm session or retry after the indicated interval."
+        ? "The shared Browser Session creation interval has not elapsed. Retry after the indicated interval."
         : code === "BROWSER_SESSION_POOL_FULL"
         ? "The guarded Screenshot host pool is at capacity. Retry after the indicated interval."
         : code === "URL_NOT_ALLOWED"
