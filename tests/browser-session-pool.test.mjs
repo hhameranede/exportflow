@@ -87,7 +87,7 @@ function makeBrowser(state) {
       state.acquireOptions.push(structuredClone(options));
       if (state.acquireError) throw state.acquireError;
       state.acquired += 1;
-      return { sessionId: "browser-" + state.acquired, startTime: Date.now() };
+      return { sessionId: "browser-" + state.acquired, startTime: Number.isSafeInteger(state.startTimeOverride) ? state.startTimeOverride : Date.now() };
     },
     async connectSession(id) {
       state.connections.push(id);
@@ -109,7 +109,7 @@ function makeBrowser(state) {
 
 function makeState() {
   return {
-    acquired: 0, acquireAttempts: 0, acquireError: null, acquireOptions: [],
+    acquired: 0, acquireAttempts: 0, acquireError: null, acquireOptions: [], startTimeOverride: null,
     limitCalls: 0, limitsError: null, limitsSequence: null,
     historyCalls: 0, historyError: null, browserHistory: [],
     browserLimits: {
@@ -202,6 +202,7 @@ test("Single-request screenshots reuse one browser session while each request ge
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
   const state = makeState();
+  state.startTimeOverride = now - 5_000;
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
@@ -225,7 +226,7 @@ test("Single-request screenshots reuse one browser session while each request ge
 });
 
 
-test("A different hostname cannot reuse a warm session and rotates only after the 20-second acquire window", async () => {
+test("A hostname change closes the old session immediately and preserves the 20-second acquisition cooldown", async () => {
   const originalNow = Date.now;
   let now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
@@ -236,15 +237,26 @@ test("A different hostname cannot reuse a warm session and rotates only after th
     const first = await capture(pool, "https://example.com/");
     assert.equal(first.status, 200);
     assert.equal(state.acquireOptions[0].guardrails.allowedDomains[0], "example.com");
+    assert.equal(await ctx.storage.get("browser_session_next_acquire_at_ms"), now + 20_000);
 
+    now += 5_000;
     const blocked = await capture(pool, "https://example.org/");
     assert.equal(blocked.status, 429);
     assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
-    assert.equal(blocked.headers.get("retry-after"), "20");
+    assert.equal(blocked.headers.get("retry-after"), "15");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 5_000);
+    assert.equal(await ctx.storage.get("browser_session_next_acquire_at_ms"), now + 15_000);
     assert.equal(state.acquired, 1);
-    assert.deepEqual(state.connections, ["browser-1"]);
 
-    now += 20_000;
+    const cooldown = await capture(pool, "https://example.org/retry");
+    assert.equal(cooldown.status, 429);
+    assert.equal((await cooldown.json()).error, "BROWSER_SESSION_RATE_LIMITED");
+    assert.equal(cooldown.headers.get("retry-after"), "15");
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 15_000;
     const rotated = await capture(pool, "https://example.org/");
     assert.equal(rotated.status, 200);
     assert.equal(rotated.headers.get("x-exportflow-browser-session-reused"), "false");
@@ -275,6 +287,8 @@ test("A legacy unguarded session record is never reused after the Guardrails upg
     const blocked = await capture(pool, "https://example.com/legacy-reuse");
     assert.equal(blocked.status, 429);
     assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
     assert.equal(state.connections.length, 1);
     assert.equal(state.acquireAttempts, 1);
 
@@ -292,9 +306,9 @@ test("A legacy unguarded session record is never reused after the Guardrails upg
   }
 });
 
-test("A different hostname is rejected while another capture is using the guarded session", async () => {
+test("A different-host request waits behind the active hostname batch instead of racing it", async () => {
   const originalNow = Date.now;
-  const now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
   const state = makeState();
   state.captureGate = new Promise((resolve) => { state.releaseCaptureGate = resolve; });
@@ -302,13 +316,21 @@ test("A different hostname is rejected while another capture is using the guarde
   try {
     const firstPromise = capture(pool, "https://example.com/one");
     while (state.captureRequests === 0) await new Promise((resolve) => setTimeout(resolve, 0));
-    const second = await capture(pool, "https://example.org/two");
-    assert.equal(second.status, 429);
-    assert.equal((await second.json()).error, "BROWSER_SESSION_HOST_BUSY");
-    assert.equal(second.headers.get("retry-after"), "2");
+    const secondPromise = capture(pool, "https://example.org/two");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(state.captureRequests, 1);
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 5_000;
     state.releaseCaptureGate();
     assert.equal((await firstPromise).status, 200);
-    assert.equal(state.acquired, 1);
+
+    const second = await secondPromise;
+    assert.equal(second.status, 429);
+    assert.equal((await second.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.equal(second.headers.get("retry-after"), "15");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.acquireAttempts, 1);
   } finally {
     Date.now = originalNow;
   }
