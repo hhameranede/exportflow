@@ -69,6 +69,7 @@ export default {
         requestId,
         status: response.status,
         contentType: response.headers.get("content-type"),
+        retryAfter: response.headers.get("retry-after"),
         detail,
       }, 502, requestId);
     }
