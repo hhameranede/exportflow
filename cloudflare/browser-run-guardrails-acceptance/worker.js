@@ -148,11 +148,20 @@ export function guardrailsResponseEvidence(events, expectedBlockedHost) {
       const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name);
       return entry ? String(entry[1]).slice(0, 120) : null;
     };
+    const status = Number(response.status);
+    const cfMitigated = header("cf-mitigated");
+    const guardrailsReason = header("cf-brapi-guardrails-reason");
+    // Keep only potential Guardrails denials. Ordinary allowed 200 responses
+    // (and unrelated 5xx failures) from the permitted fixture host are not
+    // denial evidence and must not make the explicit-allowlist phase fail.
+    if (status !== 403 && cfMitigated !== "guardrails" && guardrailsReason !== "not-in-allowlist") {
+      continue;
+    }
     evidence.push({
       path: parsed.pathname.slice(0, 160),
-      status: Number(response.status),
-      cfMitigated: header("cf-mitigated"),
-      guardrailsReason: header("cf-brapi-guardrails-reason"),
+      status,
+      cfMitigated,
+      guardrailsReason,
     });
     if (evidence.length >= 25) break;
   }
