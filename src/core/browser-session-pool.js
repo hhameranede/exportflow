@@ -520,13 +520,22 @@ export class BrowserSessionPool {
       reusedRequests: 0,
     };
     try {
-      await this.saveSessionRecords([...records, record]);
+      // Persist the creation throttle first, then the session ledger. If later
+      // storage writes fail, still attempt to record and close the acquired ID.
       await this.ctx.storage.put("browser_session_last_created_at_ms", createdAtMs);
+      await this.saveSessionRecords([...records, record]);
       await this.scheduleNextAlarm([...records, record], createdAtMs);
     } catch {
-      // If persistence fails after acquire, make a best-effort close and do not
-      // return a session that the account-wide coordinator cannot account for.
-      try { await this.browser.closeSession(session.sessionId); } catch {}
+      try {
+        const observed = await this.readSessionRecords();
+        if (!observed.some((item) => item.sessionId === record.sessionId)) {
+          await this.saveSessionRecords([...observed, record]);
+        }
+        await this.closeStoredSession(record, Date.now());
+      } catch {
+        // Last resort when the DO ledger itself is unavailable.
+        try { await this.browser.closeSession(session.sessionId); } catch {}
+      }
       throw poolFailure("BROWSER_SESSION_CREATE_FAILED");
     }
     return { record, reused: false };
