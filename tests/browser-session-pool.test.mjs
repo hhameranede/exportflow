@@ -494,3 +494,71 @@ test("Provider 429 without Retry-After is not retried as a transient rate limit"
   assert.equal(state.acquireAttempts, 1);
   assert.equal(state.acquired, 0);
 });
+
+
+test("Provider 429 diagnostics retain safe fields when limits show capacity is available", async () => {
+  const state = makeState();
+  state.acquireError = Object.assign(
+    new Error("HTTP 429 Too many requests for https://private.example/path?token=do-not-log"),
+    {
+      status: 429,
+      code: "PROVIDER_RATE_LIMIT",
+      headers: new Headers({
+        "content-type": "application/json",
+        "cf-ray": "abc123-IAD",
+        "server": "cloudflare",
+        "x-secret-token": "must-not-log",
+      }),
+    },
+  );
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+    const response = await capture(pool, "https://example.com/");
+    assert.equal(response.status, 429);
+    assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+    assert.equal(state.acquireAttempts, 1);
+    assert.equal(state.limitCalls, 2);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0][0], "browser-session-provider-acquire-rejected");
+    const diagnostic = JSON.parse(warnings[0][1]);
+    assert.equal(diagnostic.classification, "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+    assert.deepEqual(diagnostic.providerError, {
+      status: 429,
+      name: "Error",
+      code: "PROVIDER_RATE_LIMIT",
+      messageClass: "rate_limit",
+      headers: {
+        retryAfter: null,
+        cfRay: "abc123-IAD",
+        contentType: "application/json",
+        server: "cloudflare",
+      },
+    });
+    assert.equal(diagnostic.activeSessionCount, 0);
+    assert.equal(diagnostic.allowedBrowserAcquisitions, 1);
+    assert.equal(diagnostic.maxConcurrentSessions, 3);
+    assert.equal(JSON.stringify(diagnostic).includes("private.example"), false);
+    assert.equal(JSON.stringify(diagnostic).includes("do-not-log"), false);
+    assert.equal(JSON.stringify(diagnostic).includes("must-not-log"), false);
+  } finally {
+    console.warn = originalWarn;
+  }
+});
+
+test("Generic provider acquisition errors without status are not retried or exposed", async () => {
+  const state = makeState();
+  state.acquireError = Object.assign(
+    new Error("socket failed for https://private.example/?token=do-not-log"),
+    { code: "UPSTREAM_SOCKET_FAILURE" },
+  );
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 502);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_CREATE_FAILED");
+  assert.equal(state.acquireAttempts, 1);
+  assert.equal(state.acquired, 0);
+  assert.equal(state.limitCalls, 1);
+});
