@@ -1,0 +1,292 @@
+function json(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+function createCdpClient(socket) {
+  let nextId = 0;
+  let closed = false;
+  const pending = new Map();
+  const waiters = new Set();
+
+  function rejectAll(error) {
+    closed = true;
+    for (const item of pending.values()) {
+      clearTimeout(item.timer);
+      item.reject(error);
+    }
+    pending.clear();
+    for (const waiter of waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    waiters.clear();
+  }
+
+  socket.addEventListener("message", (event) => {
+    let message;
+    try {
+      const raw = typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data);
+      message = JSON.parse(raw);
+    } catch {
+      return;
+    }
+    if (Number.isSafeInteger(message?.id) && pending.has(message.id)) {
+      const item = pending.get(message.id);
+      pending.delete(message.id);
+      clearTimeout(item.timer);
+      if (message.error) item.reject(new Error(message.error.message || "CDP_COMMAND_FAILED"));
+      else item.resolve(message.result || {});
+      return;
+    }
+    if (typeof message?.method === "string") {
+      for (const waiter of [...waiters]) {
+        if (waiter.method !== message.method) continue;
+        if (waiter.sessionId && message.sessionId !== waiter.sessionId) continue;
+        waiters.delete(waiter);
+        clearTimeout(waiter.timer);
+        waiter.resolve(message.params || {});
+      }
+    }
+  });
+  socket.addEventListener("close", () => rejectAll(new Error("CDP_SOCKET_CLOSED")));
+  socket.addEventListener("error", () => rejectAll(new Error("CDP_SOCKET_ERROR")));
+
+  return {
+    send(method, params = {}, sessionId = null) {
+      if (closed) return Promise.reject(new Error("CDP_SOCKET_CLOSED"));
+      const id = ++nextId;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error("CDP_COMMAND_TIMEOUT:" + method));
+        }, 8_000);
+        pending.set(id, { resolve, reject, timer });
+        try {
+          socket.send(JSON.stringify({
+            id, method, params,
+            ...(sessionId ? { sessionId } : {}),
+          }));
+        } catch {
+          clearTimeout(timer);
+          pending.delete(id);
+          reject(new Error("CDP_COMMAND_SEND_FAILED"));
+        }
+      });
+    },
+    waitForEvent(method, sessionId, timeoutMs = 12_000) {
+      if (closed) return Promise.reject(new Error("CDP_SOCKET_CLOSED"));
+      return new Promise((resolve, reject) => {
+        const waiter = {
+          method, sessionId, resolve, reject,
+          timer: setTimeout(() => {
+            waiters.delete(waiter);
+            reject(new Error("CDP_EVENT_TIMEOUT:" + method));
+          }, timeoutMs),
+        };
+        waiters.add(waiter);
+      });
+    },
+    close() {
+      if (closed) return;
+      try { socket.close(1000, "guardrails acceptance complete"); } catch {}
+      rejectAll(new Error("CDP_SOCKET_CLOSED"));
+    },
+  };
+}
+
+async function evaluate(cdp, targetSessionId, expression) {
+  const result = await cdp.send("Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+    userGesture: true,
+  }, targetSessionId);
+  if (result.exceptionDetails) throw new Error("PAGE_EVALUATION_FAILED");
+  return result.result?.value;
+}
+
+async function navigate(cdp, targetSessionId, url) {
+  const loaded = cdp.waitForEvent("Page.loadEventFired", targetSessionId, 15_000);
+  const result = await cdp.send("Page.navigate", { url }, targetSessionId);
+  let loadEvent = false;
+  try {
+    await loaded;
+    loadEvent = true;
+  } catch {
+    // A blocked navigation can legitimately fail to emit loadEventFired.
+  }
+  return { errorText: result.errorText || null, loadEvent };
+}
+
+async function inspectPage(browser, sessionId, url, assetsHost, includeAssetState) {
+  const connection = await browser.connectSession(sessionId);
+  const response = await connection.webSocket.fetch("https://browser-binding.invalid", {
+    headers: { Upgrade: "websocket" },
+  });
+  if (!response?.webSocket) throw new Error("BROWSER_CDP_WEBSOCKET_UNAVAILABLE");
+  const socket = response.webSocket;
+  socket.accept();
+  const cdp = createCdpClient(socket);
+  let contextId = null;
+  let targetId = null;
+  let targetSessionId = null;
+
+  try {
+    const context = await cdp.send("Target.createBrowserContext", { disposeOnDetach: true });
+    contextId = context.browserContextId;
+    const target = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId: contextId });
+    targetId = target.targetId;
+    const attached = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+    targetSessionId = attached.sessionId;
+    await cdp.send("Page.enable", {}, targetSessionId);
+    await cdp.send("Runtime.enable", {}, targetSessionId);
+    await cdp.send("Network.enable", {}, targetSessionId);
+
+    const firstNavigation = await navigate(cdp, targetSessionId, url);
+    if (includeAssetState) {
+      const state = await evaluate(cdp, targetSessionId, "(async()=>{await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1800))]);await new Promise(r=>setTimeout(r,350));const image=document.querySelector('#externalImage');return {title:document.title,hostname:location.hostname,pathname:location.pathname,css:getComputedStyle(document.documentElement).getPropertyValue('--third-party-css-loaded').trim()==='yes',script:window.__fixtureState?.thirdPartyScript===true,image:!!image&&image.complete&&image.naturalWidth>0,api:window.__fixtureState?.apiOk===true,font:document.fonts.check('14px ExportFlowExternalFixture')};})()");
+      return { navigation: firstNavigation, state };
+    }
+    const location = await evaluate(cdp, targetSessionId, "({hostname:location.hostname,pathname:location.pathname,title:document.title})");
+    return { navigation: firstNavigation, location };
+  } finally {
+    if (targetId) {
+      try { await cdp.send("Target.closeTarget", { targetId }); } catch {}
+    }
+    if (contextId) {
+      try { await cdp.send("Target.disposeBrowserContext", { browserContextId: contextId }); } catch {}
+    }
+    cdp.close();
+  }
+}
+
+function configuredOrigins(env) {
+  const target = new URL(env.TARGET_BASE_URL);
+  const assets = new URL(env.ASSETS_BASE_URL);
+  if (target.protocol !== "https:" || assets.protocol !== "https:" ||
+      !target.hostname.endsWith(".workers.dev") || !assets.hostname.endsWith(".workers.dev") ||
+      target.hostname === assets.hostname) {
+    throw new Error("INVALID_ACCEPTANCE_FIXTURE_ORIGINS");
+  }
+  return { target, assets };
+}
+
+async function runPhase(env, phase) {
+  if (!env.BROWSER || typeof env.BROWSER.acquire !== "function" ||
+      typeof env.BROWSER.connectSession !== "function" ||
+      typeof env.BROWSER.closeSession !== "function") {
+    throw new Error("BROWSER_BINDING_NOT_CONFIGURED");
+  }
+  const { target, assets } = configuredOrigins(env);
+  const allowedDomains = phase === "strict"
+    ? [target.hostname]
+    : [target.hostname, assets.hostname];
+
+  const acquiredAt = Date.now();
+  let session = null;
+  let closeError = null;
+  let result = null;
+  try {
+    session = await env.BROWSER.acquire({
+      keepAlive: 60_000,
+      targets: true,
+      guardrails: { allowedDomains },
+    });
+    if (!session?.sessionId) throw new Error("BROWSER_SESSION_CREATE_FAILED");
+
+    const page = await inspectPage(
+      env.BROWSER,
+      session.sessionId,
+      target.origin + "/page",
+      assets.hostname,
+      true,
+    );
+    const sameHostRedirect = await inspectPage(
+      env.BROWSER,
+      session.sessionId,
+      target.origin + "/redirect-same",
+      assets.hostname,
+      false,
+    );
+    const crossHostRedirect = await inspectPage(
+      env.BROWSER,
+      session.sessionId,
+      target.origin + "/redirect-cross",
+      assets.hostname,
+      false,
+    );
+
+    result = {
+      phase,
+      policyDomains: allowedDomains,
+      assets: page.state,
+      sameHostRedirect: {
+        navigationError: sameHostRedirect.navigation.errorText,
+        loadEvent: sameHostRedirect.navigation.loadEvent,
+        location: sameHostRedirect.location,
+      },
+      crossHostRedirect: {
+        navigationError: crossHostRedirect.navigation.errorText,
+        loadEvent: crossHostRedirect.navigation.loadEvent,
+        location: crossHostRedirect.location,
+      },
+      startedAtMs: Number.isSafeInteger(session.startTime) ? session.startTime : acquiredAt,
+    };
+  } finally {
+    if (session?.sessionId) {
+      try {
+        await env.BROWSER.closeSession(session.sessionId);
+      } catch {
+        closeError = "BROWSER_SESSION_CLOSE_FAILED";
+      }
+    }
+  }
+  if (closeError) throw new Error(closeError);
+  if (!result) throw new Error("GUARDRAILS_PHASE_NO_RESULT");
+  result.closedAtMs = Date.now();
+  result.sessionLifetimeMs = Math.max(0, result.closedAtMs - result.startedAtMs);
+  return result;
+}
+
+export default {
+  async fetch(request, env) {
+    if (!env.ACCEPTANCE_TOKEN ||
+        request.headers.get("authorization") !== "Bearer " + env.ACCEPTANCE_TOKEN) {
+      return json({ error: "unauthorized" }, 401);
+    }
+    const url = new URL(request.url);
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ status: "ok", fixture: "browser-run-guardrails-acceptance-v1" });
+    }
+    if (url.pathname !== "/run-phase" || request.method !== "POST") {
+      return json({ error: "not_found" }, 404);
+    }
+    let body;
+    try {
+      const raw = await request.text();
+      if (raw.length > 1_024) return json({ error: "request_too_large" }, 413);
+      body = JSON.parse(raw);
+    } catch {
+      return json({ error: "invalid_json" }, 400);
+    }
+    if (body?.phase !== "strict" && body?.phase !== "permitted") {
+      return json({ error: "invalid_phase" }, 400);
+    }
+    try {
+      const result = await runPhase(env, body.phase);
+      return json(result);
+    } catch (error) {
+      const code = String(error?.message || "GUARDRAILS_ACCEPTANCE_FAILED")
+        .replace(/[^A-Z0-9_:.-]/gi, "_")
+        .slice(0, 100);
+      return json({ error: code, phase: body.phase }, 502);
+    }
+  },
+};
