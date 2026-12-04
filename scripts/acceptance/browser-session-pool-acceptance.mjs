@@ -42,6 +42,14 @@ async function capture(profile, sample, tenantId) {
   fixtureUrl.searchParams.set("sample", sample);
   const startedAt = performance.now();
   captureActivityAt = startedAt;
+  if (sample === "warmup") {
+    const fixtureProbe = await fetch(fixtureUrl, { signal: AbortSignal.timeout(10_000) });
+    const fixtureType = fixtureProbe.headers.get("content-type") || "";
+    const fixtureBody = (await fixtureProbe.text()).slice(0, 180);
+    console.log("fixture-preflight: " + JSON.stringify({ status: fixtureProbe.status, contentType: fixtureType, sample: fixtureBody }));
+    assert.equal(fixtureProbe.status, 200, "Temporary Worker fixture route must return HTTP 200.");
+    assert.match(fixtureType, /^text\/html(?:;|$)/i);
+  }
 
   const response = await fetch(baseUrl + "/capture", {
     method: "POST",
