@@ -1174,11 +1174,14 @@ jobs:
   if: >-
    ${{ github.event_name == 'push' &&
        github.ref == 'refs/heads/feat/browser-run-guardrails-acceptance-20261204' &&
-       github.sha == 'ba5832445299ac453e18db077ce66c96198e2f2d' }}
+       github.event.before == '9ab1f17170958b189d9e89e12e6c2eca3bbb43a3' &&
+       startsWith(github.event.head_commit.message, 'acceptance: run Browser Run Guardrails denial-header matrix') }}
   runs-on: ubuntu-latest
   timeout-minutes: 12
   permissions:
    contents: read
+  env:
+   EXPECTED_ACCEPTANCE_PARENT_SHA: '9ab1f17170958b189d9e89e12e6c2eca3bbb43a3'
   steps:
    - uses: actions/checkout@v4
      with:
@@ -1194,10 +1197,11 @@ jobs:
      run: |
       set -euo pipefail
       [[ "$GITHUB_REF" == "refs/heads/feat/browser-run-guardrails-acceptance-20261204" ]]
-      [[ "$GITHUB_SHA" == "ba5832445299ac453e18db077ce66c96198e2f2d" ]]
+      parent_sha="$(git rev-parse HEAD^)"
+      [[ "$parent_sha" == "$EXPECTED_ACCEPTANCE_PARENT_SHA" ]]
       subject="$(git log -1 --format=%s)"
       case "$subject" in
-       "acceptance: run Browser Run Guardrails target-runtime matrix"*) ;;
+       "acceptance: run Browser Run Guardrails denial-header matrix"*) ;;
        *) echo "::error::Missing the one-time Guardrails Acceptance commit marker."; exit 1 ;;
       esac
       [[ -n "$CLOUDFLARE_API_TOKEN" ]]
