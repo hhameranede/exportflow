@@ -15,6 +15,8 @@ The test uses two controlled Workers on the same Cloudflare account, but differe
 
 The strict phase allows only the target hostname. It must render the target page and same-host redirect, while third-party CSS, script, image, font request, API request, and cross-host redirect remain unavailable.
 
+The evidence collector stores only potential Guardrails denials for the expected third-party hostname: HTTP 403 responses or responses carrying one of the documented Guardrails headers. Ordinary allowed HTTP 200 resources and unrelated 5xx failures are omitted, so the explicitly permitted phase expects an empty denial-evidence list.
+
 The permitted phase allows exactly the target and asset fixture hostnames. CSS, JavaScript, SVG image, and API must load; the browser must also receive HTTP 200 for the controlled font-host probe, the same-host redirect must still work, and the explicitly allowed cross-host redirect must reach its target.
 
 ## Quota and cleanup controls
