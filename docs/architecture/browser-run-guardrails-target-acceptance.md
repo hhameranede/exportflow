@@ -44,3 +44,10 @@ The runner emits separate PASS results for:
 5. measured Browser Session lifetime for both phases and aggregate test lifetime.
 
 A test result is not permission to merge, enable Guardrails in the production Screenshot path, or deploy Production. The final architecture decision requires reviewing the actual target-runtime output, resource completeness, session cost, and cold/warm performance first.
+
+
+## One-time target-runtime run — 4 December 2026
+
+The acceptance branch is ready for one isolated CI dispatch using the commit subject marker. Before dispatch, the three dedicated Worker names were confirmed absent (Cloudflare returned HTTP 404 for each). The official Production Platform remained on version 23a25755-25e0-4be0-bd6c-d817cd9c5335 at 100%, and the official Production MCP remained on version bc2c8ac1-def1-49ee-999b-c9af53ce2855 at 100%.
+
+The one-time CI job is gated to this branch and commit subject, runs only after the standard Worker test job succeeds, uses at most two explicitly guarded Browser Sessions, and deletes the three temporary Workers when done. This is an isolated target-runtime test only; it does not change or deploy Production.
