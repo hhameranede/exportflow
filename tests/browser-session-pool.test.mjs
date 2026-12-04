@@ -631,7 +631,10 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
   const warnings = [];
   console.warn = (...args) => warnings.push(args);
   try {
-    const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+    const pool = new BrowserSessionPool(makeContext(), {
+      BROWSER: makeBrowser(state),
+      BROWSER_SESSION_DIAGNOSTICS: "true",
+    });
     const response = await capture(pool, "https://example.com/");
     assert.equal(response.status, 429);
     assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
