@@ -1,13 +1,13 @@
 # Browser Sessions — pooled individual Screenshot requests
 
 Decision date: 4 December 2026  
-Status: Implemented in the isolated PR branch; Production activation follows exact-head CI and runtime Acceptance.
+Status: Existing Screenshot transport/tenant queue is isolated in PR #223; host-scoped Guardrails candidate is isolated in stacked PR #227. Production still uses the previously deployed unguarded pool until a separately approved release.
 
 ## Decision
 
 ExportFlow uses Cloudflare Browser Sessions for every uncached Screenshot request. REST `POST /api/v1/screenshots` and MCP `web_screenshot` both call the same Platform-owned Durable Object pool.
 
-The pool keeps one warm Browser Session and reuses it across **individual requests**, including requests for different caller-supplied public websites. This is not a batch-only feature and does not add a batch endpoint. The first request creates the browser; subsequent requests reuse it while it remains warm.
+The pool reuses Browser Sessions across **individual requests for the same normalized hostname**. A Session's Guardrails are immutable, so a session for one hostname is never reused for a different hostname. This is not a batch-only feature and does not add a batch endpoint.
 
 ## Request isolation
 
@@ -20,11 +20,13 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 
 ## Pool and lifecycle
 
-- One globally named Durable Object coordinates REST and MCP so both transports reuse the same warm Session.
-- The pool serializes browser operations to avoid concurrent CDP state collisions.
-- A session is kept warm for 20 seconds after the last completed capture. Cloudflare's session keep-alive is set to 60 seconds; the Durable Object explicitly closes the session earlier when idle.
-- The session is rotated at the daily internal Browser Time ceiling.
-- ExportFlow uses at most one active Browser Session, below Cloudflare Free's three concurrent-browser limit.
+- One globally named Durable Object coordinates REST and MCP, enforcing one shared queue and host-policy session inventory.
+- The pool serializes browser operations to avoid concurrent CDP state collisions. Each request still gets a new isolated BrowserContext and page target.
+- A session is kept warm for 20 seconds after its last completed capture. Cloudflare's keep-alive is set to 60 seconds; the Durable Object explicitly closes the session earlier when idle.
+- Each active session is keyed by a deterministic policy version plus the normalized hostname. A same-host request can reuse it; a different host requires a distinct policy session.
+- ExportFlow caps itself at two active Browser Sessions, reserving one of Cloudflare Free's three account-wide concurrent sessions for other Browser Run integrations. Account-wide activity outside ExportFlow can still cause Cloudflare rate limiting.
+- Creating a new session observes the account-wide one-session-per-20-seconds interval. When a host cache miss occurs inside that interval, the request receives a bounded 429 retry rather than falling back to a session with a different policy.
+- When both ExportFlow slots are occupied and a new host is eligible for creation, the least-recently-used session is explicitly closed and charged before the new guarded session is acquired.
 - Every request is a normal individual Screenshot call; no multi-URL request shape is added.
 
 ## Bounds and accounting
@@ -33,10 +35,22 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 - Navigation wait is capped at 12 seconds.
 - PNG response maximum: 5 MiB.
 - The existing per-user URL + viewport KV cache remains at 600 seconds. Cache hits do not open or use a Browser Session.
-- ExportFlow caps Browser Session lifetime at 570,000 ms/day (9.5 minutes) to leave an internal margin against Cloudflare Free's 10-minute/day Browser Time allowance.
-- Browser Time is charged for the whole Session lifetime, including idle time between requests. The pool exposes session reuse, session age and remaining internal budget in REST headers and MCP structured content.
-- The 20-second warm window favors repeated individual calls. A truly isolated one-off request may pay some idle Browser Time after its capture; no universal cost reduction is claimed until the live Production usage distribution is measured.
+- ExportFlow caps the **aggregate lifetime of all its Browser Sessions** at 570,000 ms/day (9.5 minutes), leaving an internal margin against Cloudflare Free's 10-minute/day Browser Time allowance.
+- For every open session, accounting includes all time from creation through explicit close, including idle time. Closing a session moves its elapsed lifetime into the persisted daily total; open sessions are summed together.
+- Before a capture, the pool reserves 15 seconds for a minimum capture window plus a 20-second idle tail for every active session. When that reserve is no longer available, sessions are closed instead of leaving multiple idle tails to exceed the internal cap.
+- Session close failures stay persisted and accounted for, then retry through the Durable Object alarm. The legacy unguarded single-session record is closed before a guarded session can be acquired; failure to close blocks the request.
+- The pool exposes session reuse, session age and remaining aggregate internal budget in REST headers and MCP structured content.
 - Browser Time is shared across Browser Run integrations on the Cloudflare account; other account usage can reduce the remaining platform allowance.
+
+## Hostname Guardrails policy
+
+- Policy version: `host-common-cdns-v1`.
+- The requested URL is validated first; its normalized hostname becomes the only explicit `allowedDomains` entry.
+- Cloudflare's curated `common-cdns` domain set is also enabled to preserve common third-party CDN assets. It is a compatibility aid, not a complete dependency inventory or a promise that every font, API, image, analytics or redirect host is covered.
+- Caller-supplied allowlists are not accepted. Page content cannot widen the allowlist, and there is no silent retry on an unrestricted Browser Session.
+- Requests to different hostnames use different immutable policies. Cross-host redirects or dependencies not covered by `common-cdns` may be blocked; the screenshot can therefore be incomplete for some sites. This is preferable to silently opening arbitrary egress.
+- Exact hostname matching deliberately avoids broad wildcard suffixes. Subdomain redirects may be blocked unless they are in the curated domain set; do not widen to a parent domain without a Public Suffix List-safe design and new acceptance evidence.
+- A legacy unrestricted session record is closed before the guarded policy pool is used. If close fails, the pool fails closed and retries through its alarm.
 
 ## Public interface and permissions
 
@@ -65,6 +79,6 @@ PR #223 no longer includes a Quick Actions implementation or feature flag. Recon
 
 ### Remaining Browser Session security qualification
 
-The current shared Browser Session pool acquires one warm session and reuses it across requests to different target hostnames without setting per-session Guardrails. Guardrails are fixed for a session lifetime, so a future guarded design must decide how to partition sessions by target host and how to handle third-party assets without silently degrading screenshots. This PR does not change the deployed Browser Session egress behavior and does not claim that session guardrails, DNS-rebinding defense, or private-IP connection-time rejection have been proven for ExportFlow's current Browser Run path.
+The candidate guarded pool is implemented only in the isolated PR #227 branch and has not been enabled in Production. Its target-runtime acceptance must still verify real host-scoped reuse, cross-host rejection/rate-limit behavior, aggregate lifetime accounting and resource fidelity before any release. The Guardrails hostname tests do not prove DNS-rebinding defense or private/link-local connection-time rejection.
 
 References: [Cloudflare Browser Run Guardrails](https://developers.cloudflare.com/browser-run/features/guardrails/), [Quick Actions](https://developers.cloudflare.com/browser-run/quick-actions/), [Browser binding API](https://developers.cloudflare.com/browser-run/reference/browser-binding-api/), [Outbound Workers](https://developers.cloudflare.com/browser-run/features/outbound-workers/).
