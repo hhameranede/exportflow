@@ -61,6 +61,36 @@ test("Browser Session errors preserve the retry interval", async () => {
   );
 });
 
+test("Screenshot host-switch and rate-limit errors describe the closed-session cooldown accurately", async () => {
+  const cases = [
+    {
+      code: "BROWSER_SESSION_RATE_LIMITED",
+      messagePart: "account-wide Browser Session creation interval",
+      retryAfter: "15",
+    },
+    {
+      code: "BROWSER_SESSION_HOST_ROTATION_WAIT",
+      messagePart: "previous hostname's Browser Session has been closed",
+      retryAfter: "15",
+    },
+  ];
+  for (const item of cases) {
+    const { namespace } = namespaceFor(async () => new Response(
+      JSON.stringify({ error: item.code }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": item.retryAfter } },
+    ));
+    await assert.rejects(
+      capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" }),
+      (error) => error instanceof ScreenshotError &&
+        error.code === item.code &&
+        error.httpStatus === 429 &&
+        error.retryAfterSec === Number(item.retryAfter) &&
+        error.message.includes(item.messagePart) &&
+        !error.message.includes("Reuse the warm session"),
+    );
+  }
+});
+
 test("Per-principal PNG cache avoids additional Browser Session usage", async () => {
   const entries = new Map();
   const cache = {
