@@ -1174,7 +1174,7 @@ jobs:
   if: >-
    ${{ github.event_name == 'push' &&
        github.ref == 'refs/heads/feat/browser-run-guardrails-acceptance-20261204' &&
-       startsWith(github.event.head_commit.message, 'acceptance: run Browser Run Guardrails target-runtime matrix') }}
+       github.sha == 'ba5832445299ac453e18db077ce66c96198e2f2d' }}
   runs-on: ubuntu-latest
   timeout-minutes: 12
   permissions:
@@ -1194,6 +1194,7 @@ jobs:
      run: |
       set -euo pipefail
       [[ "$GITHUB_REF" == "refs/heads/feat/browser-run-guardrails-acceptance-20261204" ]]
+      [[ "$GITHUB_SHA" == "ba5832445299ac453e18db077ce66c96198e2f2d" ]]
       subject="$(git log -1 --format=%s)"
       case "$subject" in
        "acceptance: run Browser Run Guardrails target-runtime matrix"*) ;;
