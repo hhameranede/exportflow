@@ -326,7 +326,11 @@ export class BrowserSessionPool {
 
   async closeLegacyUnrestrictedSession(nowMs = Date.now()) {
     const record = await this.ctx.storage.get(LEGACY_SESSION_RECORD_KEY);
-    if (!record?.sessionId) return;
+    if (!record) return;
+    if (typeof record.sessionId !== "string" || !record.sessionId) {
+      await this.ctx.storage.delete(LEGACY_SESSION_RECORD_KEY);
+      return;
+    }
     if (Number.isSafeInteger(record.closeRetryAtMs) && nowMs < record.closeRetryAtMs) {
       this.lastRetryAfterSec = Math.max(1, Math.ceil((record.closeRetryAtMs - nowMs) / 1_000));
       throw new Error("BROWSER_SESSION_CLOSE_FAILED");
@@ -640,8 +644,12 @@ export class BrowserSessionPool {
   async alarm() {
     return this.enqueue(async () => {
       const nowMs = Date.now();
-      await this.closeLegacyUnrestrictedSession(nowMs);
-      await this.closeExpiredSessions(nowMs);
+      try {
+        await this.closeLegacyUnrestrictedSession(nowMs);
+        await this.closeExpiredSessions(nowMs);
+      } catch (error) {
+        if (String(error?.message || "") !== "BROWSER_SESSION_CLOSE_FAILED") throw error;
+      }
       await this.scheduleNextAlarm();
     });
   }
