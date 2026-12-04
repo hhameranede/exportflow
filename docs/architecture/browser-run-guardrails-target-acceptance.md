@@ -63,3 +63,8 @@ The CI test job also dry-runs all three fixture Worker bundles before any target
 ## PNG capture matrix run trigger
 
 The first matrix proved the strict/permitted hostname and resource policy behavior. This second one-time run additionally requires a real Page.captureScreenshot call in each guarded session and validates both PNG signatures. Cloudflare preflight again confirmed that all three temporary Worker names are absent, there are no active Browser Run sessions, and the official Platform/MCP deployments remain unchanged.
+
+
+## Guarded Screenshot target-runtime rerun — 4 December 2026
+
+The previous target-runtime matrix passed strict and expanded host policies and confirmed the temporary Workers were deleted. This second gated run additionally performs Chrome CDP `Page.captureScreenshot` within each guarded Browser Session, checks the PNG signature, and records PNG byte length and capture duration. All three fixture Workers were rechecked absent and active Browser Run sessions were zero before dispatch. Production Platform and MCP were rechecked at their previously audited versions.
