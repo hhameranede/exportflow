@@ -412,6 +412,7 @@ export function createExportFlowPreviewWorker({
         const capture = await getScreenshot({
           sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
           ownerId,
+          tenantId: auth.identity.tenantId,
           url: args.url,
           viewport: validateScreenshotRequest(args).viewport,
           cache: env?.SCREENSHOT_CACHE,
