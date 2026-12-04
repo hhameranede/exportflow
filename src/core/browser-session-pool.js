@@ -505,7 +505,13 @@ export class BrowserSessionPool {
     const expiredByIdle = nowMs >= sessionIdleDeadlineMs(record);
     const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
     const expiredByDay = record.dayKey !== utcDayKey(nowMs);
-    const closeRetryDue = Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs;
+    const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs);
+    const closeRetryDue = closeRetryPending && nowMs >= record.closeRetryAtMs;
+    // Once a close attempt has failed, the session is in an unknown/closing state.
+    // Do not reuse it while another admitted capture is waiting for the bounded retry.
+    if (closeRetryPending && !closeRetryDue) {
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
     if (expiredByAge || expiredByDay || closeRetryDue) {
       if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
       await this.closeStoredSession(record);
