@@ -1,15 +1,13 @@
 name: Screenshot Browser Session Benchmark
 
 on:
-  push:
-    branches:
-      - feat/browser-run-screenshot-only-20261203
-      - feat/hybrid-screenshot-dispatcher-20261204
-    paths:
-      - "src/core/browser-session-pool.js"
-      - "cloudflare/browser-session-acceptance/**"
-      - "scripts/acceptance/browser-session-pool-acceptance.mjs"
-      - ".github/workflows/browser-session-acceptance.yml"
+  workflow_dispatch:
+    inputs:
+      run_isolated_browser_benchmark:
+        description: "Deploy a temporary Worker and consume Cloudflare Browser Run time."
+        type: boolean
+        required: true
+        default: false
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
@@ -17,6 +15,7 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
+    if: ${{ inputs.run_isolated_browser_benchmark == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
