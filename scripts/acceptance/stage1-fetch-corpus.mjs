@@ -48,12 +48,18 @@ export const ACCEPTANCE_WORKER_PINS = Object.freeze({
     }),
   }),
   [MCP_WORKER]: Object.freeze({
-    versionId: "e954707b-14dd-4885-9541-b973f427399e",
-    versionNumber: 39,
-    scriptEtag: "57064198b525a0bc37d1197dd81c2d2db85b22960221678f5efa04466649aedf",
-    // Active MCP Acceptance v39 does not expose CRAWL_COORDINATOR.
+    versionId: "78d12fde-f89e-443f-897e-a5d70d1c4803",
+    versionNumber: 55,
+    scriptEtag: "dbba37f4ba5a20170b1b93fffa484526cb22047d8c14d43ba41e83b6a9dfa837",
+    // Refreshed from current main source after v39 was proven stale for application/xml.
     // Stage 1 exercises Fetch only; Crawl has its own separately gated Acceptance.
     bindings: Object.freeze({
+      CRAWL_COORDINATOR: Object.freeze({
+        type: "durable_object_namespace",
+        namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+        class_name: "CrawlCoordinator",
+        script_name: PLATFORM_WORKER,
+      }),
       EXPORTFLOW_AUTH_DB: Object.freeze({ type: "d1", database_id: DATABASE_ID }),
       MCP_RATE_LIMITER: Object.freeze({
         type: "ratelimit",
