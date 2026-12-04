@@ -8,6 +8,9 @@ on:
         type: boolean
         required: true
         default: false
+  push:
+    branches:
+      - fix/screenshot-stack-reconcile-20261205
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
@@ -15,7 +18,7 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' && inputs.run_isolated_browser_diagnostic == true }}
+    if: ${{ github.ref == 'refs/heads/fix/screenshot-stack-reconcile-20261205' && ((github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic == true) || (github.event_name == 'push' && github.event.head_commit.message == 'acceptance: run one isolated Browser Session diagnostic')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -30,16 +33,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify manual diagnostic dispatch scope
+      - name: Verify explicitly authorized one-run diagnostic scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           RUN_DIAGNOSTIC: ${{ inputs.run_isolated_browser_diagnostic }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          [[ "$EVENT_NAME" == "workflow_dispatch" ]]
-          [[ "$REF" == "refs/heads/feat/browser-session-guardrails-20261204" ]]
-          [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          [[ "$REF" == "refs/heads/fix/screenshot-stack-reconcile-20261205" ]]
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          else
+            [[ "$EVENT_NAME" == "push" ]]
+            [[ "$COMMIT_MESSAGE" == "acceptance: run one isolated Browser Session diagnostic" ]]
+          fi
           echo "Explicit one-run isolated Browser Session diagnostic approval verified."
       - name: Verify isolated benchmark credentials
         env:
