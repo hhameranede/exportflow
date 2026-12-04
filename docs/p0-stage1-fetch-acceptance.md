@@ -33,8 +33,22 @@ A read-only Cloudflare API inventory was taken before refreshing this runner. Th
 - Both versions retain `global_fetch_strictly_public` and bind only to Acceptance D1 `1f94eee0-219e-4a41-86ce-49c29067ef06`.
 - Platform v50 exposes the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`. MCP v39 does **not** expose that binding in its active version, even though a newer uploaded preview version (v54) and the current script settings list it. The active deployment inventory and version detail are authoritative for this Fetch-only runner, so its MCP allowlist intentionally matches v39 without `CRAWL_COORDINATOR`.
 - Platform retains the `durable-task-20261124` acceptance marker and `TENANT_BURST_LIMITER`; MCP retains the 30/60 `MCP_RATE_LIMITER` and shared tenant limiter.
-- The newer MCP preview v54 is not deployed (100% traffic remains on v39); this runner does not promote or deploy it. Crawl Acceptance remains a separate gate.
-- This baseline refresh is read-only. No Worker, binding, D1 schema/data, secret, or traffic was changed.
+- The newer MCP preview v54 was uploaded by closed, unmerged PR #194 and is not used as a candidate. It is not promoted.
+- The initial baseline inventory was read-only; no Worker, binding, D1 schema/data, secret, or traffic was changed during that inspection. Crawl Acceptance remains a separate gate.
+
+## Observed XML parity failure and isolated MCP refresh — 4 December 2026
+
+The first live Stage 1 run (#2070) showed that REST accepted the HTTPBingo XML target while MCP returned a failed Task. A diagnostic-only runner update then recorded the exact MCP error in #2071: `UNSUPPORTED_CONTENT_TYPE`. The run-scoped D1 records, API key, tenant and plan were cleaned successfully.
+
+The version chronology identifies the mismatch:
+
+- Active MCP Acceptance v39 was uploaded at `2026-11-28T20:30:56Z`.
+- Commit `1816e48306cb` (28 November, 22:10 UTC) updated `src/core/http-fetch.js` to accept `application/xml` as a supported text content type.
+- Active Platform Acceptance v50 was uploaded on 1 December and accepts XML; MCP v39 predates the Fetch MIME change.
+
+This is an outdated isolated MCP runtime, not a Production issue and not evidence of a defect in the current source implementation. A one-time, exact-branch workflow gate named `refresh-stage1-mcp-acceptance` is now defined to upload and deploy the current MCP source to the dedicated Task Acceptance MCP Worker only. It first verifies that the active baseline is still v39, measures startup time, verifies the public-only Fetch flag, exact Acceptance D1 ID and reviewed bindings (including the existing shared CrawlCoordinator namespace), and then verifies the new version receives 100% of traffic. It does not touch the Platform Worker or Production.
+
+After the refresh, the Stage 1 version pin and binding inventory must be updated from the read-only Cloudflare version detail before rerunning the live corpus. Crawl Acceptance remains a separate gate. The uploaded preview v54 from unmerged PR #194 is not used.
 
 ## How to run the isolated live Acceptance
 
@@ -56,7 +70,7 @@ It then:
 
 For the negative redirect probe specifically, the Platform REST API may represent the adapter's fail-closed `REDIRECT_NOT_ALLOWED` exception as HTTP 502 while returning the completed failed Task record in the response body. The runner treats that status as evidence only when the included Task is terminal `failed` and its error code is exactly `REDIRECT_NOT_ALLOWED`; generic transport failures or any different error code remain failures.
 
-The script has fixed Acceptance endpoints. It refuses overridden endpoints and rejects any Production URL or Production D1 identifier. It does not deploy Workers, run migrations, change bindings, secrets, routes, DNS, permissions, or traffic. A successful live run is still Acceptance evidence only; it does not authorize merge or Production release.
+The script has fixed Acceptance endpoints. It refuses overridden endpoints and rejects any Production URL or Production D1 identifier. The Stage 1 runner itself does not deploy Workers, run migrations, change bindings, secrets, routes, DNS, permissions, or traffic. The separate one-time MCP refresh workflow is explicitly scoped to the dedicated Acceptance MCP Worker only. A successful live run is still Acceptance evidence only; it does not authorize merge or Production release.
 
 If a run is interrupted before cleanup, inspect the dedicated Acceptance D1 for the exact printed run identifier and remove only that run's fixture rows after review. Never clear historical Acceptance fixtures.
 
