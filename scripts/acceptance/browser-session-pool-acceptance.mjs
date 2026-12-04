@@ -44,7 +44,7 @@ async function waitForWorkerReady() {
 async function capture(profile, sample, tenantId) {
   const targetUrl = TARGETS[profile];
   assert.ok(targetUrl, "Unknown benchmark profile: " + profile);
-  const startedAt = performance.now();
+  let startedAt = performance.now();
   captureActivityAt = startedAt;
 
   const endpoint = baseUrl + "/capture";
@@ -60,7 +60,6 @@ async function capture(profile, sample, tenantId) {
     signal: AbortSignal.timeout(45_000),
   };
   let response;
-  let startedAt = performance.now();
   for (let attempt = 0; attempt < 2; attempt += 1) {
     response = await fetch(endpoint, requestInit);
     if (response.status === 200 || attempt > 0) break;
