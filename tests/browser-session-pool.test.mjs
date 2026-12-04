@@ -77,7 +77,7 @@ function makeBrowser(state) {
     async closeSession(id) { state.closed.push(id); return state.closeStatus || "closed"; },
     async getSession(id) {
       state.getSessionQueries.push(id);
-      return state.getSessionQueries.length < 3 ? { sessionId: id } : null;
+      return state.getSessionQueries.length <= state.closePollsBeforeClosed ? { sessionId: id } : null;
     },
   };
 }
@@ -86,7 +86,7 @@ function makeState() {
   return {
     acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
-    captureGate: null, releaseCaptureGate: null, closeStatus: "closed", getSessionQueries: [],
+    captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2, getSessionQueries: [],
   };
 }
 
@@ -243,6 +243,8 @@ test("The pool confirms asynchronous Cloudflare session closing before recording
   Date.now = () => now;
   const state = makeState();
   state.closeStatus = "closing";
+  // Simulate a Browser Session that remains visible beyond the former 500 ms poll window.
+  state.closePollsBeforeClosed = 8;
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
@@ -250,7 +252,7 @@ test("The pool confirms asynchronous Cloudflare session closing before recording
     now += 22_000;
     await pool.alarm();
     assert.deepEqual(state.closed, ["browser-1"]);
-    assert.deepEqual(state.getSessionQueries, ["browser-1", "browser-1", "browser-1"]);
+    assert.equal(state.getSessionQueries.length, 9);
     assert.equal(await ctx.storage.get("browser_session_record"), undefined);
     assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
   } finally {
