@@ -56,7 +56,7 @@ function makeWorker(options = {}) {
               policyVersion: "test-v1",
               quotaPeriod: "daily",
               requestLimit: options.requestLimit ?? 10,
-              scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"],
+              scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"],
             },
           };
         },
@@ -74,6 +74,17 @@ function makeWorker(options = {}) {
     executeWebTask,
     getAdapterCatalog,
     expectedHost: HOST,
+    getScreenshot: options.getScreenshot || (async ({ ownerId, url, viewport }) => {
+      const capture = await (options.captureScreenshot || (async () => ({
+        bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        host: new URL(url).hostname,
+        viewport: viewport || { width: 1280, height: 720 },
+        browserSessionReused: true,
+        browserSessionAgeMs: 125,
+        browserSessionBudgetRemainingMs: 569750,
+      })))({ ownerId, url, viewport: viewport || { width: 1280, height: 720 } });
+      return { ...capture, cached: false };
+    }),
     ...(tenantTaskGateway ? { tenantTaskGateway } : {}),
   });
   const taskFixture = options.useRealGateway
@@ -139,7 +150,7 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
   assert.match(body.discoveryPolicy, /Caller-supplied public URLs only/);
   assert.match(body.note, /Supply a public HTTP\(S\) URL/);
   assert.equal(calls.tasks.length, 0);
@@ -180,7 +191,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   const body = await response.json();
   const tools = body.result.tools;
   assert.equal(response.status, 200);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
   const readOnlyToolNames = new Set(["exportflow_capabilities", "web_task_status", "web_crawl_pages"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
@@ -204,6 +215,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_research: "tasks:research",
       web_task_status: "tasks:read",
       web_crawl_pages: "tasks:read",
+      web_screenshot: "tasks:screenshot",
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }
@@ -268,6 +280,50 @@ test("web_extract forwards CSV column mappings through the shared MCP task path"
   assert.equal(calls.tasks[0].input.url, "https://example.com/catalog.csv");
   assert.deepEqual(calls.tasks[0].input.schema, schema);
   assert.equal(calls.auth[0].requiredScope, "tasks:extract");
+});
+
+test("web_screenshot returns a bounded PNG image using its dedicated scope and quota", async () => {
+  let captureInput;
+  const { worker, env, calls } = makeWorker({
+    captureScreenshot: async (input) => {
+      captureInput = input;
+      return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
+    },
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "https://example.com/" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  const result = body.result;
+  assert.equal(response.status, 200);
+  assert.equal(result.isError, undefined);
+  assert.equal(result.content[0].type, "image");
+  assert.equal(result.content[0].mimeType, "image/png");
+  assert.equal(result.content[0].data, "iVBORw0KGgo=");
+  assert.equal(result.structuredContent.browserSessionReused, true);
+  assert.equal(result.structuredContent.browserSessionAgeMs, 250);
+  assert.equal(result.structuredContent.screenshotCacheHit, false);
+  assert.equal(result.structuredContent.screenshotCacheTtlSec, 600);
+  assert.equal(result.structuredContent.browserSessionBudgetRemainingMs, 569750);
+  assert.equal(captureInput.ownerId, "tenant_test_001");
+  assert.equal(captureInput.url, "https://example.com/");
+  assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
+  assert.equal(calls.auth[0].requiredScope, "tasks:screenshot");
+  assert.equal(calls.reservations.length, 1);
+  assert.equal(calls.tasks.length, 0);
+  assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
+});
+
+test("web_screenshot denies invalid destinations before Browser Run rate limiting", async () => {
+  const { worker, env, calls } = makeWorker();
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "http://127.0.0.1/" },
+  })), env);
+  const body = await response.json();
+  assert.equal(body.result.isError, true);
+  assert.equal(body.result.structuredContent.error, "invalid_arguments");
+  assert.equal(calls.limits.length, 0);
+  assert.equal(calls.reservations.length, 0);
 });
 
 test("invalid tool arguments are rejected before rate limiting or task execution", async () => {
@@ -586,7 +642,7 @@ test("MCP protected-resource metadata uses configured Auth and MCP origins", asy
   assert.equal(response.status, 200);
   assert.equal(body.resource, "https://mcp-acceptance.hhameranede.workers.dev/mcp");
   assert.deepEqual(body.authorization_servers, ["https://auth-acceptance.hhameranede.workers.dev/api/auth"]);
-  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"]);
+  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"]);
 });
 
 test("MCP responses include baseline security headers on JSON, empty, and preflight paths", async () => {
@@ -754,7 +810,7 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
     policyVersion: "test-v1",
     quotaPeriod: "daily",
     requestLimit: 10,
-    scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"],
+    scopes: ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"],
   };
   const worker = createExportFlowPreviewWorker({
     executeWebTask: (input, taskOptions) => executeSharedWebTask(input, {
@@ -909,4 +965,19 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
   assert.equal(unsafeBody.result.structuredContent.error, "invalid_arguments");
   assert.equal(calls.limits.length, 0);
   assert.equal(calls.tasks.length, 0);
+});
+
+test("ExportFlow capabilities expose Browser Sessions reuse for individual screenshots", async () => {
+  const { worker, env } = makeWorker();
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "exportflow_capabilities", arguments: {},
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  const policy = body.result?.structuredContent?.browserPolicy;
+  assert.equal(response.status, 200);
+  assert.equal(policy.provider, "Cloudflare Browser Sessions");
+  assert.equal(policy.browserSessions, true);
+  assert.equal(policy.individualRequestReuse, true);
+  assert.equal(policy.perRequestIsolatedContext, true);
+  assert.equal(policy.idleCloseMs, 20_000);
 });

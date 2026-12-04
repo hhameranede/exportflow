@@ -500,7 +500,7 @@ curl -sS -X POST http://127.0.0.1:3000/api/v1/tasks \\
             <div class="ef-notice ef-notice-warn">
               <p class="ef-notice-title">Authenticated execution — no public anonymous task access</p>
               <p class="ef-notice-body">
-                The current Platform Worker exposes <code>POST /api/v1/tasks</code> for the six supported operations. It requires a tenant-scoped <code>ef_live_*</code> API key, operation-specific scopes, tenant burst protection, and a persisted plan quota. The MCP Worker exposes the corresponding six tools with tenant API-key or OAuth authorization. Customer execution is request-first over public HTTP(S) and does not execute page JavaScript.
+                The Platform Worker exposes <code>POST /api/v1/tasks</code> for six bounded HTTP operations and a separate <code>POST /api/v1/screenshots</code> endpoint. The MCP Worker exposes the matching tools, including <code>web_screenshot</code>. Cloudflare Browser Run Quick Actions are reserved exclusively for Screenshot; Fetch, Map, Crawl, Extract and Research remain request-only and never start browser sessions or interactive actions. Both paths require tenant authorization, operation-specific scopes, quota checks and rate limits.
               </p>
             </div>
           </article>
@@ -559,14 +559,14 @@ curl -sS -X POST http://127.0.0.1:3000/api/v1/tasks \\
               ExportFlow isolates provider details behind adapter contracts registered in <code>src/core/adapters.js</code>. You can inspect the active catalog metadata locally via <code>GET /api/v1/platform</code> (which omits executable handlers and reports <code>liveCapabilities</code> truthfully based on runtime configuration).
             </p>
             <p>
-              The current catalog includes bounded static-web adapters for Fetch, Map, Crawl, Extract, Search and Research. Map/Crawl follow the declared page and depth limits; Search uses selected public scholarly/knowledge sources rather than claiming whole-web coverage. Execution uses bounded HTTP requests only; it does not execute page JavaScript or perform interactive actions.
+              The current catalog includes bounded static-web adapters for Fetch, Map, Crawl, Extract, Search and Research. Map/Crawl follow the declared page and depth limits; Search uses selected public scholarly/knowledge sources rather than claiming whole-web coverage. These operations use bounded HTTP requests only. The dedicated Screenshot operation is the sole exception: it uses a one-shot Cloudflare Browser Run Quick Action to render a public page and return a PNG. It does not expose browser sessions, arbitrary scripts or interactive controls.
             </p>
           </article>
 
           <article class="ef-doc-block" id="doc-auth">
             <h2>6. Authentication &amp; Outbound Policy</h2>
             <p>
-              REST task execution uses a tenant API key in the <code>Authorization: Bearer ef_live_…</code> header. The tenant identity, plan, operation scopes, and quota policy are resolved from D1; the caller cannot supply an authoritative tenant or plan. The six operations use separate scopes (<code>tasks:fetch</code>, <code>tasks:map</code>, <code>tasks:crawl</code>, <code>tasks:extract</code>, <code>tasks:search</code>, <code>tasks:research</code>). The MCP tools support the same tenant API-key boundary and OAuth consent.
+              REST task execution uses a tenant API key in the <code>Authorization: Bearer ef_live_…</code> header. The tenant identity, plan, operation scopes, and quota policy are resolved from D1; the caller cannot supply an authoritative tenant or plan. The six task operations use separate scopes (<code>tasks:fetch</code>, <code>tasks:map</code>, <code>tasks:crawl</code>, <code>tasks:extract</code>, <code>tasks:search</code>, <code>tasks:research</code>); Screenshot uses its own <code>tasks:screenshot</code> scope. The MCP tools support the same tenant API-key boundary and OAuth consent. Screenshot requests are additionally limited to one request every ten seconds and 100 Screenshot attempts per 24-hour account-wide window, alongside Cloudflare Browser Time limits.
             </p>
             <p>
               A pre-auth IP guard and the shared Durable Object tenant burst limiter protect both REST and MCP. The current quota is persisted per tenant and UTC window. The D1 Task acceptance trigger reserves the logical quota once so an idempotent retry cannot charge a second request.

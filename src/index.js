@@ -9,10 +9,12 @@ import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
 import { handleWorkspaceRequest } from "./core/workspace-api.js";
+import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "./core/browser-screenshot.js";
 
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
+export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
 
 const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
@@ -563,6 +565,77 @@ export function createWorker(options = {}) {
           return json(task, 200, { "cache-control": "no-store" });
         }
 
+        if (url.pathname === "/api/v1/screenshots") {
+          if (request.method !== "POST") return json({ error: { code: "METHOD_NOT_ALLOWED", message: "Use POST to capture a screenshot." } }, 405, { allow: "POST" });
+          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:screenshot" });
+          if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
+            ...(auth.headers || {}),
+            ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
+          });
+
+          let screenshotInput;
+          try {
+            screenshotInput = validateScreenshotRequest(await readBoundedJsonBody(request, 8_192));
+          } catch (error) {
+            const invalid = error instanceof ScreenshotError
+              ? error
+              : new ScreenshotError("INVALID_SCREENSHOT_REQUEST", "Screenshot request validation failed.", 400);
+            return json({ error: { code: invalid.code, message: invalid.message } }, invalid.httpStatus);
+          }
+
+          let quota;
+          try {
+            quota = await tenantTaskGateway.reserve(env, auth.identity);
+          } catch {
+            return json({ error: { code: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota storage is temporarily unavailable." } }, 503);
+          }
+          if (!quota?.ok) return json({
+            error: { code: quota?.code || "PLAN_QUOTA_EXCEEDED", message: quota?.message || "The plan request allowance has been exhausted." },
+            ...(quota?.quota ? { quota: quota.quota } : {}),
+          }, quota?.httpStatus || 429, quota?.retryAfterSec ? { "retry-after": String(quota.retryAfterSec) } : {});
+
+          try {
+            const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
+            const capture = await (options.getScreenshot || getOrCapturePublicScreenshot)({
+              sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+              ownerId,
+              url: screenshotInput.url,
+              viewport: screenshotInput.viewport,
+              cache: env?.SCREENSHOT_CACHE,
+              ...(options.captureScreenshot ? { capture: options.captureScreenshot } : {}),
+            });
+            const planQuota = quota.quota || {};
+            return new Response(capture.bytes, {
+              status: 200,
+              headers: {
+                "content-type": "image/png",
+                "cache-control": "no-store",
+                "x-content-type-options": "nosniff",
+                "content-length": String(capture.bytes.byteLength),
+                ...(typeof capture.browserSessionReused === "boolean" ? { "x-exportflow-browser-session-reused": String(capture.browserSessionReused) } : {}),
+                ...(Number.isSafeInteger(capture.browserSessionAgeMs) ? { "x-exportflow-browser-session-age-ms": String(capture.browserSessionAgeMs) } : {}),
+                ...(planQuota.limit ? { "x-plan-limit": String(planQuota.limit) } : {}),
+                ...(Number.isInteger(planQuota.remaining) ? { "x-plan-remaining": String(planQuota.remaining) } : {}),
+                ...(planQuota.resetAt ? { "x-plan-reset": planQuota.resetAt } : {}),
+                "x-exportflow-screenshot-cache": capture.cached ? "HIT" : "MISS",
+                ...(Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? { "x-exportflow-browser-session-budget-remaining-ms": String(capture.browserSessionBudgetRemainingMs) } : {}),
+                "x-exportflow-screenshot-cache-ttl": "600",
+              },
+            });
+          } catch (error) {
+            const failure = error instanceof ScreenshotError
+              ? error
+              : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);
+            return json({
+              error: {
+                code: failure.code,
+                message: failure.message,
+                ...(failure.retryAfterSec ? { retryAfterSec: failure.retryAfterSec } : {}),
+              },
+            }, failure.httpStatus, failure.retryAfterSec ? { "retry-after": String(failure.retryAfterSec) } : {});
+          }
+        }
+
         if (url.pathname === "/api/v1/tasks") {
           if (request.method !== "POST") {
             return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
@@ -690,11 +763,19 @@ export function createWorker(options = {}) {
             taskStore: {
               ready: taskStoreReady,
             },
+            browser: {
+              screenshotOnly: true,
+              screenshotReady: typeof env?.BROWSER_SESSION_POOL?.idFromName === "function",
+              browserSessions: true,
+              browserSessionReuse: true,
+              browserInteraction: false,
+            },
             endpoints: {
               health: "/api/v1/health",
               platform: "/api/v1/platform",
               routerPreview: "/api/v1/router-preview",
               tasks: "/api/v1/tasks",
+              screenshots: "/api/v1/screenshots",
             },
             liveCapabilities: taskStoreReady ? [
               ...getAdapterCatalog().filter((adapter) => {

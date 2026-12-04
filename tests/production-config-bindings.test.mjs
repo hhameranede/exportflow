@@ -169,3 +169,21 @@ test("CrawlCoordinator is bound across Platform, MCP and isolated Task Acceptanc
   assert.match(platformEntrypoint, /export \{ CrawlCoordinator \} from ["']\.\/core\/crawl-coordinator\.js["']/);
   assert.match(taskPlatformAcceptanceEntrypoint, /export \{ TenantBurstRateLimiter, CrawlCoordinator \}/);
 });
+
+
+test("Production Platform and MCP share the Browser Session Pool and Screenshot cache", () => {
+  assert.match(platformConfig, /^\[browser\]\s*\n\s*binding\s*=\s*"BROWSER"\s*$/m);
+  assert.match(platformConfig, /^compatibility_flags\s*=\s*\[[^\]]*"nodejs_compat"[^\]]*\]/m);
+  assert.match(platformConfig, /name\s*=\s*"BROWSER_SESSION_POOL"/);
+  assert.match(platformConfig, /class_name\s*=\s*"BrowserSessionPool"/);
+  assert.match(platformConfig, /tag\s*=\s*"v3"/);
+  assert.match(platformConfig, /new_sqlite_classes\s*=\s*\[\s*"BrowserSessionPool"\s*\]/);
+  assert.match(mcpConfig, /name\s*=\s*"BROWSER_SESSION_POOL"/);
+  assert.match(mcpConfig, /class_name\s*=\s*"BrowserSessionPool"/);
+  assert.match(mcpConfig, /script_name\s*=\s*"exportflow-platform"/);
+  for (const [name, config] of [["Platform", platformConfig], ["MCP", mcpConfig]]) {
+    assert.match(config, /binding\s*=\s*"SCREENSHOT_CACHE"/, name + " must bind the existing Screenshot KV namespace.");
+    assert.match(config, /8ecff4c6355d40a1ae88b5744bc825a3/, name + " must use the existing EU cache namespace.");
+  }
+  assert.match(platformEntrypoint, /export \{ BrowserSessionPool \} from ["']\.\/core\/browser-session-pool\.js["']/);
+});

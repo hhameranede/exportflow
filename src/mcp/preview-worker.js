@@ -5,6 +5,7 @@ import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPa
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
+import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "../core/browser-screenshot.js";
 import { getOAuthRuntimeConfig } from "../core/oauth-config.js";
 
 const AUTH_SERVICE_JWKS_CACHE_KEY = Object.freeze({ purpose: "exportflow-auth-service-jwks" });
@@ -39,6 +40,7 @@ const TOOL_SCOPES = Object.freeze({
   web_extract: "tasks:extract", web_search: "tasks:search", web_research: "tasks:research",
   web_task_status: "tasks:read",
   web_crawl_pages: "tasks:read",
+  web_screenshot: "tasks:screenshot",
 });
 const MAX_URL_LENGTH = 2_048;
 
@@ -151,6 +153,17 @@ const TOOL_DEFINITIONS = Object.freeze([
       required: ["urls", "schema"],
       additionalProperties: false,
     } },
+  { name: "web_screenshot", title: "Capture a public website screenshot",
+    description: "Captures one PNG screenshot of a caller-supplied public HTTP(S) URL using Cloudflare Browser Sessions. Individual screenshot requests reuse one shared warm browser session; each request receives a fresh isolated BrowserContext so cookies and storage are not shared between callers. The session closes after 20 seconds idle and its full lifetime, including idle time, counts toward ExportFlow's 9.5-minute daily Browser Time cap. Cache hits reuse a per-user URL+viewport PNG for ten minutes without using Browser Time. No browser interaction, arbitrary scripts, custom cookies or headers, or browser-based Fetch, Crawl or Extract. Requires tasks:screenshot.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH },
+        viewport: { type: "object", properties: { width: { type: "integer", minimum: 320, maximum: 1920 }, height: { type: "integer", minimum: 240, maximum: 1080 } }, additionalProperties: false },
+      },
+      required: ["url"],
+      additionalProperties: false,
+    } },
 ]);
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
@@ -231,6 +244,7 @@ function validateToolArguments(name, args) {
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "source", "limit", "cacheMode", "idempotencyKey"],
     web_research: ["urls", "schema", "cacheMode", "idempotencyKey"],
+    web_screenshot: ["url", "viewport"],
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
@@ -245,6 +259,11 @@ function validateToolArguments(name, args) {
     if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 1024) return "query must contain 1 to 1024 characters.";
     if (!["wikipedia", "openalex", "crossref"].includes(args.source)) return "source must be wikipedia, openalex, or crossref.";
     if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+  }
+  if (name === "web_screenshot") {
+    try { validateScreenshotRequest(args); } catch (error) {
+      return error instanceof ScreenshotError ? error.message : "Screenshot request is invalid.";
+    }
   }
   if (name === "web_research") {
     if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > 3) return "web_research requires 1 to 3 caller-supplied public HTTP(S) URLs; ExportFlow does not discover websites.";
@@ -301,6 +320,7 @@ async function applyRateLimit(request, env, toolName) {
     web_crawl_pages: 2,
     web_search: 2,
     web_research: 5,
+    web_screenshot: 5,
   };
   const decision = await limiter.limit({ key: ip, delta: weights[toolName] || 1 });
   return { ok: decision?.success === true, unprotected: false };
@@ -314,6 +334,7 @@ export function createExportFlowPreviewWorker({
   tenantRateLimiter,
   tenantBurstLimit,
   tenantBurstWindowMs,
+  getScreenshot = getOrCapturePublicScreenshot,
 } = {}) {
   if (typeof executeWebTask !== "function") throw new TypeError("executeWebTask is required");
   if (typeof getAdapterCatalog !== "function") throw new TypeError("getAdapterCatalog must be a function");
@@ -351,7 +372,8 @@ export function createExportFlowPreviewWorker({
           searchScope: "Wikipedia, OpenAlex, or Crossref dataset lookup only",
         },
         unavailable: [],
-        removedCapabilities: ["browser_rendering", "browser_interaction"],
+        browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
+        removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
         limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
       });
     }
@@ -371,6 +393,59 @@ export function createExportFlowPreviewWorker({
         message: auth.message,
         retryAfterSec: auth.retryAfterSec ?? null,
       }, true);
+    }
+
+    if (name === "web_screenshot") {
+      if (typeof sharedTenantTaskGateway.reserve !== "function") {
+        return toolContent({ error: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota reservation is unavailable." }, true);
+      }
+      const reservation = await sharedTenantTaskGateway.reserve(env, auth.identity);
+      if (!reservation?.ok) return toolContent({
+        error: reservation?.code || "PLAN_QUOTA_EXCEEDED",
+        message: reservation?.message || "The plan request allowance has been exhausted.",
+        retryAfterSec: reservation?.retryAfterSec ?? null,
+        quota: reservation?.quota ?? null,
+      }, true);
+
+      try {
+        const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
+        const capture = await getScreenshot({
+          sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+          ownerId,
+          url: args.url,
+          viewport: validateScreenshotRequest(args).viewport,
+          cache: env?.SCREENSHOT_CACHE,
+        });
+        const result = {
+          status: "succeeded",
+          contentType: "image/png",
+          bytes: capture.bytes.byteLength,
+          viewport: capture.viewport,
+          browserSessionReused: typeof capture.browserSessionReused === "boolean" ? capture.browserSessionReused : null,
+          browserSessionAgeMs: Number.isSafeInteger(capture.browserSessionAgeMs) ? capture.browserSessionAgeMs : null,
+          browserSessionBudgetRemainingMs: Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? capture.browserSessionBudgetRemainingMs : null,
+          quota: reservation.quota || null,
+          screenshotCacheHit: capture.cached === true,
+          screenshotCacheTtlSec: 600,
+          screenshotCacheAgeMs: Number.isSafeInteger(capture.cacheAgeMs) ? capture.cacheAgeMs : null,
+        };
+        let binary = "";
+        for (let offset = 0; offset < capture.bytes.length; offset += 32_768) {
+          binary += String.fromCharCode(...capture.bytes.subarray(offset, Math.min(offset + 32_768, capture.bytes.length)));
+        }
+        return {
+          content: [
+            { type: "image", data: btoa(binary), mimeType: "image/png" },
+            { type: "text", text: JSON.stringify(result) },
+          ],
+          structuredContent: result,
+        };
+      } catch (error) {
+        const failure = error instanceof ScreenshotError
+          ? error
+          : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);
+        return toolContent({ error: failure.code, message: failure.message, retryAfterSec: failure.retryAfterSec ?? null }, true);
+      }
     }
 
     if (name === "web_task_status") {

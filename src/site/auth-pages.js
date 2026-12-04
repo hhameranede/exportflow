@@ -683,6 +683,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           "tasks:search": "البحث في المصادر العامة المحددة وإرجاع النتائج.",
           "tasks:research": "إجراء بحث محدود وجمع أدلة منظمة من المصادر العامة.",
           "tasks:read": "قراءة حالة المهام ونتائجها داخل مساحة العمل الخاصة بك فقط.",
+          "tasks:screenshot": "التقاط صورة PNG لصفحة عامة عبر Browser Run ضمن حدود الاستخدام.",
         }
       : {
           "openid": "Confirm your account identity.",
@@ -696,6 +697,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           "tasks:search": "Search selected public sources and return matching results.",
           "tasks:research": "Run bounded research and collect structured evidence from public sources.",
           "tasks:read": "Read task status and retained results belonging to your workspace only.",
+          "tasks:screenshot": "Capture one PNG screenshot of a public page using Browser Run within usage limits.",
         };
     const scopeRows = requestedScopes.map(function (scope) {
       return '<li class="ef-session-row"><div><strong>' + escapeHtml(scope) + '</strong><p>' +
