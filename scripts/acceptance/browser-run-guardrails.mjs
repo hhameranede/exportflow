@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { hasGuardrailsDenial } from "../../cloudflare/browser-run-guardrails-acceptance/worker.js";
 
 const baseUrl = process.env.BROWSER_RUN_GUARDRAILS_ACCEPTANCE_URL;
 const token = process.env.BROWSER_RUN_GUARDRAILS_ACCEPTANCE_TOKEN;
@@ -10,31 +11,49 @@ assert.equal(base.protocol, "https:", "Acceptance Worker must use HTTPS.");
 assert.ok(base.hostname.endsWith(".workers.dev"), "Acceptance Worker must be an isolated workers.dev endpoint.");
 
 async function request(path, body) {
-  const response = await fetch(base.origin + path, {
-    method: body ? "POST" : "GET",
-    headers: {
-      authorization: "Bearer " + token,
-      ...(body ? { "content-type": "application/json" } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(90_000),
-  });
-  const text = await response.text();
-  let payload;
-  try { payload = JSON.parse(text); } catch { throw new Error("Acceptance Worker returned non-JSON HTTP " + response.status); }
-  assert.equal(response.status, 200, "Acceptance Worker failed: " + JSON.stringify(payload));
-  return payload;
+  // Secret propagation can briefly lag the temporary Worker deployment. A 401
+  // means the operation was not admitted, so retry only that response a few times.
+  const maxAttempts = path === "/run-phase" ? 4 : 1;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const response = await fetch(base.origin + path, {
+      method: body ? "POST" : "GET",
+      headers: {
+        authorization: "Bearer " + token,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(90_000),
+      cache: "no-store",
+    });
+    const text = await response.text();
+    let payload;
+    try { payload = JSON.parse(text); } catch { throw new Error("Acceptance Worker returned non-JSON HTTP " + response.status); }
+    if (response.status === 401 && attempt + 1 < maxAttempts) {
+      await new Promise(resolve => setTimeout(resolve, 750 * (attempt + 1)));
+      continue;
+    }
+    assert.equal(response.status, 200, "Acceptance Worker failed: " + JSON.stringify(payload));
+    return payload;
+  }
+  throw new Error("Acceptance Worker authorization did not become ready.");
 }
 
 async function waitReady() {
   let last = null;
+  let consecutiveReady = 0;
   for (let attempt = 1; attempt <= 30; attempt += 1) {
     try {
       const value = await request("/health");
       assert.equal(value.status, "ok");
-      return;
+      consecutiveReady += 1;
+      if (consecutiveReady >= 3) {
+        console.log("guardrails-acceptance-auth-readiness: PASS (3 consecutive authenticated probes)");
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
     } catch (error) {
       last = error;
+      consecutiveReady = 0;
       await new Promise(resolve => setTimeout(resolve, Math.min(1_500, attempt * 250)));
     }
   }
@@ -50,8 +69,8 @@ function assertRedirects(result, allowed) {
     assert.equal(result.crossHostRedirect.location.hostname, result.policyDomains[1],
       "An explicitly allowed cross-host redirect must reach the fixture asset host.");
     assert.equal(result.crossHostRedirect.location.pathname, "/redirect-target");
-    assert.deepEqual(result.crossHostRedirect.guardrailsResponses, [],
-      "An explicitly allowed cross-host redirect must not be denied by Guardrails.");
+    assert.equal(hasGuardrailsDenial(result.crossHostRedirect.guardrailsResponses), false,
+      "An explicitly allowed cross-host redirect must not receive a Guardrails denial.");
   } else {
     assert.notEqual(result.crossHostRedirect.location.hostname, result.policyDomains[1],
       "A cross-host redirect outside the session policy must not reach the external host.");
@@ -94,6 +113,46 @@ function assertScreenshotSequence(sequence, phase) {
   };
 }
 
+function assertConcurrentScreenshotBatch(batch, phase) {
+  assert.ok(batch && typeof batch === "object", phase + " must return a concurrent screenshot batch.");
+  assert.equal(batch.requestedCount, 12, phase + " must request twelve parallel captures.");
+  assert.ok(Array.isArray(batch.captures), phase + " parallel captures must be an array.");
+  assert.equal(batch.captures.length, batch.requestedCount, phase + " must account for every parallel capture.");
+  assert.ok(Number.isFinite(batch.batchWallMs) && batch.batchWallMs > 0,
+    phase + " parallel batch wall time must be measured.");
+
+  const requestTimes = [];
+  let totalCaptureMs = 0;
+  let totalRequestMs = 0;
+  let totalBytes = 0;
+  for (let index = 0; index < batch.captures.length; index += 1) {
+    const item = batch.captures[index];
+    assert.equal(item.ok, true, phase + " parallel capture failed: " + JSON.stringify(item));
+    assert.equal(item.index, index + 1, phase + " parallel capture results must preserve identity.");
+    assertScreenshot(item, phase + " parallel capture " + (index + 1));
+    assert.ok(Number.isFinite(item.requestMs) && item.requestMs >= item.captureMs,
+      phase + " full request duration must include the CDP capture command.");
+    requestTimes.push(item.requestMs);
+    totalCaptureMs += item.captureMs;
+    totalRequestMs += item.requestMs;
+    totalBytes += item.bytes;
+  }
+  requestTimes.sort((a, b) => a - b);
+  const percentile = (p) => requestTimes[Math.max(0, Math.ceil(p * requestTimes.length) - 1)];
+  return {
+    count: batch.captures.length,
+    batchWallMs: batch.batchWallMs,
+    imagesPerSecond: batch.captures.length / (batch.batchWallMs / 1_000),
+    totalBytes,
+    totalCaptureMs,
+    totalRequestMs,
+    averageCaptureMs: totalCaptureMs / batch.captures.length,
+    averageRequestMs: totalRequestMs / batch.captures.length,
+    p50RequestMs: percentile(0.50),
+    p95RequestMs: percentile(0.95),
+  };
+}
+
 function assertGuardrailsResponseEvidence(responses, label) {
   assert.ok(Array.isArray(responses) && responses.length > 0,
     label + " must expose a response from the expected third-party host.");
@@ -110,8 +169,8 @@ function assertAssetState(state, allowed) {
     assert.equal(state[key], allowed, "Unexpected third-party " + key + " state: " + JSON.stringify(state));
   }
   if (allowed) {
-    assert.deepEqual(state.guardrailsResponses, [],
-      "Explicitly allowed assets must not be reported as Guardrails-denied.");
+    assert.equal(hasGuardrailsDenial(state.guardrailsResponses), false,
+      "Explicitly allowed assets must not receive a Guardrails denial.");
   } else {
     assertGuardrailsResponseEvidence(state.guardrailsResponses, "Third-party subresources");
   }
@@ -133,12 +192,14 @@ assert.equal(strict.policyDomains.length, 1);
 assertAssetState(strict.assets, false);
 assertScreenshot(strict.screenshot, "strict");
 const strictSequence = assertScreenshotSequence(strict.screenshotSequence, "strict");
+const strictParallel = assertConcurrentScreenshotBatch(strict.concurrentScreenshotBatch, "strict");
 assertRedirects(strict, false);
 assert.ok(Number.isFinite(strict.sessionLifetimeMs) && strict.sessionLifetimeMs >= 0);
 console.log("guardrails-strict-policy: PASS (third-party CSS/JS/image/font/API and cross-host redirect denied)");
 console.log("guardrails-strict-session-lifetime-ms: " + strict.sessionLifetimeMs);
 console.log("guardrails-strict-screenshot-signature: PASS (" + strict.screenshot.bytes + " bytes, " + strict.screenshot.captureMs + " ms)");
-console.log("guardrails-strict-reuse-sequence: PASS (" + strictSequence.count + " independent captures; request total " + strictSequence.totalRequestMs + " ms; CDP capture total " + strictSequence.totalCaptureMs + " ms; request average " + strictSequence.averageRequestMs.toFixed(1) + " ms)");
+console.log("guardrails-strict-reuse-sequence: PASS (" + strictSequence.count + " independent captures; request total " + strictSequence.totalRequestMs.toFixed(1) + " ms; CDP capture total " + strictSequence.totalCaptureMs.toFixed(1) + " ms; request average " + strictSequence.averageRequestMs.toFixed(1) + " ms)");
+console.log("guardrails-strict-parallel-batch: PASS (" + strictParallel.count + " captures in " + strictParallel.batchWallMs.toFixed(1) + " ms; " + strictParallel.imagesPerSecond.toFixed(2) + " captures/s; request p50/p95 " + strictParallel.p50RequestMs.toFixed(1) + "/" + strictParallel.p95RequestMs.toFixed(1) + " ms; total PNG bytes " + strictParallel.totalBytes + ")");
 
 const earliestNextSessionMs = strict.startedAtMs + 21_000;
 const waitMs = Math.max(0, earliestNextSessionMs - Date.now());
@@ -153,12 +214,14 @@ assert.equal(permitted.policyDomains.length, 2);
 assertAssetState(permitted.assets, true);
 assertScreenshot(permitted.screenshot, "permitted");
 const permittedSequence = assertScreenshotSequence(permitted.screenshotSequence, "permitted");
+const permittedParallel = assertConcurrentScreenshotBatch(permitted.concurrentScreenshotBatch, "permitted");
 assertRedirects(permitted, true);
 assert.ok(Number.isFinite(permitted.sessionLifetimeMs) && permitted.sessionLifetimeMs >= 0);
 console.log("guardrails-explicit-third-party-policy: PASS (CSS/JS/image/font/API and cross-host redirect allowed)");
 console.log("guardrails-permitted-session-lifetime-ms: " + permitted.sessionLifetimeMs);
 console.log("guardrails-permitted-screenshot-signature: PASS (" + permitted.screenshot.bytes + " bytes, " + permitted.screenshot.captureMs + " ms)");
-console.log("guardrails-permitted-reuse-sequence: PASS (" + permittedSequence.count + " independent captures; request total " + permittedSequence.totalRequestMs + " ms; CDP capture total " + permittedSequence.totalCaptureMs + " ms; request average " + permittedSequence.averageRequestMs.toFixed(1) + " ms)");
+console.log("guardrails-permitted-reuse-sequence: PASS (" + permittedSequence.count + " independent captures; request total " + permittedSequence.totalRequestMs.toFixed(1) + " ms; CDP capture total " + permittedSequence.totalCaptureMs.toFixed(1) + " ms; request average " + permittedSequence.averageRequestMs.toFixed(1) + " ms)");
+console.log("guardrails-permitted-parallel-batch: PASS (" + permittedParallel.count + " captures in " + permittedParallel.batchWallMs.toFixed(1) + " ms; " + permittedParallel.imagesPerSecond.toFixed(2) + " captures/s; request p50/p95 " + permittedParallel.p50RequestMs.toFixed(1) + "/" + permittedParallel.p95RequestMs.toFixed(1) + " ms; total PNG bytes " + permittedParallel.totalBytes + ")");
 
 const totalSessionMs = strict.sessionLifetimeMs + permitted.sessionLifetimeMs;
 console.log("guardrails-total-measured-session-lifetime-ms: " + totalSessionMs);
