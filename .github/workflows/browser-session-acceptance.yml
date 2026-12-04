@@ -8,9 +8,6 @@ on:
         type: boolean
         required: true
         default: false
-  push:
-    branches:
-      - feat/hybrid-screenshot-dispatcher-20261204
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
@@ -18,7 +15,7 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_benchmark == true) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'chore(acceptance)')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_benchmark == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
