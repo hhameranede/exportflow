@@ -29,12 +29,17 @@ const KEY_HASH = createHash("sha256").update("exportflow-api-key-v1:" + API_TOKE
 
 export const ACCEPTANCE_WORKER_PINS = Object.freeze({
   [PLATFORM_WORKER]: Object.freeze({
-    versionId: "af14c8d6-983e-4f4e-86b5-4bcd9e472f24",
-    versionNumber: 35,
-    scriptEtag: "61f9b00fdd0a886209549a68a0abaffb536e8b7e892b7114ca079d12b7ffdb76",
+    versionId: "08251662-54d7-4d70-a1ea-a2be835395c7",
+    versionNumber: 50,
+    scriptEtag: "54875e448aa37d6546f10e90a5db98ba3a880d2d26554df21d62b0efbe096779",
     bindings: Object.freeze({
       EXPORTFLOW_ACCEPTANCE_RUN: Object.freeze({ type: "plain_text", text: "durable-task-20261124" }),
       EXPORTFLOW_AUTH_DB: Object.freeze({ type: "d1", database_id: DATABASE_ID }),
+      CRAWL_COORDINATOR: Object.freeze({
+        type: "durable_object_namespace",
+        namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+        class_name: "CrawlCoordinator",
+      }),
       TENANT_BURST_LIMITER: Object.freeze({
         type: "durable_object_namespace",
         namespace_id: "270bb3e75d254ddcac7e1dce8ab5201e",
@@ -43,10 +48,18 @@ export const ACCEPTANCE_WORKER_PINS = Object.freeze({
     }),
   }),
   [MCP_WORKER]: Object.freeze({
-    versionId: "579787e1-d3e1-4e8c-aee8-01f5e41b3eff",
-    versionNumber: 35,
-    scriptEtag: "4f5eb6814fd18060c7b9385e70bcb4e8855ea5b90d17214085e282a57272996c",
+    versionId: "78d12fde-f89e-443f-897e-a5d70d1c4803",
+    versionNumber: 55,
+    scriptEtag: "dbba37f4ba5a20170b1b93fffa484526cb22047d8c14d43ba41e83b6a9dfa837",
+    // Refreshed from current main source after v39 was proven stale for application/xml.
+    // Stage 1 exercises Fetch only; Crawl has its own separately gated Acceptance.
     bindings: Object.freeze({
+      CRAWL_COORDINATOR: Object.freeze({
+        type: "durable_object_namespace",
+        namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+        class_name: "CrawlCoordinator",
+        script_name: PLATFORM_WORKER,
+      }),
       EXPORTFLOW_AUTH_DB: Object.freeze({ type: "d1", database_id: DATABASE_ID }),
       MCP_RATE_LIMITER: Object.freeze({
         type: "ratelimit",
@@ -476,6 +489,25 @@ function assertExpectedHttpError(task, target, transport) {
   };
 }
 
+export function assertExpectedMcpHttpError(toolResult, target) {
+  const task = toolResult?.structuredContent;
+  assert.equal(toolResult?.isError, true, target.id + " MCP must mark the failed Fetch Task as a tool error.");
+  assert.ok(typeof task?.id === "string", target.id + " MCP error must retain the durable Task record.");
+  assert.equal(task.state, "failed", target.id + " MCP Task should be failed.");
+  assert.equal(task.result?.status, "failed", target.id + " MCP result should be failed.");
+  assert.equal(task.result?.data?.httpStatus, target.expectedHttpStatus,
+    target.id + " MCP must preserve the upstream HTTP status.");
+  return {
+    id: target.id,
+    transport: "MCP",
+    state: task.state,
+    httpStatus: task.result.data.httpStatus,
+    errorCode: task.result.data.errorCode || null,
+    preservedUpstreamStatus: true,
+    toolReportedFailedTask: true,
+  };
+}
+
 async function runRestTarget(target) {
   const submission = await restPost(target.url, "stage1-" + RUN_ID + "-" + target.id + "-rest");
   const accepted = taskFromRestSubmission(submission, target.id + " REST");
@@ -490,6 +522,20 @@ async function runMcpTarget(target) {
     idempotencyKey: "stage1-" + RUN_ID + "-" + target.id + "-mcp",
   });
   assert.equal(response.response.status, 200, target.id + " MCP transport HTTP status");
+  if (target.expectedTaskState === "failed") {
+    return assertExpectedMcpHttpError(response.body.result, target);
+  }
+  if (response.body.result?.isError) {
+    const failedTask = response.body.result?.structuredContent;
+    const failedData = failedTask?.result?.data;
+    console.error("[stage1-mcp-fetch-error]", JSON.stringify({
+      target: target.id,
+      state: failedTask?.state ?? null,
+      resultStatus: failedTask?.result?.status ?? null,
+      errorCode: failedTask?.errors?.[0]?.code ?? failedData?.errorCode ?? failedTask?.error ?? null,
+      upstreamHttpStatus: failedData?.httpStatus ?? null,
+    }));
+  }
   assert.equal(response.body.result?.isError || false, false, target.id + " MCP tool returned an error.");
   const accepted = response.body.result?.structuredContent;
   assert.ok(typeof accepted?.id === "string", target.id + " MCP response did not include a Task.");

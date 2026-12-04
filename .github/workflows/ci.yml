@@ -34,12 +34,12 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-20261127, feat/p0-csv-readability-reconcile-20261128]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128]
  pull_request:
 
 jobs:
  test:
-  if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127') }}
+  if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204') }}
   timeout-minutes: 15
   runs-on: ubuntu-latest
   steps:
@@ -168,11 +168,11 @@ jobs:
    cancel-in-progress: false
   if: >-
    ${{ (github.event_name == 'push' &&
-        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127' &&
+        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204' &&
         startsWith(github.event.head_commit.message, 'acceptance: run isolated P0 Stage 1 Fetch corpus')) ||
        (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
-        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-20261127') }}
+        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204') }}
   runs-on: ubuntu-latest
   timeout-minutes: 45
   permissions:
@@ -193,7 +193,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
      run: |
       set -euo pipefail
-      if [[ "$GITHUB_REF" != "refs/heads/feat/p0-stage1-fetch-corpus-20261127" ]]; then
+      if [[ "$GITHUB_REF" != "refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204" ]]; then
        echo "::error::Stage 1 runner is restricted to its reviewed feature branch."
        exit 1
       fi
@@ -282,6 +282,128 @@ jobs:
       assert.equal(result.csvRows, 2);
       console.log("remote-cloudflare-parser-runtime: PASS (LinkeDOM + Readability + PapaParse)");
       NODE
+ refresh-stage1-mcp-acceptance:
+  concurrency:
+   group: exportflow-task-acceptance-shared-resources
+   cancel-in-progress: false
+  if: >-
+   ${{ github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204' &&
+        startsWith(github.event.head_commit.message, 'acceptance: refresh isolated P0 Stage 1 MCP runtime') }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 15
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Verify isolated MCP Acceptance refresh credentials
+     run: |
+      set -euo pipefail
+      if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN)."
+       exit 1
+      fi
+   - name: Verify current MCP Acceptance baseline before refresh
+     id: mcp-baseline
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { appendFileSync } from "node:fs";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+      async function get(path) {
+        const response = await fetch("https://api.cloudflare.com/client/v4" + path, { headers });
+        const body = await response.json();
+        assert.equal(response.ok && body.success, true, "Cloudflare read failed: HTTP " + response.status);
+        return body.result;
+      }
+      const root = "/accounts/" + account + "/workers/scripts/exportflow-task-mcp-acceptance-20261124";
+      const deployments = await get(root + "/deployments?per_page=1");
+      const active = deployments.deployments?.[0]?.versions ?? [];
+      assert.equal(active.length, 1, "MCP Acceptance must have one active version.");
+      assert.equal(active[0].percentage, 100, "MCP Acceptance must route 100% to one version.");
+      assert.equal(active[0].version_id, "e954707b-14dd-4885-9541-b973f427399e",
+        "MCP Acceptance changed since the reviewed v39 baseline; refusing to overwrite an unknown version.");
+      const versions = await get(root + "/versions?per_page=100");
+      const baseline = versions.items?.find((item) => item.id === active[0].version_id);
+      assert.ok(baseline, "Active MCP Acceptance version detail is missing.");
+      appendFileSync(process.env.GITHUB_OUTPUT, "active_version=" + active[0].version_id + "\n", "utf8");
+      console.log("Verified MCP Acceptance v39 baseline at 100%; refresh is limited to this dedicated Worker.");
+      NODE
+   - name: Upload current MCP source as a new unpublished Acceptance version
+     id: mcp-upload
+     run: |
+      set -euo pipefail
+      log="$RUNNER_TEMP/stage1-mcp-upload.log"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/mcp.wrangler.toml --message "PR #221 Stage 1 Fetch XML parity refresh" --tag "pr221-stage1-mcp-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { readFileSync, appendFileSync } from "node:fs";
+      const log = readFileSync(process.env.RUNNER_TEMP + "/stage1-mcp-upload.log", "utf8");
+      const metric = [...log.matchAll(/(?:startup_time_ms["']?\s*[:=]\s*["']?(\d+(?:\.\d+)?)|Worker Startup Time:\s*(\d+(?:\.\d+)?)\s*ms)/ig)].at(-1);
+      assert.ok(metric, "Wrangler upload did not expose startup_time_ms; refusing to deploy without a measured value.");
+      const startup = Number(metric[1] ?? metric[2]);
+      assert.ok(Number.isFinite(startup) && startup >= 0 && startup < 1000,
+        "MCP startup_time_ms must be below Cloudflare's 1000 ms limit; measured " + startup + " ms.");
+      const root = "/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-task-mcp-acceptance-20261124";
+      const response = await fetch("https://api.cloudflare.com/client/v4" + root + "/versions?per_page=100", {
+        headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+      });
+      const body = await response.json();
+      assert.equal(response.ok && body.success, true, "Could not read uploaded MCP Acceptance versions.");
+      const uploaded = body.result?.items?.[0];
+      assert.ok(uploaded?.id && uploaded.id !== process.env.BASELINE_ACTIVE_VERSION,
+        "Latest MCP Acceptance version did not advance beyond the reviewed baseline.");
+      const detailResponse = await fetch("https://api.cloudflare.com/client/v4" + root + "/versions/" + uploaded.id, {
+        headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+      });
+      const detail = await detailResponse.json();
+      assert.equal(detailResponse.ok && detail.success, true, "Could not inspect uploaded MCP Acceptance version.");
+      const version = detail.result;
+      assert.ok(version.resources?.script_runtime?.compatibility_flags?.includes("global_fetch_strictly_public"),
+        "Uploaded MCP Acceptance version lost public-only Fetch enforcement.");
+      const bindings = (version.resources?.bindings ?? []).map((item) => item.name).sort();
+      assert.deepEqual(bindings, ["CRAWL_COORDINATOR", "EXPORTFLOW_AUTH_DB", "MCP_RATE_LIMITER", "TENANT_BURST_LIMITER"],
+        "Uploaded MCP Acceptance binding inventory differs from the reviewed current config.");
+      assert.equal(version.resources?.bindings?.find((item) => item.name === "EXPORTFLOW_AUTH_DB")?.database_id,
+        "1f94eee0-219e-4a41-86ce-49c29067ef06", "Uploaded MCP Acceptance must use only the dedicated Acceptance D1.");
+      appendFileSync(process.env.GITHUB_OUTPUT,
+        "version_id=" + uploaded.id + "\nversion_number=" + version.number + "\netag=" + version.resources.script.etag + "\nstartup_time_ms=" + startup + "\n", "utf8");
+      console.log("Uploaded MCP Acceptance version " + version.number + " passed startup, binding and D1 checks; not yet deployed.");
+      NODE
+     env:
+      BASELINE_ACTIVE_VERSION: ${{ steps.mcp-baseline.outputs.active_version }}
+   - name: Deploy refreshed MCP to dedicated Acceptance only
+     run: npx --yes wrangler@4 versions deploy "${{ steps.mcp-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
+   - name: Verify refreshed MCP is serving at 100% on Acceptance
+     env:
+      EXPECTED_VERSION: ${{ steps.mcp-upload.outputs.version_id }}
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const root = "/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-task-mcp-acceptance-20261124";
+      const response = await fetch("https://api.cloudflare.com/client/v4" + root + "/deployments?per_page=1", {
+        headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+      });
+      const body = await response.json();
+      assert.equal(response.ok && body.success, true, "MCP Acceptance deployment verification failed.");
+      const active = body.result?.deployments?.[0]?.versions ?? [];
+      assert.equal(active.length, 1, "MCP Acceptance must serve one version.");
+      assert.equal(active[0].version_id, process.env.EXPECTED_VERSION, "MCP Acceptance active version does not match the uploaded candidate.");
+      assert.equal(active[0].percentage, 100, "MCP Acceptance candidate must receive 100% traffic.");
+      console.log("Dedicated MCP Acceptance refresh verified at 100%; Production was not targeted.");
+      NODE
+
  deploy-acceptance:
   concurrency:
    group: exportflow-task-acceptance-shared-resources

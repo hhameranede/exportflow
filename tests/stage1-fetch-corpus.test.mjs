@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { HTTP_FETCH_LIMITS, validatePublicHttpUrl } from "../src/core/http-fetch.js";
 import {
   assertRedirectRejectionResponse,
+  assertExpectedMcpHttpError,
   ACCEPTANCE_WORKER_PINS,
   assertAcceptanceEndpointsArePinned,
   assertExpectedResponseCharset,
@@ -77,6 +78,36 @@ test("redirect-to-loopback fixture uses a source that emits an unfiltered Locati
   assert.equal(source.searchParams.get("url"), "http://127.0.0.1/");
   assert.equal(source.searchParams.get("status_code"), "302");
   assert.equal(target.expectedTaskErrorCode, "REDIRECT_NOT_ALLOWED");
+});
+
+test("MCP HTTP 404 preserves the upstream status inside the failed durable Task", () => {
+  const task = {
+    id: "task-stage1-http-404",
+    state: "failed",
+    result: { status: "failed", data: { httpStatus: 404, errorCode: "UPSTREAM_HTTP_ERROR" } },
+  };
+  const result = assertExpectedMcpHttpError({ isError: true, structuredContent: task }, {
+    id: "httpbingo-http-404",
+    expectedHttpStatus: 404,
+  });
+  assert.equal(result.transport, "MCP");
+  assert.equal(result.httpStatus, 404);
+  assert.equal(result.preservedUpstreamStatus, true);
+  assert.equal(result.toolReportedFailedTask, true);
+  assert.throws(
+    () => assertExpectedMcpHttpError({ isError: true, structuredContent: { ...task, result: { status: "failed", data: { httpStatus: 502 } } } }, {
+      id: "httpbingo-http-404",
+      expectedHttpStatus: 404,
+    }),
+    /must preserve the upstream HTTP status/,
+  );
+  assert.throws(
+    () => assertExpectedMcpHttpError({ isError: false, structuredContent: task }, {
+      id: "httpbingo-http-404",
+      expectedHttpStatus: 404,
+    }),
+    /must mark the failed Fetch Task as a tool error/,
+  );
 });
 
 test("redirect rejection accepts HTTP 502 only when the returned Task proves REDIRECT_NOT_ALLOWED", () => {
@@ -212,4 +243,30 @@ test("Acceptance runtime preflight pins active version, script ETag, public Fetc
       /binding inventory differs/,
     );
   }
+});
+
+
+test("Acceptance pins match each active deployed version's exact binding inventory", () => {
+  const platform = ACCEPTANCE_WORKER_PINS["exportflow-task-platform-acceptance-20261124"];
+  const mcp = ACCEPTANCE_WORKER_PINS["exportflow-task-mcp-acceptance-20261124"];
+  assert.equal(platform.versionNumber, 50);
+  assert.equal(mcp.versionNumber, 55);
+  const expectedCrawlBinding = {
+    type: "durable_object_namespace",
+    namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+    class_name: "CrawlCoordinator",
+    script_name: "exportflow-task-platform-acceptance-20261124",
+  };
+  assert.deepEqual(platform.bindings.CRAWL_COORDINATOR, {
+    type: "durable_object_namespace",
+    namespace_id: "6677272a516e42cf9e9f615eb623bfe2",
+    class_name: "CrawlCoordinator",
+  });
+  assert.deepEqual(mcp.bindings.CRAWL_COORDINATOR, expectedCrawlBinding);
+  assert.deepEqual(Object.keys(mcp.bindings).sort(), [
+    "CRAWL_COORDINATOR",
+    "EXPORTFLOW_AUTH_DB",
+    "MCP_RATE_LIMITER",
+    "TENANT_BURST_LIMITER",
+  ]);
 });

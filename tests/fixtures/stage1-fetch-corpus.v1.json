@@ -222,8 +222,7 @@
       "url": "https://httpbingo.org/status/404",
       "expectedHost": "httpbingo.org",
       "expectedHttpStatus": 404,
-      "expectedTaskState": "failed",
-      "mcp": false
+      "expectedTaskState": "failed"
     },
     {
       "id": "wpt-live-shift-jis",
