@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import assetsWorker from "../cloudflare/browser-run-guardrails-assets/worker.js";
+import targetWorker from "../cloudflare/browser-run-guardrails-target/worker.js";
+
+const ASSETS_ORIGIN = "https://assets-fixture.example.workers.dev";
+
+async function invoke(worker, path, env = {}, method = "GET") {
+  return worker.fetch(new Request("https://fixture.test" + path, { method }), env);
+}
+
+test("third-party asset fixture exposes only deterministic public test resources", async () => {
+  const health = await invoke(assetsWorker, "/health");
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { status: "ok", fixture: "guardrails-assets-v1" });
+
+  const api = await invoke(assetsWorker, "/api/third-party");
+  assert.equal((await api.json()).source, "third-party-fixture");
+
+  const css = await invoke(assetsWorker, "/assets/third-party.css");
+  const cssText = await css.text();
+  assert.match(cssText, /@font-face/);
+  assert.match(cssText, /--third-party-css-loaded:yes/);
+
+  const script = await invoke(assetsWorker, "/assets/third-party.js");
+  assert.match(await script.text(), /thirdPartyScript = true/);
+
+  const image = await invoke(assetsWorker, "/assets/third-party.svg");
+  assert.match(image.headers.get("content-type") || "", /image\/svg\+xml/);
+  assert.match(await image.text(), /<svg/);
+
+  const font = await invoke(assetsWorker, "/assets/third-party.woff2");
+  assert.match(font.headers.get("content-type") || "", /font\/woff2/);
+  assert.ok((await font.arrayBuffer()).byteLength > 100);
+});
+
+test("target fixture references the external asset host and provides same/cross-host redirects", async () => {
+  const env = { ASSETS_BASE_URL: ASSETS_ORIGIN };
+  const health = await invoke(targetWorker, "/health", env);
+  assert.deepEqual(await health.json(), { status: "ok", fixture: "guardrails-target-v1" });
+
+  const page = await invoke(targetWorker, "/page", env);
+  const markup = await page.text();
+  assert.match(markup, /https:\/\/assets-fixture\.example\.workers\.dev\/assets\/third-party\.css/);
+  assert.match(markup, /third-party\.js/);
+  assert.match(markup, /third-party\.svg/);
+  assert.match(markup, /api\/third-party/);
+
+  const same = await invoke(targetWorker, "/redirect-same", env);
+  assert.equal(same.status, 302);
+  assert.equal(same.headers.get("location"), "/page");
+
+  const cross = await invoke(targetWorker, "/redirect-cross", env);
+  assert.equal(cross.status, 302);
+  assert.equal(cross.headers.get("location"), ASSETS_ORIGIN + "/redirect-target");
+});
+
+test("target fixture refuses to serve when its controlled asset origin is missing or unsafe", async () => {
+  const missing = await invoke(targetWorker, "/page");
+  assert.equal(missing.status, 503);
+
+  const insecure = await invoke(targetWorker, "/page", { ASSETS_BASE_URL: "http://assets.example" });
+  assert.equal(insecure.status, 503);
+});
