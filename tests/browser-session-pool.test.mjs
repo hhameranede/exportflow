@@ -350,3 +350,16 @@ test("Provider daily Browser Run quota is distinguished and resets at next UTC m
     Date.now = originalNow;
   }
 });
+
+
+test("Provider 429 without Retry-After is not retried as a transient rate limit", async () => {
+  const state = makeState();
+  state.acquireError = Object.assign(new Error("HTTP 429 Too many requests"), { status: 429 });
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+  assert.equal(response.headers.has("retry-after"), false);
+  assert.equal(state.acquireAttempts, 1);
+  assert.equal(state.acquired, 0);
+});
