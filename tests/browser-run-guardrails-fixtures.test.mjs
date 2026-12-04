@@ -3,7 +3,7 @@ import test from "node:test";
 
 import assetsWorker from "../cloudflare/browser-run-guardrails-assets/worker.js";
 import targetWorker from "../cloudflare/browser-run-guardrails-target/worker.js";
-import { guardrailsResponseEvidence, screenshotPngEvidence } from "../cloudflare/browser-run-guardrails-acceptance/worker.js";
+import { guardrailsResponseEvidence, hasGuardrailsDenial, screenshotPngEvidence } from "../cloudflare/browser-run-guardrails-acceptance/worker.js";
 
 const ASSETS_ORIGIN = "https://assets-fixture.example.workers.dev";
 
@@ -177,4 +177,19 @@ test("Screenshot acceptance validates the PNG signature and enforces a byte ceil
 
   const oversized = "A".repeat(Math.ceil((5 * 1_024 * 1_024) * 4 / 3) + 9);
   assert.throws(() => screenshotPngEvidence(oversized), /GUARDED_SCREENSHOT_INVALID_PNG/);
+});
+
+
+test("Guardrails denial classifier ignores successful allowlisted responses", () => {
+  assert.equal(hasGuardrailsDenial([
+    { status: 200, cfMitigated: null, guardrailsReason: null },
+    { status: 204, cfMitigated: null, guardrailsReason: null },
+  ]), false);
+  assert.equal(hasGuardrailsDenial([
+    { status: 403, cfMitigated: "guardrails", guardrailsReason: "not-in-allowlist" },
+  ]), true);
+  assert.equal(hasGuardrailsDenial([
+    { status: 403, cfMitigated: null, guardrailsReason: null },
+  ]), false);
+  assert.equal(hasGuardrailsDenial(null), false);
 });
