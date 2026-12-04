@@ -58,3 +58,8 @@ The one-time CI job is gated to this branch and commit subject, runs only after 
 The target-runtime Worker now invokes Chrome CDP `Page.captureScreenshot` while the guarded session is active in both policy phases. It validates the PNG signature and reports byte length plus capture duration. This closes the gap between merely loading a page successfully and proving that a real screenshot can still be produced with the Guardrails policy enabled.
 
 The CI test job also dry-runs all three fixture Worker bundles before any target-runtime deployment. The second target-runtime pass is required to record the PNG evidence; the initial pass above validated egress and resource compatibility only.
+
+
+## PNG capture matrix run trigger
+
+The first matrix proved the strict/permitted hostname and resource policy behavior. This second one-time run additionally requires a real Page.captureScreenshot call in each guarded session and validates both PNG signatures. Cloudflare preflight again confirmed that all three temporary Worker names are absent, there are no active Browser Run sessions, and the official Platform/MCP deployments remain unchanged.
