@@ -3,6 +3,7 @@ import test from "node:test";
 
 import assetsWorker from "../cloudflare/browser-run-guardrails-assets/worker.js";
 import targetWorker from "../cloudflare/browser-run-guardrails-target/worker.js";
+import { guardrailsResponseEvidence } from "../cloudflare/browser-run-guardrails-acceptance/worker.js";
 
 const ASSETS_ORIGIN = "https://assets-fixture.example.workers.dev";
 
@@ -62,4 +63,64 @@ test("target fixture refuses to serve when its controlled asset origin is missin
 
   const insecure = await invoke(targetWorker, "/page", { ASSETS_BASE_URL: "http://assets.example" });
   assert.equal(insecure.status, 503);
+});
+
+
+test("Guardrails response evidence records only the expected host and preserves Cloudflare denial headers", () => {
+  const events = [
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
+          url: "https://assets-fixture.example.workers.dev/assets/third-party.css",
+          status: 403,
+          headers: {
+            "CF-Mitigated": "guardrails",
+            "CF-Brapi-Guardrails-Reason": "not-in-allowlist",
+          },
+        },
+      },
+    },
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
+          url: "https://assets-fixture.example.workers.dev/api/third-party",
+          status: 502,
+          headers: { "content-type": "text/plain" },
+        },
+      },
+    },
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
+          url: "https://target-fixture.example.workers.dev/page",
+          status: 200,
+          headers: {},
+        },
+      },
+    },
+    { method: "Network.loadingFailed", params: { requestId: "not-a-response" } },
+  ];
+
+  assert.deepEqual(
+    guardrailsResponseEvidence(events, "assets-fixture.example.workers.dev"),
+    [
+      {
+        path: "/assets/third-party.css",
+        status: 403,
+        cfMitigated: "guardrails",
+        guardrailsReason: "not-in-allowlist",
+      },
+      {
+        path: "/api/third-party",
+        status: 502,
+        cfMitigated: null,
+        guardrailsReason: null,
+      },
+    ],
+  );
+  assert.deepEqual(guardrailsResponseEvidence(events, "unknown.example.workers.dev"), []);
+  assert.deepEqual(guardrailsResponseEvidence(null, "assets-fixture.example.workers.dev"), []);
 });
