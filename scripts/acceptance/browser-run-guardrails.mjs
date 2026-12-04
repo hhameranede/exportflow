@@ -50,9 +50,12 @@ function assertRedirects(result, allowed) {
     assert.equal(result.crossHostRedirect.location.hostname, result.policyDomains[1],
       "An explicitly allowed cross-host redirect must reach the fixture asset host.");
     assert.equal(result.crossHostRedirect.location.pathname, "/redirect-target");
+    assert.deepEqual(result.crossHostRedirect.guardrailsResponses, [],
+      "An explicitly allowed cross-host redirect must not be denied by Guardrails.");
   } else {
     assert.notEqual(result.crossHostRedirect.location.hostname, result.policyDomains[1],
       "A cross-host redirect outside the session policy must not reach the external host.");
+    assertGuardrailsResponseEvidence(result.crossHostRedirect.guardrailsResponses, "Cross-host redirect");
   }
 }
 
@@ -64,9 +67,26 @@ function assertScreenshot(result, phase) {
     phase + " screenshot duration must be measured.");
 }
 
+function assertGuardrailsResponseEvidence(responses, label) {
+  assert.ok(Array.isArray(responses) && responses.length > 0,
+    label + " must expose a response from the expected third-party host.");
+  assert.ok(responses.some((item) =>
+    item.status === 403 &&
+    item.cfMitigated === "guardrails" &&
+    item.guardrailsReason === "not-in-allowlist"),
+  label + " must be blocked by Cloudflare Guardrails (403, cf-mitigated=guardrails, reason=not-in-allowlist): " +
+    JSON.stringify(responses));
+}
+
 function assertAssetState(state, allowed) {
   for (const key of ["css", "script", "image", "api"]) {
     assert.equal(state[key], allowed, "Unexpected third-party " + key + " state: " + JSON.stringify(state));
+  }
+  if (allowed) {
+    assert.deepEqual(state.guardrailsResponses, [],
+      "Explicitly allowed assets must not be reported as Guardrails-denied.");
+  } else {
+    assertGuardrailsResponseEvidence(state.guardrailsResponses, "Third-party subresources");
   }
   if (allowed) {
     assert.equal(state.fontFaceDeclared, true, "External font face must be declared by the loaded third-party stylesheet.");
