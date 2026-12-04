@@ -47,8 +47,10 @@ async function capture(profile, sample, tenantId) {
   const startedAt = performance.now();
   captureActivityAt = startedAt;
 
-  const response = await fetch(baseUrl + "/capture", {
+  const endpoint = baseUrl + "/capture";
+  const response = await fetch(endpoint, {
     method: "POST",
+    redirect: "manual",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify({
       url: targetUrl,
@@ -59,10 +61,38 @@ async function capture(profile, sample, tenantId) {
   });
 
   if (response.status !== 200) {
-    const detail = (await response.text()).slice(0, 400);
-    throw new Error("Screenshot failed for " + targetUrl + " (HTTP " + response.status + "): " + detail);
+    const body = (await response.text()).slice(0, 400);
+    const headerNames = [
+      "content-type",
+      "server",
+      "cf-ray",
+      "cf-error-type",
+      "cf-cache-status",
+      "cf-ew-via",
+      "location",
+      "x-exportflow-benchmark-worker",
+      "x-exportflow-benchmark-request-id",
+    ];
+    const headers = Object.fromEntries(headerNames
+      .map((name) => [name, response.headers.get(name)])
+      .filter(([, value]) => value !== null));
+    throw new Error("Screenshot request failed: " + JSON.stringify({
+      endpoint,
+      targetUrl,
+      status: response.status,
+      statusText: response.statusText,
+      responseUrl: response.url,
+      redirected: response.redirected,
+      responseType: response.type,
+      headers,
+      body,
+    }));
   }
   assert.match(response.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
+  assert.equal(response.headers.get("x-exportflow-benchmark-worker"), "reached",
+    "The capture response must prove it passed through the isolated benchmark Worker.");
+  const workerRequestId = response.headers.get("x-exportflow-benchmark-request-id");
+  assert.ok(workerRequestId, "The capture response must include its Worker request ID.");
 
   const bytes = new Uint8Array(await response.arrayBuffer());
   assert.ok(bytes.length > 8 && bytes.length <= MAX_PNG_BYTES,
@@ -90,6 +120,7 @@ async function capture(profile, sample, tenantId) {
     browserCaptureMs: readNumberHeader("x-exportflow-browser-session-capture-ms"),
     pngBytes: bytes.length,
     sessionReused: reused === "true",
+    workerRequestId,
     sessionAgeMs: readNumberHeader("x-exportflow-browser-session-age-ms"),
     budgetRemainingMs: readNumberHeader("x-exportflow-browser-session-budget-remaining-ms"),
   };
