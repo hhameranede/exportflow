@@ -3,7 +3,7 @@ name: Browser Session Pool Acceptance
 on:
   push:
     branches:
-      - feat/browser-run-screenshot-only-20261203
+      - feat/guarded-browser-session-policy-pool-20261204
     paths:
       - "src/core/browser-session-pool.js"
       - "cloudflare/browser-session-acceptance/**"
@@ -31,13 +31,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify isolated Browser Session Acceptance credentials
+      - name: Verify isolated Browser Session Acceptance credentials and unused Worker name
         run: |
           set -euo pipefail
           if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
             echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN)."
             exit 1
           fi
+          status="$(curl -sS -o "$RUNNER_TEMP/browser-session-acceptance-preflight.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/exportflow-browser-session-acceptance-20261204")"
+          if [[ "$status" != "404" ]]; then
+            echo "::error::Refusing to overwrite a pre-existing Browser Session Acceptance Worker (HTTP $status)."
+            exit 1
+          fi
+          echo "BROWSER_SESSION_ACCEPTANCE_WORKER_OWNED=true" >> "$GITHUB_ENV"
       - name: Create a one-run Authorization token
         id: token
         shell: bash
@@ -57,6 +65,10 @@ jobs:
       - name: Delete the isolated Browser Session Acceptance Worker
         if: always()
         run: |
+          if [[ "${BROWSER_SESSION_ACCEPTANCE_WORKER_OWNED:-false}" != "true" ]]; then
+            echo "Cleanup skipped: this run did not establish ownership of the temporary Worker name."
+            exit 0
+          fi
           node --input-type=module <<'NODE'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const token = process.env.CLOUDFLARE_API_TOKEN;
