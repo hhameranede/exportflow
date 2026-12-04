@@ -83,6 +83,7 @@ function makeBrowser(state) {
     async getSession(id) {
       state.getSessionQueries.push(id);
       if (state.getSessionQueries.length <= state.closePollsBeforeClosed) return { sessionId: id };
+      if (state.getSessionError) throw state.getSessionError;
       if (state.throwSessionNotFoundAfterClose) {
         throw Object.assign(new Error("Cloudflare returned HTTP 404: Session not found"), { status: 404 });
       }
@@ -98,7 +99,7 @@ function makeState() {
     connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
     captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2,
-    returnClosedSessionMetadata: false, throwSessionNotFoundAfterClose: false, getSessionQueries: [],
+    returnClosedSessionMetadata: false, throwSessionNotFoundAfterClose: false, getSessionError: null, getSessionQueries: [],
   };
 }
 
@@ -292,6 +293,30 @@ test("The pool treats Cloudflare 404 Session not found as confirmed closure", as
     assert.equal(state.getSessionQueries.length, 3);
     assert.equal(await ctx.storage.get("browser_session_record"), undefined);
     assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("The pool does not treat an unrelated HTTP 404 as confirmed Browser Session closure", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.closeStatus = "closing";
+  state.closePollsBeforeClosed = 0;
+  state.getSessionError = Object.assign(new Error("Cloudflare returned HTTP 404: Not Found"), { status: 404 });
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 22_000;
+    await pool.alarm();
+    const retained = await ctx.storage.get("browser_session_record");
+    assert.equal(retained?.sessionId, "browser-1");
+    assert.equal(retained?.closeRetryAtMs, now + 1_000);
+    assert.equal(state.getSessionQueries.length, 1);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 0);
   } finally {
     Date.now = originalNow;
   }
