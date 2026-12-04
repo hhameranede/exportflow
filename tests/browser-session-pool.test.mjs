@@ -202,7 +202,6 @@ test("Single-request screenshots reuse one browser session while each request ge
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
   const state = makeState();
-  state.startTimeOverride = now - 5_000;
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
@@ -231,6 +230,7 @@ test("A hostname change closes the old session immediately and preserves the 20-
   let now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
   const state = makeState();
+  state.startTimeOverride = now - 5_000;
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
