@@ -154,7 +154,7 @@ const TOOL_DEFINITIONS = Object.freeze([
       additionalProperties: false,
     } },
   { name: "web_screenshot", title: "Capture a public website screenshot",
-    description: "Captures one PNG screenshot of a caller-supplied public HTTP(S) URL using Cloudflare Browser Sessions. Individual screenshot requests reuse one shared warm browser session; each request receives a fresh isolated BrowserContext so cookies and storage are not shared between callers. The session closes after 20 seconds idle and its full lifetime, including idle time, counts toward ExportFlow's 9.5-minute daily Browser Time cap. Cache hits reuse a per-user URL+viewport PNG for ten minutes without using Browser Time. No browser interaction, arbitrary scripts, custom cookies or headers, or browser-based Fetch, Crawl or Extract. Requires tasks:screenshot.",
+    description: "Captures one PNG screenshot of a caller-supplied public HTTP(S) URL using Cloudflare Browser Sessions. Individual screenshot requests reuse one shared warm browser session; each request receives a fresh isolated BrowserContext so cookies and storage are not shared between callers. The pool closes the session after a 5-second idle grace period once its 20-second minimum lifetime has elapsed; the full session lifetime, including idle time, counts toward ExportFlow's 9.5-minute daily Browser Time cap. Cache hits reuse a per-user URL+viewport PNG for ten minutes without using Browser Time. No browser interaction, arbitrary scripts, custom cookies or headers, or browser-based Fetch, Crawl or Extract. Requires tasks:screenshot.",
     inputSchema: {
       type: "object",
       properties: {
@@ -372,7 +372,7 @@ export function createExportFlowPreviewWorker({
           searchScope: "Wikipedia, OpenAlex, or Crossref dataset lookup only",
         },
         unavailable: [],
-        browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
+        browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 5_000, minSessionLifetimeMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
         limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
       });

@@ -982,5 +982,6 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
   assert.equal(policy.perRequestIsolatedContext, true);
-  assert.equal(policy.idleCloseMs, 20_000);
+  assert.equal(policy.idleCloseMs, 5_000);
+  assert.equal(policy.minSessionLifetimeMs, 20_000);
 });

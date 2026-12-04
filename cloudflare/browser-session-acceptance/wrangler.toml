@@ -9,6 +9,14 @@ preview_urls = false
 [browser]
 binding = "BROWSER"
 
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1
+
 [[durable_objects.bindings]]
 name = "BROWSER_SESSION_POOL"
 class_name = "BrowserSessionPool"
