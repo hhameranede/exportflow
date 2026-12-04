@@ -71,7 +71,9 @@ try {
   });
 
   if (response.status !== 200) {
-    const payload = await response.json().catch(async () => ({ body: (await response.text()).slice(0, 500) }));
+    const payload = await response.clone().json().catch(async () => ({
+      body: (await response.clone().text()).slice(0, 500),
+    }));
     console.log("browser-session-diagnostic-result: " + JSON.stringify({
       httpStatus: response.status,
       responseHeaders: {
