@@ -1,0 +1,10 @@
+name = "exportflow-browser-guardrails-acceptance-20261204"
+main = "./worker.js"
+base_dir = "../.."
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[browser]
+binding = "BROWSER"
