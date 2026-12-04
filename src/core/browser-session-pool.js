@@ -460,7 +460,7 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname !== "/capture")    if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
+    if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
 
     let raw;
