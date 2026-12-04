@@ -83,7 +83,7 @@ test("POST route preflight stops after three transient Cloudflare edge HTML 404 
     (error) => {
       assert.match(error.message, /preflight failed before any capture/);
       assert.match(error.message, /ray-persistent-3/);
-      assert.match(error.message, /text\\/html/);
+      assert.ok(error.message.includes("text/html"));
       assert.match(error.message, /"attemptCount":3/);
       assert.match(error.message, /"retryExhausted":true/);
       return true;
