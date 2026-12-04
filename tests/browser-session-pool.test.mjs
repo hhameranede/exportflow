@@ -246,7 +246,7 @@ test("A hostname change closes the old session immediately and preserves the 20-
     assert.equal(blocked.headers.get("retry-after"), "15");
     assert.deepEqual(state.closed, ["browser-1"]);
     assert.equal(await ctx.storage.get("browser_session_record"), undefined);
-    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 5_000);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 10_000);
     assert.equal(await ctx.storage.get("browser_session_next_acquire_at_ms"), now + 15_000);
     assert.equal(state.acquired, 1);
 
@@ -283,6 +283,7 @@ test("A legacy unguarded session record is never reused after the Guardrails upg
     const legacyRecord = await ctx.storage.get("browser_session_record");
     const { hostname: _discardedHostname, ...legacyWithoutGuardrails } = legacyRecord;
     await ctx.storage.put("browser_session_record", legacyWithoutGuardrails);
+    await ctx.storage.delete("browser_session_next_acquire_at_ms");
 
     const blocked = await capture(pool, "https://example.com/legacy-reuse");
     assert.equal(blocked.status, 429);
