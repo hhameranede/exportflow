@@ -9,18 +9,6 @@ on:
       - "cloudflare/browser-session-acceptance/**"
       - "scripts/acceptance/browser-session-provider-diagnostic.mjs"
       - "src/core/browser-session-pool.js"
-  workflow_dispatch:
-    inputs:
-      run_isolated_browser_benchmark:
-        description: "Deploy a temporary Worker and consume Cloudflare Browser Run time."
-        type: boolean
-        required: true
-        default: false
-      run_isolated_browser_diagnostic:
-        description: "Perform exactly one isolated Browser Session capture and print sanitized provider diagnostics on failure."
-        type: boolean
-        required: true
-        default: false
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
@@ -28,10 +16,7 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
-    if: ${{ (github.event_name == 'workflow_dispatch' && (inputs.run_isolated_browser_benchmark == true || inputs.run_isolated_browser_diagnostic == true)) ||
-        (github.event_name == 'push' &&
-         github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' &&
-         startsWith(github.event.head_commit.message, 'acceptance: run one Browser Session provider diagnostic')) }}
+
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -46,6 +31,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Verify the exact one-time diagnostic commit marker
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          [[ "$EVENT_NAME" == "push" ]]
+          [[ "$REF" == "refs/heads/feat/browser-session-guardrails-20261204" ]]
+          [[ "$HEAD_MESSAGE" == "acceptance: run one Browser Session provider diagnostic" ]]
+          echo "Exact one-time isolated Browser Session diagnostic marker verified."
       - name: Verify isolated benchmark credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
@@ -97,14 +93,12 @@ jobs:
           ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN" --var "BROWSER_SESSION_DIAGNOSTICS:true"
       - name: Run exactly one isolated Browser Session diagnostic capture
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic == true) ||
-            (github.event_name == 'push' &&
-             startsWith(github.event.head_commit.message, 'acceptance: run one Browser Session provider diagnostic')) }}
+
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
       - name: Benchmark local fixture pages with sequential and concurrent captures
-        if: ${{ inputs.run_isolated_browser_benchmark == true }}
+        if: false
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-pool-acceptance.mjs
