@@ -258,20 +258,39 @@ async function captureWithSession(browser, sessionId, url, viewport) {
 
 /**
  * One warm Browser Session is shared across individual Screenshot requests.
- * Each request gets a new isolated browser context, so cookies and storage do not cross users.
- * The session's full lifetime, including idle time, is charged to ExportFlow's daily Browser Time cap.
+ * Each request gets a new isolated browser context and its own CDP connection.
  */
 export class BrowserSessionPool {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.browser = env?.BROWSER;
-    this.queue = Promise.resolve();
+    this.waitingRequests = [];
+    this.activeCaptures = 0;
     this.pendingRequests = 0;
     this.pendingByTenant = new Map();
+    this.sessionLock = Promise.resolve();
+  }
+
+  drainQueue() {
+    while (this.activeCaptures < MAX_CONCURRENT_CAPTURES && this.waitingRequests.length > 0) {
+      const entry = this.waitingRequests.shift();
+      this.activeCaptures += 1;
+      Promise.resolve()
+        .then(entry.operation)
+        .then(entry.resolve, entry.reject)
+        .finally(() => {
+          this.activeCaptures = Math.max(0, this.activeCaptures - 1);
+          this.pendingRequests = Math.max(0, this.pendingRequests - 1);
+          const remaining = (this.pendingByTenant.get(entry.tenantKey) || 1) - 1;
+          if (remaining > 0) this.pendingByTenant.set(entry.tenantKey, remaining);
+          else this.pendingByTenant.delete(entry.tenantKey);
+          this.drainQueue();
+        });
+    }
   }
 
   enqueue(operation, tenantId) {
-    if (this.pendingRequests >= 8) {
+    if (this.pendingRequests >= MAX_PENDING_REQUESTS) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_POOL_BUSY" }, 429, { "retry-after": "2" }));
     }
     const tenantKey = typeof tenantId === "string" && tenantId.trim().length > 0 && tenantId.length <= 64
@@ -281,17 +300,25 @@ export class BrowserSessionPool {
     if (tenantPending >= MAX_PENDING_REQUESTS_PER_TENANT) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_TENANT_BUSY" }, 429, { "retry-after": "2" }));
     }
+
     this.pendingRequests += 1;
     this.pendingByTenant.set(tenantKey, tenantPending + 1);
-    const release = () => {
-      this.pendingRequests = Math.max(0, this.pendingRequests - 1);
-      const remaining = (this.pendingByTenant.get(tenantKey) || 1) - 1;
-      if (remaining > 0) this.pendingByTenant.set(tenantKey, remaining);
-      else this.pendingByTenant.delete(tenantKey);
-    };
-    const result = this.queue.then(operation, operation);
-    this.queue = result.then(release, release);
-    return result;
+    return new Promise((resolve, reject) => {
+      this.waitingRequests.push({ operation, tenantKey, resolve, reject });
+      this.drainQueue();
+    });
+  }
+
+  async withSessionLock(operation) {
+    const previous = this.sessionLock;
+    let release;
+    this.sessionLock = new Promise((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
   }
 
   async readBudget(nowMs) {
@@ -318,33 +345,63 @@ export class BrowserSessionPool {
       if (!this.browser || typeof this.browser.closeSession !== "function") {
         throw new Error("Browser binding is not configured.");
       }
-      await this.browser.closeSession(record.sessionId);
+      const status = await this.browser.closeSession(record.sessionId);
+      if (status === "closing") {
+        if (typeof this.browser.getSession !== "function") {
+          throw new Error("Browser Session close state cannot be verified.");
+        }
+        let closed = false;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const active = await this.browser.getSession(record.sessionId);
+          if (!active) {
+            closed = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        if (!closed) throw new Error("Browser Session is still closing.");
+      } else if (status !== "closed") {
+        throw new Error("Browser Session close returned an unknown status.");
+      }
     } catch {
+      const retryAtMs = Date.now() + 1_000;
       await this.ctx.storage.put("browser_session_record", {
         ...record,
-        closeRetryAtMs: nowMs + 5_000,
+        closeRetryAtMs: retryAtMs,
       });
-      await this.ctx.storage.setAlarm(nowMs + 5_000);
+      await this.ctx.storage.setAlarm(retryAtMs);
       throw new Error("BROWSER_SESSION_CLOSE_FAILED");
     }
 
-    const budget = await this.readBudget(nowMs);
-    const chargedMs = Math.max(0, nowMs - record.startedAtMs);
+    // Charge until close completion, including the time Cloudflare takes to close it.
+    const closedAtMs = Date.now();
+    const budget = await this.readBudget(closedAtMs);
+    const chargedMs = Math.max(0, closedAtMs - record.startedAtMs);
     budget.usedMs = Math.min(DAILY_BROWSER_BUDGET_MS, budget.usedMs + chargedMs);
     await this.ctx.storage.put("browser_session_budget", budget);
-    await this.ctx.storage.delete("browser_session_record");
+    const stored = await this.ctx.storage.get("browser_session_record");
+    if (stored?.sessionId === record.sessionId) {
+      await this.ctx.storage.delete("browser_session_record");
+    }
   }
 
   async getReusableSession(nowMs) {
     const record = await this.ctx.storage.get("browser_session_record");
     if (!record?.sessionId) return { record: null, reused: false };
 
-    const expiredByIdle = nowMs - record.lastUsedAtMs >= SESSION_IDLE_TTL_MS;
+    const expiredByIdle = nowMs >= sessionIdleDeadlineMs(record);
     const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
     const expiredByDay = record.dayKey !== utcDayKey(nowMs);
     const closeRetryDue = Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs;
-    if (expiredByIdle || expiredByAge || expiredByDay || closeRetryDue) {
-      await this.closeStoredSession(record, nowMs);
+    if (expiredByAge || expiredByDay || closeRetryDue) {
+      if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
+      await this.closeStoredSession(record);
+      return { record: null, reused: false };
+    }
+    if (expiredByIdle) {
+      // Reuse an idle-expired session if another admitted capture is still using it.
+      if (this.activeCaptures > 1) return { record, reused: true };
+      await this.closeStoredSession(record);
       return { record: null, reused: false };
     }
     return { record, reused: true };
@@ -364,7 +421,6 @@ export class BrowserSessionPool {
 
     let session;
     try {
-      // One global warm session supports arbitrary individually-supplied public URLs.
       session = await this.browser.acquire({
         keepAlive: SESSION_KEEP_ALIVE_MS,
         targets: true,
@@ -390,6 +446,66 @@ export class BrowserSessionPool {
     return { record, reused: false };
   }
 
+  async getSessionForCapture() {
+    return this.withSessionLock(async () => {
+      let current = await this.getReusableSession(Date.now());
+      if (!current.record) current = await this.openSession(Date.now());
+
+      const usage = await this.sessionUsage(current.record, Date.now());
+      const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
+      if (remainingMs < MIN_CAPTURE_BUDGET_MS) {
+        if (this.activeCaptures <= 1) {
+          try { await this.closeStoredSession(current.record); } catch {}
+        }
+        throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
+      }
+      return current;
+    });
+  }
+
+  async finalizeCapture(record, current, finishedAtMs) {
+    return this.withSessionLock(async () => {
+      const stored = await this.ctx.storage.get("browser_session_record");
+      if (stored?.sessionId !== record.sessionId) {
+        const usage = await this.sessionUsage(null, finishedAtMs);
+        return {
+          sessionAgeMs: Math.max(0, finishedAtMs - record.startedAtMs),
+          budgetRemainingMs: Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs),
+        };
+      }
+
+      const updated = {
+        ...stored,
+        lastUsedAtMs: Math.max(stored.lastUsedAtMs, finishedAtMs),
+        reusedRequests: stored.reusedRequests + (current.reused ? 1 : 0),
+      };
+      await this.ctx.storage.put("browser_session_record", updated);
+      const postUsage = await this.sessionUsage(updated, finishedAtMs);
+      let usedMs = postUsage.usedMs;
+      const sessionAgeMs = Math.max(0, finishedAtMs - updated.startedAtMs);
+      const budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usedMs);
+
+      // Only the last active capture may close or arm the idle timer.
+      if (this.activeCaptures <= 1) {
+        if (sessionAgeMs >= SESSION_MAX_AGE_MS || budgetRemainingMs < MIN_CAPTURE_BUDGET_MS) {
+          try {
+            await this.closeStoredSession(updated);
+            usedMs = (await this.readBudget(Date.now())).usedMs;
+          } catch {}
+        } else {
+          await this.ctx.storage.setAlarm(Math.min(
+            sessionIdleDeadlineMs(updated),
+            updated.startedAtMs + SESSION_MAX_AGE_MS,
+          ));
+        }
+      }
+      return {
+        sessionAgeMs,
+        budgetRemainingMs: Math.max(0, DAILY_BROWSER_BUDGET_MS - usedMs),
+      };
+    });
+  }
+
   async capture(request) {
     if (!request || typeof request !== "object" || Array.isArray(request) ||
         Object.keys(request).some((key) => key !== "url" && key !== "viewport" && key !== "tenantId")) {
@@ -410,11 +526,9 @@ export class BrowserSessionPool {
 
     if (!this.browser) return jsonResponse({ error: "BROWSER_RUN_NOT_CONFIGURED" }, 503);
 
-    const nowMs = Date.now();
     let current;
     try {
-      current = await this.getReusableSession(nowMs);
-      if (!current.record) current = await this.openSession(Date.now());
+      current = await this.getSessionForCapture();
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
@@ -423,20 +537,17 @@ export class BrowserSessionPool {
       if (code === "BROWSER_SESSION_RATE_LIMITED") {
         return jsonResponse({ error: code }, 429, { "retry-after": "20" });
       }
+      if (code === "BROWSER_SESSION_ROTATING") {
+        return jsonResponse({ error: code }, 429, { "retry-after": "2" });
+      }
       if (code === "BROWSER_SESSION_CLOSE_FAILED") {
-        return jsonResponse({ error: code }, 503, { "retry-after": "5" });
+        return jsonResponse({ error: code }, 503, { "retry-after": "1" });
       }
       return jsonResponse({ error: code }, 503);
     }
 
     const record = current.record;
-    const usage = await this.sessionUsage(record, Date.now());
-    const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
-    if (remainingMs < MIN_CAPTURE_BUDGET_MS) {
-      try { await this.closeStoredSession(record, Date.now()); } catch {}
-      return jsonResponse({ error: "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED" }, 429, { "retry-after": "3600" });
-    }
-
+    const captureStartedAtMs = Date.now();
     let bytes;
     try {
       bytes = await captureWithSession(this.browser, record.sessionId, url, viewport);
@@ -446,30 +557,19 @@ export class BrowserSessionPool {
         .replace(/https?:\/\/\S+/gi, "[url]")
         .slice(0, 180);
       console.error("browser-session-capture-failed", error?.name || "Error", diagnostic);
-      try { await this.closeStoredSession(record, Date.now()); } catch {}
+      if (this.activeCaptures <= 1) {
+        await this.withSessionLock(async () => {
+          const stored = await this.ctx.storage.get("browser_session_record");
+          if (stored?.sessionId === record.sessionId) {
+            try { await this.closeStoredSession(stored); } catch {}
+          }
+        });
+      }
       return jsonResponse({ error: "BROWSER_SESSION_CAPTURE_FAILED", diagnostic }, 502);
     }
 
     const finishedAtMs = Date.now();
-    const updated = {
-      ...record,
-      lastUsedAtMs: finishedAtMs,
-      reusedRequests: record.reusedRequests + (current.reused ? 1 : 0),
-    };
-    await this.ctx.storage.put("browser_session_record", updated);
-    const postUsage = await this.sessionUsage(updated, finishedAtMs);
-    const budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
-    const sessionAgeMs = Math.max(0, finishedAtMs - updated.startedAtMs);
-
-    if (sessionAgeMs >= SESSION_MAX_AGE_MS || budgetRemainingMs < MIN_CAPTURE_BUDGET_MS) {
-      try { await this.closeStoredSession(updated, finishedAtMs); } catch {}
-    } else {
-      await this.ctx.storage.setAlarm(Math.min(
-        updated.lastUsedAtMs + SESSION_IDLE_TTL_MS,
-        updated.startedAtMs + SESSION_MAX_AGE_MS,
-      ));
-    }
-
+    const metadata = await this.finalizeCapture(record, current, finishedAtMs);
     return new Response(bytes, {
       status: 200,
       headers: {
@@ -479,8 +579,9 @@ export class BrowserSessionPool {
         "x-content-type-options": "nosniff",
         "x-exportflow-screenshot-engine": "browser-session",
         "x-exportflow-browser-session-reused": current.reused ? "true" : "false",
-        "x-exportflow-browser-session-age-ms": String(sessionAgeMs),
-        "x-exportflow-browser-session-budget-remaining-ms": String(budgetRemainingMs),
+        "x-exportflow-browser-session-age-ms": String(metadata.sessionAgeMs),
+        "x-exportflow-browser-session-budget-remaining-ms": String(metadata.budgetRemainingMs),
+        "x-exportflow-browser-session-capture-ms": String(Math.max(0, finishedAtMs - captureStartedAtMs)),
         "x-exportflow-browser-session-budget-reset": new Date(Date.UTC(
           new Date(finishedAtMs).getUTCFullYear(),
           new Date(finishedAtMs).getUTCMonth(),
@@ -505,21 +606,22 @@ export class BrowserSessionPool {
   }
 
   async alarm() {
-    return this.enqueue(async () => {
+    return this.withSessionLock(async () => {
+      if (this.activeCaptures > 0) return;
       const nowMs = Date.now();
       const record = await this.ctx.storage.get("browser_session_record");
       if (!record?.sessionId) return;
 
-      const due = nowMs - record.lastUsedAtMs >= SESSION_IDLE_TTL_MS ||
+      const due = nowMs >= sessionIdleDeadlineMs(record) ||
         nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS ||
         record.dayKey !== utcDayKey(nowMs) ||
         (Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs);
       if (due) {
-        try { await this.closeStoredSession(record, nowMs); } catch { return; }
+        try { await this.closeStoredSession(record); } catch { return; }
         return;
       }
       await this.ctx.storage.setAlarm(Math.min(
-        record.lastUsedAtMs + SESSION_IDLE_TTL_MS,
+        sessionIdleDeadlineMs(record),
         record.startedAtMs + SESSION_MAX_AGE_MS,
       ));
     });
