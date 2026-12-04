@@ -981,6 +981,16 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/health") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
+      }
+      return jsonResponse({
+        status: "ok",
+        component: "browser-session-pool",
+        diagnosticsEnabled: this.enableBrowserRunDiagnostics,
+      });
+    }
     if (url.pathname === "/diagnostics") {
       if (!this.enableBrowserRunDiagnostics) return jsonResponse({ error: "NOT_FOUND" }, 404);
       if (request.method !== "GET") {
