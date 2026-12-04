@@ -12,6 +12,8 @@ const MAX_PENDING_REQUESTS_PER_TENANT = 2;
 const MAX_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
 const NAVIGATION_TIMEOUT_MS = 12_000;
 const CDP_COMMAND_TIMEOUT_MS = 8_000;
+const SESSION_CLOSE_CONFIRMATION_ATTEMPTS = 20;
+const SESSION_CLOSE_CONFIRMATION_INTERVAL_MS = 250;
 const MAX_INTERNAL_BODY_CHARS = 8_192;
 const DEFAULT_VIEWPORT = Object.freeze({ width: 1_280, height: 720 });
 
@@ -403,7 +405,7 @@ export class BrowserSessionPool {
         // Cloudflare may acknowledge close immediately while the Browser Session
         // remains visible briefly. Poll for up to five seconds before retrying;
         // every millisecond until confirmed closure is still included in Browser Time.
-        for (let attempt = 0; attempt < 20; attempt += 1) {
+        for (let attempt = 0; attempt < SESSION_CLOSE_CONFIRMATION_ATTEMPTS; attempt += 1) {
           const active = await this.browser.getSession(record.sessionId);
           // The binding can retain a closed-session metadata record briefly.
           // An authoritative endTime means the Browser Session itself has ended,
@@ -413,7 +415,7 @@ export class BrowserSessionPool {
             closed = true;
             break;
           }
-          await new Promise((resolve) => setTimeout(resolve, 250));
+          await new Promise((resolve) => setTimeout(resolve, SESSION_CLOSE_CONFIRMATION_INTERVAL_MS));
         }
         if (!closed) throw new Error("Browser Session is still closing.");
       } else if (status !== "closed") {
