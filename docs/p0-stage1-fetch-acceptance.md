@@ -29,12 +29,12 @@ The WPT Live host may be unavailable or rate-limited from a Worker region. Such 
 A read-only Cloudflare API inventory was taken before refreshing this runner. These are the currently active versions on the dedicated Task Acceptance Workers, not Production:
 
 - Platform `exportflow-task-platform-acceptance-20261124`: version 50, ID `08251662-54d7-4d70-a1ea-a2be835395c7`, ETag `54875e448aa37d6546f10e90a5db98ba3a880d2d26554df21d62b0efbe096779`, 100% traffic.
-- MCP `exportflow-task-mcp-acceptance-20261124`: version 39, ID `e954707b-14dd-4885-9541-b973f427399e`, ETag `57064198b525a0bc37d1197dd81c2d2db85b22960221678f5efa04466649aedf`, 100% traffic.
-- Both versions retain `global_fetch_strictly_public` and bind only to Acceptance D1 `1f94eee0-219e-4a41-86ce-49c29067ef06`.
-- Platform v50 exposes the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`. MCP v39 does **not** expose that binding in its active version, even though a newer uploaded preview version (v54) and the current script settings list it. The active deployment inventory and version detail are authoritative for this Fetch-only runner, so its MCP allowlist intentionally matches v39 without `CRAWL_COORDINATOR`.
+- MCP `exportflow-task-mcp-acceptance-20261124`: version 55, ID `78d12fde-f89e-443f-897e-a5d70d1c4803`, ETag `dbba37f4ba5a20170b1b93fffa484526cb22047d8c14d43ba41e83b6a9dfa837`, 100% traffic.
+- Both versions retain `global_fetch_strictly_public` and use Acceptance D1 `1f94eee0-219e-4a41-86ce-49c29067ef06`. MCP v55 also exposes the shared CrawlCoordinator namespace.
+- Platform v50 and refreshed MCP v55 both expose the shared `CRAWL_COORDINATOR` Durable Object namespace `6677272a516e42cf9e9f615eb623bfe2`. The Stage 1 runner still exercises Fetch only; Crawl has a separate Acceptance gate.
 - Platform retains the `durable-task-20261124` acceptance marker and `TENANT_BURST_LIMITER`; MCP retains the 30/60 `MCP_RATE_LIMITER` and shared tenant limiter.
-- The newer MCP preview v54 was uploaded by closed, unmerged PR #194 and is not used as a candidate. It is not promoted.
-- The initial baseline inventory was read-only; no Worker, binding, D1 schema/data, secret, or traffic was changed during that inspection. Crawl Acceptance remains a separate gate.
+- MCP v55 was uploaded from the current PR #221 branch and deployed only to the dedicated Task Acceptance MCP Worker by workflow run #2076. The Platform Worker and all Production resources were untouched.
+- The initial v39 baseline inventory was read-only. The separate v55 refresh changed only the MCP Acceptance version allocation; it did not change D1 schema/data, secrets, DNS, permissions, or Production. Crawl Acceptance remains a separate gate.
 
 ## Observed XML parity failure and isolated MCP refresh — 4 December 2026
 
@@ -42,13 +42,13 @@ The first live Stage 1 run (#2070) showed that REST accepted the HTTPBingo XML t
 
 The version chronology identifies the mismatch:
 
-- Active MCP Acceptance v39 was uploaded at `2026-11-28T20:30:56Z`.
+- MCP Acceptance v39 was uploaded at `2026-11-28T20:30:56Z`.
 - Commit `1816e48306cb` (28 November, 22:10 UTC) updated `src/core/http-fetch.js` to accept `application/xml` as a supported text content type.
-- Active Platform Acceptance v50 was uploaded on 1 December and accepts XML; MCP v39 predates the Fetch MIME change.
+- The v39 runtime therefore predated the Fetch MIME change. The current source was uploaded as MCP v55 and is now active at 100%.
 
 This is an outdated isolated MCP runtime, not a Production issue and not evidence of a defect in the current source implementation. A one-time, exact-branch workflow gate named `refresh-stage1-mcp-acceptance` is now defined to upload and deploy the current MCP source to the dedicated Task Acceptance MCP Worker only. It first verifies that the active baseline is still v39, measures startup time, verifies the public-only Fetch flag, exact Acceptance D1 ID and reviewed bindings (including the existing shared CrawlCoordinator namespace), and then verifies the new version receives 100% of traffic. It does not touch the Platform Worker or Production.
 
-After the refresh, the Stage 1 version pin and binding inventory must be updated from the read-only Cloudflare version detail before rerunning the live corpus. Crawl Acceptance remains a separate gate. The uploaded preview v54 from unmerged PR #194 is not used.
+The Stage 1 runner pin and exact binding inventory have now been updated to MCP v55 using the read-only Cloudflare version detail. The next gate is a fresh Stage 1 live corpus run. The uploaded preview v54 from unmerged PR #194 was not promoted or used.
 
 ## How to run the isolated live Acceptance
 
