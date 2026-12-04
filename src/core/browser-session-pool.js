@@ -10,6 +10,7 @@ const MAX_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
 const NAVIGATION_TIMEOUT_MS = 12_000;
 const CDP_COMMAND_TIMEOUT_MS = 8_000;
 const MAX_INTERNAL_BODY_CHARS = 8_192;
+const MAX_PENDING_REQUESTS_PER_PRINCIPAL = 2;
 const DEFAULT_VIEWPORT = Object.freeze({ width: 1_280, height: 720 });
 
 function jsonResponse(value, status = 200, headers = {}) {
@@ -296,20 +297,35 @@ export class BrowserSessionPool {
     this.quickActionsEnabled = env?.SCREENSHOT_QUICK_ACTIONS_ENABLED === "true";
     this.queue = Promise.resolve();
     this.pendingRequests = 0;
+    this.pendingByPrincipal = new Map();
   }
 
-  enqueue(operation) {
+  enqueue(operation, principalId) {
     if (this.pendingRequests >= 8) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_POOL_BUSY" }, 429, { "retry-after": "2" }));
     }
+    const principalKey = typeof principalId === "string" && principalId.length > 0 && principalId.length <= 256
+      ? principalId
+      : "anonymous-internal";
+    const principalPending = this.pendingByPrincipal.get(principalKey) || 0;
+    if (principalPending >= MAX_PENDING_REQUESTS_PER_PRINCIPAL) {
+      return Promise.resolve(jsonResponse({
+        error: "BROWSER_SESSION_PRINCIPAL_BUSY",
+      }, 429, { "retry-after": "2" }));
+    }
+
     this.pendingRequests += 1;
+    this.pendingByPrincipal.set(principalKey, principalPending + 1);
     const queuePosition = this.pendingRequests;
     const run = () => operation(queuePosition);
+    const release = () => {
+      this.pendingRequests = Math.max(0, this.pendingRequests - 1);
+      const remaining = (this.pendingByPrincipal.get(principalKey) || 1) - 1;
+      if (remaining > 0) this.pendingByPrincipal.set(principalKey, remaining);
+      else this.pendingByPrincipal.delete(principalKey);
+    };
     const result = this.queue.then(run, run);
-    this.queue = result.then(
-      () => { this.pendingRequests = Math.max(0, this.pendingRequests - 1); },
-      () => { this.pendingRequests = Math.max(0, this.pendingRequests - 1); },
-    );
+    this.queue = result.then(release, release);
     return result;
   }
 
@@ -487,7 +503,7 @@ export class BrowserSessionPool {
 
   async capture(request, queuePosition = 1) {
     if (!request || typeof request !== "object" || Array.isArray(request) ||
-        Object.keys(request).some((key) => key !== "url" && key !== "viewport")) {
+        Object.keys(request).some((key) => key !== "url" && key !== "viewport" && key !== "principalId")) {
       return jsonResponse({ error: "INVALID_SCREENSHOT_REQUEST" }, 400);
     }
 
@@ -607,7 +623,7 @@ export class BrowserSessionPool {
     let body;
     try { body = JSON.parse(raw); } catch { return jsonResponse({ error: "INVALID_JSON" }, 400); }
 
-    return this.enqueue((queuePosition) => this.capture(body, queuePosition));
+    return this.enqueue((queuePosition) => this.capture(body, queuePosition), body.principalId);
   }
 
   async alarm() {
