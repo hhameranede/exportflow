@@ -56,6 +56,14 @@ function assertRedirects(result, allowed) {
   }
 }
 
+function assertScreenshot(result, phase) {
+  assert.equal(result?.validPng, true, phase + " guarded capture must return a valid PNG.");
+  assert.ok(Number.isSafeInteger(result.bytes) && result.bytes > 8,
+    phase + " guarded PNG must contain image data.");
+  assert.ok(Number.isFinite(result.captureMs) && result.captureMs >= 0,
+    phase + " screenshot duration must be measured.");
+}
+
 function assertAssetState(state, allowed) {
   for (const key of ["css", "script", "image", "api"]) {
     assert.equal(state[key], allowed, "Unexpected third-party " + key + " state: " + JSON.stringify(state));
@@ -76,10 +84,12 @@ const strict = await request("/run-phase", { phase: "strict" });
 assert.equal(strict.phase, "strict");
 assert.equal(strict.policyDomains.length, 1);
 assertAssetState(strict.assets, false);
+assertScreenshot(strict.screenshot, "strict");
 assertRedirects(strict, false);
 assert.ok(Number.isFinite(strict.sessionLifetimeMs) && strict.sessionLifetimeMs >= 0);
 console.log("guardrails-strict-policy: PASS (third-party CSS/JS/image/font/API and cross-host redirect denied)");
 console.log("guardrails-strict-session-lifetime-ms: " + strict.sessionLifetimeMs);
+console.log("guardrails-strict-screenshot: PASS (" + strict.screenshot.bytes + " PNG bytes, " + strict.screenshot.captureMs + " ms)");
 
 const earliestNextSessionMs = strict.startedAtMs + 21_000;
 const waitMs = Math.max(0, earliestNextSessionMs - Date.now());
@@ -92,10 +102,12 @@ const permitted = await request("/run-phase", { phase: "permitted" });
 assert.equal(permitted.phase, "permitted");
 assert.equal(permitted.policyDomains.length, 2);
 assertAssetState(permitted.assets, true);
+assertScreenshot(permitted.screenshot, "permitted");
 assertRedirects(permitted, true);
 assert.ok(Number.isFinite(permitted.sessionLifetimeMs) && permitted.sessionLifetimeMs >= 0);
 console.log("guardrails-explicit-third-party-policy: PASS (CSS/JS/image/font/API and cross-host redirect allowed)");
 console.log("guardrails-permitted-session-lifetime-ms: " + permitted.sessionLifetimeMs);
+console.log("guardrails-permitted-screenshot: PASS (" + permitted.screenshot.bytes + " PNG bytes, " + permitted.screenshot.captureMs + " ms)");
 
 const totalSessionMs = strict.sessionLifetimeMs + permitted.sessionLifetimeMs;
 console.log("guardrails-total-measured-session-lifetime-ms: " + totalSessionMs);
