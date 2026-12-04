@@ -677,6 +677,10 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
     assert.equal(serializedDiagnostic.includes("must-not-log"), false);
     assert.equal(serializedDiagnostic.includes("private-session-id"), false);
     assert.equal(serializedDiagnostic.includes("history-secret"), false);
+
+    const diagnosticsResponse = await pool.fetch(new Request("https://pool.internal/diagnostics"));
+    assert.equal(diagnosticsResponse.status, 200);
+    assert.deepEqual(await diagnosticsResponse.json(), diagnostic);
   } finally {
     console.warn = originalWarn;
   }
