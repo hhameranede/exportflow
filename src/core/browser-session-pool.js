@@ -237,6 +237,7 @@ async function captureWithSession(browser, sessionId, url, viewport) {
       format: "png",
       fromSurface: true,
       captureBeyondViewport: false,
+      optimizeForSpeed: true,
     }, targetSessionId);
     return decodeBase64(screenshot.data);
   } finally {
