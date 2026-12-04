@@ -1174,14 +1174,14 @@ jobs:
   if: >-
    ${{ github.event_name == 'push' &&
        github.ref == 'refs/heads/feat/browser-run-guardrails-acceptance-20261204' &&
-       github.event.before == '192ccd63dbcea7c7d7f6ee3f23dfaa5586c6204b' &&
+       github.event.before == 'bcf5c3b86bb0b0998ef48f177f022bcc367e6a9d' &&
        startsWith(github.event.head_commit.message, 'acceptance: run Browser Run Guardrails denial-header matrix') }}
   runs-on: ubuntu-latest
   timeout-minutes: 12
   permissions:
    contents: read
   env:
-   EXPECTED_ACCEPTANCE_PARENT_SHA: '192ccd63dbcea7c7d7f6ee3f23dfaa5586c6204b'
+   EXPECTED_ACCEPTANCE_PARENT_SHA: 'bcf5c3b86bb0b0998ef48f177f022bcc367e6a9d'
   steps:
    - uses: actions/checkout@v4
      with:
@@ -1241,6 +1241,7 @@ jobs:
      run: |
       set -euo pipefail
       token="$(openssl rand -hex 32)"
+      echo "::add-mask::$token"
       printf '%s' "$token" | npx --yes wrangler@4 secret put ACCEPTANCE_TOKEN --config cloudflare/browser-run-guardrails-acceptance/wrangler.toml
       echo "BROWSER_RUN_GUARDRAILS_ACCEPTANCE_TOKEN=$token" >> "$GITHUB_ENV"
       echo "BROWSER_RUN_GUARDRAILS_ACCEPTANCE_URL=https://exportflow-browser-run-guardrails-acceptance.hhameranede.workers.dev" >> "$GITHUB_ENV"
