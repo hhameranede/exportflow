@@ -62,9 +62,12 @@ function assertAssetState(state, allowed) {
   }
   if (allowed) {
     assert.equal(state.fontFaceDeclared, true, "External font face must be declared by the loaded third-party stylesheet.");
-    assert.equal(state.fontLoaded, true, "External font fixture must load when its host is allowlisted.");
+    assert.equal(state.fontRequested, true, "The browser must request the third-party font resource.");
+    assert.equal(state.fontResponseStatus, 200, "The explicitly allowed font host must return HTTP 200.");
   } else {
     assert.equal(state.fontFaceDeclared, false, "A blocked stylesheet must not register its external font face.");
+    assert.equal(state.fontRequested, false, "A blocked stylesheet must not initiate its external font request.");
+    assert.equal(state.fontResponseStatus, null, "A blocked font host must not return a response.");
   }
 }
 
