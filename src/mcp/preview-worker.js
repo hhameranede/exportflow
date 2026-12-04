@@ -424,6 +424,7 @@ export function createExportFlowPreviewWorker({
           browserSessionReused: typeof capture.browserSessionReused === "boolean" ? capture.browserSessionReused : null,
           browserSessionAgeMs: Number.isSafeInteger(capture.browserSessionAgeMs) ? capture.browserSessionAgeMs : null,
           browserSessionBudgetRemainingMs: Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? capture.browserSessionBudgetRemainingMs : null,
+          screenshotEngine: typeof capture.engine === "string" ? capture.engine : (capture.cached === true ? "cache" : "browser-session"),
           quota: reservation.quota || null,
           screenshotCacheHit: capture.cached === true,
           screenshotCacheTtlSec: 600,
