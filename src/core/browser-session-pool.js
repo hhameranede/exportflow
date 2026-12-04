@@ -6,6 +6,13 @@ const SESSION_MAX_AGE_MS = DAILY_BROWSER_BUDGET_MS;
 const SESSION_KEEP_ALIVE_MS = 60_000;
 const MIN_CAPTURE_BUDGET_MS = 15_000;
 const MAX_PENDING_REQUESTS_PER_TENANT = 2;
+const SESSION_CREATE_INTERVAL_MS = 20_000;
+const MAX_ACTIVE_BROWSER_SESSIONS = 2;
+const SESSION_POLICY_VERSION = "host-common-cdns-v1";
+const SESSION_ALLOWED_DOMAIN_SETS = Object.freeze(["common-cdns"]);
+const SESSION_RECORDS_KEY = "browser_session_records";
+const LEGACY_SESSION_RECORD_KEY = "browser_session_record";
+const LAST_SESSION_CREATE_KEY = "browser_session_last_create_at_ms";
 const MAX_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
 const NAVIGATION_TIMEOUT_MS = 12_000;
 const CDP_COMMAND_TIMEOUT_MS = 8_000;
@@ -250,6 +257,7 @@ export class BrowserSessionPool {
     this.queue = Promise.resolve();
     this.pendingRequests = 0;
     this.pendingByTenant = new Map();
+    this.lastRetryAfterSec = 20;
   }
 
   enqueue(operation, tenantId) {
@@ -286,89 +294,228 @@ export class BrowserSessionPool {
     return budget;
   }
 
-  async sessionUsage(record, nowMs) {
-    const budget = await this.readBudget(nowMs);
-    const sessionCharge = record && record.dayKey === budget.dayKey
-      ? Math.max(0, nowMs - record.startedAtMs)
-      : 0;
-    return { budget, usedMs: budget.usedMs + sessionCharge };
+  async readSessionRecords() {
+    const value = await this.ctx.storage.get(SESSION_RECORDS_KEY);
+    if (!Array.isArray(value)) return [];
+    return value.filter((record) =>
+      record && typeof record === "object" &&
+      typeof record.sessionId === "string" && record.sessionId.length > 0 &&
+      typeof record.policyKey === "string" && record.policyKey.length > 0 &&
+      Number.isSafeInteger(record.startedAtMs) &&
+      Number.isSafeInteger(record.lastUsedAtMs) &&
+      typeof record.dayKey === "string");
   }
 
-  async closeStoredSession(record, nowMs = Date.now()) {
+  async writeSessionRecords(records) {
+    await this.ctx.storage.put(SESSION_RECORDS_KEY, records);
+  }
+
+  sessionPolicyKey(hostname) {
+    return SESSION_POLICY_VERSION + ":" + hostname;
+  }
+
+  async sessionUsage(nowMs, records = undefined) {
+    const budget = await this.readBudget(nowMs);
+    const active = records || await this.readSessionRecords();
+    const openSessionMs = active.reduce((total, record) => {
+      if (record.dayKey !== budget.dayKey) return total;
+      return total + Math.max(0, nowMs - record.startedAtMs);
+    }, 0);
+    return { budget, usedMs: budget.usedMs + openSessionMs };
+  }
+
+  async closeLegacyUnrestrictedSession(nowMs = Date.now()) {
+    const record = await this.ctx.storage.get(LEGACY_SESSION_RECORD_KEY);
     if (!record?.sessionId) return;
+    if (Number.isSafeInteger(record.closeRetryAtMs) && nowMs < record.closeRetryAtMs) {
+      this.lastRetryAfterSec = Math.max(1, Math.ceil((record.closeRetryAtMs - nowMs) / 1_000));
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
+    if (!this.browser || typeof this.browser.closeSession !== "function") {
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
     try {
-      if (!this.browser || typeof this.browser.closeSession !== "function") {
-        throw new Error("Browser binding is not configured.");
-      }
       await this.browser.closeSession(record.sessionId);
     } catch {
-      await this.ctx.storage.put("browser_session_record", {
+      await this.ctx.storage.put(LEGACY_SESSION_RECORD_KEY, {
         ...record,
         closeRetryAtMs: nowMs + 5_000,
       });
       await this.ctx.storage.setAlarm(nowMs + 5_000);
+      this.lastRetryAfterSec = 5;
       throw new Error("BROWSER_SESSION_CLOSE_FAILED");
     }
 
-    const budget = await this.readBudget(nowMs);
-    const chargedMs = Math.max(0, nowMs - record.startedAtMs);
-    budget.usedMs = Math.min(DAILY_BROWSER_BUDGET_MS, budget.usedMs + chargedMs);
-    await this.ctx.storage.put("browser_session_budget", budget);
-    await this.ctx.storage.delete("browser_session_record");
+    if (record.dayKey === utcDayKey(nowMs) && Number.isSafeInteger(record.startedAtMs)) {
+      const budget = await this.readBudget(nowMs);
+      budget.usedMs = Math.min(
+        DAILY_BROWSER_BUDGET_MS,
+        budget.usedMs + Math.max(0, nowMs - record.startedAtMs),
+      );
+      await this.ctx.storage.put("browser_session_budget", budget);
+    }
+    await this.ctx.storage.delete(LEGACY_SESSION_RECORD_KEY);
   }
 
-  async getReusableSession(nowMs) {
-    const record = await this.ctx.storage.get("browser_session_record");
-    if (!record?.sessionId) return { record: null, reused: false };
+  async closeStoredSession(record, nowMs = Date.now()) {
+    if (!record?.sessionId) return;
+    if (Number.isSafeInteger(record.closeRetryAtMs) && nowMs < record.closeRetryAtMs) {
+      this.lastRetryAfterSec = Math.max(1, Math.ceil((record.closeRetryAtMs - nowMs) / 1_000));
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
+    if (!this.browser || typeof this.browser.closeSession !== "function") {
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
 
-    const expiredByIdle = nowMs - record.lastUsedAtMs >= SESSION_IDLE_TTL_MS;
-    const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
-    const expiredByDay = record.dayKey !== utcDayKey(nowMs);
-    const closeRetryDue = Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs;
-    if (expiredByIdle || expiredByAge || expiredByDay || closeRetryDue) {
-      await this.closeStoredSession(record, nowMs);
-      return { record: null, reused: false };
+    try {
+      await this.browser.closeSession(record.sessionId);
+    } catch {
+      const records = await this.readSessionRecords();
+      const updated = records.map((item) => item.sessionId === record.sessionId
+        ? { ...item, closeRetryAtMs: nowMs + 5_000 }
+        : item);
+      await this.writeSessionRecords(updated);
+      await this.ctx.storage.setAlarm(nowMs + 5_000);
+      this.lastRetryAfterSec = 5;
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
+
+    if (record.dayKey === utcDayKey(nowMs)) {
+      const budget = await this.readBudget(nowMs);
+      const chargedMs = Math.max(0, nowMs - record.startedAtMs);
+      budget.usedMs = Math.min(DAILY_BROWSER_BUDGET_MS, budget.usedMs + chargedMs);
+      await this.ctx.storage.put("browser_session_budget", budget);
+    }
+
+    const records = await this.readSessionRecords();
+    await this.writeSessionRecords(records.filter((item) => item.sessionId !== record.sessionId));
+  }
+
+  async closeExpiredSessions(nowMs) {
+    const records = await this.readSessionRecords();
+    for (const record of records) {
+      const retryDue = Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs;
+      const retryPending = Number.isSafeInteger(record.closeRetryAtMs) && nowMs < record.closeRetryAtMs;
+      if (retryPending) continue;
+      const expiredByIdle = nowMs - record.lastUsedAtMs >= SESSION_IDLE_TTL_MS;
+      const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
+      const expiredByDay = record.dayKey !== utcDayKey(nowMs);
+      if (retryDue || expiredByIdle || expiredByAge || expiredByDay) {
+        await this.closeStoredSession(record, nowMs);
+      }
+    }
+    return this.readSessionRecords();
+  }
+
+  async scheduleNextAlarm(records = undefined) {
+    const active = records || await this.readSessionRecords();
+    if (active.length === 0) return;
+    const deadlines = active.map((record) => {
+      if (Number.isSafeInteger(record.closeRetryAtMs)) return record.closeRetryAtMs;
+      return Math.min(
+        record.lastUsedAtMs + SESSION_IDLE_TTL_MS,
+        record.startedAtMs + SESSION_MAX_AGE_MS,
+      );
+    });
+    await this.ctx.storage.setAlarm(Math.min(...deadlines));
+  }
+
+  async getReusableSession(hostname, nowMs) {
+    await this.closeLegacyUnrestrictedSession(nowMs);
+    const records = await this.closeExpiredSessions(nowMs);
+    const policyKey = this.sessionPolicyKey(hostname);
+    const record = records.find((item) => item.policyKey === policyKey);
+    if (!record) return { record: null, reused: false };
+    if (Number.isSafeInteger(record.closeRetryAtMs)) {
+      this.lastRetryAfterSec = Math.max(1, Math.ceil((record.closeRetryAtMs - nowMs) / 1_000));
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
     }
     return { record, reused: true };
   }
 
-  async openSession(nowMs) {
+  async openSession(hostname, nowMs) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
         typeof this.browser.closeSession !== "function") {
       throw new Error("BROWSER_RUN_NOT_CONFIGURED");
     }
 
-    const { usedMs } = await this.sessionUsage(null, nowMs);
-    if (DAILY_BROWSER_BUDGET_MS - usedMs < MIN_CAPTURE_BUDGET_MS) {
+    let records = await this.readSessionRecords();
+    const usage = await this.sessionUsage(nowMs, records);
+    if (DAILY_BROWSER_BUDGET_MS - usage.usedMs < MIN_CAPTURE_BUDGET_MS) {
+      throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
+    }
+
+    const lastCreatedAtMs = await this.ctx.storage.get(LAST_SESSION_CREATE_KEY);
+    if (Number.isSafeInteger(lastCreatedAtMs)) {
+      const retryMs = SESSION_CREATE_INTERVAL_MS - Math.max(0, nowMs - lastCreatedAtMs);
+      if (retryMs > 0) {
+        this.lastRetryAfterSec = Math.max(1, Math.ceil(retryMs / 1_000));
+        throw new Error("BROWSER_SESSION_RATE_LIMITED");
+      }
+    }
+
+    if (records.length >= MAX_ACTIVE_BROWSER_SESSIONS) {
+      const evictable = records
+        .filter((record) => !Number.isSafeInteger(record.closeRetryAtMs) || nowMs >= record.closeRetryAtMs)
+        .sort((left, right) => left.lastUsedAtMs - right.lastUsedAtMs)[0];
+      if (!evictable) {
+        this.lastRetryAfterSec = 5;
+        throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+      }
+      await this.closeStoredSession(evictable, nowMs);
+      records = await this.readSessionRecords();
+    }
+
+    const postEvictionUsage = await this.sessionUsage(nowMs, records);
+    if (DAILY_BROWSER_BUDGET_MS - postEvictionUsage.usedMs < MIN_CAPTURE_BUDGET_MS) {
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
     }
 
     let session;
     try {
-      // One global warm session supports arbitrary individually-supplied public URLs.
       session = await this.browser.acquire({
         keepAlive: SESSION_KEEP_ALIVE_MS,
         targets: true,
+        guardrails: {
+          allowedDomains: [hostname],
+          allowedDomainSets: SESSION_ALLOWED_DOMAIN_SETS,
+        },
       });
     } catch (error) {
       const message = String(error?.message || "");
-      if (/429|rate.?limit|too many/i.test(message)) throw new Error("BROWSER_SESSION_RATE_LIMITED");
+      if (/429|rate.?limit|too many/i.test(message)) {
+        await this.ctx.storage.put(LAST_SESSION_CREATE_KEY, nowMs);
+        this.lastRetryAfterSec = 20;
+        throw new Error("BROWSER_SESSION_RATE_LIMITED");
+      }
       throw new Error("BROWSER_SESSION_CREATE_FAILED");
     }
 
     if (!session || typeof session.sessionId !== "string" || !session.sessionId) {
       throw new Error("BROWSER_SESSION_CREATE_FAILED");
     }
+
     const createdAtMs = Date.now();
     const record = {
       sessionId: session.sessionId,
+      hostname,
+      policyKey: this.sessionPolicyKey(hostname),
+      policyVersion: SESSION_POLICY_VERSION,
       startedAtMs: Number.isSafeInteger(session.startTime) ? session.startTime : createdAtMs,
       lastUsedAtMs: createdAtMs,
       dayKey: utcDayKey(createdAtMs),
       reusedRequests: 0,
     };
-    await this.ctx.storage.put("browser_session_record", record);
+
+    try {
+      await this.writeSessionRecords([...records, record]);
+      await this.ctx.storage.put(LAST_SESSION_CREATE_KEY, createdAtMs);
+    } catch {
+      try { await this.browser.closeSession(session.sessionId); } catch {}
+      throw new Error("BROWSER_SESSION_CREATE_FAILED");
+    }
+    await this.scheduleNextAlarm([...records, record]);
     return { record, reused: false };
   }
 
@@ -380,9 +527,14 @@ export class BrowserSessionPool {
 
     let url;
     let viewport;
+    let hostname;
     try {
       url = normalizeTargetUrl(request.url);
       viewport = boundedViewport(request.viewport);
+      hostname = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+      if (!hostname || hostname.startsWith("[") || hostname.length > 253) {
+        throw new TypeError("URL_NOT_ALLOWED");
+      }
     } catch (error) {
       const code = error?.message === "INVALID_SCREENSHOT_VIEWPORT"
         ? "INVALID_SCREENSHOT_VIEWPORT"
@@ -395,24 +547,24 @@ export class BrowserSessionPool {
     const nowMs = Date.now();
     let current;
     try {
-      current = await this.getReusableSession(nowMs);
-      if (!current.record) current = await this.openSession(Date.now());
+      current = await this.getReusableSession(hostname, nowMs);
+      if (!current.record) current = await this.openSession(hostname, Date.now());
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
         return jsonResponse({ error: code }, 429, { "retry-after": "3600" });
       }
       if (code === "BROWSER_SESSION_RATE_LIMITED") {
-        return jsonResponse({ error: code }, 429, { "retry-after": "20" });
+        return jsonResponse({ error: code }, 429, { "retry-after": String(this.lastRetryAfterSec || 20) });
       }
       if (code === "BROWSER_SESSION_CLOSE_FAILED") {
-        return jsonResponse({ error: code }, 503, { "retry-after": "5" });
+        return jsonResponse({ error: code }, 503, { "retry-after": String(this.lastRetryAfterSec || 5) });
       }
       return jsonResponse({ error: code }, 503);
     }
 
     const record = current.record;
-    const usage = await this.sessionUsage(record, Date.now());
+    const usage = await this.sessionUsage(Date.now());
     const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
     if (remainingMs < MIN_CAPTURE_BUDGET_MS) {
       try { await this.closeStoredSession(record, Date.now()); } catch {}
@@ -433,23 +585,22 @@ export class BrowserSessionPool {
     }
 
     const finishedAtMs = Date.now();
+    const records = await this.readSessionRecords();
     const updated = {
       ...record,
       lastUsedAtMs: finishedAtMs,
       reusedRequests: record.reusedRequests + (current.reused ? 1 : 0),
     };
-    await this.ctx.storage.put("browser_session_record", updated);
-    const postUsage = await this.sessionUsage(updated, finishedAtMs);
+    const nextRecords = records.map((item) => item.sessionId === record.sessionId ? updated : item);
+    await this.writeSessionRecords(nextRecords);
+    const postUsage = await this.sessionUsage(finishedAtMs, nextRecords);
     const budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
     const sessionAgeMs = Math.max(0, finishedAtMs - updated.startedAtMs);
 
     if (sessionAgeMs >= SESSION_MAX_AGE_MS || budgetRemainingMs < MIN_CAPTURE_BUDGET_MS) {
       try { await this.closeStoredSession(updated, finishedAtMs); } catch {}
     } else {
-      await this.ctx.storage.setAlarm(Math.min(
-        updated.lastUsedAtMs + SESSION_IDLE_TTL_MS,
-        updated.startedAtMs + SESSION_MAX_AGE_MS,
-      ));
+      await this.scheduleNextAlarm(nextRecords);
     }
 
     return new Response(bytes, {
@@ -489,21 +640,9 @@ export class BrowserSessionPool {
   async alarm() {
     return this.enqueue(async () => {
       const nowMs = Date.now();
-      const record = await this.ctx.storage.get("browser_session_record");
-      if (!record?.sessionId) return;
-
-      const due = nowMs - record.lastUsedAtMs >= SESSION_IDLE_TTL_MS ||
-        nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS ||
-        record.dayKey !== utcDayKey(nowMs) ||
-        (Number.isSafeInteger(record.closeRetryAtMs) && nowMs >= record.closeRetryAtMs);
-      if (due) {
-        try { await this.closeStoredSession(record, nowMs); } catch { return; }
-        return;
-      }
-      await this.ctx.storage.setAlarm(Math.min(
-        record.lastUsedAtMs + SESSION_IDLE_TTL_MS,
-        record.startedAtMs + SESSION_MAX_AGE_MS,
-      ));
+      await this.closeLegacyUnrestrictedSession(nowMs);
+      await this.closeExpiredSessions(nowMs);
+      await this.scheduleNextAlarm();
     });
   }
 }
