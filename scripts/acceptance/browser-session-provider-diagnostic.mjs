@@ -11,13 +11,38 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const targetUrl = "https://www.iana.org/domains/reserved";
 let attemptedAt = null;
 
+async function waitForWorkerReady() {
+  let lastStatus = null;
+  let lastError = null;
+  for (let attempt = 1; attempt <= 30; attempt += 1) {
+    try {
+      const response = await fetch(baseUrl + "/health", {
+        headers: { authorization: "Bearer " + token },
+        signal: AbortSignal.timeout(10_000),
+      });
+      lastStatus = response.status;
+      if (response.status === 200) {
+        const body = await response.json();
+        assert.equal(body.status, "ok", "Temporary Worker health payload is invalid.");
+        console.log("temporary-worker-ready: PASS (attempt " + attempt + ")");
+        return;
+      }
+      const detail = (await response.text()).slice(0, 160);
+      if (response.status !== 404 && response.status !== 503) {
+        throw new Error("Temporary Worker health returned HTTP " + response.status + ": " + detail);
+      }
+    } catch (error) {
+      lastError = error;
+      if (error instanceof AssertionError) throw error;
+    }
+    await sleep(Math.min(2_000, attempt * 250));
+  }
+  throw new Error("Temporary Worker did not become ready; lastStatus=" + lastStatus +
+    (lastError ? "; lastError=" + String(lastError).slice(0, 160) : ""));
+}
+
 try {
-  const health = await fetch(baseUrl + "/health", {
-    headers: { authorization: "Bearer " + token },
-    signal: AbortSignal.timeout(10_000),
-  });
-  assert.equal(health.status, 200, "Temporary Worker health check failed.");
-  assert.equal((await health.json()).status, "ok");
+  await waitForWorkerReady();
 
   await preflightBrowserSessionCaptureRoute({ baseUrl, token });
   const target = await fetch(targetUrl, {
