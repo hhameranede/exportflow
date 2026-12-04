@@ -1,0 +1,13 @@
+name = "exportflow-browser-run-guardrails-acceptance"
+main = "./worker.js"
+compatibility_date = "2026-11-17"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[browser]
+binding = "BROWSER"
+
+[vars]
+TARGET_BASE_URL = "https://exportflow-browser-run-guardrails-target.hhameranede.workers.dev"
+ASSETS_BASE_URL = "https://exportflow-browser-run-guardrails-assets.hhameranede.workers.dev"
