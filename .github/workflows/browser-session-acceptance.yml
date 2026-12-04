@@ -1,0 +1,80 @@
+name: Browser Session Pool Acceptance
+
+on:
+  push:
+    branches:
+      - feat/browser-run-screenshot-only-20261203
+    paths:
+      - "src/core/browser-session-pool.js"
+      - "cloudflare/browser-session-acceptance/**"
+      - "scripts/acceptance/browser-session-pool-acceptance.mjs"
+      - ".github/workflows/browser-session-acceptance.yml"
+
+concurrency:
+  group: exportflow-browser-session-runtime-acceptance
+  cancel-in-progress: false
+
+jobs:
+  browser-session-runtime-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
+      BROWSER_SESSION_ACCEPTANCE_URL: https://exportflow-browser-session-acceptance-20261204.hhameranede.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify isolated Browser Session Acceptance credentials
+        run: |
+          set -euo pipefail
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN)."
+            exit 1
+          fi
+      - name: Create a one-run Authorization token
+        id: token
+        shell: bash
+        run: |
+          set -euo pipefail
+          value="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"));')"
+          echo "::add-mask::$value"
+          echo "value=$value" >> "$GITHUB_OUTPUT"
+      - name: Deploy only the isolated Browser Session Acceptance Worker
+        env:
+          ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
+        run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN"
+      - name: Exercise two individual requests and assert session reuse and idle cleanup
+        env:
+          BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
+        run: node scripts/acceptance/browser-session-pool-acceptance.mjs
+      - name: Delete the isolated Browser Session Acceptance Worker
+        if: always()
+        run: |
+          node --input-type=module <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          if (!account || !token) throw new Error("Cloudflare cleanup credentials are missing.");
+          const url = "https://api.cloudflare.com/client/v4/accounts/" + account +
+            "/workers/scripts/exportflow-browser-session-acceptance-20261204";
+          const response = await fetch(url, {
+            method: "DELETE",
+            headers: { authorization: "Bearer " + token, accept: "application/json" },
+            signal: AbortSignal.timeout(15000),
+          });
+          if (response.status === 404) {
+            console.log("Isolated Browser Session Acceptance Worker already absent.");
+          } else {
+            const body = await response.json();
+            if (!response.ok || body.success !== true) {
+              throw new Error("Failed to delete isolated Browser Session Acceptance Worker: HTTP " + response.status);
+            }
+            console.log("Isolated Browser Session Acceptance Worker deleted.");
+          }
+          NODE

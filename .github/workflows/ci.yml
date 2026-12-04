@@ -148,6 +148,8 @@ jobs:
    - name: Run parser compatibility in local Workers runtime
      timeout-minutes: 3
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
+   - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
    - name: Upload all eleven Worker bundle artifacts
      if: always()
      uses: actions/upload-artifact@v4

@@ -135,9 +135,9 @@ test("API key issuance stores only the digest and audits metadata without the se
   assert.equal(JSON.stringify(audit.params).includes(insert.params[2]), false);
 });
 
-test("API keys can be issued with Search, Research and read-only task scopes", async () => {
+test("API keys can be issued with Search, Research, Screenshot and read-only task scopes", async () => {
   const { service, db } = makeService();
-  const scopes = ["tasks:search", "tasks:research", "tasks:read"];
+  const scopes = ["tasks:search", "tasks:research", "tasks:screenshot", "tasks:read"];
   const result = await service.issueApiKey({ tenantId: "tenant_alpha", scopes });
   assert.deepEqual(result.scopes, scopes);
   assert.equal(db.calls.length, 1);

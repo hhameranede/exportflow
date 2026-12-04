@@ -71,7 +71,7 @@ const keyHash = createHash("sha256")
   .update("exportflow-api-key-v1:" + rawKey)
   .digest("hex");
 const timestamp = new Date().toISOString();
-const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read"];
+const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"];
 const reports = [];
 const crawlPageReports = [];
 
@@ -132,7 +132,14 @@ async function verifyProductionPlatformResearchContract() {
     hasUrlFirstResearchPlatformContract(platform),
     "PRODUCTION_RESEARCH_CONTRACT_OUTDATED: Production Platform does not advertise the URL-first Research contract from current main. The active Worker predates the Agent-led Discovery contract. Refusing to seed a synthetic tenant or fall back to retired query/source input; deploy the reviewed URL-first Research runtime before rerunning Production acceptance.",
   );
-  console.log("Production Platform URL-first Research contract verified.");
+  const browser = platform.browser;
+  assert.equal(browser?.screenshotReady, true,
+    "Production Platform must expose Screenshot readiness when Browser Sessions are enabled.");
+  assert.equal(browser?.browserSessions, true,
+    "Production Platform must advertise Browser Sessions.");
+  assert.equal(browser?.browserSessionReuse, true,
+    "Production Platform must advertise individual Screenshot Session reuse.");
+  console.log("Production Platform URL-first Research and Browser Session contracts verified.");
 }
 
 async function readJson(response, label) {
@@ -278,7 +285,60 @@ async function mcpCall(id, name, args) {
       (errorCode ? " [" + errorCode + "]" : "") +
       (retryAfterSec !== null ? " (retryAfterSec=" + retryAfterSec + ")" : "") + ".",
   );
+  if (name === "web_screenshot") {
+    const image = toolResult?.content?.find((item) => item?.type === "image" && item?.mimeType === "image/png");
+    assert.ok(image && typeof image.data === "string" && image.data.length > 8,
+      "MCP web_screenshot must return an image/png content block.");
+  }
   return toolResult?.structuredContent;
+}
+
+async function testProductionScreenshotReuse() {
+  await waitForTenantRequestSlot();
+  const restResponse = await fetch(platformUrl + "/api/v1/screenshots", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + rawKey,
+      "content-type": "application/json",
+      accept: "image/png",
+    },
+    body: JSON.stringify({ url: "https://example.com/", viewport: { width: 640, height: 480 } }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  assert.equal(restResponse.status, 200, "Production REST Screenshot must return HTTP 200.");
+  assert.match(restResponse.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
+  const restBytes = new Uint8Array(await restResponse.arrayBuffer());
+  assert.ok(restBytes.length > 8 && restBytes[0] === 0x89 && restBytes[1] === 0x50 &&
+    restBytes[2] === 0x4e && restBytes[3] === 0x47,
+    "Production REST Screenshot must return a valid PNG.");
+  const restReuse = restResponse.headers.get("x-exportflow-browser-session-reused");
+  assert.ok(restReuse === "true" || restReuse === "false",
+    "Production REST Screenshot must expose whether the Browser Session was reused.");
+  const restAgeRaw = restResponse.headers.get("x-exportflow-browser-session-age-ms");
+  assert.ok(restAgeRaw && /^\d+$/.test(restAgeRaw),
+    "Production REST Screenshot must expose Browser Session age.");
+
+  const mcp = await mcpCall(7251, "web_screenshot", {
+    url: "https://example.org/",
+    viewport: { width: 640, height: 480 },
+  });
+  assert.equal(mcp?.status, "succeeded", "Production MCP Screenshot must succeed.");
+  assert.equal(mcp?.contentType, "image/png");
+  assert.ok(Number.isSafeInteger(mcp.bytes) && mcp.bytes > 8);
+  assert.equal(mcp.browserSessionReused, true,
+    "MCP Screenshot must reuse the warm Browser Session created/observed by the preceding REST request.");
+  assert.ok(Number.isSafeInteger(mcp.browserSessionAgeMs) && mcp.browserSessionAgeMs >= Number(restAgeRaw),
+    "MCP Screenshot must report the same or a newer Browser Session.");
+  assert.ok(Number.isSafeInteger(mcp.browserSessionBudgetRemainingMs) && mcp.browserSessionBudgetRemainingMs >= 0);
+
+  console.log("production-browser-session-rest-mcp-reuse: PASS " + JSON.stringify({
+    restBytes: restBytes.length,
+    restSessionReused: restReuse === "true",
+    mcpBytes: mcp.bytes,
+    mcpSessionReused: mcp.browserSessionReused,
+    sessionAgeMs: mcp.browserSessionAgeMs,
+    budgetRemainingMs: mcp.browserSessionBudgetRemainingMs,
+  }));
 }
 
 async function waitForFreshMcpRateLimitWindow() {
@@ -681,7 +741,7 @@ async function runUnifiedCapabilityAcceptance() {
   const toolNames = listed.result?.tools?.map((tool) => tool.name) || [];
   const expectedTools = [
     "exportflow_capabilities", "web_task_status", "web_fetch", "web_map",
-    "web_crawl", "web_extract", "web_search", "web_research",
+    "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot",
   ];
   for (const name of expectedTools) {
     assert.ok(toolNames.includes(name), "MCP tools/list is missing " + name + ".");
@@ -700,6 +760,10 @@ async function runUnifiedCapabilityAcceptance() {
     assert.ok(capabilities.availableTools?.includes(name),
       "MCP capabilities catalog is missing " + name + ".");
   }
+  assert.equal(capabilities.browserPolicy?.provider, "Cloudflare Browser Sessions");
+  assert.equal(capabilities.browserPolicy?.individualRequestReuse, true);
+  assert.equal(capabilities.browserPolicy?.perRequestIsolatedContext, true);
+  assert.equal(capabilities.browserPolicy?.idleCloseMs, 20_000);
 
   // IANA serves this stable documentation page as text/html. Do not use a
   // .html file from GitHub Raw/jsDelivr here: both currently serve it as
@@ -857,6 +921,8 @@ async function main() {
     console.log("Seeded one run-scoped synthetic Production tenant with all task scopes; API key value withheld.");
 
     await runUnifiedCapabilityAcceptance();
+    await waitForFreshMcpRateLimitWindow();
+    await testProductionScreenshotReuse();
     await waitForFreshMcpRateLimitWindow();
     await testRest("csv", csvUrl, csvSchema, verifyCsv);
     await testMcp("csv", csvUrl, csvSchema, verifyCsv, 1001);

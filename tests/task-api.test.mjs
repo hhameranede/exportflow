@@ -10,7 +10,7 @@ const identityA = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:screenshot"],
 });
 const identityB = Object.freeze({ ...identityA, tenantId: "tenant_beta" });
 
@@ -27,7 +27,18 @@ function makeGateway() {
       return { ok: true, identity };
     },
     authorizeScope,
+    async reserve(_env, identity) {
+      return { ok: true, quota: { limit: 10, used: 1, remaining: 9, resetAt: "2026-12-04T00:00:00.000Z" }, identity };
+    },
   };
+}
+
+function postScreenshot(url = "https://example.com/") {
+  return new Request("https://exportflow.me/api/v1/screenshots", {
+    method: "POST",
+    headers: { authorization: "Bearer alpha", "content-type": "application/json" },
+    body: JSON.stringify({ url }),
+  });
 }
 
 function postTask(idempotencyKey, url = "https://example.com/") {
@@ -66,6 +77,50 @@ function postExtractTask(
     }),
   });
 }
+
+test("REST Screenshot returns bounded PNG bytes through its dedicated scope and cache-aware path", async () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  let captureInput;
+  let screenshotCalls = 0;
+  const worker = createWorker({
+    tenantTaskGateway: makeGateway(),
+    getScreenshot: async (input) => {
+      screenshotCalls += 1;
+      captureInput = input;
+      return {
+        bytes: png, viewport: input.viewport, browserSessionReused: false,
+        browserSessionAgeMs: 125, browserSessionBudgetRemainingMs: 569875, cached: false,
+      };
+    },
+  });
+  const response = await worker.fetch(postScreenshot(), { SCREENSHOT_CACHE: {} });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  assert.equal(response.headers.get("x-exportflow-browser-session-reused"), "false");
+  assert.equal(response.headers.get("x-exportflow-browser-session-age-ms"), "125");
+  assert.equal(response.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "569875");
+  assert.equal(response.headers.get("x-exportflow-screenshot-cache"), "MISS");
+  assert.equal(response.headers.get("x-exportflow-screenshot-cache-ttl"), "600");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), png);
+  assert.equal(screenshotCalls, 1);
+  assert.equal(captureInput.ownerId, "tenant_alpha");
+  assert.equal(captureInput.url, "https://example.com/");
+  assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
+  assert.ok(captureInput.cache);
+});
+
+test("REST Screenshot rejects non-public URLs before cache, Browser Run budget, or capture", async () => {
+  let screenshotCalls = 0;
+  const worker = createWorker({
+    tenantTaskGateway: makeGateway(),
+    getScreenshot: async () => { screenshotCalls += 1; throw new Error("must not run"); },
+  });
+  const response = await worker.fetch(postScreenshot("http://127.0.0.1/admin"), {});
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.match(body.error.code, /IP_LITERAL_NOT_ALLOWED|URL_NOT_ALLOWED/);
+  assert.equal(screenshotCalls, 0);
+});
 
 test("REST Extract runs a bounded PDF through the shared task path", { skip: typeof globalThis.Iterator !== "function" }, async () => {
   const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });

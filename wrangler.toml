@@ -4,14 +4,21 @@ base_dir = "."
 find_additional_modules = true
 
 compatibility_date = "2026-11-17"
-compatibility_flags = ["global_fetch_strictly_public"]
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
 workers_dev = true
 preview_urls = false
 keep_vars = true
 
+[browser]
+binding = "BROWSER"
+
 [[routes]]
 pattern = "exportflow.me"
 custom_domain = true
+
+[[kv_namespaces]]
+binding = "SCREENSHOT_CACHE"
+id = "8ecff4c6355d40a1ae88b5744bc825a3"
 
 [[d1_databases]]
 binding = "AUTH_DB"
@@ -85,3 +92,11 @@ class_name = "CrawlCoordinator"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = [ "CrawlCoordinator" ]
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION_POOL"
+class_name = "BrowserSessionPool"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = [ "BrowserSessionPool" ]

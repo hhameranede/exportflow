@@ -9,6 +9,10 @@ workers_dev = true
 preview_urls = false
 keep_vars = true
 
+[[kv_namespaces]]
+binding = "SCREENSHOT_CACHE"
+id = "8ecff4c6355d40a1ae88b5744bc825a3"
+
 [[d1_databases]]
 binding = "EXPORTFLOW_AUTH_DB"
 database_name = "exportflow-tenant-production"
@@ -70,4 +74,9 @@ globs = [
 [[durable_objects.bindings]]
 name = "CRAWL_COORDINATOR"
 class_name = "CrawlCoordinator"
+script_name = "exportflow-platform"
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION_POOL"
+class_name = "BrowserSessionPool"
 script_name = "exportflow-platform"

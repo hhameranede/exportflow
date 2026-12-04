@@ -1,0 +1,18 @@
+name = "exportflow-browser-session-acceptance-20261204"
+main = "./worker.js"
+base_dir = "../.."
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[browser]
+binding = "BROWSER"
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION_POOL"
+class_name = "BrowserSessionPool"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["BrowserSessionPool"]

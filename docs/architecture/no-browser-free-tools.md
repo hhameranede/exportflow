@@ -2,9 +2,9 @@
 
 ## Decision
 
-Effective 25 November 2026, ExportFlow's customer execution model is request-only. The public REST/MCP task surface uses bounded HTTP(S) requests through the Cloudflare Workers native Fetch API. It does not start remote or user-owned browser sessions, render pages by executing JavaScript, or perform browser interaction.
+Effective 25 November 2026, ExportFlow's six general web-task operations use a request-only execution model through the Cloudflare Workers native Fetch API. A superseding decision dated 4 December 2026 allows one narrow exception: standalone Screenshot requests use a shared Cloudflare Browser Session Pool. Individual Screenshot requests reuse one warm browser session, while each capture receives a fresh isolated BrowserContext.
 
-No browser adapter, Browser Relay, hosted browser provider, or paid browser runtime is part of the product roadmap. Historical experiments and archived source snapshots are not active capabilities and must not be registered, exposed, or described as planned execution modes. Playwright remains a CI-only dependency for testing ExportFlow's own website; it is not a customer runtime.
+No Browser Relay, user-owned browser, interactive browser tool, or browser-based Fetch/Map/Crawl/Extract/Research path is part of the product. Browser Sessions are registered only behind the dedicated Screenshot REST endpoint and MCP tool. Playwright remains a CI-only dependency for testing ExportFlow's own website.
 
 A request-only system can retrieve public HTML, text, JSON, XML, static JavaScript assets, sitemaps and public API resources as ordinary HTTP responses. Static payloads and metadata may be parsed deterministically. JavaScript bundles are treated as untrusted data and are never executed. When a site exposes required information only after client-side script execution and offers no usable public HTTP/API endpoint, the task is unsupported. Do not imply browser parity or silently substitute a remote browsing service.
 
