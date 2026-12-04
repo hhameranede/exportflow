@@ -88,7 +88,7 @@ test("REST Screenshot returns bounded PNG bytes through its dedicated scope and 
       screenshotCalls += 1;
       captureInput = input;
       return {
-        bytes: png, viewport: input.viewport, engine: "quick-action", browserSessionReused: false,
+        bytes: png, viewport: input.viewport, engine: "browser-session", browserSessionReused: false,
         browserSessionAgeMs: 125, browserSessionBudgetRemainingMs: 569875, cached: false,
       };
     },
@@ -96,7 +96,7 @@ test("REST Screenshot returns bounded PNG bytes through its dedicated scope and 
   const response = await worker.fetch(postScreenshot(), { SCREENSHOT_CACHE: {} });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
-  assert.equal(response.headers.get("x-exportflow-screenshot-engine"), "quick-action");
+  assert.equal(response.headers.get("x-exportflow-screenshot-engine"), "browser-session");
   assert.equal(response.headers.get("x-exportflow-browser-session-reused"), "false");
   assert.equal(response.headers.get("x-exportflow-browser-session-age-ms"), "125");
   assert.equal(response.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "569875");
@@ -105,6 +105,7 @@ test("REST Screenshot returns bounded PNG bytes through its dedicated scope and 
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), png);
   assert.equal(screenshotCalls, 1);
   assert.equal(captureInput.ownerId, "tenant_alpha");
+  assert.equal(captureInput.tenantId, "tenant_alpha");
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
   assert.ok(captureInput.cache);
