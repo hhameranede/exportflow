@@ -75,6 +75,7 @@ async function probeBrowser(env, requestUrl, scenario) {
   let targetSessionId;
   const blockedRequests = [];
   const requestedUrls = [];
+  const requestUrlsById = new Map();
   let finalFrameUrl = null;
   try {
     if (!env.BROWSER || typeof env.BROWSER.acquire !== "function") throw new Error("BROWSER_BINDING_UNAVAILABLE");
@@ -104,11 +105,16 @@ async function probeBrowser(env, requestUrl, scenario) {
     if (typeof targetSessionId !== "string" || !targetSessionId) throw new Error("BROWSER_TARGET_ATTACH_FAILED");
 
     cdp.on("Network.requestWillBeSent", targetSessionId, (params) => {
-      if (typeof params.request?.url === "string") requestedUrls.push(params.request.url);
+      if (typeof params.request?.url === "string") {
+        requestedUrls.push(params.request.url);
+        if (typeof params.requestId === "string") requestUrlsById.set(params.requestId, params.request.url);
+      }
     });
     cdp.on("Network.loadingFailed", targetSessionId, (params) => {
-      const request = requestedUrls.find((url) => url.includes("example.org"));
-      if (request) blockedRequests.push({ url: request, errorText: String(params.errorText || "failed").slice(0, 100) });
+      const request = typeof params.requestId === "string" ? requestUrlsById.get(params.requestId) : null;
+      if (request?.includes("example.org")) {
+        blockedRequests.push({ url: request, errorText: String(params.errorText || "failed").slice(0, 100) });
+      }
     });
     cdp.on("Page.frameNavigated", targetSessionId, (params) => {
       if (params.frame?.parentId === undefined && typeof params.frame.url === "string") finalFrameUrl = params.frame.url;
