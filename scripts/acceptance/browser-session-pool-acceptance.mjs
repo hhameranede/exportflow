@@ -7,7 +7,12 @@ for (const [name, value] of Object.entries({ baseUrl, token })) {
 }
 
 const MAX_PNG_BYTES = 5 * 1024 * 1024;
-const PROFILES = ["small", "medium", "large"];
+const TARGETS = Object.freeze({
+  small: "https://www.iana.org/domains/reserved",
+  medium: "https://www.rfc-editor.org/rfc/rfc9110.html",
+  large: "https://www.w3.org/TR/CSS22/",
+});
+const PROFILES = Object.keys(TARGETS);
 const results = [];
 let captureActivityAt = null;
 
@@ -37,25 +42,16 @@ async function waitForWorkerReady() {
 }
 
 async function capture(profile, sample, tenantId) {
-  const fixtureUrl = new URL("/fixture", baseUrl);
-  fixtureUrl.searchParams.set("profile", profile);
-  fixtureUrl.searchParams.set("sample", sample);
+  const targetUrl = TARGETS[profile];
+  assert.ok(targetUrl, "Unknown benchmark profile: " + profile);
   const startedAt = performance.now();
   captureActivityAt = startedAt;
-  if (sample === "warmup") {
-    const fixtureProbe = await fetch(fixtureUrl, { signal: AbortSignal.timeout(10_000) });
-    const fixtureType = fixtureProbe.headers.get("content-type") || "";
-    const fixtureBody = (await fixtureProbe.text()).slice(0, 180);
-    console.log("fixture-preflight: " + JSON.stringify({ status: fixtureProbe.status, contentType: fixtureType, sample: fixtureBody }));
-    assert.equal(fixtureProbe.status, 200, "Temporary Worker fixture route must return HTTP 200.");
-    assert.match(fixtureType, /^text\/html(?:;|$)/i);
-  }
 
   const response = await fetch(baseUrl + "/capture", {
     method: "POST",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
     body: JSON.stringify({
-      url: fixtureUrl.toString(),
+      url: targetUrl,
       viewport: { width: 640, height: 480 },
       tenantId,
     }),
@@ -64,7 +60,7 @@ async function capture(profile, sample, tenantId) {
 
   if (response.status !== 200) {
     const detail = (await response.text()).slice(0, 400);
-    throw new Error("Screenshot failed for " + fixtureUrl + " (HTTP " + response.status + "): " + detail);
+    throw new Error("Screenshot failed for " + targetUrl + " (HTTP " + response.status + "): " + detail);
   }
   assert.match(response.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
 
@@ -143,8 +139,32 @@ async function runProfile(profile) {
 }
 
 let primaryError = null;
+async function preflightTargets() {
+  for (const profile of PROFILES) {
+    const targetUrl = TARGETS[profile];
+    const response = await fetch(targetUrl, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(12_000),
+      headers: { "user-agent": "ExportFlow-Screenshot-Benchmark/1.0" },
+    });
+    const contentType = response.headers.get("content-type") || "";
+    assert.equal(response.status, 200, "Benchmark target must return HTTP 200 without redirects: " + targetUrl);
+    assert.match(contentType, /^text\/html(?:;|$)/i, "Benchmark target must serve HTML: " + targetUrl);
+    console.log("target-preflight: " + JSON.stringify({
+      profile,
+      url: targetUrl,
+      status: response.status,
+      contentType,
+      contentLength: response.headers.get("content-length"),
+    }));
+    try { await response.body?.cancel(); } catch {}
+  }
+}
+
+let primaryError = null;
 try {
   await waitForWorkerReady();
+  await preflightTargets();
 
   const warmup = await capture("small", "warmup", "benchmark-warmup");
   assert.equal(warmup.sessionReused, false, "Warm-up should create the first isolated Browser Session.");
