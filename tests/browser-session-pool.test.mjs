@@ -136,6 +136,28 @@ async function capture(pool, url, viewport, tenantId) {
   }));
 }
 
+test("The internal pool health route proves Durable Object dispatch without acquiring Browser Run", async () => {
+  const state = makeState();
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await pool.fetch(new Request("https://pool.internal/health"));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "ok",
+    component: "browser-session-pool",
+    diagnosticsEnabled: false,
+  });
+  assert.equal(state.acquireAttempts, 0);
+  assert.equal(state.limitCalls, 0);
+});
+
+test("The diagnostics route is unavailable unless the isolated diagnostic flag is enabled", async () => {
+  const state = makeState();
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await pool.fetch(new Request("https://pool.internal/diagnostics"));
+  assert.equal(response.status, 404);
+  assert.equal(state.acquireAttempts, 0);
+});
+
 test("Two tenants can capture concurrently on one guarded warm browser for the same hostname", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
