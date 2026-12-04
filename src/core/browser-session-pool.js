@@ -277,23 +277,34 @@ export class BrowserSessionPool {
       this.activeCaptures += 1;
       Promise.resolve()
         .then(entry.operation)
-        .then(entry.resolve, entry.reject)
-        .finally(async () => {
-          this.activeCaptures = Math.max(0, this.activeCaptures - 1);
-          this.pendingRequests = Math.max(0, this.pendingRequests - 1);
-          const remaining = (this.pendingByTenant.get(entry.tenantKey) || 1) - 1;
-          if (remaining > 0) this.pendingByTenant.set(entry.tenantKey, remaining);
-          else this.pendingByTenant.delete(entry.tenantKey);
-          if (this.activeCaptures === 0) {
-            try {
-              await this.afterCaptureSettled();
-            } catch (error) {
-              console.error("browser-session-settlement-failed", error?.name || "Error");
-            }
-          }
-          this.drainQueue();
-        });
+        .then(
+          async (value) => {
+            await this.settleQueueEntry(entry);
+            entry.resolve(value);
+          },
+          async (error) => {
+            await this.settleQueueEntry(entry);
+            entry.reject(error);
+          },
+        );
     }
+  }
+
+  async settleQueueEntry(entry) {
+    this.activeCaptures = Math.max(0, this.activeCaptures - 1);
+    this.pendingRequests = Math.max(0, this.pendingRequests - 1);
+    const remaining = (this.pendingByTenant.get(entry.tenantKey) || 1) - 1;
+    if (remaining > 0) this.pendingByTenant.set(entry.tenantKey, remaining);
+    else this.pendingByTenant.delete(entry.tenantKey);
+
+    if (this.activeCaptures === 0) {
+      try {
+        await this.afterCaptureSettled();
+      } catch (error) {
+        console.error("browser-session-settlement-failed", error?.name || "Error");
+      }
+    }
+    this.drainQueue();
   }
 
   async afterCaptureSettled() {
