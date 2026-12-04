@@ -34,6 +34,7 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 - Default viewport: 1280×720; width 320–1920 and height 240–1080.
 - Navigation wait is capped at 12 seconds.
 - PNG response maximum: 5 MiB.
+- Chrome CDP requests `Page.captureScreenshot` with `optimizeForSpeed: true` to prioritize PNG encoding speed over output size. Encoded images can therefore be larger; the 5 MiB hard limit and PNG signature validation remain enforced. Measure both capture latency and PNG bytes in target-runtime benchmarks before claiming a throughput gain.
 - The existing per-user URL + viewport KV cache remains at 600 seconds. Cache hits do not open or use a Browser Session.
 - ExportFlow caps Browser Session lifetime at 570,000 ms/day (9.5 minutes) to leave an internal margin against Cloudflare Free's 10-minute/day Browser Time allowance.
 - Browser Time is charged for the whole Session lifetime, including idle time between requests. The pool exposes session reuse, session age, per-capture elapsed milliseconds and remaining internal budget in REST headers and MCP structured content.
