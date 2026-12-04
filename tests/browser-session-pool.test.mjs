@@ -110,6 +110,7 @@ test("same-host screenshots reuse a guarded session and different hosts never sh
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.equal(second.headers.get("x-exportflow-browser-session-reused"), "true");
+    assert.equal(first.headers.get("x-exportflow-browser-session-policy"), "hostname-v1");
     assert.equal(blockedNewHost.status, 429);
     assert.equal((await blockedNewHost.json()).error, "BROWSER_SESSION_RATE_LIMITED");
     assert.equal(blockedNewHost.headers.get("retry-after"), "20");
