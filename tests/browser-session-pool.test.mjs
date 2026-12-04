@@ -69,6 +69,14 @@ function makeContext() {
 
 function makeBrowser(state) {
   return {
+    async limits() {
+      state.limitCalls += 1;
+      if (state.limitsError) throw state.limitsError;
+      if (Array.isArray(state.limitsSequence) && state.limitsSequence.length > 0) {
+        return state.limitsSequence.shift();
+      }
+      return state.browserLimits;
+    },
     async acquire() {
       state.acquireAttempts += 1;
       if (state.acquireError) throw state.acquireError;
@@ -96,6 +104,13 @@ function makeBrowser(state) {
 function makeState() {
   return {
     acquired: 0, acquireAttempts: 0, acquireError: null,
+    limitCalls: 0, limitsError: null, limitsSequence: null,
+    browserLimits: {
+      activeSessions: [],
+      allowedBrowserAcquisitions: 1,
+      maxConcurrentSessions: 3,
+      timeUntilNextAllowedBrowserAcquisition: 0,
+    },
     connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
     captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2,
@@ -368,6 +383,68 @@ test("The daily cap is enforced before creating a new browser session", async ()
   }
 });
 
+
+test("Browser Run limits preflight prevents acquisition when account concurrency is full", async () => {
+  const state = makeState();
+  state.browserLimits = {
+    activeSessions: [{ id: "active-1" }, { id: "active-2" }, { id: "active-3" }],
+    allowedBrowserAcquisitions: 1,
+    maxConcurrentSessions: 3,
+    timeUntilNextAllowedBrowserAcquisition: 0,
+  };
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT");
+  assert.equal(response.headers.has("retry-after"), false);
+  assert.equal(state.limitCalls, 1);
+  assert.equal(state.acquireAttempts, 0);
+  assert.equal(state.acquired, 0);
+});
+
+test("Browser Run limits preflight respects a zero acquisition allowance without inventing Retry-After", async () => {
+  const state = makeState();
+  state.browserLimits = {
+    activeSessions: [],
+    allowedBrowserAcquisitions: 0,
+    maxConcurrentSessions: 3,
+    timeUntilNextAllowedBrowserAcquisition: 18_500,
+  };
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_RATE_LIMITED");
+  assert.equal(response.headers.has("retry-after"), false);
+  assert.equal(state.limitCalls, 1);
+  assert.equal(state.acquireAttempts, 0);
+});
+
+test("A provider 429 is reclassified when Browser Run limits confirm account concurrency is full", async () => {
+  const state = makeState();
+  state.acquireError = Object.assign(new Error("HTTP 429 Too many requests"), { status: 429 });
+  state.limitsSequence = [
+    {
+      activeSessions: [],
+      allowedBrowserAcquisitions: 1,
+      maxConcurrentSessions: 3,
+      timeUntilNextAllowedBrowserAcquisition: 0,
+    },
+    {
+      activeSessions: [{ id: "active-1" }, { id: "active-2" }, { id: "active-3" }],
+      allowedBrowserAcquisitions: 1,
+      maxConcurrentSessions: 3,
+      timeUntilNextAllowedBrowserAcquisition: 0,
+    },
+  ];
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT");
+  assert.equal(response.headers.has("retry-after"), false);
+  assert.equal(state.limitCalls, 2);
+  assert.equal(state.acquireAttempts, 1);
+  assert.equal(state.acquired, 0);
+});
 
 test("Provider rate limits honor Cloudflare Retry-After instead of a fixed delay", async () => {
   const state = makeState();
