@@ -29,6 +29,8 @@ function jsonResponse(value, status = 200, headers = {}) {
   });
 }
 
+// Cloudflare distinguishes transient 429 rate limits (Retry-After) from the
+// Free-plan daily browser-time limit, which remains blocked until next UTC midnight.
 function retryAfterSecondsFromProviderError(error, fallback = 20) {
   let raw = null;
   try {
