@@ -209,6 +209,7 @@ export async function getOrCapturePublicScreenshot({
   try {
     captured = await capture({
       sessionPoolNamespace,
+      principalId: ownerId,
       url: request.url,
       viewport: request.viewport,
     });
@@ -234,7 +235,7 @@ export async function getOrCapturePublicScreenshot({
   return Object.freeze(result);
 }
 
-export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewport } = {}) {
+export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewport, principalId } = {}) {
   const request = validateScreenshotRequest({ url, ...(viewport ? { viewport } : {}) });
   if (!sessionPoolNamespace || typeof sessionPoolNamespace.idFromName !== "function" ||
       typeof sessionPoolNamespace.get !== "function") {
@@ -257,7 +258,11 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewp
     response = await stub.fetch(new Request("https://browser-session-pool.internal/capture", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: request.url, viewport: request.viewport }),
+      body: JSON.stringify({
+        url: request.url,
+        viewport: request.viewport,
+        ...(typeof principalId === "string" && principalId.length > 0 ? { principalId } : {}),
+      }),
     }));
   } catch {
     throw new ScreenshotError("BROWSER_SESSION_POOL_UNAVAILABLE", "Browser Session Pool is temporarily unavailable.", 503);
