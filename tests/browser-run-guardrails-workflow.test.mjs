@@ -29,7 +29,10 @@ const cloudflareSteps = [
 ];
 
 test("Guardrails Acceptance does not expose the Cloudflare API token at job scope", () => {
-  assert.doesNotMatch(job, /^  env:\s*$/m);
+  const stepSection = job.indexOf("  steps:");
+  const jobEnvironment = stepSection >= 0 ? job.slice(0, stepSection) : job;
+  assert.doesNotMatch(jobEnvironment, /CLOUDFLARE_API_TOKEN:/,
+    "Only the non-secret parent SHA may be configured at job scope.");
   assert.equal((job.match(/CLOUDFLARE_API_TOKEN:/g) || []).length, cloudflareSteps.length);
 });
 
@@ -52,8 +55,9 @@ test("Guardrails cleanup remains unconditional and the runtime job stays isolate
   const expectedParent = job.match(/EXPECTED_ACCEPTANCE_PARENT_SHA:\s*'([0-9a-f]{40})'/);
   if (expectedParent) {
     const sha = expectedParent[1];
-    assert.match(job, new RegExp("github\\\\.event\\\\.before == '" + sha + "'"));
-    assert.match(verification, /\[\[ "\$\(git rev-parse HEAD\^\)" == "\$EXPECTED_ACCEPTANCE_PARENT_SHA" \]\]/);
+    assert.match(job, new RegExp("github\\.event\\.before == '" + sha + "'"));
+    assert.match(verification, /parent_sha="\$\(git rev-parse HEAD\^\)"/);
+    assert.match(verification, /\[\[ "\$parent_sha" == "\$EXPECTED_ACCEPTANCE_PARENT_SHA" \]\]/);
     assert.match(verification, /acceptance: run Browser Run Guardrails denial-header matrix/);
   } else {
     assert.match(job, /github\.sha == 'ba5832445299ac453e18db077ce66c96198e2f2d'/);
