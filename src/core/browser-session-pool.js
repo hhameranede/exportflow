@@ -697,6 +697,15 @@ export class BrowserSessionPool {
     }
   }
 
+  async storeBrowserRunDiagnostic(diagnostic) {
+    try {
+      // Store only the already-sanitized, bounded summary; never raw provider objects.
+      await this.ctx.storage.put("browser_session_provider_diagnostic", diagnostic);
+    } catch {
+      // Diagnostics must never change whether a Screenshot capture is admitted.
+    }
+  }
+
   async openSession(nowMs, hostname) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
@@ -713,10 +722,13 @@ export class BrowserSessionPool {
     const preflightLimitsDiagnostic = browserRunLimitsDiagnostic(preflightLimits);
     const preflightBlock = classifyBrowserRunLimits(preflightLimits);
     if (preflightBlock) {
-      console.warn("browser-session-provider-preflight-blocked", JSON.stringify({
-        code: preflightBlock,
-        ...browserRunLimitsDiagnostic(preflightLimits),
-      }));
+      const diagnostic = {
+        phase: "acquire-preflight-blocked",
+        classification: preflightBlock,
+        preflightLimits: preflightLimitsDiagnostic,
+      };
+      await this.storeBrowserRunDiagnostic(diagnostic);
+      console.warn("browser-session-provider-preflight-blocked", JSON.stringify(diagnostic));
       throw new Error(preflightBlock);
     }
 
@@ -732,21 +744,23 @@ export class BrowserSessionPool {
       });
     } catch (error) {
       const message = String(error?.message || "");
-      if (/browser time limit exceeded for today/i.test(message)) {
-        const dailyLimitError = new Error("BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
-        dailyLimitError.retryAfterSeconds = secondsUntilNextUtcDay(nowMs);
-        throw dailyLimitError;
-      }
       if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
-          /429|rate.?limit|too many/i.test(message)) {
-        const retryAfterSeconds = retryAfterSecondsFromProviderError(error);
+          /429|rate.?limit|too many|browser time limit exceeded for today/i.test(message)) {
+        const dailyLimit = /browser time limit exceeded for today/i.test(message);
+        const retryAfterSeconds = dailyLimit
+          ? secondsUntilNextUtcDay(nowMs)
+          : retryAfterSecondsFromProviderError(error);
         const [providerLimits, providerHistory] = await Promise.all([
           this.readBrowserRunLimits(),
           this.readBrowserRunHistoryDiagnostic(),
         ]);
         const limitClassification = classifyBrowserRunLimits(providerLimits);
-        console.warn("browser-session-provider-acquire-rejected", JSON.stringify({
-          classification: limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED",
+        const classification = dailyLimit
+          ? "BROWSER_SESSION_PROVIDER_DAILY_LIMIT"
+          : (limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+        const diagnostic = {
+          phase: "acquire-rejected",
+          classification,
           retryAfterSeconds,
           providerError: safeProviderErrorDiagnostic(error),
           // Compare state immediately before acquire() with the state after the
@@ -754,7 +768,15 @@ export class BrowserSessionPool {
           preflightLimits: preflightLimitsDiagnostic,
           history: providerHistory,
           ...browserRunLimitsDiagnostic(providerLimits),
-        }));
+        };
+        await this.storeBrowserRunDiagnostic(diagnostic);
+        console.warn("browser-session-provider-acquire-rejected", JSON.stringify(diagnostic));
+
+        if (dailyLimit) {
+          const dailyLimitError = new Error("BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
+          dailyLimitError.retryAfterSeconds = retryAfterSeconds;
+          throw dailyLimitError;
+        }
         const code = retryAfterSeconds !== null
           ? "BROWSER_SESSION_RATE_LIMITED"
           : (limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
@@ -956,6 +978,13 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/diagnostics") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
+      }
+      const diagnostic = await this.ctx.storage.get("browser_session_provider_diagnostic");
+      return jsonResponse(diagnostic || { status: "no_provider_rejection_recorded" });
+    }
     if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
 
