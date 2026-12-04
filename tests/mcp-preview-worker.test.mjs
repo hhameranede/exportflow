@@ -79,6 +79,7 @@ function makeWorker(options = {}) {
         bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         host: new URL(url).hostname,
         viewport: viewport || { width: 1280, height: 720 },
+        engine: "quick-action",
         browserSessionReused: true,
         browserSessionAgeMs: 125,
         browserSessionBudgetRemainingMs: 569750,
@@ -300,6 +301,7 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(result.content[0].type, "image");
   assert.equal(result.content[0].mimeType, "image/png");
   assert.equal(result.content[0].data, "iVBORw0KGgo=");
+  assert.equal(result.structuredContent.screenshotEngine, "quick-action");
   assert.equal(result.structuredContent.browserSessionReused, true);
   assert.equal(result.structuredContent.browserSessionAgeMs, 250);
   assert.equal(result.structuredContent.screenshotCacheHit, false);
