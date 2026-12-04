@@ -1,10 +1,13 @@
 import { validatePublicHttpUrl } from "./http-fetch.js";
 
-const SESSION_IDLE_TTL_MS = 20_000;
+const SESSION_IDLE_TTL_MS = 5_000;
+const SESSION_MIN_LIFETIME_MS = 20_000;
 const DAILY_BROWSER_BUDGET_MS = 570_000;
 const SESSION_MAX_AGE_MS = DAILY_BROWSER_BUDGET_MS;
 const SESSION_KEEP_ALIVE_MS = 60_000;
-const MIN_CAPTURE_BUDGET_MS = 15_000;
+const MIN_CAPTURE_BUDGET_MS = 20_000;
+const MAX_PENDING_REQUESTS = 8;
+const MAX_CONCURRENT_CAPTURES = 2;
 const MAX_PENDING_REQUESTS_PER_TENANT = 2;
 const MAX_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
 const NAVIGATION_TIMEOUT_MS = 12_000;
@@ -26,6 +29,13 @@ function jsonResponse(value, status = 200, headers = {}) {
 
 function utcDayKey(timestamp) {
   return new Date(timestamp).toISOString().slice(0, 10);
+}
+
+function sessionIdleDeadlineMs(record) {
+  return Math.max(
+    record.lastUsedAtMs + SESSION_IDLE_TTL_MS,
+    record.startedAtMs + SESSION_MIN_LIFETIME_MS,
+  );
 }
 
 function boundedViewport(value) {
@@ -208,13 +218,15 @@ async function captureWithSession(browser, sessionId, url, viewport) {
       throw new Error("Browser Run could not attach to the isolated page.");
     }
 
-    await cdp.send("Page.enable", {}, targetSessionId);
-    await cdp.send("Emulation.setDeviceMetricsOverride", {
-      width: viewport.width,
-      height: viewport.height,
-      deviceScaleFactor: 1,
-      mobile: false,
-    }, targetSessionId);
+    await Promise.all([
+      cdp.send("Page.enable", {}, targetSessionId),
+      cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: viewport.width,
+        height: viewport.height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      }, targetSessionId),
+    ]);
 
     const domReady = cdp.waitForEvent("Page.domContentEventFired", targetSessionId, NAVIGATION_TIMEOUT_MS);
     const navigation = await cdp.send("Page.navigate", { url }, targetSessionId);
@@ -228,11 +240,17 @@ async function captureWithSession(browser, sessionId, url, viewport) {
     }, targetSessionId);
     return decodeBase64(screenshot.data);
   } finally {
-    if (targetId) {
-      try { await cdp.send("Target.closeTarget", { targetId }); } catch {}
-    }
-    if (browserContextId) {
-      try { await cdp.send("Target.disposeBrowserContext", { browserContextId }); } catch {}
+    try {
+      if (browserContextId) {
+        // Disposing the incognito context also closes all page targets inside it.
+        // disposeOnDetach remains the fallback if this command fails.
+        await cdp.send("Target.disposeBrowserContext", { browserContextId });
+      } else if (targetId) {
+        await cdp.send("Target.closeTarget", { targetId });
+      }
+    } catch {
+      // Closing the CDP connection detaches this request; disposeOnDetach releases
+      // the context if explicit disposal cannot complete.
     }
     cdp.close();
   }
