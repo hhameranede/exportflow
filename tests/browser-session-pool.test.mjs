@@ -23,6 +23,7 @@ class FakeSocket extends EventTarget {
       result = { sessionId: "page-session-" + n };
     } else if (command.method === "Page.captureScreenshot") {
       result = { data: PNG_BASE64 };
+      this.state.captureParams.push(command.params);
       this.state.captureRequests += 1;
     } else if (command.method === "Target.disposeBrowserContext") {
       this.state.disposed += 1;
@@ -84,7 +85,7 @@ function makeBrowser(state) {
 function makeState() {
   return {
     acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
-    activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0,
+    activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
     captureGate: null, releaseCaptureGate: null, closeStatus: "closed", getSessionQueries: [],
   };
 }
@@ -118,6 +119,8 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
     assert.equal(first.headers.get("x-exportflow-browser-session-reused"), "false");
     assert.equal(second.headers.get("x-exportflow-browser-session-reused"), "true");
     assert.equal(Number(first.headers.get("x-exportflow-browser-session-capture-ms")) >= 0, true);
+    assert.equal(state.captureParams.length, 2);
+    assert.equal(state.captureParams.every((params) => params.optimizeForSpeed === true), true);
     assert.equal(state.acquired, 1);
     assert.equal(state.connections.length, 2);
     assert.equal(state.maxActiveContexts, 2);
