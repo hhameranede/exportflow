@@ -40,17 +40,17 @@ The runner emits separate PASS results for:
 1. strict policy denies unlisted third-party resources and cross-host redirect;
 2. same-host redirect succeeds under both policies;
 3. explicitly allowlisted third-party assets and API succeed;
-5. explicitly allowlisted cross-host redirect succeeds;
-6. measured Browser Session lifetime and `Page.captureScreenshot` duration for both phases.
+4. explicitly allowlisted cross-host redirect succeeds;
+5. measured Browser Session lifetime and `Page.captureScreenshot` duration for both phases.
 
 A test result is not permission to merge, enable Guardrails in the production Screenshot path, or deploy Production. The final architecture decision requires reviewing the actual target-runtime output, resource completeness, session cost, and cold/warm performance first.
 
 
 ## One-time target-runtime run — 4 December 2026
 
-The acceptance branch is ready for one isolated CI dispatch using the commit subject marker. Before dispatch, the three dedicated Worker names were confirmed absent (Cloudflare returned HTTP 404 for each). The official Production Platform remained on version 23a25755-25e0-4be0-bd6c-d817cd9c5335 at 100%, and the official Production MCP remained on version bc2c8ac1-def1-49ee-999b-c9af53ce2855 at 100%.
+The one-time CI jobs completed successfully. Before each run, the three dedicated Worker names were confirmed absent (Cloudflare returned HTTP 404 for each). The official Production Platform remained on version 23a25755-25e0-4be0-bd6c-d817cd9c5335 at 100%, and the official Production MCP remained on version bc2c8ac1-def1-49ee-999b-c9af53ce2855 at 100%.
 
-The one-time CI job is gated to this branch and commit subject, runs only after the standard Worker test job succeeds, uses at most two explicitly guarded Browser Sessions, and deletes the three temporary Workers when done. This is an isolated target-runtime test only; it does not change or deploy Production.
+The jobs ran only on this isolated branch after standard Worker CI passed, used at most two explicitly guarded Browser Sessions sequentially, and deleted all three temporary Workers after each run. These were isolated target-runtime tests only; they did not change or deploy Production.
 
 
 ## Guarded Screenshot verification extension
@@ -67,4 +67,10 @@ The first matrix proved the strict/permitted hostname and resource policy behavi
 
 ## Guarded Screenshot target-runtime rerun — 4 December 2026
 
-The previous target-runtime matrix passed strict and expanded host policies and confirmed the temporary Workers were deleted. This second gated run additionally performs Chrome CDP `Page.captureScreenshot` within each guarded Browser Session, checks the PNG signature, and records PNG byte length and capture duration. All three fixture Workers were rechecked absent and active Browser Run sessions were zero before dispatch. Production Platform and MCP were rechecked at their previously audited versions.
+The first policy/resource matrix passed in push CI #2167 (commit 19eb634050617286299488c6172eea9c4fc42259): strict target-only policy blocked third-party CSS/JS/image/font/API and the cross-host redirect; the explicit target + asset-host policy allowed those dependencies and the cross-host redirect; same-host redirects passed. Session lifetimes were 5,318 ms and 5,341 ms (10,659 ms combined).
+
+The Screenshot-enabled rerun passed in push CI #2177 (commit ba5832445299ac453e18db077ce66c96198e2f2d). Both guarded sessions completed a real Chrome CDP `Page.captureScreenshot` call and validated the PNG signature. Strict policy: 12,091 PNG bytes, 89 ms capture, 5,575 ms session lifetime. Permitted policy: 9,971 PNG bytes, 51 ms capture, 4,738 ms session lifetime. Combined measured session lifetime: 10,313 ms.
+
+Both jobs explicitly closed their two Browser Sessions and deleted all three temporary Workers (HTTP 200 per Worker). Post-run Cloudflare read-back confirms all three temporary Worker names are absent and active Browser Run sessions are zero. Production Platform and MCP remained at their audited versions and 100% traffic. Worker CI #2177 and PR Worker CI #2178 passed; PR Worker CI recorded 625/625 tests. Site UI Chromium QA #141 also passed.
+
+This evidence proves hostname Guardrails behavior and real PNG capture for the controlled fixture set. It does not prove DNS-rebinding protection, connection-time private/link-local IP rejection, arbitrary-site dependency completeness, or font glyph decoding. The Production Screenshot runtime remains unchanged.
