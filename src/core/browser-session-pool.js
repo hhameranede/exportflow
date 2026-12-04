@@ -57,6 +57,42 @@ function retryAfterSecondsFromProviderError(error) {
   return null;
 }
 
+function classifyBrowserRunLimits(limits) {
+  if (!limits || typeof limits !== "object" || Array.isArray(limits)) return null;
+
+  const activeCount = Array.isArray(limits.activeSessions)
+    ? limits.activeSessions.length
+    : null;
+  const maxConcurrent = limits.maxConcurrentSessions;
+  if (activeCount !== null && Number.isSafeInteger(maxConcurrent) &&
+      maxConcurrent >= 0 && activeCount >= maxConcurrent) {
+    return "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT";
+  }
+
+  const allowedAcquisitions = limits.allowedBrowserAcquisitions;
+  if (typeof allowedAcquisitions === "number" &&
+      Number.isFinite(allowedAcquisitions) && allowedAcquisitions < 1) {
+    return "BROWSER_SESSION_RATE_LIMITED";
+  }
+  return null;
+}
+
+function browserRunLimitsDiagnostic(limits) {
+  if (!limits || typeof limits !== "object" || Array.isArray(limits)) return null;
+  return {
+    activeSessionCount: Array.isArray(limits.activeSessions) ? limits.activeSessions.length : null,
+    allowedBrowserAcquisitions: Number.isFinite(limits.allowedBrowserAcquisitions)
+      ? limits.allowedBrowserAcquisitions
+      : null,
+    maxConcurrentSessions: Number.isFinite(limits.maxConcurrentSessions)
+      ? limits.maxConcurrentSessions
+      : null,
+    timeUntilNextAllowedBrowserAcquisition: Number.isFinite(limits.timeUntilNextAllowedBrowserAcquisition)
+      ? limits.timeUntilNextAllowedBrowserAcquisition
+      : null,
+  };
+}
+
 function secondsUntilNextUtcDay(nowMs = Date.now()) {
   const now = new Date(nowMs);
   const midnightUtc = Date.UTC(
@@ -526,6 +562,19 @@ export class BrowserSessionPool {
     return { record, reused: true };
   }
 
+  async readBrowserRunLimits() {
+    if (!this.browser || typeof this.browser.limits !== "function") return null;
+    try {
+      const limits = await this.browser.limits();
+      return limits && typeof limits === "object" && !Array.isArray(limits)
+        ? limits
+        : null;
+    } catch {
+      // Limits introspection is advisory; preserve the acquire() fallback if it fails.
+      return null;
+    }
+  }
+
   async openSession(nowMs) {
     if (!this.browser || typeof this.browser.acquire !== "function" ||
         typeof this.browser.connectSession !== "function" ||
@@ -536,6 +585,16 @@ export class BrowserSessionPool {
     const { usedMs } = await this.sessionUsage(null, nowMs);
     if (DAILY_BROWSER_BUDGET_MS - usedMs < MIN_CAPTURE_BUDGET_MS) {
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
+    }
+
+    const preflightLimits = await this.readBrowserRunLimits();
+    const preflightBlock = classifyBrowserRunLimits(preflightLimits);
+    if (preflightBlock) {
+      console.warn("browser-session-provider-preflight-blocked", JSON.stringify({
+        code: preflightBlock,
+        ...browserRunLimitsDiagnostic(preflightLimits),
+      }));
+      throw new Error(preflightBlock);
     }
 
     let session;
@@ -554,9 +613,17 @@ export class BrowserSessionPool {
       if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
           /429|rate.?limit|too many/i.test(message)) {
         const retryAfterSeconds = retryAfterSecondsFromProviderError(error);
-        const rateLimitError = new Error(retryAfterSeconds === null
-          ? "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED"
-          : "BROWSER_SESSION_RATE_LIMITED");
+        const providerLimits = await this.readBrowserRunLimits();
+        const limitClassification = classifyBrowserRunLimits(providerLimits);
+        console.warn("browser-session-provider-acquire-rejected", JSON.stringify({
+          classification: limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED",
+          retryAfterSeconds,
+          ...browserRunLimitsDiagnostic(providerLimits),
+        }));
+        const code = retryAfterSeconds !== null
+          ? "BROWSER_SESSION_RATE_LIMITED"
+          : (limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED");
+        const rateLimitError = new Error(code);
         if (retryAfterSeconds !== null) rateLimitError.retryAfterSeconds = retryAfterSeconds;
         throw rateLimitError;
       }
@@ -678,8 +745,15 @@ export class BrowserSessionPool {
       if (code === "BROWSER_SESSION_RATE_LIMITED") {
         const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
           ? Math.min(86_400, error.retryAfterSeconds)
-          : 20;
-        return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
+          : null;
+        return jsonResponse(
+          { error: code },
+          429,
+          retryAfter === null ? {} : { "retry-after": String(retryAfter) },
+        );
+      }
+      if (code === "BROWSER_SESSION_PROVIDER_CONCURRENCY_LIMIT") {
+        return jsonResponse({ error: code }, 429);
       }
       if (code === "BROWSER_SESSION_ROTATING") {
         return jsonResponse({ error: code }, 429, { "retry-after": "2" });
