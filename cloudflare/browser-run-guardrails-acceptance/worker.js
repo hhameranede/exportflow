@@ -14,6 +14,7 @@ function createCdpClient(socket) {
   let closed = false;
   const pending = new Map();
   const waiters = new Set();
+  const eventHistory = [];
 
   function rejectAll(error) {
     closed = true;
@@ -46,6 +47,8 @@ function createCdpClient(socket) {
       return;
     }
     if (typeof message?.method === "string") {
+      eventHistory.push({ method: message.method, params: message.params || {}, sessionId: message.sessionId || null });
+      if (eventHistory.length > 500) eventHistory.shift();
       for (const waiter of [...waiters]) {
         if (waiter.method !== message.method) continue;
         if (waiter.sessionId && message.sessionId !== waiter.sessionId) continue;
@@ -92,6 +95,9 @@ function createCdpClient(socket) {
         };
         waiters.add(waiter);
       });
+    },
+    getEvents() {
+      return eventHistory.slice();
     },
     close() {
       if (closed) return;
@@ -151,7 +157,7 @@ async function inspectPage(browser, sessionId, url, assetsHost, includeAssetStat
 
     const firstNavigation = await navigate(cdp, targetSessionId, url);
     if (includeAssetState) {
-      const state = await evaluate(cdp, targetSessionId, "(async()=>{await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1800))]);await new Promise(r=>setTimeout(r,350));const image=document.querySelector('#externalImage');const matching=[...document.fonts].filter(face=>face.family.replace(/[\"']/g,'')==='ExportFlowExternalFixture');let loadedFaces=[];try{loadedFaces=await Promise.race([document.fonts.load('14px ExportFlowExternalFixture'),new Promise(r=>setTimeout(()=>r([]),1800))]);}catch{}return {title:document.title,hostname:location.hostname,pathname:location.pathname,css:getComputedStyle(document.documentElement).getPropertyValue('--third-party-css-loaded').trim()==='yes',script:window.__fixtureState?.thirdPartyScript===true,image:!!image&&image.complete&&image.naturalWidth>0,api:window.__fixtureState?.apiOk===true,fontFaceDeclared:matching.length>0,fontLoaded:loadedFaces.length>0&&matching.some(face=>face.status==='loaded')};})()");
+      const state = await evaluate(cdp, targetSessionId, "(async()=>{await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1800))]);await new Promise(r=>setTimeout(r,350));const image=document.querySelector('#externalImage');const matching=[...document.fonts].filter(face=>face.family.replace(/[\"']/g,'')==='ExportFlowExternalFixture');let loadedFaces=[];try{loadedFaces=await Promise.race([document.fonts.load('14px ExportFlowExternalFixture'),new Promise(r=>setTimeout(()=>r([]),1800))]);}catch{}return {title:document.title,hostname:location.hostname,pathname:location.pathname,css:getComputedStyle(document.documentElement).getPropertyValue('--third-party-css-loaded').trim()==='yes',script:window.__fixtureState?.thirdPartyScript===true,image:!!image&&image.complete&&image.naturalWidth>0,api:window.__fixtureState?.apiOk===true,fontFaceDeclared:matching.length>0,fontRequested:cdp.getEvents().some(event=>event.method==='Network.requestWillBeSent'&&event.params.request?.url.endsWith('/assets/third-party.woff2')),fontResponseStatus:(cdp.getEvents().find(event=>event.method==='Network.responseReceived'&&event.params.response?.url.endsWith('/assets/third-party.woff2'))?.params.response.status)??null};})()");
       return { navigation: firstNavigation, state };
     }
     const location = await evaluate(cdp, targetSessionId, "({hostname:location.hostname,pathname:location.pathname,title:document.title})");
