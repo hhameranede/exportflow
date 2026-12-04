@@ -405,7 +405,11 @@ export class BrowserSessionPool {
         // every millisecond until confirmed closure is still included in Browser Time.
         for (let attempt = 0; attempt < 20; attempt += 1) {
           const active = await this.browser.getSession(record.sessionId);
-          if (!active) {
+          // The binding can retain a closed-session metadata record briefly.
+          // An authoritative endTime means the Browser Session itself has ended,
+          // even when getSession() has not started returning null yet.
+          const hasEnded = active && Number.isFinite(active.endTime) && active.endTime > 0;
+          if (!active || hasEnded) {
             closed = true;
             break;
           }
