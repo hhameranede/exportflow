@@ -48,7 +48,7 @@ async function capture(profile, sample, tenantId) {
   captureActivityAt = startedAt;
 
   const endpoint = baseUrl + "/capture";
-  const response = await fetch(endpoint, {
+  const requestInit = {
     method: "POST",
     redirect: "manual",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
@@ -58,7 +58,35 @@ async function capture(profile, sample, tenantId) {
       tenantId,
     }),
     signal: AbortSignal.timeout(45_000),
-  });
+  };
+  let response;
+  let startedAt = performance.now();
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    response = await fetch(endpoint, requestInit);
+    if (response.status === 200 || attempt > 0) break;
+
+    const diagnostic = await response.clone().json().catch(() => null);
+    let providerError = null;
+    try {
+      providerError = typeof diagnostic?.detail === "string"
+        ? JSON.parse(diagnostic.detail)
+        : diagnostic?.detail;
+    } catch {}
+    const retryAfter = Number(diagnostic?.retryAfter);
+    if (diagnostic?.status === 429 &&
+        providerError?.error === "BROWSER_SESSION_RATE_LIMITED" &&
+        Number.isSafeInteger(retryAfter) && retryAfter > 0 && retryAfter <= 60) {
+      console.log("browser-session-rate-limit-retry: " + JSON.stringify({
+        retryAfterSeconds: retryAfter,
+        attempt: attempt + 1,
+      }));
+      await sleep(retryAfter * 1_000);
+      startedAt = performance.now();
+      captureActivityAt = startedAt;
+      continue;
+    }
+    break;
+  }
 
   if (response.status !== 200) {
     const body = (await response.text()).slice(0, 400);
