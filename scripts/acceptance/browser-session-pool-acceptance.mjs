@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { preflightBrowserSessionCaptureRoute } from "./browser-session-worker-preflight.mjs";
 
 const baseUrl = process.env.BROWSER_SESSION_BENCHMARK_URL;
 const token = process.env.BROWSER_SESSION_ACCEPTANCE_TOKEN;
@@ -221,6 +222,8 @@ async function preflightTargets() {
 let primaryError = null;
 try {
   await waitForWorkerReady();
+  const routePreflight = await preflightBrowserSessionCaptureRoute({ baseUrl, token });
+  console.log("browser-session-post-route-preflight: PASS " + JSON.stringify(routePreflight));
   await preflightTargets();
 
   const warmup = await capture("small", "warmup", "benchmark-warmup");
