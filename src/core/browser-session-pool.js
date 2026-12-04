@@ -424,6 +424,21 @@ export class BrowserSessionPool {
     await this.ctx.storage.setAlarm(Math.min(...deadlines));
   }
 
+  async closeAllSessions(nowMs = Date.now()) {
+    const records = await this.readSessionRecords();
+    let closeFailed = false;
+    for (const record of records) {
+      try {
+        await this.closeStoredSession(record, nowMs);
+      } catch {
+        closeFailed = true;
+      }
+    }
+    const remaining = await this.readSessionRecords();
+    await this.scheduleNextAlarm(remaining);
+    if (closeFailed || remaining.length > 0) throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+  }
+
   async getReusableSession(hostname, nowMs) {
     await this.closeLegacyUnrestrictedSession(nowMs);
     const records = await this.closeExpiredSessions(nowMs);
@@ -446,7 +461,10 @@ export class BrowserSessionPool {
 
     let records = await this.readSessionRecords();
     const usage = await this.sessionUsage(nowMs, records);
-    if (DAILY_BROWSER_BUDGET_MS - usage.usedMs < MIN_CAPTURE_BUDGET_MS) {
+    const projectedSessionCount = Math.min(MAX_ACTIVE_BROWSER_SESSIONS, records.length + 1);
+    if (DAILY_BROWSER_BUDGET_MS - usage.usedMs <
+        MIN_CAPTURE_BUDGET_MS + projectedSessionCount * SESSION_IDLE_TTL_MS) {
+      await this.closeAllSessions(nowMs);
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
     }
 
@@ -472,7 +490,9 @@ export class BrowserSessionPool {
     }
 
     const postEvictionUsage = await this.sessionUsage(nowMs, records);
-    if (DAILY_BROWSER_BUDGET_MS - postEvictionUsage.usedMs < MIN_CAPTURE_BUDGET_MS) {
+    if (DAILY_BROWSER_BUDGET_MS - postEvictionUsage.usedMs <
+        MIN_CAPTURE_BUDGET_MS + Math.min(MAX_ACTIVE_BROWSER_SESSIONS, records.length + 1) * SESSION_IDLE_TTL_MS) {
+      await this.closeAllSessions(nowMs);
       throw new Error("BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED");
     }
 
@@ -568,10 +588,15 @@ export class BrowserSessionPool {
     }
 
     const record = current.record;
-    const usage = await this.sessionUsage(Date.now());
+    const beforeCaptureAtMs = Date.now();
+    const activeRecords = await this.readSessionRecords();
+    const usage = await this.sessionUsage(beforeCaptureAtMs, activeRecords);
     const remainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usage.usedMs);
-    if (remainingMs < MIN_CAPTURE_BUDGET_MS) {
-      try { await this.closeStoredSession(record, Date.now()); } catch {}
+    const requiredReserveMs = MIN_CAPTURE_BUDGET_MS + activeRecords.length * SESSION_IDLE_TTL_MS;
+    if (remainingMs < requiredReserveMs) {
+      try { await this.closeAllSessions(beforeCaptureAtMs); } catch {
+        return jsonResponse({ error: "BROWSER_SESSION_CLOSE_FAILED" }, 503, { "retry-after": "5" });
+      }
       return jsonResponse({ error: "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED" }, 429, { "retry-after": "3600" });
     }
 
@@ -597,12 +622,20 @@ export class BrowserSessionPool {
     };
     const nextRecords = records.map((item) => item.sessionId === record.sessionId ? updated : item);
     await this.writeSessionRecords(nextRecords);
-    const postUsage = await this.sessionUsage(finishedAtMs, nextRecords);
-    const budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
+    let postUsage = await this.sessionUsage(finishedAtMs, nextRecords);
+    let budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
     const sessionAgeMs = Math.max(0, finishedAtMs - updated.startedAtMs);
+    const reserveForIdleMs = MIN_CAPTURE_BUDGET_MS + nextRecords.length * SESSION_IDLE_TTL_MS;
 
-    if (sessionAgeMs >= SESSION_MAX_AGE_MS || budgetRemainingMs < MIN_CAPTURE_BUDGET_MS) {
-      try { await this.closeStoredSession(updated, finishedAtMs); } catch {}
+    if (sessionAgeMs >= SESSION_MAX_AGE_MS || budgetRemainingMs < reserveForIdleMs) {
+      try {
+        await this.closeAllSessions(finishedAtMs);
+      } catch {
+        // Failed closes remain persisted and continue to be charged until the retry alarm succeeds.
+      }
+      const remainingRecords = await this.readSessionRecords();
+      postUsage = await this.sessionUsage(Date.now(), remainingRecords);
+      budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
     } else {
       await this.scheduleNextAlarm(nextRecords);
     }
