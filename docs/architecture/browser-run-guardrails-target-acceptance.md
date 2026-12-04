@@ -11,6 +11,7 @@ The test uses two controlled Workers on the same Cloudflare account, but differe
 - A target-site fixture serves one deterministic HTML page, a same-host redirect, and a redirect to the asset fixture.
 - A third-party fixture serves CSS, JavaScript, SVG image, a WOFF2 content-type network probe, JSON API, and a redirect target.
 - A short-lived Acceptance Worker creates Browser Sessions with explicit guardrails.allowedDomains and drives Chrome through the Browser Binding CDP connection.
+- Each policy phase also performs four additional, sequential individual Screenshot operations within the same Browser Session. Every operation opens a fresh BrowserContext and page, captures a PNG, then closes that context before the next capture.
 
 The strict phase allows only the target hostname. It must render the target page and same-host redirect, while third-party CSS, script, image, font request, API request, and cross-host redirect remain unavailable.
 
@@ -41,7 +42,8 @@ The runner emits separate PASS results for:
 2. same-host redirect succeeds under both policies;
 3. explicitly allowlisted third-party assets and API succeed;
 4. explicitly allowlisted cross-host redirect succeeds;
-5. measured Browser Session lifetime and `Page.captureScreenshot` duration for both phases.
+5. measured Browser Session lifetime and the initial `Page.captureScreenshot` duration for both phases;
+6. four sequential Screenshot operations per policy phase, with separate full-request duration (context creation, navigation, capture and cleanup) and CDP capture-command duration totals/averages.
 
 A test result is not permission to merge, enable Guardrails in the production Screenshot path, or deploy Production. The final architecture decision requires reviewing the actual target-runtime output, resource completeness, session cost, and cold/warm performance first.
 
@@ -74,3 +76,10 @@ The Screenshot-enabled rerun passed in push CI #2177 (commit ba5832445299ac453e1
 Both jobs explicitly closed their two Browser Sessions and deleted all three temporary Workers (HTTP 200 per Worker). Post-run Cloudflare read-back confirms all three temporary Worker names are absent and active Browser Run sessions are zero. Production Platform and MCP remained at their audited versions and 100% traffic. Worker CI #2177 and PR Worker CI #2178 passed; PR Worker CI recorded 625/625 tests. Site UI Chromium QA #141 also passed.
 
 This evidence proves hostname Guardrails behavior and real PNG capture for the controlled fixture set. It does not prove DNS-rebinding protection, connection-time private/link-local IP rejection, arbitrary-site dependency completeness, or font glyph decoding. The Production Screenshot runtime remains unchanged.
+
+
+## Sequential warm-session Screenshot benchmark — added 4 December 2026
+
+Each strict/permitted phase now issues four additional individual Screenshot operations against the same guarded Browser Session. Each capture uses a fresh BrowserContext and page, matching the Production isolation boundary rather than reusing a page or its cookies. The acceptance Worker records each full operation duration and the narrower CDP `Page.captureScreenshot` duration separately, validates the PNG signature, and enforces the existing 5 MiB screenshot byte ceiling.
+
+This benchmark measures whether a warm session can sustain repeated isolated screenshot requests and makes the per-request setup/navigation overhead visible. It does not assume a fixed screenshots-per-session maximum, extrapolate from the fixture to arbitrary sites, or claim a Production throughput SLA. The new repeated-capture measurements have not yet been run against a real Cloudflare Browser Session; the next live run remains gated on explicit approval to deploy only the isolated temporary acceptance fixtures. PNG verification checks the signature and byte ceiling, not a full PNG decoder/CRC validation.
