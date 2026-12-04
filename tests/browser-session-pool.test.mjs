@@ -58,29 +58,20 @@ function makeBrowser(state) {
       return { webSocket: { async fetch() { return { webSocket: new FakeSocket(state) }; } } };
     },
     async closeSession(id) { state.closed.push(id); return "closed"; },
-    async quickAction(action, options) {
-      state.quickActionCalls.push({ action, options });
-      return state.quickActionResponses.shift() || new Response(PNG, {
-        headers: { "content-type": "image/png", "x-browser-ms-used": "450" },
-      });
-    },
   };
 }
 
 function makeState() {
-  return {
-    acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
-    quickActionCalls: [], quickActionResponses: [],
-  };
+  return { acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [] };
 }
 
-async function capture(pool, url, viewport, principalId) {
+async function capture(pool, url, viewport, tenantId) {
   return pool.fetch(new Request("https://pool.internal/capture", {
     method: "POST",
     body: JSON.stringify({
       url,
       ...(viewport ? { viewport } : {}),
-      ...(typeof principalId === "string" ? { principalId } : {}),
+      ...(typeof tenantId === "string" ? { tenantId } : {}),
     }),
   }));
 }
@@ -112,43 +103,7 @@ test("Single-request screenshots reuse one browser session while each request ge
 });
 
 
-test("Quick Actions handles a sparse request and settles shared Browser Time from X-Browser-Ms-Used", async () => {
-  const originalNow = Date.now; const now = Date.UTC(2026, 11, 4, 14, 0, 0); Date.now = () => now;
-  const state = makeState(); const ctx = makeContext();
-  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), SCREENSHOT_QUICK_ACTIONS_ENABLED: "true" });
-  try {
-    const response = await capture(pool, "https://example.com/");
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get("x-exportflow-screenshot-engine"), "quick-action");
-    assert.equal(response.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "569550");
-    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), PNG);
-    assert.equal(state.quickActionCalls.length, 1);
-    assert.equal(state.acquired, 0);
-    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 450);
-    assert.equal(await ctx.storage.get("browser_last_capture_at_ms"), now);
-    assert.deepEqual(state.quickActionCalls[0].options.viewport, { width: 1280, height: 720 });
-  } finally { Date.now = originalNow; }
-});
-
-test("A second request in the warm window switches from Quick Actions to Browser Sessions", async () => {
-  const originalNow = Date.now; let now = Date.UTC(2026, 11, 4, 14, 0, 0); Date.now = () => now;
-  const state = makeState(); const ctx = makeContext();
-  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), SCREENSHOT_QUICK_ACTIONS_ENABLED: "true" });
-  try {
-    const first = await capture(pool, "https://example.com/");
-    assert.equal(first.headers.get("x-exportflow-screenshot-engine"), "quick-action");
-    now += 1_000;
-    const second = await capture(pool, "https://example.org/");
-    assert.equal(second.status, 200);
-    assert.equal(second.headers.get("x-exportflow-screenshot-engine"), "browser-session");
-    assert.equal(state.quickActionCalls.length, 1);
-    assert.equal(state.acquired, 1);
-    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 450);
-  } finally { Date.now = originalNow; }
-});
-
-
-test("Per-principal pending admission prevents one caller from occupying the entire shared queue", async () => {
+test("Per-tenant admission keeps one tenant from occupying the entire shared Screenshot queue", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
@@ -156,77 +111,23 @@ test("Per-principal pending admission prevents one caller from occupying the ent
   const ctx = makeContext();
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
-    const [first, second, rejected, otherPrincipal] = await Promise.all([
-      capture(pool, "https://example.com/one", undefined, "principal-a"),
-      capture(pool, "https://example.com/two", undefined, "principal-a"),
-      capture(pool, "https://example.com/three", undefined, "principal-a"),
-      capture(pool, "https://example.org/other", undefined, "principal-b"),
+    const [first, second, rejected, otherTenant] = await Promise.all([
+      capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
+      capture(pool, "https://example.com/two", undefined, "tenant-alpha"),
+      capture(pool, "https://example.com/three", undefined, "tenant-alpha"),
+      capture(pool, "https://example.org/other", undefined, "tenant-beta"),
     ]);
     assert.equal(rejected.status, 429);
-    assert.equal((await rejected.json()).error, "BROWSER_SESSION_PRINCIPAL_BUSY");
+    assert.equal((await rejected.json()).error, "BROWSER_SESSION_TENANT_BUSY");
     assert.equal(rejected.headers.get("retry-after"), "2");
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
-    assert.equal(otherPrincipal.status, 200);
+    assert.equal(otherTenant.status, 200);
     assert.equal(state.acquired, 1);
     assert.equal(state.connections.length, 3);
   } finally {
     Date.now = originalNow;
   }
-});
-
-test("Queued bursts use Browser Sessions after the first request", async () => {
-  const originalNow = Date.now; const now = Date.UTC(2026, 11, 4, 14, 0, 0); Date.now = () => now;
-  const state = makeState(); const ctx = makeContext();
-  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), SCREENSHOT_QUICK_ACTIONS_ENABLED: "true" });
-  try {
-    const [first, second] = await Promise.all([
-      capture(pool, "https://example.com/"),
-      capture(pool, "https://example.org/"),
-    ]);
-    assert.equal(first.status, 200);
-    assert.equal(second.status, 200);
-    assert.equal(first.headers.get("x-exportflow-screenshot-engine"), "quick-action");
-    assert.equal(second.headers.get("x-exportflow-screenshot-engine"), "browser-session");
-    assert.equal(state.quickActionCalls.length, 1);
-    assert.equal(state.acquired, 1);
-  } finally { Date.now = originalNow; }
-});
-
-test("An unmetered Quick Actions success fails closed against the shared daily budget", async () => {
-  const originalNow = Date.now; const now = Date.UTC(2026, 11, 4, 14, 0, 0); Date.now = () => now;
-  const state = makeState();
-  state.quickActionResponses.push(new Response(PNG, { headers: { "content-type": "image/png" } }));
-  const ctx = makeContext();
-  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), SCREENSHOT_QUICK_ACTIONS_ENABLED: "true" });
-  try {
-    const first = await capture(pool, "https://example.com/");
-    assert.equal(first.status, 200);
-    assert.equal(first.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "0");
-    const second = await capture(pool, "https://example.org/");
-    assert.equal(second.status, 429);
-    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 570_000);
-    assert.equal(state.acquired, 0);
-    assert.equal(state.quickActionCalls.length, 1);
-  } finally { Date.now = originalNow; }
-});
-
-test("A documented Quick Actions rate-limit response falls back to Browser Sessions", async () => {
-  const originalNow = Date.now; const now = Date.UTC(2026, 11, 4, 14, 0, 0); Date.now = () => now;
-  const state = makeState();
-  state.quickActionResponses.push(new Response(JSON.stringify({ success: false, errors: [{ code: 2001, message: "Rate limit exceeded" }] }), {
-    status: 429, headers: { "content-type": "application/json", "retry-after": "10" },
-  }));
-  const ctx = makeContext();
-  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), SCREENSHOT_QUICK_ACTIONS_ENABLED: "true" });
-  try {
-    const response = await capture(pool, "https://example.com/");
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get("x-exportflow-screenshot-engine"), "browser-session");
-    assert.equal(state.quickActionCalls.length, 1);
-    assert.equal(state.acquired, 1);
-    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 0);
-  } finally { Date.now = originalNow; }
 });
 
 test("The pool closes an idle warm session and charges the whole session lifetime", async () => {
