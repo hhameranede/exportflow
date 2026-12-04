@@ -156,6 +156,7 @@ async function readScreenshotCache(cache, key, request, nowMs) {
       host: metadata.host,
       engine: "cache",
       browserSessionReused: null,
+      browserSessionPolicy: null,
       browserSessionAgeMs: null,
       browserSessionBudgetRemainingMs: null,
       cached: true,
@@ -282,7 +283,9 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
     const message = code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED"
       ? "ExportFlow's daily Browser Session time budget has been reached."
       : code === "BROWSER_SESSION_RATE_LIMITED"
-        ? "Cloudflare is limiting new Browser Sessions. Reuse the warm session or retry after the indicated interval."
+        ? "The shared Browser Session creation interval has not elapsed. Retry after the indicated interval."
+        : code === "BROWSER_SESSION_POOL_FULL"
+        ? "The guarded Screenshot host pool is at capacity. Retry after the indicated interval."
         : code === "URL_NOT_ALLOWED"
           ? "Screenshot URL is not allowed."
           : "Browser Session could not capture this page.";
@@ -309,6 +312,7 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
     host: new URL(request.url).hostname,
     engine: response.headers.get("x-exportflow-screenshot-engine") || "browser-session",
     browserSessionReused: response.headers.get("x-exportflow-browser-session-reused") === "true",
+    browserSessionPolicy: response.headers.get("x-exportflow-browser-session-policy") || null,
     browserSessionAgeMs: numberHeader("x-exportflow-browser-session-age-ms"),
     browserSessionBudgetRemainingMs: numberHeader("x-exportflow-browser-session-budget-remaining-ms"),
   });
