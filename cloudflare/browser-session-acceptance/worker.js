@@ -87,10 +87,16 @@ export default {
 
     const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-screenshot-benchmark-20261204");
     const stub = env.BROWSER_SESSION_POOL.get(id);
-    return stub.fetch(new Request("https://browser-session-pool.internal/capture", {
+    const response = await stub.fetch(new Request("https://browser-session-pool.internal/capture", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
     }));
+    if (response.status >= 400) {
+      const detail = (await response.clone().text()).slice(0, 240);
+      console.error("benchmark-pool-response", response.status, response.headers.get("content-type"), detail);
+      return json({ error: "benchmark_pool_error", status: response.status, contentType: response.headers.get("content-type"), detail }, 502);
+    }
+    return response;
   },
 };
