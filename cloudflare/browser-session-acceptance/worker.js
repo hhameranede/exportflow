@@ -44,18 +44,21 @@ export default {
         request.headers.get("authorization") !== "Bearer " + env.ACCEPTANCE_TOKEN) {
       return json({ error: "unauthorized" }, 401, requestId);
     }
+
+    const isCapture = url.pathname === "/capture" && request.method === "POST";
+    const isDiagnostics = url.pathname === "/diagnostics" && request.method === "GET";
+    const isPoolHealth = url.pathname === "/pool-health" && request.method === "GET";
+    if (!isCapture && !isDiagnostics && !isPoolHealth) {
+      return json({ error: "not_found" }, 404, requestId);
+    }
+
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ status: "ok" }, 200, requestId);
-    }
-    if (url.pathname !== "/capture" || request.method !== "POST") {
-      if (url.pathname !== "/diagnostics" || request.method !== "GET") {
-        return json({ error: "not_found" }, 404, requestId);
-      }
     }
 
     const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-screenshot-benchmark-20261204");
     const stub = env.BROWSER_SESSION_POOL.get(id);
-    if (url.pathname === "/pool-health" && request.method === "GET") {
+    if (isPoolHealth) {
       try {
         const response = await stub.fetch(new Request("https://browser-session-pool.internal/health"));
         const body = await response.clone().json().catch(() => null);
@@ -74,7 +77,7 @@ export default {
         }, 502, requestId);
       }
     }
-    if (url.pathname === "/diagnostics" && request.method === "GET") {
+    if (isDiagnostics) {
       const response = await stub.fetch(new Request("https://browser-session-pool.internal/diagnostics"));
       const data = await response.json().catch(() => ({ error: "diagnostics_unavailable" }));
       return json(data, response.status, requestId);
