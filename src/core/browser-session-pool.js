@@ -29,6 +29,13 @@ function jsonResponse(value, status = 200, headers = {}) {
   });
 }
 
+function isMissingBrowserSessionError(error) {
+  const status = Number(error?.status ?? error?.statusCode ?? error?.httpStatus);
+  if (status === 404) return true;
+  const message = typeof error?.message === "string" ? error.message : "";
+  return /\\b404\\b/.test(message) && /session not found/i.test(message);
+}
+
 function utcDayKey(timestamp) {
   return new Date(timestamp).toISOString().slice(0, 10);
 }
@@ -406,10 +413,20 @@ export class BrowserSessionPool {
         // remains visible briefly. Poll for up to five seconds before retrying;
         // every millisecond until confirmed closure is still included in Browser Time.
         for (let attempt = 0; attempt < SESSION_CLOSE_CONFIRMATION_ATTEMPTS; attempt += 1) {
-          const active = await this.browser.getSession(record.sessionId);
+          let active;
+          try {
+            active = await this.browser.getSession(record.sessionId);
+          } catch (error) {
+            // The Cloudflare session-details API returns HTTP 404 when the
+            // Browser Session has already been removed after close.
+            if (isMissingBrowserSessionError(error)) {
+              closed = true;
+              break;
+            }
+            throw error;
+          }
           // Cloudflare may retain a metadata row after the Browser Session ends.
-          // A positive endTime confirms the session's lifecycle is complete even
-          // before the metadata row disappears from getSession().
+          // A positive endTime also confirms the session lifecycle is complete.
           const hasEnded = active && Number.isFinite(active.endTime) && active.endTime > 0;
           if (!active || hasEnded) {
             closed = true;
