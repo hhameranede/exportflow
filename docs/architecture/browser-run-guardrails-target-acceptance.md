@@ -93,3 +93,39 @@ This benchmark measures whether a warm session can sustain repeated isolated scr
 - Cleanup succeeded for all three temporary Workers (HTTP 200 each). Cloudflare read-back confirmed the fixture Workers are absent and active Browser Sessions are zero. Production Platform/MCP remain on the audited versions at 100%.
 - Follow-up hardening adds three consecutive authenticated readiness probes, bounded retry only for unauthorized responses before any browser work is admitted, and explicit token masking in GitHub Actions. No token values are stored in the project record.
 - The acceptance worker/runner now also adds a bounded 12-way parallel capture test per policy phase. Each operation uses a fresh CDP connection and BrowserContext within the same guarded Browser Session. Measurements include batch wall time, captures/second, PNG bytes and full-request p50/p95. These new changes require exact-head CI and a fresh isolated target-runtime run before any conclusions can be drawn.
+
+
+## Final live sequential + parallel Screenshot benchmark — 4 December 2026
+
+Exact target-runtime run: [Push Worker CI #47358737182](https://github.com/hhameranede/exportflow/actions/runs/47358737182). Exact tested commit: 96dbda6bd4692ca6d635316437582a7abf677326.
+
+The complete strict/permitted matrix passed against real Cloudflare Browser Sessions. Each phase used one Browser Session for the initial policy/resource capture, same/cross-host redirect checks, four sequential independent Screenshot requests, and a twelve-way concurrent batch. Every Screenshot used a fresh BrowserContext and page. Both policies returned valid PNGs and met the configured 5 MiB per-image ceiling.
+
+| Measurement | Strict target-only | Permitted target + asset |
+| --- | ---: | ---: |
+| Initial PNG | 12,091 bytes | 9,971 bytes |
+| Initial CDP capture command | 35 ms | 39 ms |
+| Session lifetime | 7,570 ms | 8,769 ms |
+| 4 sequential request total | 1,260 ms | 1,828 ms |
+| 4 sequential CDP capture total | 248 ms | 279 ms |
+| 4 sequential average full request | 315 ms | 457 ms |
+| 12-way parallel batch wall time | 1,934 ms | 2,390 ms |
+| Parallel captures/second | 6.20 | 5.02 |
+| Parallel request p50 / p95 | 1,805 / 1,934 ms | 2,243 / 2,390 ms |
+| Total PNG bytes in parallel batch | 145,092 | 119,652 |
+
+Combined measured Browser Session lifetime: **16,339 ms**. The one-session-per-20-second creation throttle was respected; the runner waited the remaining 13,351 ms before creating the second guarded session. Auth readiness passed three consecutive authenticated probes, and the one-run token was masked in Actions output.
+
+The strict phase confirmed that third-party CSS, JavaScript, image, font request, API, and cross-host redirect were blocked by Guardrails. The explicitly permitted phase confirmed that the controlled dependencies and cross-host redirect were allowed. Both same-host redirects passed.
+
+### Interpretation and limits
+
+This proves that one guarded Browser Session handled 12 simultaneous independent screenshot operations on the controlled fixture, at 6.20 captures/s under strict policy and 5.02 captures/s with the permitted external asset host. These numbers are fixture-specific observations, not a general-site SLA or a promise that arbitrary pages will sustain the same rate. Parallel tabs share one browser process and compete for memory/compute. Cloudflare documents no fixed per-session request ceiling; actual throughput remains bounded by available resources ([Browser Run FAQ](https://developers.cloudflare.com/browser-run/faq/)).
+
+Production's current BrowserSessionPool still serializes Screenshot operations, so this benchmark does not mean Production currently runs 12-way parallel captures. Any production concurrency change needs a separate review of Durable Object lifecycle locking, tenant admission, idle-session closure, per-host Guardrails policy, arbitrary third-party dependencies, and DNS/private-IP security gates.
+
+The target-runtime job deleted all three temporary fixture Workers with HTTP 200. Cloudflare read-back found zero temporary fixture Workers and zero active Browser Sessions. Production Platform remained on version 23a25755-25e0-4be0-bd6c-d817cd9c5335 at 100%; Production MCP remained on bc2c8ac1-def1-49ee-999b-c9af53ce2855 at 100%. No Production code, bindings, data, routes, DNS, secrets, permissions, deployment, or traffic was changed.
+
+Exact-head PR Worker CI [#47358742759](https://github.com/hhameranede/exportflow/actions/runs/47358742759) and Site UI Chromium QA [#47358742691](https://github.com/hhameranede/exportflow/actions/runs/47358742691) passed. Push Worker CI and the isolated Guardrails target-runtime acceptance both passed. PR #226 remains Open / Draft / Unmerged; no merge or Production rollout is authorized by these test results.
+
+Security limitations remain: this bounded two-host fixture does not prove arbitrary-site dependency completeness, font glyph decoding, DNS-rebinding protection, or connection-time private/link-local IP rejection. Keep those as explicit release gates.
