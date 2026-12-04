@@ -1,4 +1,5 @@
 const MAX_ACCEPTANCE_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
+const MAX_PARALLEL_SCREENSHOT_CAPTURES = 12;
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -168,6 +169,13 @@ export function guardrailsResponseEvidence(events, expectedBlockedHost) {
   return evidence;
 }
 
+export function hasGuardrailsDenial(responses) {
+  return Array.isArray(responses) && responses.some((item) =>
+    item?.status === 403 &&
+    item?.cfMitigated === "guardrails" &&
+    item?.guardrailsReason === "not-in-allowlist");
+}
+
 export function screenshotPngEvidence(data) {
   const maxEncodedLength = Math.ceil(MAX_ACCEPTANCE_SCREENSHOT_BYTES * 4 / 3) + 8;
   if (typeof data !== "string" || data.length < 12 || data.length > maxEncodedLength) {
@@ -197,7 +205,7 @@ export function screenshotPngEvidence(data) {
 }
 
 async function capturePng(cdp, targetSessionId) {
-  const startedAt = Date.now();
+  const startedAt = performance.now();
   const screenshot = await cdp.send("Page.captureScreenshot", {
     format: "png",
     fromSurface: true,
@@ -205,7 +213,7 @@ async function capturePng(cdp, targetSessionId) {
   }, targetSessionId);
   return {
     ...screenshotPngEvidence(screenshot?.data),
-    captureMs: Math.max(0, Date.now() - startedAt),
+    captureMs: Math.max(0, performance.now() - startedAt),
   };
 }
 
@@ -333,7 +341,7 @@ async function runPhase(env, phase) {
     // Browser Session. Each call still gets a fresh BrowserContext and page.
     const screenshotSequence = [];
     for (let index = 1; index <= 4; index += 1) {
-      const requestStartedAt = Date.now();
+      const requestStartedAt = performance.now();
       const repeatedCapture = await inspectPage(
         env.BROWSER,
         session.sessionId,
@@ -345,9 +353,47 @@ async function runPhase(env, phase) {
       screenshotSequence.push({
         index,
         ...repeatedCapture.screenshot,
-        requestMs: Math.max(0, Date.now() - requestStartedAt),
+        requestMs: Math.max(0, performance.now() - requestStartedAt),
       });
     }
+
+    // Probe bounded concurrency while reusing one guarded Browser Session.
+    // Each individual capture still receives a fresh context and page.
+    const parallelBatchStartedAt = performance.now();
+    const parallelSettled = await Promise.allSettled(
+      Array.from({ length: MAX_PARALLEL_SCREENSHOT_CAPTURES }, async (_, offset) => {
+        const index = offset + 1;
+        const requestStartedAt = performance.now();
+        const capture = await inspectPage(
+          env.BROWSER,
+          session.sessionId,
+          target.origin + "/page?screenshot-parallel=" + index,
+          assets.hostname,
+          false,
+          true,
+        );
+        return {
+          index,
+          ...capture.screenshot,
+          requestMs: Math.max(0, performance.now() - requestStartedAt),
+        };
+      }),
+    );
+    const parallelBatchWallMs = Math.max(0, performance.now() - parallelBatchStartedAt);
+    const concurrentScreenshotBatch = {
+      requestedCount: MAX_PARALLEL_SCREENSHOT_CAPTURES,
+      batchWallMs: parallelBatchWallMs,
+      captures: parallelSettled.map((item, offset) => {
+        if (item.status === "fulfilled") return { ok: true, ...item.value };
+        return {
+          ok: false,
+          index: offset + 1,
+          error: String(item.reason?.message || "SCREENSHOT_CAPTURE_FAILED")
+            .replace(/https?:\/\/\S+/gi, "[url]")
+            .slice(0, 120),
+        };
+      }),
+    };
 
     result = {
       phase,
@@ -355,6 +401,7 @@ async function runPhase(env, phase) {
       assets: page.state,
       screenshot: page.screenshot,
       screenshotSequence,
+      concurrentScreenshotBatch,
       sameHostRedirect: {
         navigationError: sameHostRedirect.navigation.errorText,
         loadEvent: sameHostRedirect.navigation.loadEvent,
