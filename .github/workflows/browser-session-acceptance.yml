@@ -1,25 +1,21 @@
-# One-run diagnostic: the push job is armed only by the exact commit subject checked before deployment.
 name: Screenshot Browser Session Benchmark
 
 on:
-  push:
-    branches:
-      - feat/browser-session-guardrails-20261204
-    paths:
-      - ".github/workflows/browser-session-acceptance.yml"
-      - "cloudflare/browser-session-acceptance/**"
-      - "scripts/acceptance/browser-session-provider-diagnostic.mjs"
-      - "src/core/browser-session-pool.js"
+  workflow_dispatch:
+    inputs:
+      run_isolated_browser_diagnostic:
+        description: "Run one isolated Cloudflare Browser Run capture and consume Browser Time quota."
+        type: boolean
+        required: true
+        default: false
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   browser-session-runtime-acceptance:
-    if: ${{ github.event_name == 'push' &&
-        github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' &&
-        startsWith(github.event.head_commit.message, 'acceptance: run one Browser Session provider diagnostic') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' && inputs.run_isolated_browser_diagnostic == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -34,17 +30,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify the exact one-time diagnostic commit marker
+      - name: Verify manual diagnostic dispatch scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
+          RUN_DIAGNOSTIC: ${{ inputs.run_isolated_browser_diagnostic }}
         run: |
           set -euo pipefail
-          [[ "$EVENT_NAME" == "push" ]]
+          [[ "$EVENT_NAME" == "workflow_dispatch" ]]
           [[ "$REF" == "refs/heads/feat/browser-session-guardrails-20261204" ]]
-          [[ "$HEAD_MESSAGE" == "acceptance: run one Browser Session provider diagnostic" ]]
-          echo "Exact one-time isolated Browser Session diagnostic marker verified."
+          [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          echo "Explicit one-run isolated Browser Session diagnostic approval verified."
       - name: Verify isolated benchmark credentials
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
