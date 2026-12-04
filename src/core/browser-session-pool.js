@@ -31,7 +31,7 @@ function jsonResponse(value, status = 200, headers = {}) {
 
 // Cloudflare distinguishes transient 429 rate limits (Retry-After) from the
 // Free-plan daily browser-time limit, which remains blocked until next UTC midnight.
-function retryAfterSecondsFromProviderError(error, fallback = 20) {
+function retryAfterSecondsFromProviderError(error) {
   let raw = null;
   try {
     raw = error?.headers?.get?.("retry-after") ??
@@ -53,7 +53,7 @@ function retryAfterSecondsFromProviderError(error, fallback = 20) {
       return Math.min(86_400, Math.max(1, Math.ceil((timestamp - Date.now()) / 1_000)));
     }
   }
-  return fallback;
+  return null;
 }
 
 function secondsUntilNextUtcDay(nowMs = Date.now()) {
@@ -546,8 +546,11 @@ export class BrowserSessionPool {
       }
       if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
           /429|rate.?limit|too many/i.test(message)) {
-        const rateLimitError = new Error("BROWSER_SESSION_RATE_LIMITED");
-        rateLimitError.retryAfterSeconds = retryAfterSecondsFromProviderError(error);
+        const retryAfterSeconds = retryAfterSecondsFromProviderError(error);
+        const rateLimitError = new Error(retryAfterSeconds === null
+          ? "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED"
+          : "BROWSER_SESSION_RATE_LIMITED");
+        if (retryAfterSeconds !== null) rateLimitError.retryAfterSeconds = retryAfterSeconds;
         throw rateLimitError;
       }
       throw new Error("BROWSER_SESSION_CREATE_FAILED");
@@ -661,6 +664,9 @@ export class BrowserSessionPool {
           ? Math.min(86_400, error.retryAfterSeconds)
           : secondsUntilNextUtcDay();
         return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
+      }
+      if (code === "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED") {
+        return jsonResponse({ error: code }, 429);
       }
       if (code === "BROWSER_SESSION_RATE_LIMITED") {
         const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
