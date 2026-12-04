@@ -5,12 +5,11 @@ const DAILY_BROWSER_BUDGET_MS = 570_000;
 const SESSION_MAX_AGE_MS = DAILY_BROWSER_BUDGET_MS;
 const SESSION_KEEP_ALIVE_MS = 60_000;
 const MIN_CAPTURE_BUDGET_MS = 15_000;
-const QUICK_ACTION_RESERVATION_MS = 25_000;
+const MAX_PENDING_REQUESTS_PER_TENANT = 2;
 const MAX_SCREENSHOT_BYTES = 5 * 1_024 * 1_024;
 const NAVIGATION_TIMEOUT_MS = 12_000;
 const CDP_COMMAND_TIMEOUT_MS = 8_000;
 const MAX_INTERNAL_BODY_CHARS = 8_192;
-const MAX_PENDING_REQUESTS_PER_PRINCIPAL = 2;
 const DEFAULT_VIEWPORT = Object.freeze({ width: 1_280, height: 720 });
 
 function jsonResponse(value, status = 200, headers = {}) {
@@ -70,51 +69,6 @@ function decodeBase64(value) {
     throw new TypeError("INVALID_SCREENSHOT_RESPONSE");
   }
   return bytes;
-}
-
-async function readQuickActionPng(response) {
-  const contentType = String(response.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
-  if (contentType !== "image/png") throw new TypeError("INVALID_SCREENSHOT_CONTENT_TYPE");
-  const declaredLength = response.headers.get("content-length");
-  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_SCREENSHOT_BYTES)) {
-    try { await response.body?.cancel(); } catch {}
-    throw new TypeError("SCREENSHOT_TOO_LARGE");
-  }
-  const reader = response.body?.getReader();
-  if (!reader) throw new TypeError("INVALID_SCREENSHOT_RESPONSE");
-  const chunks = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      if (value.byteLength > MAX_SCREENSHOT_BYTES - total) {
-        try { await reader.cancel(); } catch {}
-        throw new TypeError("SCREENSHOT_TOO_LARGE");
-      }
-      total += value.byteLength;
-      chunks.push(value);
-    }
-  } finally {
-    try { reader.releaseLock(); } catch {}
-  }
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  if (bytes.length < 8 || bytes[0] !== 0x89 || bytes[1] !== 0x50 ||
-      bytes[2] !== 0x4e || bytes[3] !== 0x47 || bytes[4] !== 0x0d ||
-      bytes[5] !== 0x0a || bytes[6] !== 0x1a || bytes[7] !== 0x0a) {
-    throw new TypeError("INVALID_SCREENSHOT_RESPONSE");
-  }
-  return bytes;
-}
-
-function isQuickActionRateLimit(status, errorBody) {
-  if (status !== 429) return false;
-  const codes = Array.isArray(errorBody?.errors) ? errorBody.errors.map((item) => item?.code) : [];
-  const messages = Array.isArray(errorBody?.errors) ? errorBody.errors.map((item) => item?.message) : [];
-  return codes.includes(2001) || messages.some((message) => /rate.?limit exceeded/i.test(String(message || "")));
 }
 
 function createCdpClient(socket) {
@@ -293,38 +247,31 @@ export class BrowserSessionPool {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.browser = env?.BROWSER;
-    // Quick Actions remain opt-in until their outbound SSRF boundary is separately qualified.
-    this.quickActionsEnabled = env?.SCREENSHOT_QUICK_ACTIONS_ENABLED === "true";
     this.queue = Promise.resolve();
     this.pendingRequests = 0;
-    this.pendingByPrincipal = new Map();
+    this.pendingByTenant = new Map();
   }
 
-  enqueue(operation, principalId) {
+  enqueue(operation, tenantId) {
     if (this.pendingRequests >= 8) {
       return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_POOL_BUSY" }, 429, { "retry-after": "2" }));
     }
-    const principalKey = typeof principalId === "string" && principalId.length > 0 && principalId.length <= 256
-      ? principalId
-      : "anonymous-internal";
-    const principalPending = this.pendingByPrincipal.get(principalKey) || 0;
-    if (principalPending >= MAX_PENDING_REQUESTS_PER_PRINCIPAL) {
-      return Promise.resolve(jsonResponse({
-        error: "BROWSER_SESSION_PRINCIPAL_BUSY",
-      }, 429, { "retry-after": "2" }));
+    const tenantKey = typeof tenantId === "string" && tenantId.trim().length > 0 && tenantId.length <= 64
+      ? tenantId
+      : "unattributed-tenant";
+    const tenantPending = this.pendingByTenant.get(tenantKey) || 0;
+    if (tenantPending >= MAX_PENDING_REQUESTS_PER_TENANT) {
+      return Promise.resolve(jsonResponse({ error: "BROWSER_SESSION_TENANT_BUSY" }, 429, { "retry-after": "2" }));
     }
-
     this.pendingRequests += 1;
-    this.pendingByPrincipal.set(principalKey, principalPending + 1);
-    const queuePosition = this.pendingRequests;
-    const run = () => operation(queuePosition);
+    this.pendingByTenant.set(tenantKey, tenantPending + 1);
     const release = () => {
       this.pendingRequests = Math.max(0, this.pendingRequests - 1);
-      const remaining = (this.pendingByPrincipal.get(principalKey) || 1) - 1;
-      if (remaining > 0) this.pendingByPrincipal.set(principalKey, remaining);
-      else this.pendingByPrincipal.delete(principalKey);
+      const remaining = (this.pendingByTenant.get(tenantKey) || 1) - 1;
+      if (remaining > 0) this.pendingByTenant.set(tenantKey, remaining);
+      else this.pendingByTenant.delete(tenantKey);
     };
-    const result = this.queue.then(run, run);
+    const result = this.queue.then(operation, operation);
     this.queue = result.then(release, release);
     return result;
   }
@@ -425,85 +372,9 @@ export class BrowserSessionPool {
     return { record, reused: false };
   }
 
-  async settleQuickActionUsage(usageMs) {
-    const nowMs = Date.now();
-    const budget = await this.readBudget(nowMs);
-    const chargeMs = Number.isSafeInteger(usageMs) && usageMs >= 0
-      ? usageMs
-      : Math.max(0, DAILY_BROWSER_BUDGET_MS - budget.usedMs);
-    budget.usedMs = Math.min(DAILY_BROWSER_BUDGET_MS, budget.usedMs + chargeMs);
-    await this.ctx.storage.put("browser_session_budget", budget);
-    return Math.max(0, DAILY_BROWSER_BUDGET_MS - budget.usedMs);
-  }
-
-  async captureWithQuickAction(url, viewport) {
-    if (!this.browser || typeof this.browser.quickAction !== "function") return { fallbackToSession: true };
-    let response;
-    try {
-      response = await this.browser.quickAction("screenshot", {
-        url,
-        viewport: { width: viewport.width, height: viewport.height },
-        gotoOptions: { waitUntil: "domcontentloaded", timeout: NAVIGATION_TIMEOUT_MS },
-        actionTimeout: NAVIGATION_TIMEOUT_MS,
-      });
-    } catch (error) {
-      const message = String(error?.message || "");
-      if (/browser time.*limit|time limit exceeded/i.test(message)) {
-        await this.settleQuickActionUsage(null);
-        return { response: jsonResponse({ error: "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED" }, 429, { "retry-after": "3600" }) };
-      }
-      if (/\b429\b|rate.?limit/i.test(message)) return { fallbackToSession: true };
-      await this.settleQuickActionUsage(null);
-      return { response: jsonResponse({ error: "BROWSER_QUICK_ACTION_FAILED" }, 502) };
-    }
-    if (!response || !response.headers || typeof response.status !== "number") {
-      await this.settleQuickActionUsage(null);
-      return { response: jsonResponse({ error: "BROWSER_QUICK_ACTION_INVALID_RESPONSE" }, 502) };
-    }
-    const usageHeader = response.headers.get("x-browser-ms-used");
-    const usageMs = usageHeader !== null && /^\d+$/.test(usageHeader) && Number.isSafeInteger(Number(usageHeader))
-      ? Number(usageHeader) : null;
-    if (response.status === 429) {
-      let errorBody = null;
-      try { errorBody = await response.clone().json(); } catch {}
-      if (isQuickActionRateLimit(429, errorBody)) {
-        if (usageMs !== null) await this.settleQuickActionUsage(usageMs);
-        return { fallbackToSession: true };
-      }
-    }
-    // A missing provider meter is fail-closed: charge the remaining daily allowance.
-    const remainingAfterCaptureMs = await this.settleQuickActionUsage(usageMs);
-    if (!response.ok) {
-      const dailyLimit = response.status === 429 || remainingAfterCaptureMs === 0;
-      return { response: jsonResponse({
-        error: dailyLimit ? "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED" : "BROWSER_QUICK_ACTION_FAILED",
-      }, dailyLimit ? 429 : 502, dailyLimit ? { "retry-after": "3600" } : {}) };
-    }
-    let bytes;
-    try { bytes = await readQuickActionPng(response); }
-    catch (error) {
-      const code = error?.message === "SCREENSHOT_TOO_LARGE" ? "SCREENSHOT_TOO_LARGE" : "BROWSER_QUICK_ACTION_INVALID_RESPONSE";
-      return { response: jsonResponse({ error: code }, code === "SCREENSHOT_TOO_LARGE" ? 413 : 502) };
-    }
-    const finishedAtMs = Date.now();
-    await this.ctx.storage.put("browser_last_capture_at_ms", finishedAtMs);
-    const resetAt = new Date(Date.UTC(
-      new Date(finishedAtMs).getUTCFullYear(), new Date(finishedAtMs).getUTCMonth(), new Date(finishedAtMs).getUTCDate() + 1,
-    )).toISOString();
-    return { response: new Response(bytes, { status: 200, headers: {
-      "content-type": "image/png",
-      "content-length": String(bytes.byteLength),
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-      "x-exportflow-screenshot-engine": "quick-action",
-      "x-exportflow-browser-session-budget-remaining-ms": String(remainingAfterCaptureMs),
-      "x-exportflow-browser-session-budget-reset": resetAt,
-    }}) };
-  }
-
-  async capture(request, queuePosition = 1) {
+  async capture(request) {
     if (!request || typeof request !== "object" || Array.isArray(request) ||
-        Object.keys(request).some((key) => key !== "url" && key !== "viewport" && key !== "principalId")) {
+        Object.keys(request).some((key) => key !== "url" && key !== "viewport" && key !== "tenantId")) {
       return jsonResponse({ error: "INVALID_SCREENSHOT_REQUEST" }, 400);
     }
 
@@ -525,16 +396,6 @@ export class BrowserSessionPool {
     let current;
     try {
       current = await this.getReusableSession(nowMs);
-      if (!current.record && this.quickActionsEnabled) {
-        const lastCaptureAtMs = await this.ctx.storage.get("browser_last_capture_at_ms");
-        const recentRequest = Number.isSafeInteger(lastCaptureAtMs) && nowMs - lastCaptureAtMs < SESSION_IDLE_TTL_MS;
-        const { usedMs } = await this.sessionUsage(null, Date.now());
-        const remainingForQuickActionMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - usedMs);
-        if (queuePosition === 1 && !recentRequest && remainingForQuickActionMs >= QUICK_ACTION_RESERVATION_MS) {
-          const quickAction = await this.captureWithQuickAction(url, viewport);
-          if (!quickAction.fallbackToSession) return quickAction.response;
-        }
-      }
       if (!current.record) current = await this.openSession(Date.now());
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
@@ -578,7 +439,6 @@ export class BrowserSessionPool {
       reusedRequests: record.reusedRequests + (current.reused ? 1 : 0),
     };
     await this.ctx.storage.put("browser_session_record", updated);
-    await this.ctx.storage.put("browser_last_capture_at_ms", finishedAtMs);
     const postUsage = await this.sessionUsage(updated, finishedAtMs);
     const budgetRemainingMs = Math.max(0, DAILY_BROWSER_BUDGET_MS - postUsage.usedMs);
     const sessionAgeMs = Math.max(0, finishedAtMs - updated.startedAtMs);
@@ -623,7 +483,7 @@ export class BrowserSessionPool {
     let body;
     try { body = JSON.parse(raw); } catch { return jsonResponse({ error: "INVALID_JSON" }, 400); }
 
-    return this.enqueue((queuePosition) => this.capture(body, queuePosition), body.principalId);
+    return this.enqueue(() => this.capture(body), body.tenantId);
   }
 
   async alarm() {
