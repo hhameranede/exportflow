@@ -24,6 +24,7 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
   const { namespace, calls } = namespaceFor(async (request) => {
     const body = await request.json();
     assert.equal(body.url, "https://example.com/");
+    assert.equal(body.principalId, "tenant-user-1");
     assert.deepEqual(body.viewport, { width: 1280, height: 720 });
     return new Response(PNG, { headers: {
       "content-type": "image/png",
@@ -33,7 +34,11 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
       "x-exportflow-browser-session-budget-remaining-ms": "567600",
     }});
   });
-  const result = await capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" });
+  const result = await capturePublicScreenshot({
+    sessionPoolNamespace: namespace,
+    principalId: "tenant-user-1",
+    url: "https://example.com/",
+  });
   assert.equal(calls.length, 1);
   assert.deepEqual(result.bytes, PNG);
   assert.equal(result.engine, "quick-action");
