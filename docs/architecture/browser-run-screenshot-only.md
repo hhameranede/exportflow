@@ -24,7 +24,7 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 - A bounded FIFO scheduler allows at most **two active Screenshot captures** at once, each with its own BrowserContext and CDP connection on the same warm Browser Session. Global outstanding work is capped at eight; the existing limit of two outstanding requests per authenticated tenant remains in force.
 - Session record creation, reuse, close and budget accounting are serialized by a small critical section; page navigation and screenshot work do not hold that lock.
 - The pool closes the Browser Session five seconds after the last completed capture, but never before 20 seconds have elapsed from Session creation. This preserves Cloudflare's one-new-browser-per-20-seconds account limit while reducing idle Browser Time after the initial creation window.
-- Cloudflare's session keep-alive is set to 60 seconds as an external failsafe; the Durable Object explicitly closes the session earlier when idle and checks completion if Cloudflare reports `closing`.
+- Cloudflare's session keep-alive is set to 60 seconds as an external failsafe; the Durable Object explicitly closes the session earlier when idle. If Cloudflare reports `closing`, it polls `getSession` for up to five seconds before retrying, and charges Browser Time through confirmed closure.
 - The session is rotated at the daily internal Browser Time ceiling. A 20-second minimum remaining-budget reserve protects the bounded navigation + CDP command window.
 - ExportFlow uses at most one active Browser Session, below Cloudflare Free's three concurrent-browser limit.
 - Every request is a normal individual Screenshot call; no multi-URL request shape is added.
