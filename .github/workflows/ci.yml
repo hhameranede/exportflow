@@ -39,7 +39,10 @@ on:
 
 jobs:
  test:
-  if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204') }}
+  # Stage 1 has its own isolated job; avoid running the full suite alongside its explicit dispatch.
+  if: ${{ !(github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204' &&
+        (github.event_name == 'push' ||
+         (github.event_name == 'workflow_dispatch' && inputs.run_acceptance == true))) }}
   timeout-minutes: 15
   runs-on: ubuntu-latest
   steps:
