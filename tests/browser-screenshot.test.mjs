@@ -27,6 +27,7 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
     assert.deepEqual(body.viewport, { width: 1280, height: 720 });
     return new Response(PNG, { headers: {
       "content-type": "image/png",
+      "x-exportflow-screenshot-engine": "quick-action",
       "x-exportflow-browser-session-reused": "true",
       "x-exportflow-browser-session-age-ms": "2400",
       "x-exportflow-browser-session-budget-remaining-ms": "567600",
@@ -35,6 +36,7 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
   const result = await capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" });
   assert.equal(calls.length, 1);
   assert.deepEqual(result.bytes, PNG);
+  assert.equal(result.engine, "quick-action");
   assert.equal(result.browserSessionReused, true);
   assert.equal(result.browserSessionAgeMs, 2400);
   assert.equal(result.browserSessionBudgetRemainingMs, 567600);
