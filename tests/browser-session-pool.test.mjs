@@ -77,6 +77,11 @@ function makeBrowser(state) {
       }
       return state.browserLimits;
     },
+    async history() {
+      state.historyCalls += 1;
+      if (state.historyError) throw state.historyError;
+      return state.browserHistory;
+    },
     async acquire(options) {
       state.acquireAttempts += 1;
       state.acquireOptions.push(structuredClone(options));
@@ -106,6 +111,7 @@ function makeState() {
   return {
     acquired: 0, acquireAttempts: 0, acquireError: null, acquireOptions: [],
     limitCalls: 0, limitsError: null, limitsSequence: null,
+    historyCalls: 0, historyError: null, browserHistory: [],
     browserLimits: {
       activeSessions: [],
       allowedBrowserAcquisitions: 1,
@@ -605,6 +611,22 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
       }),
     },
   );
+  state.browserHistory = [
+    {
+      sessionId: "private-session-id-do-not-log",
+      closeReasonText: "BrowserIdle",
+      startTime: 1_000,
+      endTime: 2_500,
+      url: "https://private.example/path",
+      token: "history-secret-do-not-log",
+    },
+    {
+      sessionId: "another-private-session-id",
+      closeReasonText: "NormalClosure",
+      startTime: 2_500,
+      endTime: 5_000,
+    },
+  ];
   const originalWarn = console.warn;
   const warnings = [];
   console.warn = (...args) => warnings.push(args);
@@ -634,9 +656,27 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
     assert.equal(diagnostic.activeSessionCount, 0);
     assert.equal(diagnostic.allowedBrowserAcquisitions, 1);
     assert.equal(diagnostic.maxConcurrentSessions, 3);
-    assert.equal(JSON.stringify(diagnostic).includes("private.example"), false);
-    assert.equal(JSON.stringify(diagnostic).includes("do-not-log"), false);
-    assert.equal(JSON.stringify(diagnostic).includes("must-not-log"), false);
+    assert.deepEqual(diagnostic.preflightLimits, {
+      activeSessionCount: 0,
+      allowedBrowserAcquisitions: 1,
+      maxConcurrentSessions: 3,
+      timeUntilNextAllowedBrowserAcquisition: 0,
+    });
+    assert.deepEqual(diagnostic.history, {
+      totalSessionCount: 2,
+      inspectedRecentSessionCount: 2,
+      normalClosureCount: 1,
+      browserIdleCloseCount: 1,
+      otherCloseReasonCount: 0,
+      closedSessionDurationMs: 4_000,
+    });
+    assert.equal(state.historyCalls, 1);
+    const serializedDiagnostic = JSON.stringify(diagnostic);
+    assert.equal(serializedDiagnostic.includes("private.example"), false);
+    assert.equal(serializedDiagnostic.includes("do-not-log"), false);
+    assert.equal(serializedDiagnostic.includes("must-not-log"), false);
+    assert.equal(serializedDiagnostic.includes("private-session-id"), false);
+    assert.equal(serializedDiagnostic.includes("history-secret"), false);
   } finally {
     console.warn = originalWarn;
   }
