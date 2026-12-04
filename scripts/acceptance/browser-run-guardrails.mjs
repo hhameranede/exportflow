@@ -60,11 +60,38 @@ function assertRedirects(result, allowed) {
 }
 
 function assertScreenshot(result, phase) {
-  assert.equal(result?.validPng, true, phase + " guarded capture must return a valid PNG.");
+  assert.equal(result?.pngSignatureValid, true, phase + " guarded capture must return a PNG with a valid signature.");
   assert.ok(Number.isSafeInteger(result.bytes) && result.bytes > 8,
     phase + " guarded PNG must contain image data.");
   assert.ok(Number.isFinite(result.captureMs) && result.captureMs >= 0,
     phase + " screenshot duration must be measured.");
+}
+
+function assertScreenshotSequence(sequence, phase) {
+  assert.ok(Array.isArray(sequence), phase + " must return repeated screenshot measurements.");
+  assert.equal(sequence.length, 4, phase + " must complete four sequential captures in one session.");
+
+  let totalRequestMs = 0;
+  let totalCaptureMs = 0;
+  for (let index = 0; index < sequence.length; index += 1) {
+    const item = sequence[index];
+    assert.equal(item.index, index + 1, phase + " screenshot sequence must preserve order.");
+    assertScreenshot(item, phase + " repeated capture " + (index + 1));
+    assert.ok(Number.isFinite(item.requestMs) && item.requestMs >= 0,
+      phase + " full request duration must be measured.");
+    assert.ok(item.requestMs >= item.captureMs,
+      phase + " full request duration must include the CDP screenshot command.");
+    totalRequestMs += item.requestMs;
+    totalCaptureMs += item.captureMs;
+  }
+
+  return {
+    count: sequence.length,
+    totalRequestMs,
+    totalCaptureMs,
+    averageRequestMs: totalRequestMs / sequence.length,
+    averageCaptureMs: totalCaptureMs / sequence.length,
+  };
 }
 
 function assertGuardrailsResponseEvidence(responses, label) {
@@ -105,11 +132,13 @@ assert.equal(strict.phase, "strict");
 assert.equal(strict.policyDomains.length, 1);
 assertAssetState(strict.assets, false);
 assertScreenshot(strict.screenshot, "strict");
+const strictSequence = assertScreenshotSequence(strict.screenshotSequence, "strict");
 assertRedirects(strict, false);
 assert.ok(Number.isFinite(strict.sessionLifetimeMs) && strict.sessionLifetimeMs >= 0);
 console.log("guardrails-strict-policy: PASS (third-party CSS/JS/image/font/API and cross-host redirect denied)");
 console.log("guardrails-strict-session-lifetime-ms: " + strict.sessionLifetimeMs);
-console.log("guardrails-strict-screenshot: PASS (" + strict.screenshot.bytes + " PNG bytes, " + strict.screenshot.captureMs + " ms)");
+console.log("guardrails-strict-screenshot-signature: PASS (" + strict.screenshot.bytes + " bytes, " + strict.screenshot.captureMs + " ms)");
+console.log("guardrails-strict-reuse-sequence: PASS (" + strictSequence.count + " independent captures; request total " + strictSequence.totalRequestMs + " ms; CDP capture total " + strictSequence.totalCaptureMs + " ms; request average " + strictSequence.averageRequestMs.toFixed(1) + " ms)");
 
 const earliestNextSessionMs = strict.startedAtMs + 21_000;
 const waitMs = Math.max(0, earliestNextSessionMs - Date.now());
@@ -123,11 +152,13 @@ assert.equal(permitted.phase, "permitted");
 assert.equal(permitted.policyDomains.length, 2);
 assertAssetState(permitted.assets, true);
 assertScreenshot(permitted.screenshot, "permitted");
+const permittedSequence = assertScreenshotSequence(permitted.screenshotSequence, "permitted");
 assertRedirects(permitted, true);
 assert.ok(Number.isFinite(permitted.sessionLifetimeMs) && permitted.sessionLifetimeMs >= 0);
 console.log("guardrails-explicit-third-party-policy: PASS (CSS/JS/image/font/API and cross-host redirect allowed)");
 console.log("guardrails-permitted-session-lifetime-ms: " + permitted.sessionLifetimeMs);
-console.log("guardrails-permitted-screenshot: PASS (" + permitted.screenshot.bytes + " PNG bytes, " + permitted.screenshot.captureMs + " ms)");
+console.log("guardrails-permitted-screenshot-signature: PASS (" + permitted.screenshot.bytes + " bytes, " + permitted.screenshot.captureMs + " ms)");
+console.log("guardrails-permitted-reuse-sequence: PASS (" + permittedSequence.count + " independent captures; request total " + permittedSequence.totalRequestMs + " ms; CDP capture total " + permittedSequence.totalCaptureMs + " ms; request average " + permittedSequence.averageRequestMs.toFixed(1) + " ms)");
 
 const totalSessionMs = strict.sessionLifetimeMs + permitted.sessionLifetimeMs;
 console.log("guardrails-total-measured-session-lifetime-ms: " + totalSessionMs);
