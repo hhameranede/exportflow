@@ -1174,14 +1174,14 @@ jobs:
   if: >-
    ${{ github.event_name == 'push' &&
        github.ref == 'refs/heads/feat/browser-run-guardrails-acceptance-20261204' &&
-       github.event.before == 'bd0257cf0074a6036c5ade81da9d2d9e1b5d6d8c' &&
+       github.event.before == '553901b45d5b9d44820f1f619d5b2b75993ff5ea' &&
        startsWith(github.event.head_commit.message, 'acceptance: run Browser Run Guardrails denial-header matrix') }}
   runs-on: ubuntu-latest
   timeout-minutes: 12
   permissions:
    contents: read
   env:
-   EXPECTED_ACCEPTANCE_PARENT_SHA: 'bd0257cf0074a6036c5ade81da9d2d9e1b5d6d8c'
+   EXPECTED_ACCEPTANCE_PARENT_SHA: '553901b45d5b9d44820f1f619d5b2b75993ff5ea'
   steps:
    - uses: actions/checkout@v4
      with:
