@@ -231,6 +231,39 @@ test("A different hostname cannot reuse a warm session and rotates only after th
   }
 });
 
+test("A legacy unguarded session record is never reused after the Guardrails upgrade", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    const legacyRecord = await ctx.storage.get("browser_session_record");
+    const { hostname: _discardedHostname, ...legacyWithoutGuardrails } = legacyRecord;
+    await ctx.storage.put("browser_session_record", legacyWithoutGuardrails);
+
+    const blocked = await capture(pool, "https://example.com/legacy-reuse");
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.equal(state.connections.length, 1);
+    assert.equal(state.acquireAttempts, 1);
+
+    now += 20_000;
+    const guarded = await capture(pool, "https://example.com/after-upgrade");
+    assert.equal(guarded.status, 200);
+    assert.equal(guarded.headers.get("x-exportflow-browser-session-reused"), "false");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.deepEqual(state.acquireOptions[1].guardrails, {
+      allowedDomains: ["example.com", "*.example.com"],
+      allowedDomainSets: ["common-cdns"],
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test("A different hostname is rejected while another capture is using the guarded session", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
