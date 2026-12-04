@@ -93,6 +93,54 @@ function browserRunLimitsDiagnostic(limits) {
   };
 }
 
+function safeProviderErrorDiagnostic(error) {
+  const rawStatus = error?.status ?? error?.statusCode ?? error?.httpStatus;
+  const status = Number.isSafeInteger(Number(rawStatus)) && Number(rawStatus) >= 100 && Number(rawStatus) <= 599
+    ? Number(rawStatus)
+    : null;
+  const safeToken = (value, maxLength = 80) => {
+    if (typeof value !== "string") return null;
+    const normalized = value.trim();
+    return /^[a-zA-Z0-9_.:-]+$/.test(normalized)
+      ? normalized.slice(0, maxLength)
+      : null;
+  };
+  let headers = null;
+  try {
+    const source = error?.headers;
+    const read = (name) => {
+      const value = source?.get?.(name);
+      return typeof value === "string" && value.length <= 128 &&
+        /^[a-zA-Z0-9 .,:;_()/-]*$/.test(value)
+        ? value
+        : null;
+    };
+    const selected = {
+      retryAfter: read("retry-after"),
+      cfRay: read("cf-ray"),
+      contentType: read("content-type"),
+      server: read("server"),
+    };
+    if (Object.values(selected).some((value) => value !== null)) headers = selected;
+  } catch {
+    headers = null;
+  }
+  const message = typeof error?.message === "string" ? error.message : "";
+  let messageClass = "other";
+  if (/browser time limit exceeded for today/i.test(message)) messageClass = "daily_browser_time_limit";
+  else if (/rate.?limit|too many/i.test(message)) messageClass = "rate_limit";
+  else if (/unauthori[sz]ed|forbidden/i.test(message)) messageClass = "authorization";
+  else if (/timeout|timed out/i.test(message)) messageClass = "timeout";
+
+  return {
+    status,
+    name: safeToken(error?.name, 48),
+    code: safeToken(error?.code),
+    messageClass,
+    headers,
+  };
+}
+
 function secondsUntilNextUtcDay(nowMs = Date.now()) {
   const now = new Date(nowMs);
   const midnightUtc = Date.UTC(
@@ -618,6 +666,7 @@ export class BrowserSessionPool {
         console.warn("browser-session-provider-acquire-rejected", JSON.stringify({
           classification: limitClassification || "BROWSER_SESSION_PROVIDER_LIMIT_UNCLASSIFIED",
           retryAfterSeconds,
+          providerError: safeProviderErrorDiagnostic(error),
           ...browserRunLimitsDiagnostic(providerLimits),
         }));
         const code = retryAfterSeconds !== null
