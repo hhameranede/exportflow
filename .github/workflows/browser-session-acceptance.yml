@@ -1,9 +1,10 @@
-name: Browser Session Pool Acceptance
+name: Screenshot Browser Session Benchmark
 
 on:
   push:
     branches:
       - feat/browser-run-screenshot-only-20261203
+      - feat/hybrid-screenshot-dispatcher-20261204
     paths:
       - "src/core/browser-session-pool.js"
       - "cloudflare/browser-session-acceptance/**"
@@ -21,9 +22,8 @@ jobs:
     permissions:
       contents: read
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
-      BROWSER_SESSION_ACCEPTANCE_URL: https://exportflow-browser-session-acceptance-20261204.hhameranede.workers.dev
+      BROWSER_SESSION_BENCHMARK_URL: https://exportflow-screenshot-benchmark-20261204.hhameranede.workers.dev
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +31,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify isolated Browser Session Acceptance credentials
+      - name: Verify isolated benchmark credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
         run: |
           set -euo pipefail
           if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
@@ -46,35 +48,64 @@ jobs:
           value="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"));')"
           echo "::add-mask::$value"
           echo "value=$value" >> "$GITHUB_OUTPUT"
-      - name: Deploy only the isolated Browser Session Acceptance Worker
+      - name: Deploy only the isolated Screenshot Benchmark Worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN"
-      - name: Exercise two individual requests and assert session reuse and idle cleanup
+      - name: Benchmark local fixture pages with sequential and concurrent captures
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-pool-acceptance.mjs
-      - name: Delete the isolated Browser Session Acceptance Worker
+      - name: Delete and verify the isolated Screenshot Benchmark Worker
         if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const token = process.env.CLOUDFLARE_API_TOKEN;
           if (!account || !token) throw new Error("Cloudflare cleanup credentials are missing.");
-          const url = "https://api.cloudflare.com/client/v4/accounts/" + account +
-            "/workers/scripts/exportflow-browser-session-acceptance-20261204";
-          const response = await fetch(url, {
+          const name = "exportflow-screenshot-benchmark-20261204";
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const headers = { authorization: "Bearer " + token, accept: "application/json" };
+          const response = await fetch(base + "/workers/scripts/" + name, {
             method: "DELETE",
-            headers: { authorization: "Bearer " + token, accept: "application/json" },
+            headers,
             signal: AbortSignal.timeout(15000),
           });
           if (response.status === 404) {
-            console.log("Isolated Browser Session Acceptance Worker already absent.");
+            console.log("Isolated Screenshot Benchmark Worker was already absent.");
           } else {
             const body = await response.json();
             if (!response.ok || body.success !== true) {
-              throw new Error("Failed to delete isolated Browser Session Acceptance Worker: HTTP " + response.status);
+              throw new Error("Failed to delete isolated Screenshot Benchmark Worker: HTTP " + response.status);
             }
-            console.log("Isolated Browser Session Acceptance Worker deleted.");
+            console.log("Isolated Screenshot Benchmark Worker deleted.");
+          }
+          const verify = await fetch(base + "/workers/scripts/" + name, {
+            headers,
+            signal: AbortSignal.timeout(15000),
+          });
+          if (verify.status !== 404) {
+            throw new Error("Isolated Screenshot Benchmark Worker still exists after cleanup (HTTP " + verify.status + ").");
+          }
+          console.log("Isolated Screenshot Benchmark Worker deletion verified.");
+          const namespacesResponse = await fetch(base + "/workers/durable_objects/namespaces?per_page=1000", {
+            headers,
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!namespacesResponse.ok) {
+            throw new Error("Could not verify temporary Durable Object namespace cleanup (HTTP " + namespacesResponse.status + ").");
+          }
+          const namespacesBody = await namespacesResponse.json();
+          const leftovers = (namespacesBody.result || []).filter((item) =>
+            item.name === name + "_BrowserSessionPool" || item.script === name
+          );
+          if (leftovers.length) {
+            console.log("Temporary Durable Object namespace remains listed after Worker deletion: " +
+              JSON.stringify(leftovers.map(({id, name: namespaceName}) => ({id, name: namespaceName}))));
+          } else {
+            console.log("Temporary Durable Object namespace cleanup verified.");
           }
           NODE
