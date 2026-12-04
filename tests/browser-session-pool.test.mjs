@@ -265,7 +265,7 @@ test("Per-tenant admission keeps one tenant from occupying the entire shared Scr
       capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
       capture(pool, "https://example.com/two", undefined, "tenant-alpha"),
       capture(pool, "https://example.com/three", undefined, "tenant-alpha"),
-      capture(pool, "https://example.org/other", undefined, "tenant-beta"),
+      capture(pool, "https://example.com/other", undefined, "tenant-beta"),
     ]);
     assert.equal(rejected.status, 429);
     assert.equal((await rejected.json()).error, "BROWSER_SESSION_TENANT_BUSY");
@@ -290,7 +290,7 @@ test("The warm session closes five seconds after last use once the 20-second cre
   try {
     assert.equal((await capture(pool, "https://example.com/")).status, 200);
     now += 17_000;
-    const reused = await capture(pool, "https://example.org/");
+    const reused = await capture(pool, "https://example.com/next");
     assert.equal(reused.status, 200);
     assert.equal(reused.headers.get("x-exportflow-browser-session-reused"), "true");
 
