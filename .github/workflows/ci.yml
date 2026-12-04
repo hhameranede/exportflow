@@ -98,6 +98,8 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Syntax-check the isolated Acceptance runtime runner
      run: node --check scripts/acceptance/durable-task-runtime.mjs
+   - name: Syntax-check the Browser Run Guardrails target-runtime runner
+     run: node --check scripts/acceptance/browser-guardrails-runtime.mjs
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
      timeout-minutes: 3
      run: node scripts/run-pdf-parser-worker-smoke.mjs
@@ -132,7 +134,7 @@ jobs:
      shell: bash
      run: |
       set -euo pipefail
-      for mapping in auth-lab/index.js platform/index.js mcp-preview/index.js tenant-platform-acceptance/tenant-platform.js tenant-mcp-acceptance/tenant-mcp.js auth-acceptance/index.js mcp-acceptance/index.js task-platform-acceptance/platform.js task-mcp-acceptance/mcp.js parser-compat/worker.js pdf-parser-compat/worker.js; do
+      for mapping in auth-lab/index.js platform/index.js mcp-preview/index.js tenant-platform-acceptance/tenant-platform.js tenant-mcp-acceptance/tenant-mcp.js auth-acceptance/index.js mcp-acceptance/index.js task-platform-acceptance/platform.js task-mcp-acceptance/mcp.js parser-compat/worker.js pdf-parser-compat/worker.js guardrails-acceptance/worker.js; do
        bundle="${mapping%%/*}"
        entrypoint="${mapping#*/}"
        output="$RUNNER_TEMP/exportflow-worker-bundles/$bundle/$entrypoint"
@@ -150,7 +152,9 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
-   - name: Upload all eleven Worker bundle artifacts
+   - name: Build isolated Browser Run Guardrails Acceptance Worker bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/guardrails-acceptance" --config cloudflare/browser-guardrails-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   - name: Upload all twelve Worker bundle artifacts
      if: always()
      uses: actions/upload-artifact@v4
      with:
