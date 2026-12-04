@@ -278,15 +278,52 @@ export class BrowserSessionPool {
       Promise.resolve()
         .then(entry.operation)
         .then(entry.resolve, entry.reject)
-        .finally(() => {
+        .finally(async () => {
           this.activeCaptures = Math.max(0, this.activeCaptures - 1);
           this.pendingRequests = Math.max(0, this.pendingRequests - 1);
           const remaining = (this.pendingByTenant.get(entry.tenantKey) || 1) - 1;
           if (remaining > 0) this.pendingByTenant.set(entry.tenantKey, remaining);
           else this.pendingByTenant.delete(entry.tenantKey);
+          if (this.activeCaptures === 0) {
+            try {
+              await this.afterCaptureSettled();
+            } catch (error) {
+              console.error("browser-session-settlement-failed", error?.name || "Error");
+            }
+          }
           this.drainQueue();
         });
     }
+  }
+
+  async afterCaptureSettled() {
+    if (this.activeCaptures > 0) return;
+    return this.withSessionLock(async () => {
+      if (this.activeCaptures > 0) return;
+      const record = await this.ctx.storage.get("browser_session_record");
+      if (!record?.sessionId) return;
+
+      const nowMs = Date.now();
+      const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs) && nowMs < record.closeRetryAtMs;
+      if (closeRetryPending) return;
+
+      const usage = await this.sessionUsage(record, nowMs);
+      const shouldClose = nowMs >= sessionIdleDeadlineMs(record) ||
+        nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS ||
+        record.dayKey !== utcDayKey(nowMs) ||
+        usage.usedMs >= DAILY_BROWSER_BUDGET_MS ||
+        DAILY_BROWSER_BUDGET_MS - usage.usedMs < MIN_CAPTURE_BUDGET_MS;
+
+      if (shouldClose) {
+        try { await this.closeStoredSession(record); } catch {}
+        return;
+      }
+
+      await this.ctx.storage.setAlarm(Math.min(
+        sessionIdleDeadlineMs(record),
+        record.startedAtMs + SESSION_MAX_AGE_MS,
+      ));
+    });
   }
 
   enqueue(operation, tenantId) {
