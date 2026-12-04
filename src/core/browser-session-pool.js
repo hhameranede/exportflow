@@ -533,10 +533,22 @@ export class BrowserSessionPool {
     };
 
     try {
-      await this.writeSessionRecords([...records, record]);
       await this.ctx.storage.put(LAST_SESSION_CREATE_KEY, createdAtMs);
+      await this.writeSessionRecords([...records, record]);
     } catch {
-      try { await this.browser.closeSession(session.sessionId); } catch {}
+      let closed = false;
+      try {
+        await this.browser.closeSession(session.sessionId);
+        closed = true;
+      } catch {}
+      if (!closed) {
+        try {
+          await this.writeSessionRecords([...records, { ...record, closeRetryAtMs: createdAtMs + 5_000 }]);
+          await this.ctx.storage.setAlarm(createdAtMs + 5_000);
+        } catch {}
+      } else {
+        try { await this.writeSessionRecords(records); } catch {}
+      }
       throw new Error("BROWSER_SESSION_CREATE_FAILED");
     }
     await this.scheduleNextAlarm([...records, record]);
