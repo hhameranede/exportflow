@@ -40,8 +40,8 @@ The runner emits separate PASS results for:
 1. strict policy denies unlisted third-party resources and cross-host redirect;
 2. same-host redirect succeeds under both policies;
 3. explicitly allowlisted third-party assets and API succeed;
-4. explicitly allowlisted cross-host redirect succeeds;
-5. measured Browser Session lifetime for both phases and aggregate test lifetime.
+5. explicitly allowlisted cross-host redirect succeeds;
+6. measured Browser Session lifetime and `Page.captureScreenshot` duration for both phases.
 
 A test result is not permission to merge, enable Guardrails in the production Screenshot path, or deploy Production. The final architecture decision requires reviewing the actual target-runtime output, resource completeness, session cost, and cold/warm performance first.
 
@@ -51,3 +51,10 @@ A test result is not permission to merge, enable Guardrails in the production Sc
 The acceptance branch is ready for one isolated CI dispatch using the commit subject marker. Before dispatch, the three dedicated Worker names were confirmed absent (Cloudflare returned HTTP 404 for each). The official Production Platform remained on version 23a25755-25e0-4be0-bd6c-d817cd9c5335 at 100%, and the official Production MCP remained on version bc2c8ac1-def1-49ee-999b-c9af53ce2855 at 100%.
 
 The one-time CI job is gated to this branch and commit subject, runs only after the standard Worker test job succeeds, uses at most two explicitly guarded Browser Sessions, and deletes the three temporary Workers when done. This is an isolated target-runtime test only; it does not change or deploy Production.
+
+
+## Guarded Screenshot verification extension
+
+The target-runtime Worker now invokes Chrome CDP `Page.captureScreenshot` while the guarded session is active in both policy phases. It validates the PNG signature and reports byte length plus capture duration. This closes the gap between merely loading a page successfully and proving that a real screenshot can still be produced with the Guardrails policy enabled.
+
+The CI test job also dry-runs all three fixture Worker bundles before any target-runtime deployment. The second target-runtime pass is required to record the PNG evidence; the initial pass above validated egress and resource compatibility only.
