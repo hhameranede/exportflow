@@ -45,15 +45,15 @@ export default {
       return json({ error: "unauthorized" }, 401, requestId);
     }
 
+    if (url.pathname === "/health" && request.method === "GET") {
+      return json({ status: "ok" }, 200, requestId);
+    }
+
     const isCapture = url.pathname === "/capture" && request.method === "POST";
     const isDiagnostics = url.pathname === "/diagnostics" && request.method === "GET";
     const isPoolHealth = url.pathname === "/pool-health" && request.method === "GET";
     if (!isCapture && !isDiagnostics && !isPoolHealth) {
       return json({ error: "not_found" }, 404, requestId);
-    }
-
-    if (url.pathname === "/health" && request.method === "GET") {
-      return json({ status: "ok" }, 200, requestId);
     }
 
     const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-screenshot-benchmark-20261204");
