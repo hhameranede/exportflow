@@ -69,7 +69,7 @@ function createCdpClient(socket) {
         const timer = setTimeout(() => {
           pending.delete(id);
           reject(new Error("CDP_COMMAND_TIMEOUT:" + method));
-        }, 8_000);
+        }, 20_000);
         pending.set(id, { resolve, reject, timer });
         try {
           socket.send(JSON.stringify({
