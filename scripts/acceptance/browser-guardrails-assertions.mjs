@@ -8,7 +8,8 @@ export function assertGuardrailsAssets(result, expectedHost) {
   assert.equal(result?.page?.localScriptLoaded, true, "first-party JavaScript must load");
   assert.equal(result?.page?.inlineScriptLoaded, true, "inline JavaScript must run");
   assert.ok(result?.page?.imageNaturalWidth > 0, "first-party image must load");
-  assert.equal(result?.page?.blockedScriptLoaded, false, "disallowed third-party script must not execute");
+  assert.equal(result?.page?.blockedScriptLoaded, false, "disallowed third-party script must not load");
+  assert.equal(result?.page?.blockedScriptErrored, true, "the browser must surface a blocked third-party script load");
   assert.ok(result?.requestedHosts?.includes(expectedHost), "the allowed fixture host must be requested");
   assert.ok(result?.requestedHosts?.includes("example.org"), "the disallowed third-party host must be attempted");
   assert.ok(result?.blockedRequests?.some((item) => item.url.includes("example.org")), "the disallowed third-party request must fail");
