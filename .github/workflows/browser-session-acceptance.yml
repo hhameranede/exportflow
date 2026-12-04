@@ -1,3 +1,4 @@
+# One-run diagnostic: the push job is armed only by the exact commit subject checked before deployment.
 name: Screenshot Browser Session Benchmark
 
 on:
