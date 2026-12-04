@@ -125,6 +125,9 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
     assert.equal(state.disposed, 2);
     assert.equal(state.closedTargets, 0);
     assert.notEqual(state.contextIds[0], state.contextIds[1]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(pool.activeCaptures, 0);
+    assert.equal(ctx.alarms.at(-1), now + 20_000);
   } finally {
     Date.now = originalNow;
   }
