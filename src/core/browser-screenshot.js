@@ -287,7 +287,11 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, 
         ? "Cloudflare is limiting new Browser Sessions. Reuse the warm session or retry after the indicated interval."
         : code === "URL_NOT_ALLOWED"
           ? "Screenshot URL is not allowed."
-          : "Browser Session could not capture this page.";
+          : code === "BROWSER_SESSION_HOST_BUSY"
+            ? "Another Screenshot is using a Browser Session guarded for a different hostname."
+            : code === "BROWSER_SESSION_HOST_ROTATION_WAIT"
+              ? "A Browser Session is still inside its minimum lifetime before it can rotate to another hostname."
+              : "Browser Session could not capture this page.";
     throw new ScreenshotError(code, message, status, retryAfter);
   }
 
