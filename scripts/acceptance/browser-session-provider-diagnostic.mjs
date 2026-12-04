@@ -44,6 +44,21 @@ async function waitForWorkerReady() {
 try {
   await waitForWorkerReady();
 
+  const poolHealth = await fetch(baseUrl + "/pool-health", {
+    headers: { authorization: "Bearer " + token },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const poolHealthPayload = await poolHealth.clone().json().catch(async () => ({
+    body: (await poolHealth.clone().text()).slice(0, 300),
+  }));
+  assert.equal(
+    poolHealth.status,
+    200,
+    "Temporary Worker cannot dispatch to BrowserSessionPool: " + JSON.stringify(poolHealthPayload),
+  );
+  assert.equal(poolHealthPayload.status, "ok");
+  console.log("temporary-browser-session-pool-ready: PASS");
+
   await preflightBrowserSessionCaptureRoute({ baseUrl, token });
   const target = await fetch(targetUrl, {
     redirect: "manual",
