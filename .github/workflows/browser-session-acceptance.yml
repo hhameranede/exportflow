@@ -17,7 +17,9 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
-
+    if: ${{ github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' &&
+        startsWith(github.event.head_commit.message, 'acceptance: run one Browser Session provider diagnostic') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
