@@ -66,7 +66,7 @@ test("target fixture refuses to serve when its controlled asset origin is missin
 });
 
 
-test("Guardrails response evidence records only the expected host and preserves Cloudflare denial headers", () => {
+test("Guardrails evidence filters normal allowed responses but preserves potential denial responses", () => {
   const events = [
     {
       method: "Network.responseReceived",
@@ -95,6 +95,36 @@ test("Guardrails response evidence records only the expected host and preserves 
       method: "Network.responseReceived",
       params: {
         response: {
+          url: "https://assets-fixture.example.workers.dev/assets/third-party.svg",
+          status: 200,
+          headers: { "content-type": "image/svg+xml" },
+        },
+      },
+    },
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
+          url: "https://assets-fixture.example.workers.dev/assets/unexpected-denial",
+          status: 403,
+          headers: { "content-type": "text/plain" },
+        },
+      },
+    },
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
+          url: "https://assets-fixture.example.workers.dev/assets/unexpected-mitigation",
+          status: 200,
+          headers: { "cf-mitigated": "guardrails" },
+        },
+      },
+    },
+    {
+      method: "Network.responseReceived",
+      params: {
+        response: {
           url: "https://target-fixture.example.workers.dev/page",
           status: 200,
           headers: {},
@@ -114,9 +144,15 @@ test("Guardrails response evidence records only the expected host and preserves 
         guardrailsReason: "not-in-allowlist",
       },
       {
-        path: "/api/third-party",
-        status: 502,
+        path: "/assets/unexpected-denial",
+        status: 403,
         cfMitigated: null,
+        guardrailsReason: null,
+      },
+      {
+        path: "/assets/unexpected-mitigation",
+        status: 200,
+        cfMitigated: "guardrails",
         guardrailsReason: null,
       },
     ],
