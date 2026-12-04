@@ -48,3 +48,21 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 ## Deployment boundary
 
 The Browser binding is owned by `exportflow-platform`; MCP binds to the same `BrowserSessionPool` Durable Object namespace and the existing EU `SCREENSHOT_CACHE` KV namespace. The implementation remains isolated until exact-head Worker CI, Site UI QA and target-runtime REST/MCP Acceptance are complete. Production enablement is a separate release step.
+
+## Hybrid dispatcher — 4 December 2026
+
+The shared Browser Session pool can opt into a hybrid dispatcher with the Worker variable `SCREENSHOT_QUICK_ACTIONS_ENABLED=true`. The variable is deliberately absent from Production Wrangler configuration and unset by default, so the current Production behavior remains Browser Sessions only.
+
+When enabled, the pool routes a sparse uncached request to Cloudflare Quick Actions only when there is no active warm Session, no recent capture in the 20-second reuse window, and the request entered at the head of the queue. A second request arriving within the warm window, or any request already queued behind another capture, uses Browser Sessions. A documented Quick Actions HTTP 429 with error code 2001 (rate limit) falls back to Browser Sessions; other failures do not silently switch modes.
+
+Quick Actions usage is settled from the documented `X-Browser-Ms-Used` response header into the same Durable Object daily budget used by Browser Sessions. If a Quick Actions response omits that header, the remaining internal daily budget is charged (fail-closed). Session lifetime charges and Quick Actions usage therefore share the ExportFlow 570,000 ms/day cap. This accounts for ExportFlow's own paths; other Browser Run consumers on the Cloudflare account can still consume the provider's shared account allowance.
+
+The route emits `x-exportflow-screenshot-engine` as `quick-action`, `browser-session`, or `cache`; MCP structured content exposes the same mode as `screenshotEngine`.
+
+### Security and release gate
+
+Cloudflare documents Browser Session Guardrails as unavailable for Quick Actions. URL validation and request-pattern filtering are not a substitute for connection-time IP enforcement or DNS-rebinding protection. Therefore the Quick Actions mode must remain disabled in Production until its target-runtime redirect, subresource, private-address, and DNS-rebinding behavior is independently qualified. The feature flag is an engineering gate, not proof that this security requirement is satisfied. No Production setting is changed by this PR.
+
+### Verification status
+
+Unit tests cover mode selection, shared usage accounting, missing-meter fail-closed behavior, and rate-limit fallback. A real Browser Run Quick Actions target-runtime Acceptance and a multi-tenant workload benchmark remain required before enabling the feature flag. Do not infer Production performance or activate the flag from unit tests alone.
