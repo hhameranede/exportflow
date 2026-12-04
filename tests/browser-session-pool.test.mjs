@@ -322,6 +322,35 @@ test("The pool does not treat an unrelated HTTP 404 as confirmed Browser Session
   }
 });
 
+test("The pool does not reuse a session while an unconfirmed close retry is pending", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 21_000;
+
+    // Model another capture already admitted while a prior close attempt is awaiting retry.
+    const record = await ctx.storage.get("browser_session_record");
+    await ctx.storage.put("browser_session_record", { ...record, closeRetryAtMs: now + 1_000 });
+    pool.activeCaptures = 1;
+
+    const response = await capture(pool, "https://example.org/concurrent/");
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, "BROWSER_SESSION_CLOSE_FAILED");
+    assert.equal(response.headers.get("retry-after"), "1");
+    assert.equal(state.connections.length, 1);
+    assert.deepEqual(state.closed, []);
+    assert.equal((await ctx.storage.get("browser_session_record")).closeRetryAtMs, now + 1_000);
+  } finally {
+    pool.activeCaptures = 0;
+    Date.now = originalNow;
+  }
+});
+
 test("The daily cap is enforced before creating a new browser session", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
