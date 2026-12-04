@@ -297,9 +297,9 @@ test("A different-host request waits behind the active hostname batch instead of
     assert.equal(state.captureRequests, 1);
     assert.equal(state.acquireAttempts, 1);
 
+    now += 5_000;
     state.releaseCaptureGate();
     assert.equal((await firstPromise).status, 200);
-    now += 5_000;
 
     const second = await secondPromise;
     assert.equal(second.status, 429);
