@@ -75,7 +75,7 @@ async function readQuickActionPng(response) {
   const contentType = String(response.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
   if (contentType !== "image/png") throw new TypeError("INVALID_SCREENSHOT_CONTENT_TYPE");
   const declaredLength = response.headers.get("content-length");
-  if (declaredLength !== null && (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > MAX_SCREENSHOT_BYTES)) {
+  if (declaredLength !== null && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAX_SCREENSHOT_BYTES)) {
     try { await response.body?.cancel(); } catch {}
     throw new TypeError("SCREENSHOT_TOO_LARGE");
   }
@@ -436,7 +436,7 @@ export class BrowserSessionPool {
         await this.settleQuickActionUsage(null);
         return { response: jsonResponse({ error: "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED" }, 429, { "retry-after": "3600" }) };
       }
-      if (/\\b429\\b|rate.?limit/i.test(message)) return { fallbackToSession: true };
+      if (/\b429\b|rate.?limit/i.test(message)) return { fallbackToSession: true };
       await this.settleQuickActionUsage(null);
       return { response: jsonResponse({ error: "BROWSER_QUICK_ACTION_FAILED" }, 502) };
     }
@@ -445,7 +445,7 @@ export class BrowserSessionPool {
       return { response: jsonResponse({ error: "BROWSER_QUICK_ACTION_INVALID_RESPONSE" }, 502) };
     }
     const usageHeader = response.headers.get("x-browser-ms-used");
-    const usageMs = usageHeader !== null && /^\\d+$/.test(usageHeader) && Number.isSafeInteger(Number(usageHeader))
+    const usageMs = usageHeader !== null && /^\d+$/.test(usageHeader) && Number.isSafeInteger(Number(usageHeader))
       ? Number(usageHeader) : null;
     if (response.status === 429) {
       let errorBody = null;
