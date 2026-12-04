@@ -612,6 +612,7 @@ export function createWorker(options = {}) {
                 "cache-control": "no-store",
                 "x-content-type-options": "nosniff",
                 "content-length": String(capture.bytes.byteLength),
+                ...(typeof capture.engine === "string" ? { "x-exportflow-screenshot-engine": capture.engine } : {}),
                 ...(typeof capture.browserSessionReused === "boolean" ? { "x-exportflow-browser-session-reused": String(capture.browserSessionReused) } : {}),
                 ...(Number.isSafeInteger(capture.browserSessionAgeMs) ? { "x-exportflow-browser-session-age-ms": String(capture.browserSessionAgeMs) } : {}),
                 ...(planQuota.limit ? { "x-plan-limit": String(planQuota.limit) } : {}),
