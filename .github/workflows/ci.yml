@@ -130,6 +130,8 @@ jobs:
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/parser-compat" --config cloudflare/parser-compat/wrangler.toml
    - name: Build PDF parser compatibility bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/pdf-parser-compat" --config cloudflare/pdf-parser-compat/wrangler.toml
+   - name: Build isolated Browser Run Guardrails Acceptance Worker bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/guardrails-acceptance" --config cloudflare/browser-guardrails-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
    - name: Assert and inventory all twelve Wrangler bundles
      shell: bash
      run: |
@@ -152,8 +154,6 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
-   - name: Build isolated Browser Run Guardrails Acceptance Worker bundle (dry-run only)
-     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/guardrails-acceptance" --config cloudflare/browser-guardrails-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
    - name: Upload all twelve Worker bundle artifacts
      if: always()
      uses: actions/upload-artifact@v4
