@@ -74,9 +74,14 @@ function makeState() {
   };
 }
 
-async function capture(pool, url, viewport) {
+async function capture(pool, url, viewport, principalId) {
   return pool.fetch(new Request("https://pool.internal/capture", {
-    method: "POST", body: JSON.stringify({ url, ...(viewport ? { viewport } : {}) }),
+    method: "POST",
+    body: JSON.stringify({
+      url,
+      ...(viewport ? { viewport } : {}),
+      ...(typeof principalId === "string" ? { principalId } : {}),
+    }),
   }));
 }
 
@@ -140,6 +145,34 @@ test("A second request in the warm window switches from Quick Actions to Browser
     assert.equal(state.acquired, 1);
     assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 450);
   } finally { Date.now = originalNow; }
+});
+
+
+test("Per-principal pending admission prevents one caller from occupying the entire shared queue", async () => {
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    const [first, second, rejected, otherPrincipal] = await Promise.all([
+      capture(pool, "https://example.com/one", undefined, "principal-a"),
+      capture(pool, "https://example.com/two", undefined, "principal-a"),
+      capture(pool, "https://example.com/three", undefined, "principal-a"),
+      capture(pool, "https://example.org/other", undefined, "principal-b"),
+    ]);
+    assert.equal(rejected.status, 429);
+    assert.equal((await rejected.json()).error, "BROWSER_SESSION_PRINCIPAL_BUSY");
+    assert.equal(rejected.headers.get("retry-after"), "2");
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(otherPrincipal.status, 200);
+    assert.equal(state.acquired, 1);
+    assert.equal(state.connections.length, 3);
+  } finally {
+    Date.now = originalNow;
+  }
 });
 
 test("Queued bursts use Browser Sessions after the first request", async () => {
