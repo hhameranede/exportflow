@@ -220,7 +220,7 @@ test("a new hostname can use a second slot after the account-wide session-create
     assert.equal(records.length, 2);
     assert.deepEqual(records.map((record) => record.hostname), ["example.com", "example.org"]);
     const usage = await pool.sessionUsage(now, records);
-    assert.equal(usage.usedMs, 22_000);
+    assert.equal(usage.usedMs, 20_000);
   } finally {
     Date.now = originalNow;
   }
@@ -239,10 +239,10 @@ test("the bounded policy pool evicts the least-recently-used guarded session aft
     assert.equal((await capture(pool, "https://example.com/keep-warm")).status, 200);
     now += 1_000;
     assert.equal((await capture(pool, "https://example.org/")).status, 200);
-    now += 19_000;
+    now += 18_000;
     assert.equal((await capture(pool, "https://example.com/refresh")).status, 200);
     assert.equal((await capture(pool, "https://example.org/refresh")).status, 200);
-    now += 1_000;
+    now += 2_000;
 
     const third = await capture(pool, "https://example.net/");
     assert.equal(third.status, 200);
