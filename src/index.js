@@ -599,6 +599,7 @@ export function createWorker(options = {}) {
             const capture = await (options.getScreenshot || getOrCapturePublicScreenshot)({
               sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
               ownerId,
+              tenantId: auth.identity.tenantId,
               url: screenshotInput.url,
               viewport: screenshotInput.viewport,
               cache: env?.SCREENSHOT_CACHE,
