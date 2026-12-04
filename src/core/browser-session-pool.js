@@ -29,6 +29,41 @@ function jsonResponse(value, status = 200, headers = {}) {
   });
 }
 
+function retryAfterSecondsFromProviderError(error, fallback = 20) {
+  let raw = null;
+  try {
+    raw = error?.headers?.get?.("retry-after") ??
+      error?.headers?.get?.("Retry-After") ??
+      error?.retryAfter;
+  } catch {
+    raw = error?.retryAfter;
+  }
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+    return Math.min(86_400, Math.max(1, Math.ceil(raw)));
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      return Math.min(86_400, Math.max(1, Math.ceil(seconds)));
+    }
+    const timestamp = Date.parse(raw);
+    if (Number.isFinite(timestamp)) {
+      return Math.min(86_400, Math.max(1, Math.ceil((timestamp - Date.now()) / 1_000)));
+    }
+  }
+  return fallback;
+}
+
+function secondsUntilNextUtcDay(nowMs = Date.now()) {
+  const now = new Date(nowMs);
+  const midnightUtc = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate() + 1,
+  );
+  return Math.max(1, Math.ceil((midnightUtc - nowMs) / 1_000));
+}
+
 function isMissingBrowserSessionError(error) {
   const status = Number(error?.status ?? error?.statusCode ?? error?.httpStatus);
   if (status === 404) return true;
@@ -502,7 +537,17 @@ export class BrowserSessionPool {
       });
     } catch (error) {
       const message = String(error?.message || "");
-      if (/429|rate.?limit|too many/i.test(message)) throw new Error("BROWSER_SESSION_RATE_LIMITED");
+      if (/browser time limit exceeded for today/i.test(message)) {
+        const dailyLimitError = new Error("BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
+        dailyLimitError.retryAfterSeconds = secondsUntilNextUtcDay(nowMs);
+        throw dailyLimitError;
+      }
+      if (Number(error?.status ?? error?.statusCode ?? error?.httpStatus) === 429 ||
+          /429|rate.?limit|too many/i.test(message)) {
+        const rateLimitError = new Error("BROWSER_SESSION_RATE_LIMITED");
+        rateLimitError.retryAfterSeconds = retryAfterSecondsFromProviderError(error);
+        throw rateLimitError;
+      }
       throw new Error("BROWSER_SESSION_CREATE_FAILED");
     }
 
@@ -609,8 +654,17 @@ export class BrowserSessionPool {
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
         return jsonResponse({ error: code }, 429, { "retry-after": "3600" });
       }
+      if (code === "BROWSER_SESSION_PROVIDER_DAILY_LIMIT") {
+        const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
+          ? Math.min(86_400, error.retryAfterSeconds)
+          : secondsUntilNextUtcDay();
+        return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
+      }
       if (code === "BROWSER_SESSION_RATE_LIMITED") {
-        return jsonResponse({ error: code }, 429, { "retry-after": "20" });
+        const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0
+          ? Math.min(86_400, error.retryAfterSeconds)
+          : 20;
+        return jsonResponse({ error: code }, 429, { "retry-after": String(retryAfter) });
       }
       if (code === "BROWSER_SESSION_ROTATING") {
         return jsonResponse({ error: code }, 429, { "retry-after": "2" });
