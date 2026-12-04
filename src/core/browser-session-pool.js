@@ -53,6 +53,7 @@ function retryAfterSecondsFromProviderError(error) {
       return Math.min(86_400, Math.max(1, Math.ceil((timestamp - Date.now()) / 1_000)));
     }
   }
+  // No provider Retry-After means we must not invent a retry window.
   return null;
 }
 
