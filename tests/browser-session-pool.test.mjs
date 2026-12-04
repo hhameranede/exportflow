@@ -78,6 +78,9 @@ function makeBrowser(state) {
     async getSession(id) {
       state.getSessionQueries.push(id);
       if (state.getSessionQueries.length <= state.closePollsBeforeClosed) return { sessionId: id };
+      if (state.throwSessionNotFoundAfterClose) {
+        throw Object.assign(new Error("Cloudflare returned HTTP 404: Session not found"), { status: 404 });
+      }
       if (state.returnClosedSessionMetadata) return { sessionId: id, endTime: Date.now() };
       return null;
     },
@@ -89,7 +92,7 @@ function makeState() {
     acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
     captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2,
-    returnClosedSessionMetadata: false, getSessionQueries: [],
+    returnClosedSessionMetadata: false, throwSessionNotFoundAfterClose: false, getSessionQueries: [],
   };
 }
 
@@ -258,6 +261,29 @@ test("The pool confirms asynchronous Cloudflare session closing before recording
     await pool.alarm();
     assert.deepEqual(state.closed, ["browser-1"]);
     assert.equal(state.getSessionQueries.length, 9);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("The pool treats Cloudflare 404 Session not found as confirmed closure", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.closeStatus = "closing";
+  state.closePollsBeforeClosed = 2;
+  state.throwSessionNotFoundAfterClose = true;
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 22_000;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.getSessionQueries.length, 3);
     assert.equal(await ctx.storage.get("browser_session_record"), undefined);
     assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
   } finally {
