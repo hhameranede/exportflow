@@ -2,7 +2,7 @@
 
 ## Decision
 
-Effective 25 November 2026, ExportFlow's six general web-task operations use a request-only execution model through the Cloudflare Workers native Fetch API. A superseding decision dated 4 December 2026 allows one narrow exception: standalone Screenshot requests use a shared Cloudflare Browser Session Pool. Individual Screenshot requests reuse one warm browser session, while each capture receives a fresh isolated BrowserContext.
+Effective 25 November 2026, ExportFlow's six general web-task operations use a request-only execution model through the Cloudflare Workers native Fetch API. A superseding decision dated 4 December 2026 allows one narrow exception: standalone Screenshot requests use a Platform-owned Cloudflare Browser Session Pool. The guarded candidate reuses a session only for the same normalized hostname, with a fresh isolated BrowserContext for every capture. A different hostname gets a distinct immutable Guardrails policy session and is subject to the account-wide session-creation interval.
 
 No Browser Relay, user-owned browser, interactive browser tool, or browser-based Fetch/Map/Crawl/Extract/Research path is part of the product. Browser Sessions are registered only behind the dedicated Screenshot REST endpoint and MCP tool. Playwright remains a CI-only dependency for testing ExportFlow's own website.
 
