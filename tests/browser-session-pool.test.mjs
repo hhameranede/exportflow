@@ -69,7 +69,12 @@ function makeContext() {
 
 function makeBrowser(state) {
   return {
-    async acquire() { state.acquired += 1; return { sessionId: "browser-" + state.acquired, startTime: Date.now() }; },
+    async acquire() {
+      state.acquireAttempts += 1;
+      if (state.acquireError) throw state.acquireError;
+      state.acquired += 1;
+      return { sessionId: "browser-" + state.acquired, startTime: Date.now() };
+    },
     async connectSession(id) {
       state.connections.push(id);
       return { webSocket: { async fetch() { return { webSocket: new FakeSocket(state) }; } } };
@@ -89,7 +94,8 @@ function makeBrowser(state) {
 
 function makeState() {
   return {
-    acquired: 0, connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
+    acquired: 0, acquireAttempts: 0, acquireError: null,
+    connections: [], closed: [], created: 0, disposed: 0, contextIds: [],
     activeContexts: 0, maxActiveContexts: 0, closedTargets: 0, captureRequests: 0, captureParams: [],
     captureGate: null, releaseCaptureGate: null, closeStatus: "closed", closePollsBeforeClosed: 2,
     returnClosedSessionMetadata: false, throwSessionNotFoundAfterClose: false, getSessionQueries: [],
@@ -302,6 +308,43 @@ test("The daily cap is enforced before creating a new browser session", async ()
   try {
     const response = await capture(pool, "https://example.com/");
     assert.equal(response.status, 429);
+    assert.equal(state.acquired, 0);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+
+test("Provider rate limits honor Cloudflare Retry-After instead of a fixed delay", async () => {
+  const state = makeState();
+  state.acquireError = Object.assign(new Error("HTTP 429 Too many requests"), {
+    status: 429,
+    headers: new Headers({ "retry-after": "37" }),
+  });
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  const response = await capture(pool, "https://example.com/");
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "BROWSER_SESSION_RATE_LIMITED");
+  assert.equal(response.headers.get("retry-after"), "37");
+  assert.equal(state.acquireAttempts, 1);
+  assert.equal(state.acquired, 0);
+});
+
+test("Provider daily Browser Run quota is distinguished and resets at next UTC midnight", async () => {
+  const originalNow = Date.now;
+  Date.now = () => Date.UTC(2026, 11, 4, 23, 59, 45);
+  const state = makeState();
+  state.acquireError = Object.assign(
+    new Error("Unable to create new browser: code: 429: message: Browser time limit exceeded for today"),
+    { status: 429 },
+  );
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  try {
+    const response = await capture(pool, "https://example.com/");
+    assert.equal(response.status, 429);
+    assert.equal((await response.json()).error, "BROWSER_SESSION_PROVIDER_DAILY_LIMIT");
+    assert.equal(response.headers.get("retry-after"), "15");
+    assert.equal(state.acquireAttempts, 1);
     assert.equal(state.acquired, 0);
   } finally {
     Date.now = originalNow;
