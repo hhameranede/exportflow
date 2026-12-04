@@ -28,7 +28,17 @@ export default {
       return json({ status: "ok" }, 200, requestId);
     }
     if (url.pathname !== "/capture" || request.method !== "POST") {
-      return json({ error: "not_found" }, 404, requestId);
+      if (url.pathname !== "/diagnostics" || request.method !== "GET") {
+        return json({ error: "not_found" }, 404, requestId);
+      }
+    }
+
+    const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-screenshot-benchmark-20261204");
+    const stub = env.BROWSER_SESSION_POOL.get(id);
+    if (url.pathname === "/diagnostics" && request.method === "GET") {
+      const response = await stub.fetch(new Request("https://browser-session-pool.internal/diagnostics"));
+      const data = await response.json().catch(() => ({ error: "diagnostics_unavailable" }));
+      return json(data, response.status, requestId);
     }
 
     let body;
@@ -40,8 +50,6 @@ export default {
       return json({ error: "invalid_json" }, 400, requestId);
     }
 
-    const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-screenshot-benchmark-20261204");
-    const stub = env.BROWSER_SESSION_POOL.get(id);
     let response;
     try {
       response = await stub.fetch(new Request("https://browser-session-pool.internal/capture", {
@@ -62,6 +70,11 @@ export default {
     }
     if (response.status >= 400) {
       const detail = (await response.clone().text()).slice(0, 240);
+      let diagnostics = null;
+      try {
+        const diagnosticResponse = await stub.fetch(new Request("https://browser-session-pool.internal/diagnostics"));
+        if (diagnosticResponse.ok) diagnostics = await diagnosticResponse.json();
+      } catch {}
       console.error("benchmark-pool-response", requestId, response.status,
         response.headers.get("content-type"), detail);
       return json({
@@ -71,6 +84,7 @@ export default {
         contentType: response.headers.get("content-type"),
         retryAfter: response.headers.get("retry-after"),
         detail,
+        diagnostics,
       }, 502, requestId);
     }
 
