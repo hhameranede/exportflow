@@ -460,33 +460,7 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/inspect") {
-      if (request.method !== "GET") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
-      return this.enqueue(async () => {
-        try {
-          const record = await this.ctx.storage.get("browser_session_record");
-          const nowMs = Date.now();
-          const live = Boolean(record?.sessionId) &&
-            nowMs - record.lastUsedAtMs < SESSION_IDLE_TTL_MS &&
-            nowMs - record.startedAtMs < SESSION_MAX_AGE_MS &&
-            record.dayKey === utcDayKey(nowMs);
-          return jsonResponse({
-            sessionPresent: live,
-            ...(live ? {
-              sessionId: record.sessionId,
-              sessionAgeMs: Math.max(0, nowMs - record.startedAtMs),
-              reusedRequests: record.reusedRequests,
-            } : {}),
-          });
-        } catch (error) {
-          const diagnostic = (typeof error?.message === "string" ? error.message : "unknown_error")
-            .slice(0, 180);
-          console.error("browser-session-pool-inspect-failed", error?.name || "Error", diagnostic);
-          return jsonResponse({ error: "BROWSER_SESSION_POOL_INSPECT_FAILED", diagnostic }, 500);
-        }
-      });
-    }
-    if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
+    if (url.pathname !== "/capture")    if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
 
     let raw;

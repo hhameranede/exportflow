@@ -19,10 +19,7 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") return json({ status: "ok" });
     const id = env.BROWSER_SESSION_POOL.idFromName("exportflow-browser-session-pool-v1");
     const stub = env.BROWSER_SESSION_POOL.get(id);
-    if (url.pathname === "/inspect" && request.method === "GET") {
-      return stub.fetch(new Request("https://browser-session-pool.internal/inspect"));
-    }
-    if (url.pathname !== "/capture" || request.method !== "POST") {
+    if (url.pathname !== "/capture" || request.method !== "POST")    if (url.pathname !== "/capture" || request.method !== "POST") {
       return json({ error: "not_found" }, 404);
     }
 
