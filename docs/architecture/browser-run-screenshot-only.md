@@ -13,7 +13,7 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 
 - Every Screenshot request creates a new isolated Chrome BrowserContext through CDP `Target.createBrowserContext`.
 - The request gets its own page target, viewport and navigation.
-- The PNG is captured, the target is closed and the BrowserContext is disposed before the request completes.
+- The PNG is captured and the isolated BrowserContext is disposed before the request completes. Context disposal closes its page target; if disposal cannot complete, detaching CDP leaves `disposeOnDetach` as the fallback.
 - The CDP WebSocket is disconnected after each capture; the Browser Session itself remains available for reuse.
 - Browser cookies, local storage and cache are not shared between requests.
 - Only the Screenshot operation uses Browser Sessions. Fetch, Map, Crawl, Extract, Search and Research continue through their existing bounded request-only paths.
@@ -21,9 +21,11 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 ## Pool and lifecycle
 
 - One globally named Durable Object coordinates REST and MCP so both transports reuse the same warm Session.
-- The pool serializes browser operations to avoid concurrent CDP state collisions.
-- A session is kept warm for 20 seconds after the last completed capture. Cloudflare's session keep-alive is set to 60 seconds; the Durable Object explicitly closes the session earlier when idle.
-- The session is rotated at the daily internal Browser Time ceiling.
+- A bounded FIFO scheduler allows at most **two active Screenshot captures** at once, each with its own BrowserContext and CDP connection on the same warm Browser Session. Global outstanding work is capped at eight; the existing limit of two outstanding requests per authenticated tenant remains in force.
+- Session record creation, reuse, close and budget accounting are serialized by a small critical section; page navigation and screenshot work do not hold that lock.
+- The pool closes the Browser Session five seconds after the last completed capture, but never before 20 seconds have elapsed from Session creation. This preserves Cloudflare's one-new-browser-per-20-seconds account limit while reducing idle Browser Time after the initial creation window.
+- Cloudflare's session keep-alive is set to 60 seconds as an external failsafe; the Durable Object explicitly closes the session earlier when idle and checks completion if Cloudflare reports `closing`.
+- The session is rotated at the daily internal Browser Time ceiling. A 20-second minimum remaining-budget reserve protects the bounded navigation + CDP command window.
 - ExportFlow uses at most one active Browser Session, below Cloudflare Free's three concurrent-browser limit.
 - Every request is a normal individual Screenshot call; no multi-URL request shape is added.
 
@@ -34,8 +36,9 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 - PNG response maximum: 5 MiB.
 - The existing per-user URL + viewport KV cache remains at 600 seconds. Cache hits do not open or use a Browser Session.
 - ExportFlow caps Browser Session lifetime at 570,000 ms/day (9.5 minutes) to leave an internal margin against Cloudflare Free's 10-minute/day Browser Time allowance.
-- Browser Time is charged for the whole Session lifetime, including idle time between requests. The pool exposes session reuse, session age and remaining internal budget in REST headers and MCP structured content.
-- The 20-second warm window favors repeated individual calls. A truly isolated one-off request may pay some idle Browser Time after its capture; no universal cost reduction is claimed until the live Production usage distribution is measured.
+- Browser Time is charged for the whole Session lifetime, including idle time between requests. The pool exposes session reuse, session age, per-capture elapsed milliseconds and remaining internal budget in REST headers and MCP structured content.
+- The five-second idle tail is a target-runtime optimization, not a measured guarantee of five-second Cloudflare close completion. Cloudflare close latency is included in budget accounting.
+- Two concurrent pages can improve throughput when page work overlaps; actual throughput depends on target-site latency, Chrome resource contention and Cloudflare runtime behavior. Do not infer a fixed screenshots-per-day number from the concurrency limit alone.
 - Browser Time is shared across Browser Run integrations on the Cloudflare account; other account usage can reduce the remaining platform allowance.
 
 ## Public interface and permissions
