@@ -77,8 +77,9 @@ function makeBrowser(state) {
       }
       return state.browserLimits;
     },
-    async acquire() {
+    async acquire(options) {
       state.acquireAttempts += 1;
+      state.acquireOptions.push(structuredClone(options));
       if (state.acquireError) throw state.acquireError;
       state.acquired += 1;
       return { sessionId: "browser-" + state.acquired, startTime: Date.now() };
@@ -103,7 +104,7 @@ function makeBrowser(state) {
 
 function makeState() {
   return {
-    acquired: 0, acquireAttempts: 0, acquireError: null,
+    acquired: 0, acquireAttempts: 0, acquireError: null, acquireOptions: [],
     limitCalls: 0, limitsError: null, limitsSequence: null,
     browserLimits: {
       activeSessions: [],
@@ -129,7 +130,7 @@ async function capture(pool, url, viewport, tenantId) {
   }));
 }
 
-test("Two tenants can capture concurrently on one warm browser with isolated contexts", async () => {
+test("Two tenants can capture concurrently on one guarded warm browser for the same hostname", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
@@ -140,7 +141,7 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
   try {
     const [first, second] = await Promise.all([
       capture(pool, "https://example.com/one", undefined, "tenant-alpha"),
-      capture(pool, "https://example.org/two", undefined, "tenant-beta"),
+      capture(pool, "https://example.com/two", undefined, "tenant-beta"),
     ]);
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
@@ -150,6 +151,10 @@ test("Two tenants can capture concurrently on one warm browser with isolated con
     assert.equal(state.captureParams.length, 2);
     assert.equal(state.captureParams.every((params) => params.optimizeForSpeed === true), true);
     assert.equal(state.acquired, 1);
+    assert.deepEqual(state.acquireOptions[0].guardrails, {
+      allowedDomains: ["example.com", "*.example.com"],
+      allowedDomainSets: ["common-cdns"],
+    });
     assert.equal(state.connections.length, 2);
     assert.equal(state.maxActiveContexts, 2);
     assert.equal(state.activeContexts, 0);
@@ -173,7 +178,7 @@ test("Single-request screenshots reuse one browser session while each request ge
   const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
   try {
     const first = await capture(pool, "https://example.com/");
-    const second = await capture(pool, "https://example.org/", { width: 640, height: 480 });
+    const second = await capture(pool, "https://example.com/next", { width: 640, height: 480 });
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.deepEqual(new Uint8Array(await first.arrayBuffer()), PNG);
@@ -191,6 +196,62 @@ test("Single-request screenshots reuse one browser session while each request ge
   }
 });
 
+
+test("A different hostname cannot reuse a warm session and rotates only after the 20-second acquire window", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    const first = await capture(pool, "https://example.com/");
+    assert.equal(first.status, 200);
+    assert.equal(state.acquireOptions[0].guardrails.allowedDomains[0], "example.com");
+
+    const blocked = await capture(pool, "https://example.org/");
+    assert.equal(blocked.status, 429);
+    assert.equal((await blocked.json()).error, "BROWSER_SESSION_HOST_ROTATION_WAIT");
+    assert.equal(blocked.headers.get("retry-after"), "20");
+    assert.equal(state.acquired, 1);
+    assert.deepEqual(state.connections, ["browser-1"]);
+
+    now += 20_000;
+    const rotated = await capture(pool, "https://example.org/");
+    assert.equal(rotated.status, 200);
+    assert.equal(rotated.headers.get("x-exportflow-browser-session-reused"), "false");
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.acquired, 2);
+    assert.deepEqual(state.acquireOptions[1].guardrails, {
+      allowedDomains: ["example.org", "*.example.org"],
+      allowedDomainSets: ["common-cdns"],
+    });
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("A different hostname is rejected while another capture is using the guarded session", async () => {
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 11, 4, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.captureGate = new Promise((resolve) => { state.releaseCaptureGate = resolve; });
+  const pool = new BrowserSessionPool(makeContext(), { BROWSER: makeBrowser(state) });
+  try {
+    const firstPromise = capture(pool, "https://example.com/one");
+    while (state.captureRequests === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    const second = await capture(pool, "https://example.org/two");
+    assert.equal(second.status, 429);
+    assert.equal((await second.json()).error, "BROWSER_SESSION_HOST_BUSY");
+    assert.equal(second.headers.get("retry-after"), "2");
+    state.releaseCaptureGate();
+    assert.equal((await firstPromise).status, 200);
+    assert.equal(state.acquired, 1);
+  } finally {
+    Date.now = originalNow;
+  }
+});
 
 test("Per-tenant admission keeps one tenant from occupying the entire shared Screenshot queue", async () => {
   const originalNow = Date.now;
