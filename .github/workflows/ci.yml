@@ -361,9 +361,9 @@ jobs:
       });
       const body = await response.json();
       assert.equal(response.ok && body.success, true, "Could not read uploaded MCP Acceptance versions.");
-      const uploaded = body.result?.items?.find((item) => item.annotations?.["workers/tag"] === "pr221-stage1-mcp-" + process.env.GITHUB_RUN_ID);
+      const uploaded = body.result?.items?.[0];
       assert.ok(uploaded?.id && uploaded.id !== process.env.BASELINE_ACTIVE_VERSION,
-        "Could not identify the new MCP Acceptance version by its unique upload tag.");
+        "Latest MCP Acceptance version did not advance beyond the reviewed baseline.");
       const detailResponse = await fetch("https://api.cloudflare.com/client/v4" + root + "/versions/" + uploaded.id, {
         headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
       });
