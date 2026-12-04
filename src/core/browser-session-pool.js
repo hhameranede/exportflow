@@ -586,6 +586,20 @@ export class BrowserSessionPool {
     const record = await this.ctx.storage.get("browser_session_record");
     if (!record?.sessionId) return { record: null, reused: false };
 
+    // A failed close leaves the provider-side session state unknown. This
+    // safety gate takes precedence over hostname rotation: never hide an
+    // unconfirmed close behind a cross-host retry response or reuse the session.
+    const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs);
+    const closeRetryDue = closeRetryPending && nowMs >= record.closeRetryAtMs;
+    if (closeRetryPending && !closeRetryDue) {
+      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
+    }
+    if (closeRetryDue) {
+      if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
+      await this.closeStoredSession(record);
+      return { record: null, reused: false };
+    }
+
     // A Browser Session's Guardrails are immutable. Never reuse a warm session
     // for a different target hostname, even though each request has its own
     // isolated BrowserContext.
@@ -606,14 +620,7 @@ export class BrowserSessionPool {
     const expiredByIdle = nowMs >= sessionIdleDeadlineMs(record);
     const expiredByAge = nowMs - record.startedAtMs >= SESSION_MAX_AGE_MS;
     const expiredByDay = record.dayKey !== utcDayKey(nowMs);
-    const closeRetryPending = Number.isSafeInteger(record.closeRetryAtMs);
-    const closeRetryDue = closeRetryPending && nowMs >= record.closeRetryAtMs;
-    // Once a close attempt has failed, the session is in an unknown/closing state.
-    // Do not reuse it while another admitted capture is waiting for the bounded retry.
-    if (closeRetryPending && !closeRetryDue) {
-      throw new Error("BROWSER_SESSION_CLOSE_FAILED");
-    }
-    if (expiredByAge || expiredByDay || closeRetryDue) {
+    if (expiredByAge || expiredByDay) {
       if (this.activeCaptures > 1) throw new Error("BROWSER_SESSION_ROTATING");
       await this.closeStoredSession(record);
       return { record: null, reused: false };
