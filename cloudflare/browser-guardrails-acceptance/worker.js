@@ -13,7 +13,7 @@ function fixturePage(origin) {
 <html><head><meta charset="utf-8"><title>ExportFlow Guardrails Fixture</title>
 <link rel="stylesheet" href="${origin}/fixture.css">
 <script defer src="${origin}/fixture.js"></script>
-<script defer src="https://example.org/exportflow-guardrails-blocked.js"></script>
+<script defer src="https://example.org/exportflow-guardrails-blocked.js" onload="window.exportflowBlockedScriptLoaded=true" onerror="window.exportflowBlockedScriptErrored=true"></script>
 </head><body><h1>Guardrails fixture</h1><img id="local-image" src="${origin}/fixture.svg">
 <script>window.fixtureInlineLoaded = true;</script></body></html>`, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
@@ -140,6 +140,7 @@ async function probeBrowser(env, requestUrl, scenario) {
           cssColor: getComputedStyle(document.body).backgroundColor,
           localScriptLoaded: window.exportflowLocalScriptLoaded === true,
           blockedScriptLoaded: window.exportflowBlockedScriptLoaded === true,
+          blockedScriptErrored: window.exportflowBlockedScriptErrored === true,
           imageNaturalWidth: document.querySelector("#local-image")?.naturalWidth || 0,
           inlineScriptLoaded: window.fixtureInlineLoaded === true
         })`,
