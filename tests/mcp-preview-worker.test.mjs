@@ -74,7 +74,7 @@ function makeWorker(options = {}) {
     executeWebTask,
     getAdapterCatalog,
     expectedHost: HOST,
-    getScreenshot: options.getScreenshot || (async ({ ownerId, url, viewport }) => {
+    getScreenshot: options.getScreenshot || (async ({ ownerId, tenantId, url, viewport }) => {
       const capture = await (options.captureScreenshot || (async () => ({
         bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         host: new URL(url).hostname,
@@ -83,7 +83,7 @@ function makeWorker(options = {}) {
         browserSessionReused: true,
         browserSessionAgeMs: 125,
         browserSessionBudgetRemainingMs: 569750,
-      })))({ ownerId, url, viewport: viewport || { width: 1280, height: 720 } });
+      })))({ ownerId, tenantId, url, viewport: viewport || { width: 1280, height: 720 } });
       return { ...capture, cached: false };
     }),
     ...(tenantTaskGateway ? { tenantTaskGateway } : {}),
