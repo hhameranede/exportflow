@@ -621,6 +621,7 @@ export function createWorker(options = {}) {
                 ...(planQuota.resetAt ? { "x-plan-reset": planQuota.resetAt } : {}),
                 "x-exportflow-screenshot-cache": capture.cached ? "HIT" : "MISS",
                 ...(Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? { "x-exportflow-browser-session-budget-remaining-ms": String(capture.browserSessionBudgetRemainingMs) } : {}),
+                ...(typeof capture.browserSessionPolicy === "string" ? { "x-exportflow-browser-session-policy": capture.browserSessionPolicy } : {}),
                 "x-exportflow-screenshot-cache-ttl": "600",
               },
             });
