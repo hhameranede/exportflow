@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { preflightBrowserSessionCaptureRoute } from "./browser-session-worker-preflight.mjs";
+
+const baseUrl = process.env.BROWSER_SESSION_BENCHMARK_URL;
+const token = process.env.BROWSER_SESSION_ACCEPTANCE_TOKEN;
+for (const [name, value] of Object.entries({ baseUrl, token })) {
+  assert.ok(typeof value === "string" && value.length > 0, name + " is required.");
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const targetUrl = "https://www.iana.org/domains/reserved";
+let attemptedAt = null;
+
+try {
+  const health = await fetch(baseUrl + "/health", {
+    headers: { authorization: "Bearer " + token },
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(health.status, 200, "Temporary Worker health check failed.");
+  assert.equal((await health.json()).status, "ok");
+
+  await preflightBrowserSessionCaptureRoute({ baseUrl, token });
+  const target = await fetch(targetUrl, {
+    redirect: "manual",
+    signal: AbortSignal.timeout(12_000),
+    headers: { "user-agent": "ExportFlow-Browser-Session-Diagnostic/1.0" },
+  });
+  assert.equal(target.status, 200, "Diagnostic target preflight failed.");
+  assert.match(target.headers.get("content-type") || "", /^text\/html(?:;|$)/i);
+  try { await target.body?.cancel(); } catch {}
+
+  attemptedAt = performance.now();
+  const response = await fetch(baseUrl + "/capture", {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      url: targetUrl,
+      viewport: { width: 640, height: 480 },
+      tenantId: "benchmark-single-diagnostic",
+    }),
+    signal: AbortSignal.timeout(45_000),
+  });
+
+  if (response.status !== 200) {
+    const payload = await response.json().catch(async () => ({ body: (await response.text()).slice(0, 500) }));
+    console.log("browser-session-diagnostic-result: " + JSON.stringify({
+      httpStatus: response.status,
+      responseHeaders: {
+        contentType: response.headers.get("content-type"),
+        retryAfter: response.headers.get("retry-after"),
+        cfRay: response.headers.get("cf-ray"),
+        workerReached: response.headers.get("x-exportflow-benchmark-worker"),
+        requestId: response.headers.get("x-exportflow-benchmark-request-id"),
+      },
+      payload,
+    }));
+    throw new Error("The single Browser Session diagnostic capture returned HTTP " + response.status + ".");
+  }
+
+  assert.match(response.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
+  assert.equal(response.headers.get("x-exportflow-benchmark-worker"), "reached");
+  const requestId = response.headers.get("x-exportflow-benchmark-request-id");
+  assert.ok(requestId, "The response must prove it reached the temporary Worker.");
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  assert.ok(bytes.length > 8 && bytes.length <= 5 * 1024 * 1024);
+  assert.deepEqual(
+    Array.from(bytes.subarray(0, 8)),
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  );
+  console.log("browser-session-diagnostic-result: " + JSON.stringify({
+    outcome: "png_captured",
+    httpStatus: response.status,
+    requestId,
+    pngBytes: bytes.length,
+    browserCaptureMs: response.headers.get("x-exportflow-browser-session-capture-ms"),
+    sessionReused: response.headers.get("x-exportflow-browser-session-reused"),
+    sessionAgeMs: response.headers.get("x-exportflow-browser-session-age-ms"),
+    budgetRemainingMs: response.headers.get("x-exportflow-browser-session-budget-remaining-ms"),
+  }));
+} finally {
+  // A single successful capture leaves one warm session. Let its configured
+  // idle deadline close it before the workflow's unconditional Worker cleanup.
+  if (attemptedAt !== null) {
+    const elapsed = performance.now() - attemptedAt;
+    if (elapsed < 22_000) await sleep(22_000 - elapsed);
+  }
+}
