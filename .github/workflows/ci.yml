@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, feat/browser-run-guardrails-acceptance-20261204]
  pull_request:
 
 jobs:
@@ -1149,3 +1149,81 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ browser-run-guardrails-acceptance:
+  needs: test
+  # One-time, isolated target-runtime matrix. It deploys only three uniquely named temporary fixture Workers,
+  # uses at most two Browser Sessions with a 21-second creation interval, and deletes the Workers afterward.
+  if: >-
+   ${{ github.event_name == 'push' &&
+       github.ref == 'refs/heads/feat/browser-run-guardrails-acceptance-20261204' &&
+       startsWith(github.event.head_commit.message, 'acceptance: run Browser Run Guardrails target-runtime matrix') }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 12
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Verify one-time branch marker and isolated Worker names
+     shell: bash
+     run: |
+      set -euo pipefail
+      [[ "$GITHUB_REF" == "refs/heads/feat/browser-run-guardrails-acceptance-20261204" ]]
+      subject="$(git log -1 --format=%s)"
+      case "$subject" in
+       "acceptance: run Browser Run Guardrails target-runtime matrix"*) ;;
+       *) echo "::error::Missing the one-time Guardrails Acceptance commit marker."; exit 1 ;;
+      esac
+      [[ -n "$CLOUDFLARE_API_TOKEN" ]]
+      for name in exportflow-browser-run-guardrails-assets exportflow-browser-run-guardrails-target exportflow-browser-run-guardrails-acceptance; do
+       status="$(curl -sS -o "$RUNNER_TEMP/$name.json" -w '%{http_code}' \
+        -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+        "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name")"
+       if [[ "$status" != "404" ]]; then
+        echo "::error::Refusing to overwrite pre-existing Worker $name (HTTP $status)."
+        exit 1
+       fi
+      done
+      echo "Isolated Worker names are unused; proceeding with temporary fixture deployment."
+
+   - name: Deploy temporary third-party asset fixture
+     run: npx --yes wrangler@4 deploy --config cloudflare/browser-run-guardrails-assets/wrangler.toml
+   - name: Deploy temporary target-site fixture
+     run: npx --yes wrangler@4 deploy --config cloudflare/browser-run-guardrails-target/wrangler.toml
+   - name: Deploy temporary Browser Run Acceptance Worker
+     run: npx --yes wrangler@4 deploy --config cloudflare/browser-run-guardrails-acceptance/wrangler.toml
+   - name: Create a one-run acceptance token
+     shell: bash
+     run: |
+      set -euo pipefail
+      token="$(openssl rand -hex 32)"
+      printf '%s' "$token" | npx --yes wrangler@4 secret put ACCEPTANCE_TOKEN --config cloudflare/browser-run-guardrails-acceptance/wrangler.toml
+      echo "BROWSER_RUN_GUARDRAILS_ACCEPTANCE_TOKEN=$token" >> "$GITHUB_ENV"
+      echo "BROWSER_RUN_GUARDRAILS_ACCEPTANCE_URL=https://exportflow-browser-run-guardrails-acceptance.hhameranede.workers.dev" >> "$GITHUB_ENV"
+   - name: Run strict and explicitly permitted Guardrails target-runtime matrix
+     run: node scripts/acceptance/browser-run-guardrails.mjs
+   - name: Delete temporary Guardrails fixture Workers
+     if: always()
+     shell: bash
+     run: |
+      set -euo pipefail
+      failed=0
+      for name in exportflow-browser-run-guardrails-acceptance exportflow-browser-run-guardrails-target exportflow-browser-run-guardrails-assets; do
+       status="$(curl -sS -o "$RUNNER_TEMP/cleanup-$name.json" -w '%{http_code}' \
+        -X DELETE \
+        -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+        "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name")"
+       case "$status" in
+        200|202|204|404) echo "$name cleanup: HTTP $status" ;;
+        *) echo "::error::Could not clean up $name (HTTP $status)."; cat "$RUNNER_TEMP/cleanup-$name.json"; failed=1 ;;
+       esac
+      done
+      exit "$failed"
