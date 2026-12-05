@@ -1254,6 +1254,13 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     assert.equal(serialized.includes(secret), false);
     assert.equal(serialized.includes("Bearer"), false);
     assert.equal(serialized.includes("authorization"), false);
+    const notificationResponse = await worker.fetch(workerRequestForModernNotification(), env);
+    assert.equal(notificationResponse.status, 202);
+    assert.equal(entries.length, 2);
+    const notification = JSON.parse(entries[1][1]);
+    assert.equal(notification.status, 202);
+    assert.equal(notification.mcpMethod, "notifications/initialized");
+    assert.equal(notification.errorCategory, "notification");
   } finally {
     console.info = originalInfo;
   }
