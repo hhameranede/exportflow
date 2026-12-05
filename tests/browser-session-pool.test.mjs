@@ -641,6 +641,48 @@ test("Provider 429 without Retry-After is not retried as a transient rate limit"
 });
 
 
+
+test("Browser Run history diagnostic estimates current UTC-day usage across the returned history window", async () => {
+  const originalNow = Date.now;
+  const now = Date.UTC(2026, 11, 5, 0, 10, 0);
+  const midnight = Date.UTC(2026, 11, 5, 0, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  state.acquireError = Object.assign(new Error("HTTP 429 Too many requests"), { status: 429 });
+  state.browserHistory = [
+    { startTime: midnight - 60_000, endTime: midnight + 60_000, closeReasonText: "BrowserIdle" },
+    { startTime: midnight + 120_000, endTime: midnight + 300_000, closeReasonText: "NormalClosure" },
+    { startTime: now - 60_000 },
+    { startTime: midnight - 3_600_000, endTime: midnight - 1_800_000, closeReasonText: "NormalClosure" },
+  ];
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const pool = new BrowserSessionPool(makeContext(), {
+      BROWSER: makeBrowser(state),
+      BROWSER_SESSION_DIAGNOSTICS: "true",
+    });
+    const response = await capture(pool, "https://example.com/");
+    assert.equal(response.status, 429);
+    const diagnostic = JSON.parse(warnings[0][1]);
+    assert.deepEqual(diagnostic.history.currentUtcDay, {
+      dayKey: "2026-12-05",
+      sessionCount: 3,
+      activeSessionCount: 1,
+      estimatedBrowserTimeMs: 300_000,
+      normalClosureCount: 1,
+      browserIdleCloseCount: 1,
+      otherCloseReasonCount: 0,
+      historyWindowOnly: true,
+    });
+    assert.equal(diagnostic.history.inspectedSessionCount, 4);
+    assert.equal(diagnostic.history.totalSessionCount, 4);
+  } finally {
+    console.warn = originalWarn;
+    Date.now = originalNow;
+  }
+});
 test("Provider 429 diagnostics retain safe fields when limits show capacity is available", async () => {
   const state = makeState();
   state.acquireError = Object.assign(
