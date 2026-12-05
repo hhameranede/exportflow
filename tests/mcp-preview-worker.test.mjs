@@ -1238,7 +1238,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
       "timestamp", "method", "path", "status", "contentType", "mcpMethod",
       "protocolVersion", "origin", "rayId", "errorCategory", "durationMs",
     ].sort());
-    assert.match(record.timestamp, /^\\d{4}-\\d{2}-\\d{2}T/);
+    assert.match(record.timestamp, /^\d{4}-\d{2}-\d{2}T/);
     assert.equal(record.method, "POST");
     assert.equal(record.path, "/mcp");
     assert.equal(record.status, 200);
