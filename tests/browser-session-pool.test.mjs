@@ -410,6 +410,26 @@ test("The pool closes an idle warm session and charges the whole session lifetim
   }
 });
 
+test("A session crossing UTC midnight charges only the new day's Browser Time", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 23, 59, 50);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 20_000;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).dayKey, "2026-12-05");
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 10_000);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test("The pool confirms asynchronous Cloudflare session closing before recording its Browser Time", async () => {
   const originalNow = Date.now;
   let now = Date.UTC(2026, 11, 4, 14, 0, 0);
@@ -850,3 +870,29 @@ test("Generic provider acquisition errors without status are not retried or expo
   assert.equal(state.acquired, 0);
   assert.equal(state.limitCalls, 1);
 });
+
+test("Browser Time accounting includes provider close latency after UTC midnight", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 4, 23, 59, 50);
+  Date.now = () => now;
+  const state = makeState();
+  const browser = makeBrowser(state);
+  browser.closeSession = async (id) => {
+    state.closed.push(id);
+    now += 500;
+    return "closed";
+  };
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: browser });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 20_000;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal((await ctx.storage.get("browser_session_budget")).dayKey, "2026-12-05");
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 10_500);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
