@@ -1217,9 +1217,9 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
 
 
 test("opt-in MCP connection diagnostics record only sanitized request metadata", async () => {
-  const originalInfo = console.info;
+  const originalLog = console.log;
   const entries = [];
-  console.info = (...args) => entries.push(args);
+  console.log = (...args) => entries.push(args);
   try {
     const secret = "synthetic-never-log-this-secret-value";
     const { worker, env } = makeWorker({ env: { MCP_DIAGNOSTIC_CAPTURE: "true" } });
@@ -1262,8 +1262,17 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     assert.equal(notification.status, 202);
     assert.equal(notification.mcpMethod, "notifications/initialized");
     assert.equal(notification.errorCategory, "notification");
+
+    const rejectedHost = await worker.fetch(makeRequest(jsonRpc("initialize"), {
+      url: "https://other.example/mcp",
+    }), env);
+    assert.equal(rejectedHost.status, 421);
+    assert.equal(entries.length, 3);
+    const rejectedHostRecord = JSON.parse(entries[2][1]);
+    assert.equal(rejectedHostRecord.status, 421);
+    assert.equal(rejectedHostRecord.errorCategory, "host_not_allowed");
   } finally {
-    console.info = originalInfo;
+    console.log = originalLog;
   }
 });
 
