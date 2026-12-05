@@ -66,9 +66,9 @@ jobs:
             activeVersion("exportflow-platform"),
             get("/workers/scripts/exportflow-mcp-preview/settings"),
           ]);
-          assert.equal(mcpVersion, "2ce699cb-56df-4da8-af7a-cdd1d20916e7",
+          assert.equal(mcpVersion, "a101508f-290b-4d70-9570-2dea346acf56",
             "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
-          assert.equal(platformVersion, "f1229866-605f-48c5-a825-efc763b16771",
+          assert.equal(platformVersion, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
             "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
           const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
           assert.equal(bindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE"), false,
