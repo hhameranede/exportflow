@@ -417,6 +417,9 @@ export function createExportFlowPreviewWorker({
           viewport: validateScreenshotRequest(args).viewport,
           cache: env?.SCREENSHOT_CACHE,
         });
+        if (!(capture?.bytes instanceof Uint8Array) || capture.bytes.byteLength > SCREENSHOT_LIMITS.maxImageBytes) {
+          throw new ScreenshotError("SCREENSHOT_TOO_LARGE", "MCP Screenshot image exceeded the 5 MiB PNG limit.", 413);
+        }
         const result = {
           status: "succeeded",
           contentType: "image/png",
