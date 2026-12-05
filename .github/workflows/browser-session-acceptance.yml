@@ -36,6 +36,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Syntax-check isolated Browser Session acceptance files
+        run: |
+          node --check src/core/browser-session-pool.js
+          node --check cloudflare/browser-session-acceptance/worker.js
+          node --check scripts/acceptance/browser-session-provider-diagnostic.mjs
+          node --check scripts/acceptance/browser-session-pool-acceptance.mjs
+          node --check tests/browser-session-pool.test.mjs
       - name: Verify one-shot isolated diagnostic scope
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -247,3 +254,5 @@ jobs:
             console.log(name + ": audited Production version remains at 100%.");
           }
           NODE
+
+# Isolated dispatch-boundary trace retry [run-isolated-browser-diagnostic]
