@@ -93,6 +93,7 @@ export default {
     }
 
     let response;
+    console.log("benchmark-pool-dispatch-start", requestId);
     try {
       response = await stub.fetch(new Request("https://browser-session-pool.internal/capture", {
         method: "POST",
@@ -102,6 +103,8 @@ export default {
         },
         body: JSON.stringify(body),
       }));
+      console.log("benchmark-pool-dispatch-response", requestId, response.status,
+        response.headers.get("content-type") || "unknown");
     } catch (error) {
       const dispatch = safeDurableObjectDispatchError(error);
       console.error("benchmark-pool-threw", requestId, JSON.stringify(dispatch));
