@@ -430,6 +430,40 @@ test("A session crossing UTC midnight charges only the new day's Browser Time", 
   }
 });
 
+test("Close lifecycle diagnostics identify sanitized provider close failures without exposing session identifiers", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 5, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state), BROWSER_SESSION_DIAGNOSTICS: "true" });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 22_000;
+    state.closeStatus = "closing";
+    state.getSessionError = Object.assign(new Error("sensitive provider detail session-id=secret"), {
+      name: "CloudflareApiError",
+      status: 429,
+    });
+    await pool.alarm();
+    const retained = await ctx.storage.get("browser_session_record");
+    assert.equal(retained?.closeRetryAtMs, now + 1_000);
+    const response = await pool.fetch(new Request("https://pool.internal/diagnostics"));
+    assert.equal(response.status, 200);
+    const diagnostic = await response.json();
+    assert.deepEqual(diagnostic.closeLifecycle, {
+      phase: "close-confirmation",
+      classification: "SESSION_CLOSE_CONFIRMATION_ERROR",
+      providerHttpStatus: 429,
+      errorName: "CloudflareApiError",
+    });
+    assert.equal(JSON.stringify(diagnostic).includes("secret"), false);
+    assert.equal(JSON.stringify(diagnostic).includes("sensitive"), false);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 test("The pool confirms asynchronous Cloudflare session closing before recording its Browser Time", async () => {
   const originalNow = Date.now;
   let now = Date.UTC(2026, 11, 4, 14, 0, 0);
