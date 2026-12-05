@@ -457,6 +457,8 @@ async function captureWithSession(browser, sessionId, url, viewport) {
       }, targetSessionId),
     ]);
 
+    // Intentional low-latency contract: capture at DOMContentLoaded rather than
+    // waiting for the window load event or late-loading images/fonts.
     const domReady = cdp.waitForEvent("Page.domContentEventFired", targetSessionId, NAVIGATION_TIMEOUT_MS);
     const navigation = await cdp.send("Page.navigate", { url }, targetSessionId);
     if (navigation.errorText) throw new Error("Browser navigation failed.");
