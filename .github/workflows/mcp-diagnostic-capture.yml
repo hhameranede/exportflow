@@ -66,7 +66,7 @@ jobs:
             activeVersion("exportflow-platform"),
             get("/workers/scripts/exportflow-mcp-preview/settings"),
           ]);
-          assert.equal(mcpVersion, "db204364-a2bb-4915-8c71-16306810ebe6",
+          assert.equal(mcpVersion, "442647db-60f1-4ca3-907d-4702543ebdcd",
             "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
           assert.equal(platformVersion, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
             "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
@@ -122,7 +122,7 @@ jobs:
           const platformActive = platformDeployments.deployments?.[0]?.versions ?? [];
           assert.equal(mcpActive.length, 1);
           assert.equal(mcpActive[0].percentage, 100);
-          assert.notEqual(mcpActive[0].version_id, "db204364-a2bb-4915-8c71-16306810ebe6",
+          assert.notEqual(mcpActive[0].version_id, "442647db-60f1-4ca3-907d-4702543ebdcd",
             "MCP diagnostic deployment did not produce a new active version.");
           assert.equal(platformActive.length, 1);
           assert.equal(platformActive[0].version_id, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
@@ -173,22 +173,36 @@ jobs:
           events="$RUNNER_TEMP/mcp-diagnostic-events.jsonl"
           tail_error="$RUNNER_TEMP/mcp-tail-stderr.txt"
           : > "$events"
+          capture_version="${{ steps.verify.outputs.mcp_version }}"
+          if [[ ! "$capture_version" =~ ^[0-9a-f-]{36}$ ]]; then
+            echo "::error::Verified MCP version ID is missing or invalid."
+            exit 1
+          fi
           capture_started_at="$(date +%s)"
           set +e
-          timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --format=json 2>"$tail_error" \
+          timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --version-id "$capture_version" --format=json 2>"$tail_error" \
             | jq -R --unbuffered -c '
                 fromjson?
                 | if type == "string" then (try fromjson catch empty) else . end
+                | if type == "array" then .[] else . end
                 | select(type == "object")
-                | ([.logs[]?.message[]? | select(type == "string")]) as $messages
-                | select(any($messages[]?; contains("[exportflow-mcp-connection-diagnostic]")))
+                | (.logs // []) as $logs
+                | ([
+                    $logs[]?
+                    | select(any(.message[]?; type == "string" and contains("[exportflow-mcp-connection-diagnostic]")))
+                    | { level, timestamp, message }
+                  ]) as $diagnostics
                 | {
                     eventTimestamp,
-                    diagnosticMessages: [
-                      .logs[]?
-                      | select(any(.message[]?; type == "string" and contains("[exportflow-mcp-connection-diagnostic]")))
-                      | { level, timestamp, message }
-                    ]
+                    scriptName,
+                    outcome,
+                    requestMethod: (.event.request.method // null),
+                    requestHost: (try (.event.request.url | capture("^https?://(?<host>[^/]+)").host) catch null),
+                    requestPath: (try (.event.request.url | capture("^https?://[^/]+(?<path>/[^?#]*)").path) catch null),
+                    logCount: ($logs | length),
+                    logLevels: ([$logs[]?.level? | select(type == "string")] | unique),
+                    diagnosticCount: ($diagnostics | length),
+                    diagnosticMessages: $diagnostics
                   }
               ' | tee "$events"
           statuses=("${PIPESTATUS[@]}")
@@ -198,13 +212,17 @@ jobs:
           jq_status="${statuses[1]}"
           tee_status="${statuses[2]}"
           if [[ "$jq_status" != "0" || "$tee_status" != "0" ]]; then
-            echo "::error::Sanitized tail filtering failed; no raw tail output was retained."
+            echo "::error::Sanitized tail event normalization failed; raw tail output was not retained."
             exit 1
           fi
-          count="$(wc -l < "$events" | tr -d ' ')"
-          echo "Sanitized MCP diagnostic events captured: $count"
-          if [[ "$count" == "0" ]]; then
-            echo "No matching MCP request reached the Worker during the bounded window."
+          tail_count="$(wc -l < "$events" | tr -d ' ')"
+          diagnostic_count="$(jq -s '[.[] | .diagnosticCount] | add // 0' "$events")"
+          echo "Version-scoped TailItems observed: $tail_count"
+          echo "Sanitized MCP diagnostic records observed: $diagnostic_count"
+          if [[ "$tail_count" == "0" ]]; then
+            echo "No TailItems observed for the captured Worker version; compare Cloudflare request analytics before drawing conclusions about request arrival."
+          elif [[ "$diagnostic_count" == "0" ]]; then
+            echo "TailItems were observed but no diagnostic marker was emitted; inspect diagnostic binding and Worker log output."
           fi
           if [[ "$tail_status" != "0" && "$tail_status" != "124" && "$tail_status" != "130" ]]; then
             if (( capture_elapsed >= 118 )); then

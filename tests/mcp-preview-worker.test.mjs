@@ -1217,9 +1217,9 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
 
 
 test("opt-in MCP connection diagnostics record only sanitized request metadata", async () => {
-  const originalInfo = console.info;
+  const originalLog = console.log;
   const entries = [];
-  console.info = (...args) => entries.push(args);
+  console.log = (...args) => entries.push(args);
   try {
     const secret = "synthetic-never-log-this-secret-value";
     const { worker, env } = makeWorker({ env: { MCP_DIAGNOSTIC_CAPTURE: "true" } });
@@ -1237,6 +1237,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     const record = JSON.parse(entries[0][1]);
     assert.deepEqual(Object.keys(record).sort(), [
       "timestamp", "method", "path", "status", "contentType", "responseContentType", "mcpMethod",
+      "toolName", "authorizationType", "toolResultIsError", "toolErrorCode", "rpcErrorCode", "oauthChallenge",
       "protocolVersion", "origin", "rayId", "errorCategory", "durationMs",
     ].sort());
     assert.match(record.timestamp, /^\d{4}-\d{2}-\d{2}T/);
@@ -1246,6 +1247,12 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     assert.equal(record.contentType, "application/json");
     assert.equal(record.responseContentType, "application/json");
     assert.equal(record.mcpMethod, "tools/list");
+    assert.equal(record.toolName, null);
+    assert.equal(record.authorizationType, "bearer");
+    assert.equal(record.toolResultIsError, null);
+    assert.equal(record.toolErrorCode, null);
+    assert.equal(record.rpcErrorCode, null);
+    assert.equal(record.oauthChallenge, false);
     assert.equal(record.protocolVersion, null);
     assert.equal(record.origin, "https://chatgpt.com");
     assert.equal(record.rayId, "a1b2c3d4e5f60718-AMS");
@@ -1254,7 +1261,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     const serialized = JSON.stringify(entries);
     assert.equal(serialized.includes(secret), false);
     assert.equal(serialized.includes("Bearer"), false);
-    assert.equal(serialized.includes("authorization"), false);
+    assert.equal(serialized.includes('"authorization":'), false);
     const notificationResponse = await worker.fetch(workerRequestForModernNotification(), env);
     assert.equal(notificationResponse.status, 202);
     assert.equal(entries.length, 2);
@@ -1262,15 +1269,24 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     assert.equal(notification.status, 202);
     assert.equal(notification.mcpMethod, "notifications/initialized");
     assert.equal(notification.errorCategory, "notification");
+
+    const rejectedHost = await worker.fetch(makeRequest(jsonRpc("initialize"), {
+      url: "https://other.example/mcp",
+    }), env);
+    assert.equal(rejectedHost.status, 421);
+    assert.equal(entries.length, 3);
+    const rejectedHostRecord = JSON.parse(entries[2][1]);
+    assert.equal(rejectedHostRecord.status, 421);
+    assert.equal(rejectedHostRecord.errorCategory, "host_not_allowed");
   } finally {
-    console.info = originalInfo;
+    console.log = originalLog;
   }
 });
 
 test("MCP connection diagnostics remain silent unless explicitly enabled", async () => {
-  const originalInfo = console.info;
+  const originalLog = console.log;
   const entries = [];
-  console.info = (...args) => entries.push(args);
+  console.log = (...args) => entries.push(args);
   try {
     const { worker, env } = makeWorker();
     const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
@@ -1279,6 +1295,6 @@ test("MCP connection diagnostics remain silent unless explicitly enabled", async
     assert.equal(response.status, 200);
     assert.deepEqual(entries, []);
   } finally {
-    console.info = originalInfo;
+    console.log = originalLog;
   }
 });

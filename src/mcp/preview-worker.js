@@ -789,7 +789,7 @@ export function createExportFlowPreviewWorker({
     async fetch(request, env = {}, ctx = {}) {
       const url = new URL(request.url);
       const diagnosticStartedAt = Date.now();
-      const respond = (response, { rpcMethod, errorCategory = "request_complete" } = {}) => {
+      const respond = async (response, { rpcMethod, toolName, errorCategory = "request_complete" } = {}) => {
         if (url.pathname === MCP_PATH && env?.MCP_DIAGNOSTIC_CAPTURE === "true") {
           const allowedOrigins = new Set(["https://chatgpt.com", "https://chat.openai.com", "https://claude.ai"]);
           const allowedMethods = new Set(["initialize", "server/discover", "ping", "tools/list", "tools/call", "notifications/initialized"]);
@@ -806,6 +806,17 @@ export function createExportFlowPreviewWorker({
           const rawContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
           const rawResponseContentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
           const rawMethod = rpcMethod || request.headers.get("mcp-method") || "";
+          const rawAuthorization = request.headers.get("authorization") || "";
+          const authorizationType = isDirectApiKeyAuthorization(rawAuthorization)
+            ? "tenant_api_key"
+            : /^Bearer\s+/i.test(rawAuthorization) ? "bearer" : rawAuthorization ? "other" : "missing";
+          let responsePayload = null;
+          try { responsePayload = await response.clone().json(); } catch {}
+          const structured = responsePayload?.result?.structuredContent;
+          const toolErrorCode = typeof structured?.error === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(structured.error)
+            ? structured.error
+            : null;
+          const challenge = responsePayload?.result?._meta?.["mcp/www_authenticate"];
           const categories = new Set([
             "host_not_allowed", "origin_not_allowed", "options_preflight", "method_not_allowed",
             "unsupported_media_type", "not_acceptable", "invalid_content_length", "request_too_large",
@@ -820,13 +831,19 @@ export function createExportFlowPreviewWorker({
             contentType: rawContentType === "application/json" ? rawContentType : rawContentType ? "other" : "missing",
             responseContentType: ["application/json", "text/event-stream"].includes(rawResponseContentType) ? rawResponseContentType : rawResponseContentType ? "other" : "missing",
             mcpMethod: allowedMethods.has(rawMethod) ? rawMethod : "unknown",
+            toolName: typeof toolName === "string" && TOOL_DEFINITIONS.some((tool) => tool.name === toolName) ? toolName : null,
+            authorizationType,
+            toolResultIsError: typeof responsePayload?.result?.isError === "boolean" ? responsePayload.result.isError : null,
+            toolErrorCode,
+            rpcErrorCode: Number.isInteger(responsePayload?.error?.code) ? responsePayload.error.code : null,
+            oauthChallenge: Array.isArray(challenge) && challenge.length > 0,
             protocolVersion: /^\d{4}-\d{2}-\d{2}$/.test(rawProtocolVersion) ? rawProtocolVersion : null,
             origin,
             rayId: /^[A-Za-z0-9-]{8,80}$/.test(rawRayId) ? rawRayId : null,
             errorCategory: categories.has(errorCategory) ? errorCategory : "other",
             durationMs: Math.max(0, Date.now() - diagnosticStartedAt),
           };
-          try { console.info("[exportflow-mcp-connection-diagnostic]", JSON.stringify(event)); } catch {}
+          try { console.log("[exportflow-mcp-connection-diagnostic]", JSON.stringify(event)); } catch {}
         }
         return response;
       };
@@ -923,6 +940,9 @@ export function createExportFlowPreviewWorker({
       }
 
       const rpcMethod = typeof message?.method === "string" ? message.method : undefined;
+      const toolName = message?.method === "tools/call" && typeof message?.params?.name === "string"
+        ? message.params.name
+        : undefined;
       const modernVersion = request.headers.get("mcp-protocol-version");
       const declaredVersion = message?.params?._meta?.[PROTOCOL_VERSION_META_KEY];
       const modernEraCandidate =
@@ -931,7 +951,7 @@ export function createExportFlowPreviewWorker({
       if (modernEraCandidate) {
         const validationError = validateModernRequest(message, request);
         if (validationError) {
-          return respond(withCors(jsonResponse(rpcError(message?.id ?? null, validationError.code, validationError.message, validationError.data), 400), request), { rpcMethod, errorCategory: "modern_header_validation" });
+          return respond(withCors(jsonResponse(rpcError(message?.id ?? null, validationError.code, validationError.message, validationError.data), 400), request), { rpcMethod, toolName, errorCategory: "modern_header_validation" });
         }
         if (message.method === "initialize") {
           return respond(withCors(jsonResponse(rpcError(message.id ?? null, -32601, "Method not found for protocol 2026-07-28; use server/discover."), 404), request), { rpcMethod, errorCategory: "modern_initialize_rejected" });
@@ -939,7 +959,7 @@ export function createExportFlowPreviewWorker({
       }
 
       try {
-        return respond(withCors(await handleRpc(message, request, env, authRequest), request), { rpcMethod, errorCategory: "rpc_response" });
+        return respond(withCors(await handleRpc(message, request, env, authRequest), request), { rpcMethod, toolName, errorCategory: "rpc_response" });
       } catch (error) {
         if (env?.EXPORTFLOW_ACCEPTANCE_MODE === "true") {
           const rawMessage = typeof error?.message === "string" ? error.message : "Unclassified MCP runtime error";
@@ -963,7 +983,7 @@ export function createExportFlowPreviewWorker({
             rayId: request.headers.get("cf-ray") || undefined,
           }));
         }
-        return respond(withCors(jsonResponse(rpcError(message?.id ?? null, -32603, "Internal ExportFlow MCP error."), 500), request), { rpcMethod, errorCategory: "rpc_internal_error" });
+        return respond(withCors(jsonResponse(rpcError(message?.id ?? null, -32603, "Internal ExportFlow MCP error."), 500), request), { rpcMethod, toolName, errorCategory: "rpc_internal_error" });
       }
     },
   });
