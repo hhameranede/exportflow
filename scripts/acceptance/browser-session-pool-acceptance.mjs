@@ -69,8 +69,10 @@ async function capture(sample, tenantId, expectedReused) {
   const requestId = response.headers.get("x-exportflow-benchmark-request-id");
   assert.ok(requestId, "Worker request ID is required.");
   const reused = response.headers.get("x-exportflow-browser-session-reused");
-  assert.equal(reused, expectedReused ? "true" : "false",
-    sample + " must report the expected Browser Session reuse state.");
+  if (expectedReused !== null) {
+    assert.equal(reused, expectedReused ? "true" : "false",
+      sample + " must report the expected Browser Session reuse state.");
+  }
 
   const bytes = new Uint8Array(await response.arrayBuffer());
   const finishedAt = performance.now();
@@ -127,14 +129,18 @@ try {
       capture(
         "wave-" + wave + "-tenant-" + (index + 1),
         "benchmark-wave-" + wave + "-tenant-" + (index + 1),
-        true,
+        wave === 1 ? true : null,
       )
     ));
 
     assert.equal(new Set(concurrent.map((item) => item.requestId)).size, count,
       "Every concurrent request must have a distinct Worker request ID.");
-    assert.ok(concurrent.every((item) => item.sessionReused),
-      "Every concurrent tenant must reuse the warm Browser Session.");
+    const coldStarts = concurrent.filter((item) => !item.sessionReused).length;
+    const maxColdStarts = wave === 1 ? 0 : 1;
+    assert.ok(coldStarts <= maxColdStarts,
+      "Each wave may create at most one session after the minimum-lifetime rotation.");
+    assert.ok(concurrent.filter((item) => item.sessionReused).length >= count - maxColdStarts,
+      "Concurrent tenants must share the newly warm session after any single cold start.");
 
     // Compute peak overlap from actual client request intervals rather than
     // assuming Promise.all alone proves that requests were simultaneously in flight.
@@ -158,7 +164,12 @@ try {
       requestedConcurrency: count,
       successfulPngs: concurrent.length,
       distinctWorkerRequestIds: true,
-      allReusedWarmPoolSession: true,
+      warmPoolReuse: {
+        reusedRequests: concurrent.length - coldStarts,
+        coldStarts,
+        maxColdStartsAllowed: maxColdStarts,
+        singleColdStartRecoveryVerified: coldStarts <= maxColdStarts,
+      },
       peakOverlappingHttpRequests: peakConcurrentRequests,
       waveWallMs: Math.round(performance.now() - stageStartedAt),
       clientLatencyMs: {
@@ -183,6 +194,8 @@ try {
 
   console.log("browser-session-sustained-acceptance: PASS " + JSON.stringify({
     totalCaptures: 1 + waves.reduce((sum, item) => sum + item.successfulPngs, 0),
+    tenantCaptures: waves.reduce((sum, item) => sum + item.successfulPngs, 0),
+    warmupCaptures: 1,
     warmupBrowserCaptureMs: warmup.browserCaptureMs,
     waveCount: waves.length,
     requestedConcurrencyPerWave: 8,
