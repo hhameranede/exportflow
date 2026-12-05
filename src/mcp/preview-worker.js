@@ -272,7 +272,9 @@ function validateModernRequest(message, request) {
 function isJsonRpcRequest(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       value.jsonrpc !== "2.0" || typeof value.method !== "string") return false;
-  if (value.id !== undefined && typeof value.id !== "string" && typeof value.id !== "number") return false;
+  if (value.id !== undefined &&
+      typeof value.id !== "string" &&
+      (typeof value.id !== "number" || !Number.isInteger(value.id))) return false;
   return value.params === undefined || (value.params !== null && typeof value.params === "object");
 }
 
@@ -840,7 +842,11 @@ export function createExportFlowPreviewWorker({
       if (contentType !== "application/json") return withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request);
       const acceptedTypes = new Set((request.headers.get("accept") || "").toLowerCase()
         .split(",")
-        .map((entry) => entry.split(";")[0].trim())
+        .map((entry) => {
+          const [mediaType, ...parameters] = entry.split(";");
+          const quality = parameters.map((value) => value.trim()).find((value) => value.startsWith("q="));
+          return quality && Number(quality.slice(2)) === 0 ? null : mediaType.trim();
+        })
         .filter(Boolean));
       if (!acceptedTypes.has("application/json") || !acceptedTypes.has("text/event-stream")) {
         return withCors(jsonResponse({ error: "not_acceptable" }, 406), request);
