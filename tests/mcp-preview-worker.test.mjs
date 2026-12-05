@@ -11,6 +11,15 @@ import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 
 const HOST = "mcp.exportflow.me";
 const URL = "https://" + HOST + "/mcp";
+const MODERN_PROTOCOL = "2026-07-28";
+const MODERN_PROTOCOL_META_KEY = "io.modelcontextprotocol/protocolVersion";
+const MODERN_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities";
+const MODERN_SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo";
+const MODERN_CLIENT_META = {
+  [MODERN_PROTOCOL_META_KEY]: MODERN_PROTOCOL,
+  [MODERN_CAPABILITIES_META_KEY]: {},
+  "io.modelcontextprotocol/clientInfo": { name: "ExportFlow MCP Test", version: "1.0.0" },
+};
 
 function makeRequest(message, options = {}) {
   const headers = new Headers({
@@ -31,6 +40,36 @@ function makeRequest(message, options = {}) {
 
 function jsonRpc(method, params = {}, id = 1) {
   return { jsonrpc: "2.0", id, method, params };
+}
+
+function makeModernRequest(method, params = {}, options = {}) {
+  const meta = { ...MODERN_CLIENT_META, ...(options.meta || {}) };
+  if (options.omitClientCapabilities) delete meta[MODERN_CAPABILITIES_META_KEY];
+  const headers = { "mcp-method": method };
+  if (method === "tools/call" && typeof params.name === "string") headers["mcp-name"] = params.name;
+  for (const [name, value] of Object.entries(options.headers || {})) {
+    if (value === null) delete headers[name];
+    else headers[name] = value;
+  }
+  const message = jsonRpc(method, { ...params, _meta: meta }, options.id ?? 1);
+  return makeRequest(message, {
+    protocol: options.protocol === undefined ? MODERN_PROTOCOL : options.protocol,
+    origin: options.origin || "https://chatgpt.com",
+    headers,
+  });
+}
+
+function workerRequestForModernNotification() {
+  const message = {
+    jsonrpc: "2.0",
+    method: "notifications/initialized",
+    params: { _meta: MODERN_CLIENT_META },
+  };
+  return makeRequest(message, {
+    protocol: MODERN_PROTOCOL,
+    origin: "https://chatgpt.com",
+    headers: { "mcp-method": "notifications/initialized" },
+  });
 }
 
 function makeWorker(options = {}) {
@@ -191,6 +230,8 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   const body = await response.json();
   const tools = body.result.tools;
   assert.equal(response.status, 200);
+  assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
+  assert.equal(body.result.ttlMs, undefined);
   assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
   const readOnlyToolNames = new Set(["exportflow_capabilities", "web_task_status", "web_crawl_pages"]);
   for (const tool of tools) {
@@ -219,6 +260,106 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }
+});
+
+test("2026-07-28 server/discover advertises the stateless protocol contract", async () => {
+  const { worker, env } = makeWorker();
+  const response = await worker.fetch(makeModernRequest("server/discover"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.result.supportedVersions, [MODERN_PROTOCOL]);
+  assert.deepEqual(body.result.capabilities, { tools: { listChanged: false } });
+  assert.match(body.result.instructions, /web_screenshot provides separate static PNG capture/i);
+  assert.equal(body.result.resultType, "complete");
+  assert.equal(body.result.ttlMs, 0);
+  assert.equal(body.result.cacheScope, "private");
+  assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
+    name: "ExportFlow",
+    version: "0.5.0-preview",
+  });
+  assert.equal(body.result.serverInfo, undefined, "modern server identity belongs in result _meta");
+});
+
+test("2026-07-28 tools/list returns cache hints and server identity without changing the legacy response", async () => {
+  const { worker, env } = makeWorker();
+  const response = await worker.fetch(makeModernRequest("tools/list"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.resultType, "complete");
+  assert.equal(body.result.ttlMs, 0);
+  assert.equal(body.result.cacheScope, "private");
+  assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
+    name: "ExportFlow",
+    version: "0.5.0-preview",
+  });
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+});
+
+test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
+  const { worker, env } = makeWorker();
+  const response = await worker.fetch(makeModernRequest("tools/call", {
+    name: "exportflow_capabilities",
+    arguments: {},
+  }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.resultType, "complete");
+  assert.ok(Array.isArray(body.result.content));
+  assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
+    name: "ExportFlow",
+    version: "0.5.0-preview",
+  });
+});
+
+test("2026-07-28 rejects initialize and legacy-only notifications", async () => {
+  const { worker, env } = makeWorker();
+  const initialize = await worker.fetch(makeModernRequest("initialize", {
+    protocolVersion: "2026-07-28",
+  }), env);
+  const initializeBody = await initialize.json();
+  assert.equal(initialize.status, 404);
+  assert.equal(initializeBody.error.code, -32601);
+
+  const notification = await worker.fetch(workerRequestForModernNotification(), env);
+  assert.equal(notification.status, 404);
+});
+
+test("2026-07-28 validates per-request metadata and mirrored HTTP headers", async () => {
+  const { worker, env } = makeWorker();
+
+  const missingCapabilities = await worker.fetch(makeModernRequest("tools/list", {}, {
+    omitClientCapabilities: true,
+  }), env);
+  assert.equal(missingCapabilities.status, 400);
+  assert.equal((await missingCapabilities.json()).error.code, -32602);
+
+  const wrongMethod = await worker.fetch(makeModernRequest("tools/list", {}, {
+    headers: { "mcp-method": "tools/call" },
+  }), env);
+  assert.equal(wrongMethod.status, 400);
+  assert.equal((await wrongMethod.json()).error.code, -32020);
+
+  const wrongProtocol = await worker.fetch(makeModernRequest("tools/list", {}, {
+    protocol: "2025-11-25",
+  }), env);
+  assert.equal(wrongProtocol.status, 400);
+  assert.equal((await wrongProtocol.json()).error.code, -32020);
+
+  const missingName = await worker.fetch(makeModernRequest("tools/call", {
+    name: "exportflow_capabilities",
+    arguments: {},
+  }, { headers: { "mcp-name": null } }), env);
+  assert.equal(missingName.status, 400);
+  assert.equal((await missingName.json()).error.code, -32020);
+
+  const unsupportedVersion = await worker.fetch(makeModernRequest("tools/list", {}, {
+    protocol: "2027-01-01",
+    meta: { [MODERN_PROTOCOL_META_KEY]: "2027-01-01" },
+  }), env);
+  assert.equal(unsupportedVersion.status, 400);
+  const unsupportedBody = await unsupportedVersion.json();
+  assert.equal(unsupportedBody.error.code, -32022);
+  assert.deepEqual(unsupportedBody.error.data.supported, [MODERN_PROTOCOL, "2025-11-25", "2025-06-18", "2025-03-26"]);
 });
 
 test("web_fetch delegates to shared task execution and applies weighted rate limiting", async () => {
