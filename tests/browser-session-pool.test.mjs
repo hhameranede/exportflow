@@ -441,6 +441,7 @@ test("Close lifecycle diagnostics identify sanitized provider close failures wit
     assert.equal((await capture(pool, "https://example.com/")).status, 200);
     now += 22_000;
     state.closeStatus = "closing";
+    state.closePollsBeforeClosed = 0;
     state.getSessionError = Object.assign(new Error("sensitive provider detail session-id=secret"), {
       name: "CloudflareApiError",
       status: 429,
