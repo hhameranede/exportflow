@@ -1277,9 +1277,9 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
 });
 
 test("MCP connection diagnostics remain silent unless explicitly enabled", async () => {
-  const originalInfo = console.info;
+  const originalLog = console.log;
   const entries = [];
-  console.info = (...args) => entries.push(args);
+  console.log = (...args) => entries.push(args);
   try {
     const { worker, env } = makeWorker();
     const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
@@ -1288,6 +1288,6 @@ test("MCP connection diagnostics remain silent unless explicitly enabled", async
     assert.equal(response.status, 200);
     assert.deepEqual(entries, []);
   } finally {
-    console.info = originalInfo;
+    console.log = originalLog;
   }
 });
