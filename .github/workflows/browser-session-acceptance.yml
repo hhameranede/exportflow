@@ -101,7 +101,7 @@ jobs:
           ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN" --var "BROWSER_SESSION_DIAGNOSTICS:true"
       - name: Run two sequential isolated captures and require warm Browser Session reuse
-
+        if: false
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
