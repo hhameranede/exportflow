@@ -1069,6 +1069,10 @@ export const MARKETING_JS = `(function () {
   function getSafeNextPath(fallbackPath) {
     var fallback = fallbackPath || localeHref("/account");
     try {
+      // OAuth login must resume the signed MCP authorization request, never the
+      // ordinary account-page destination. Keep the signed query intact.
+      var oauthQuery = signedOAuthQueryFromLocation();
+      if (oauthQuery) return localeHref("/oauth/select-tenant") + "?" + oauthQuery;
       var nextParam = new URLSearchParams(window.location.search || "").get("next");
       if (!nextParam || nextParam.charAt(0) !== "/" || nextParam.indexOf("//") === 0) return fallback;
       var parsed = new URL(nextParam, window.location.origin);
@@ -1081,11 +1085,20 @@ export const MARKETING_JS = `(function () {
 
   function preserveNextLinks() {
     var nextParam = new URLSearchParams(window.location.search || "").get("next");
-    if (!nextParam) return;
+    var oauthQuery = signedOAuthQueryFromLocation();
+    if (!nextParam && !oauthQuery) return;
     document.querySelectorAll("[data-auth-preserve-next]").forEach(function (link) {
       try {
         var url = new URL(link.getAttribute("href"), window.location.origin);
-        url.searchParams.set("next", nextParam);
+        if (nextParam) url.searchParams.set("next", nextParam);
+        if (oauthQuery) {
+          // Replace any stale signed parameters rather than duplicating them.
+          url.searchParams.delete("sig");
+          url.searchParams.delete("ba_param");
+          new URLSearchParams(oauthQuery).forEach(function (value, key) {
+            url.searchParams.append(key, value);
+          });
+        }
         link.setAttribute("href", url.pathname + url.search);
       } catch (_e) {}
     });
