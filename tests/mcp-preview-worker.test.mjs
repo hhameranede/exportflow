@@ -383,6 +383,7 @@ test("2026-07-28 tools/call wraps results in the stateless protocol envelope", a
   assert.ok(Array.isArray(body.result.content));
   assert.equal(body.result.isError, undefined);
   assert.ok(body.result.structuredContent, "capability response includes structured data");
+  assert.equal(body.result.structuredContent.authentication, "OAuth 2.1 for ChatGPT; direct tenant API keys remain supported");
   assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
     name: "ExportFlow",
     version: "0.5.0-preview",

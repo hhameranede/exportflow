@@ -424,7 +424,7 @@ export function createExportFlowPreviewWorker({
         name: "ExportFlow",
         version: "0.5.0-preview",
         status: "preview",
-        authentication: "tenant-api-key-required-for-execution-tools",
+        authentication: "OAuth 2.1 for ChatGPT; direct tenant API keys remain supported",
         protocol: "MCP Streamable HTTP",
         protocolVersions: [...SUPPORTED_PROTOCOLS],
         executionModel: "The connected model reasons; ExportFlow executes web tools and returns evidence.",
