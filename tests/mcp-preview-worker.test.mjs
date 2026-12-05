@@ -1213,3 +1213,63 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   assert.equal(policy.perRequestIsolatedContext, true);
   assert.equal(policy.idleCloseMs, 20_000);
 });
+
+
+test("opt-in MCP connection diagnostics record only sanitized request metadata", async () => {
+  const originalInfo = console.info;
+  const entries = [];
+  console.info = (...args) => entries.push(args);
+  try {
+    const secret = "synthetic-never-log-this-secret-value";
+    const { worker, env } = makeWorker({ env: { MCP_DIAGNOSTIC_CAPTURE: "true" } });
+    const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
+      origin: "https://chatgpt.com",
+      headers: {
+        authorization: "Bearer " + secret,
+        "cf-ray": "a1b2c3d4e5f60718-AMS",
+      },
+    }), env);
+
+    assert.equal(response.status, 200);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0][0], "[exportflow-mcp-connection-diagnostic]");
+    const record = JSON.parse(entries[0][1]);
+    assert.deepEqual(Object.keys(record).sort(), [
+      "timestamp", "method", "path", "status", "contentType", "mcpMethod",
+      "protocolVersion", "origin", "rayId", "errorCategory", "durationMs",
+    ].sort());
+    assert.match(record.timestamp, /^\\d{4}-\\d{2}-\\d{2}T/);
+    assert.equal(record.method, "POST");
+    assert.equal(record.path, "/mcp");
+    assert.equal(record.status, 200);
+    assert.equal(record.contentType, "application/json");
+    assert.equal(record.mcpMethod, "tools/list");
+    assert.equal(record.protocolVersion, null);
+    assert.equal(record.origin, "https://chatgpt.com");
+    assert.equal(record.rayId, "a1b2c3d4e5f60718-AMS");
+    assert.equal(record.errorCategory, "rpc_response");
+    assert.equal(typeof record.durationMs, "number");
+    const serialized = JSON.stringify(entries);
+    assert.equal(serialized.includes(secret), false);
+    assert.equal(serialized.includes("Bearer"), false);
+    assert.equal(serialized.includes("authorization"), false);
+  } finally {
+    console.info = originalInfo;
+  }
+});
+
+test("MCP connection diagnostics remain silent unless explicitly enabled", async () => {
+  const originalInfo = console.info;
+  const entries = [];
+  console.info = (...args) => entries.push(args);
+  try {
+    const { worker, env } = makeWorker();
+    const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
+      origin: "https://chatgpt.com",
+    }), env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(entries, []);
+  } finally {
+    console.info = originalInfo;
+  }
+});
