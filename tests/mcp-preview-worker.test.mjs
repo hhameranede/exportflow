@@ -193,6 +193,10 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   const tools = body.result.tools;
   assert.equal(response.status, 200);
   assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  const screenshotTool = tools.find((tool) => tool.name === "web_screenshot");
+  assert.match(screenshotTool.description, /DOMContentLoaded/);
+  assert.match(screenshotTool.description, /5 MiB/);
+  assert.match(screenshotTool.description, /maxResponseBytes capability applies to non-image tool output/);
   const readOnlyToolNames = new Set(["exportflow_capabilities", "web_task_status", "web_crawl_pages"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
