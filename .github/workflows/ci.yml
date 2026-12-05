@@ -72,8 +72,10 @@ jobs:
      env:
       PARSER_AUDIT_EXTRA_ROOTS: defuddle
      run: node scripts/audit-parser-dependency-licenses.mjs "$RUNNER_TEMP/parser-runtime-licenses.json"
+   # Uploads are diagnostic evidence; exhausted GitHub artifact storage must not skip tests.
    - name: Upload deterministic dependency lock and license inventory
      if: always()
+     continue-on-error: true
      uses: actions/upload-artifact@v4
      with:
       name: exportflow-parser-dependency-audit-${{ github.sha }}
@@ -150,8 +152,10 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   # Bundle validation runs before this optional archive upload.
    - name: Upload all eleven Worker bundle artifacts
      if: always()
+     continue-on-error: true
      uses: actions/upload-artifact@v4
      with:
       name: exportflow-worker-bundles-${{ github.sha }}
