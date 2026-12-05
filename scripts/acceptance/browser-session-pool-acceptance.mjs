@@ -121,39 +121,58 @@ try {
   // One cold warm-up creates a single hostname-guarded Browser Session.
   const warmup = await capture("warmup-cold", "benchmark-warmup", false);
 
-  // Two independent tenants issue requests simultaneously against the same host.
-  // The pool should create isolated BrowserContexts over the same warm session.
-  const concurrent = await Promise.all([
-    capture("tenant-a-concurrent", "benchmark-tenant-a", true),
-    capture("tenant-b-concurrent", "benchmark-tenant-b", true),
-  ]);
+  async function runConcurrentStage(count) {
+    const concurrent = await Promise.all(Array.from({ length: count }, (_, index) =>
+      capture(
+        "tenant-" + (index + 1) + "-concurrent-" + count,
+        "benchmark-" + count + "-tenant-" + (index + 1),
+        true,
+      )
+    ));
 
-  assert.notEqual(concurrent[0].requestId, concurrent[1].requestId);
-  const overlapStart = Math.max(
-    concurrent[0].requestInterval.startMs,
-    concurrent[1].requestInterval.startMs,
-  );
-  const overlapEnd = Math.min(
-    concurrent[0].requestInterval.finishedAtMs,
-    concurrent[1].requestInterval.finishedAtMs,
-  );
-  const clientIntervalsOverlap = overlapEnd > overlapStart;
-  assert.equal(clientIntervalsOverlap, true,
-    "The two independent HTTP capture request intervals must overlap.");
-  assert.ok(concurrent.every((item) => item.sessionReused),
-    "Both concurrent tenants must reuse the warm Browser Session.");
+    assert.equal(new Set(concurrent.map((item) => item.requestId)).size, count,
+      "Every concurrent request must have a distinct Worker request ID.");
+    assert.ok(concurrent.every((item) => item.sessionReused),
+      "Every concurrent tenant must reuse the warm Browser Session.");
 
-  console.log("browser-session-concurrency-acceptance: PASS " + JSON.stringify({
-    totalCaptures: 3,
-    concurrentTenants: 2,
-    distinctWorkerRequestIds: true,
-    bothReusedSameWarmPoolSession: true,
-    clientRequestIntervalsOverlap: true,
-    overlapMs: Math.round(overlapEnd - overlapStart),
+    // Compute peak overlap from actual client request intervals rather than
+    // assuming Promise.all alone proves that requests were simultaneously in flight.
+    const events = concurrent.flatMap((item) => [
+      { at: item.requestInterval.startMs, delta: 1 },
+      { at: item.requestInterval.finishedAtMs, delta: -1 },
+    ]).sort((left, right) => left.at - right.at || left.delta - right.delta);
+    let active = 0;
+    let peakConcurrentRequests = 0;
+    for (const event of events) {
+      active += event.delta;
+      peakConcurrentRequests = Math.max(peakConcurrentRequests, active);
+    }
+    assert.ok(peakConcurrentRequests >= 2,
+      "At least two HTTP capture intervals must overlap.");
+
+    const results = {
+      requestedConcurrency: count,
+      successfulPngs: concurrent.length,
+      distinctWorkerRequestIds: true,
+      allReusedWarmPoolSession: true,
+      peakOverlappingHttpRequests: peakConcurrentRequests,
+      browserCaptureMs: concurrent.map((item) => item.browserCaptureMs),
+      clientRequestMs: concurrent.map((item) => item.clientRequestMs),
+    };
+    console.log("browser-session-concurrency-stage: PASS " + JSON.stringify(results));
+    return results;
+  }
+
+  // Stage 4 first; proceed to 8 only if every stage-4 request returned a valid PNG.
+  const stage4 = await runConcurrentStage(4);
+  const stage8 = await runConcurrentStage(8);
+
+  console.log("browser-session-stress-acceptance: PASS " + JSON.stringify({
+    totalCaptures: 1 + stage4.successfulPngs + stage8.successfulPngs,
     warmupBrowserCaptureMs: warmup.browserCaptureMs,
-    concurrentBrowserCaptureMs: concurrent.map((item) => item.browserCaptureMs),
-    concurrentClientRequestMs: concurrent.map((item) => item.clientRequestMs),
-    note: "One bounded two-tenant sample; not a sustained throughput or account-level Browser Time benchmark.",
+    stage4,
+    stage8,
+    note: "One bounded staged sample. Pool limits remain unchanged; this does not prove sustained throughput, fairness, or account-level Browser Time savings.",
   }));
 } finally {
   // Let the temporary warm Browser Session reach its bounded idle close before cleanup.
