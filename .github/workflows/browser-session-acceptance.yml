@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       run_isolated_browser_diagnostic:
-        description: "Run one isolated warm-up, then staged 4- and 8-tenant concurrent captures; consumes Browser Time quota."
+        description: "Run one warm-up, then three 8-tenant waves spaced 10 seconds apart; consumes Browser Time quota."
         type: boolean
         required: true
         default: false
@@ -105,7 +105,7 @@ jobs:
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
-      - name: Run staged four- and eight-tenant concurrent Browser Session stress acceptance
+      - name: Run bounded sustained three-wave eight-tenant Browser Session acceptance
         if: true
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
