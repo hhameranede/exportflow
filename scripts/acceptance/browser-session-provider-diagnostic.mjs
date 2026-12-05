@@ -122,14 +122,25 @@ try {
       console.log("browser-session-diagnostic-result: " + JSON.stringify({
         sample,
         httpStatus: response.status,
+        responseUrl: response.url,
+        redirected: response.redirected,
         responseHeaders: {
           contentType: response.headers.get("content-type"),
+          server: response.headers.get("server"),
+          cfErrorType: response.headers.get("cf-error-type"),
           retryAfter: response.headers.get("retry-after"),
           cfRay: response.headers.get("cf-ray"),
           workerReached: response.headers.get("x-exportflow-benchmark-worker"),
           requestId: response.headers.get("x-exportflow-benchmark-request-id"),
         },
         payload,
+        diagnostics: await fetch(baseUrl + "/diagnostics", {
+          headers: { authorization: "Bearer " + token },
+          signal: AbortSignal.timeout(10_000),
+        }).then(async (diagnosticResponse) => ({
+          status: diagnosticResponse.status,
+          payload: await diagnosticResponse.json().catch(() => null),
+        })).catch((error) => ({ errorName: error?.name || "Error" })),
       }));
       throw new Error("The " + sample + " Browser Session capture returned HTTP " + response.status + ".");
     }
