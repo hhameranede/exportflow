@@ -684,7 +684,15 @@ export class BrowserSessionPool {
     // Charge until close completion, including the time Cloudflare takes to close it.
     const closedAtMs = Date.now();
     const budget = await this.readBudget(closedAtMs);
-    const chargedMs = Math.max(0, closedAtMs - record.startedAtMs);
+    // A session can straddle UTC midnight if its close alarm is delayed. The
+    // new day's budget must include only the portion consumed on that UTC day.
+    const closedDay = new Date(closedAtMs);
+    const closedDayStartMs = Date.UTC(
+      closedDay.getUTCFullYear(),
+      closedDay.getUTCMonth(),
+      closedDay.getUTCDate(),
+    );
+    const chargedMs = Math.max(0, closedAtMs - Math.max(record.startedAtMs, closedDayStartMs));
     budget.usedMs = Math.min(DAILY_BROWSER_BUDGET_MS, budget.usedMs + chargedMs);
     await this.ctx.storage.put("browser_session_budget", budget);
     const stored = await this.ctx.storage.get("browser_session_record");
