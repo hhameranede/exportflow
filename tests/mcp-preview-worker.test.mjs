@@ -244,6 +244,39 @@ test("origin guard rejects untrusted browser origins", async () => {
   assert.deepEqual(await response.json(), { error: "origin_not_allowed" });
 });
 
+test("Claude browser origin supports preflight and legacy and modern MCP discovery", async () => {
+  const { worker, env } = makeWorker();
+
+  const preflight = await worker.fetch(makeRequest(undefined, {
+    method: "OPTIONS",
+    origin: "https://claude.ai",
+  }), env);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "https://claude.ai");
+
+  const legacy = await worker.fetch(makeRequest(
+    jsonRpc("initialize", { protocolVersion: "2025-11-25" }),
+    { protocol: "2025-11-25", origin: "https://claude.ai" },
+  ), env);
+  const legacyBody = await legacy.json();
+  assert.equal(legacy.status, 200);
+  assert.equal(legacyBody.result.protocolVersion, "2025-11-25");
+
+  const modern = await worker.fetch(makeModernRequest("server/discover", {}, {
+    origin: "https://claude.ai",
+  }), env);
+  const modernBody = await modern.json();
+  assert.equal(modern.status, 200);
+  assert.deepEqual(modernBody.result.supportedVersions, [MODERN_PROTOCOL]);
+
+  const modernTools = await worker.fetch(makeModernRequest("tools/list", {}, {
+    origin: "https://claude.ai",
+  }), env);
+  const modernToolsBody = await modernTools.json();
+  assert.equal(modernTools.status, 200);
+  assert.equal(modernToolsBody.result.tools.length, 10);
+});
+
 test("MCP initialize negotiates a supported protocol version", async () => {
   const { worker, env } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("initialize", { protocolVersion: "2025-11-25" }), { protocol: "2025-11-25", origin: "https://chatgpt.com" }), env);

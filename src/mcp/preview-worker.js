@@ -284,7 +284,7 @@ function validateOrigin(request) {
   try {
     const parsed = new URL(origin);
     return parsed.origin === origin && parsed.protocol === "https:" &&
-      ["chatgpt.com", "chat.openai.com"].includes(parsed.hostname);
+      ["chatgpt.com", "chat.openai.com", "claude.ai"].includes(parsed.hostname);
   } catch {
     return false;
   }
