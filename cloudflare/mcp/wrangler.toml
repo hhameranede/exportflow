@@ -80,13 +80,3 @@ script_name = "exportflow-platform"
 name = "BROWSER_SESSION_POOL"
 class_name = "BrowserSessionPool"
 script_name = "exportflow-platform"
-
-
-# Temporary, opt-in connection-confirmation diagnostics.
-# Enable only for one owner-approved production reconnect window, then disable and remove.
-[vars]
-MCP_DIAGNOSTIC_CAPTURE = "true"
-
-[observability]
-enabled = true
-head_sampling_rate = 1
