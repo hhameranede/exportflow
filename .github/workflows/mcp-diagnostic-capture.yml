@@ -1,0 +1,257 @@
+name: MCP Production Diagnostic Capture
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_capture:
+        description: "Authorize the one-time MCP-only diagnostic deployment and bounded tail capture"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exportflow-mcp-diagnostic-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_production_capture == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the committed production dependency tree
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify exact Production baseline and diagnostic guardrails
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare deployment credentials are required.");
+          const api = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          async function get(path) {
+            const response = await fetch(api + path, {
+              headers: { authorization: "Bearer " + token, accept: "application/json" },
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success, true, "Cloudflare read failed for " + path);
+            return payload.result;
+          }
+          async function activeVersion(worker) {
+            const deployments = await get("/workers/scripts/" + worker + "/deployments?per_page=1");
+            const active = deployments.deployments?.[0]?.versions ?? [];
+            assert.equal(active.length, 1, worker + " must have one active version");
+            assert.equal(active[0].percentage, 100, worker + " must route 100% to one version");
+            return active[0].version_id;
+          }
+          const [mcpVersion, platformVersion, settings] = await Promise.all([
+            activeVersion("exportflow-mcp-preview"),
+            activeVersion("exportflow-platform"),
+            get("/workers/scripts/exportflow-mcp-preview/settings"),
+          ]);
+          assert.equal(mcpVersion, "f46b1993-1db6-4203-bd84-b2d1b5a0522d",
+            "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
+          assert.equal(platformVersion, "f1229866-605f-48c5-a825-efc763b16771",
+            "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
+          const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
+          assert.equal(bindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE"), false,
+            "Diagnostic flag already exists; refusing to overwrite an unexpected setting.");
+          assert.equal(settings.logpush, false, "Persistent Logpush must remain disabled.");
+          assert.notEqual(settings.observability?.enabled, true, "Persistent Observability must remain disabled.");
+          assert.ok(process.env.GITHUB_SHA, "GitHub commit SHA is missing.");
+          console.log("Production baseline verified; Platform and MCP versions match reviewed IDs; persistent logging is disabled.");
+          NODE
+
+      - name: Prepare the one-time metadata-only diagnostic secret
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import { chmodSync, writeFileSync } from "node:fs";
+          const path = process.env.RUNNER_TEMP + "/mcp-diagnostic-secrets.json";
+          writeFileSync(path, JSON.stringify({ MCP_DIAGNOSTIC_CAPTURE: "true" }), { flag: "wx", mode: 0o600 });
+          chmodSync(path, 0o600);
+          console.log("One-time diagnostic secret file prepared with restrictive permissions.");
+          NODE
+
+      - name: Deploy only the official MCP Worker with temporary diagnostics enabled
+        run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml --secrets-file "$RUNNER_TEMP/mcp-diagnostic-secrets.json" --message "One-time ChatGPT MCP connection diagnostics"
+
+      - name: Verify MCP deployment, tool catalog, and unchanged Platform version
+        id: verify
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const api = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          async function get(path) {
+            const response = await fetch(api + path, {
+              headers: { authorization: "Bearer " + token, accept: "application/json" },
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success, true, "Cloudflare read failed for " + path);
+            return payload.result;
+          }
+          const [mcpDeployments, platformDeployments, settings, health] = await Promise.all([
+            get("/workers/scripts/exportflow-mcp-preview/deployments?per_page=1"),
+            get("/workers/scripts/exportflow-platform/deployments?per_page=1"),
+            get("/workers/scripts/exportflow-mcp-preview/settings"),
+            fetch("https://mcp.exportflow.me/health", { headers: { accept: "application/json" } }),
+          ]);
+          const mcpActive = mcpDeployments.deployments?.[0]?.versions ?? [];
+          const platformActive = platformDeployments.deployments?.[0]?.versions ?? [];
+          assert.equal(mcpActive.length, 1);
+          assert.equal(mcpActive[0].percentage, 100);
+          assert.notEqual(mcpActive[0].version_id, "f46b1993-1db6-4203-bd84-b2d1b5a0522d",
+            "MCP diagnostic code did not produce a new active version.");
+          assert.equal(platformActive.length, 1);
+          assert.equal(platformActive[0].version_id, "f1229866-605f-48c5-a825-efc763b16771",
+            "Platform version changed; this MCP-only workflow must never deploy Platform.");
+          const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
+          assert.ok(bindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE"),
+            "Temporary diagnostic secret is not present on the deployed Worker.");
+          assert.equal(settings.logpush, false);
+          assert.notEqual(settings.observability?.enabled, true);
+          assert.equal(health.ok, true, "MCP health endpoint failed after deployment.");
+          const healthBody = await health.json();
+          assert.equal(healthBody.status, "ok");
+          const headers = {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-11-25",
+          };
+          async function rpc(id, method, params = {}) {
+            const response = await fetch("https://mcp.exportflow.me/mcp", {
+              method: "POST", headers,
+              body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+            });
+            assert.equal(response.ok, true, method + " returned HTTP " + response.status);
+            return response.json();
+          }
+          const init = await rpc(1, "initialize", {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "exportflow-diagnostic-release-smoke", version: "1.0.0" },
+          });
+          assert.equal(init.result?.protocolVersion, "2025-11-25");
+          const listed = await rpc(2, "tools/list");
+          const tools = listed.result?.tools ?? [];
+          assert.equal(tools.length, 10, "Unexpected MCP tool catalog size after deployment.");
+          for (const tool of tools) assert.equal(tool.inputSchema?.type, "object", tool.name + " schema root is not object.");
+          assert.ok(tools.some(tool => tool.name === "exportflow_capabilities"));
+          const version = mcpActive[0].version_id;
+          console.log("MCP version " + version + " active at 100%; health, initialize, and ten-tool catalog smoke passed; Platform unchanged.");
+          process.stdout.write("MCP_CAPTURE_VERSION=" + version + "\n");
+          NODE
+          version="$(node --input-type=module -e 'const r=await fetch("https://api.cloudflare.com/client/v4/accounts/435030befbb9df09ab76f69209c05347/workers/scripts/exportflow-mcp-preview/deployments?per_page=1",{headers:{authorization:"Bearer "+process.env.CLOUDFLARE_API_TOKEN}});const j=await r.json();console.log(j.result.deployments[0].versions[0].version_id)')"
+          echo "mcp_version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: One bounded 120-second sanitized live-tail capture
+        shell: bash
+        run: |
+          set -euo pipefail
+          events="$RUNNER_TEMP/mcp-diagnostic-events.jsonl"
+          tail_error="$RUNNER_TEMP/mcp-tail-stderr.txt"
+          : > "$events"
+          set +e
+          timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --format=json 2>"$tail_error" \
+            | jq -R --unbuffered -c '
+                fromjson?
+                | ([.logs[]?.message[]? | select(type == "string")]) as $messages
+                | select(any($messages[]?; contains("[exportflow-mcp-connection-diagnostic]")))
+                | {
+                    eventTimestamp,
+                    diagnosticMessages: [
+                      .logs[]?
+                      | select(any(.message[]?; type == "string" and contains("[exportflow-mcp-connection-diagnostic]")))
+                      | { level, timestamp, message }
+                    ]
+                  }
+              ' | tee "$events"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          tail_status="${statuses[0]}"
+          jq_status="${statuses[1]}"
+          tee_status="${statuses[2]}"
+          if [[ "$jq_status" != "0" || "$tee_status" != "0" ]]; then
+            echo "::error::Sanitized tail filtering failed; no raw tail output was retained."
+            exit 1
+          fi
+          if [[ "$tail_status" != "0" && "$tail_status" != "124" && "$tail_status" != "130" ]]; then
+            echo "::error::The bounded tail session ended unexpectedly; raw tail stderr is withheld."
+            exit 1
+          fi
+          count="$(wc -l < "$events" | tr -d ' ')"
+          echo "Sanitized MCP diagnostic events captured: $count"
+          if [[ "$count" == "0" ]]; then
+            echo "No matching MCP request reached the Worker during the bounded window."
+          fi
+
+      - name: Remove the temporary diagnostic secret and verify cleanup
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { spawnSync } from "node:child_process";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare cleanup credentials are required.");
+          const api = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          async function settings() {
+            const response = await fetch(api + "/workers/scripts/exportflow-mcp-preview/settings", {
+              headers: { authorization: "Bearer " + token, accept: "application/json" },
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success, true, "Could not inspect MCP Worker bindings during cleanup.");
+            return payload.result;
+          }
+          const before = await settings();
+          const beforeBindings = Array.isArray(before.bindings) ? before.bindings : [];
+          if (beforeBindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE")) {
+            const removal = spawnSync("npx", [
+              "--yes", "wrangler@4", "secret", "delete", "MCP_DIAGNOSTIC_CAPTURE",
+              "--config", "cloudflare/mcp/wrangler.toml",
+            ], { input: "y\n", encoding: "utf8", env: process.env });
+            if (removal.status !== 0) {
+              throw new Error("Wrangler could not remove the temporary diagnostic secret; inspect this cleanup step before any further reconnect.");
+            }
+          }
+          const after = await settings();
+          const afterBindings = Array.isArray(after.bindings) ? after.bindings : [];
+          assert.equal(afterBindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE"), false,
+            "Temporary diagnostic secret remains configured on the Production MCP Worker.");
+          assert.equal(after.logpush, false, "Persistent Logpush must remain disabled.");
+          assert.notEqual(after.observability?.enabled, true, "Persistent Observability must remain disabled.");
+          const health = await fetch("https://mcp.exportflow.me/health", { headers: { accept: "application/json" } });
+          assert.equal(health.ok, true, "MCP health failed after diagnostic cleanup.");
+          const healthBody = await health.json();
+          assert.equal(healthBody.status, "ok");
+          console.log("Temporary diagnostic secret is absent; logger is disabled by its strict flag check; persistent logging remains off.");
+          NODE
+
+      - name: Remove temporary secret file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/mcp-diagnostic-secrets.json"
