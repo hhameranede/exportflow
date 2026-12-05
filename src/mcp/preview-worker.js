@@ -788,7 +788,49 @@ export function createExportFlowPreviewWorker({
   return Object.freeze({
     async fetch(request, env = {}, ctx = {}) {
       const url = new URL(request.url);
-      if (expectedHost && url.hostname !== expectedHost) return jsonResponse({ error: "host_not_allowed" }, 421);
+      const diagnosticStartedAt = Date.now();
+      const respond = (response, { rpcMethod, errorCategory = "request_complete" } = {}) => {
+        if (url.pathname === MCP_PATH && env?.MCP_DIAGNOSTIC_CAPTURE === "true") {
+          const allowedOrigins = new Set(["https://chatgpt.com", "https://chat.openai.com", "https://claude.ai"]);
+          const allowedMethods = new Set(["initialize", "server/discover", "ping", "tools/list", "tools/call"]);
+          const rawOrigin = request.headers.get("origin");
+          let origin = null;
+          if (rawOrigin) {
+            try {
+              const parsedOrigin = new URL(rawOrigin);
+              origin = parsedOrigin.origin === rawOrigin && allowedOrigins.has(parsedOrigin.origin) ? parsedOrigin.origin : "untrusted";
+            } catch { origin = "untrusted"; }
+          }
+          const rawRayId = request.headers.get("cf-ray") || "";
+          const rawProtocolVersion = request.headers.get("mcp-protocol-version") || "";
+          const rawContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          const rawMethod = rpcMethod || request.headers.get("mcp-method") || "";
+          const categories = new Set([
+            "host_not_allowed", "origin_not_allowed", "options_preflight", "method_not_allowed",
+            "unsupported_media_type", "not_acceptable", "invalid_content_length", "request_too_large",
+            "invalid_body", "parse_error", "batch_not_supported",
+            "modern_header_validation", "modern_initialize_rejected", "rpc_response", "rpc_internal_error",
+          ]);
+          const event = {
+            timestamp: new Date().toISOString(),
+            method: ["POST", "OPTIONS"].includes(request.method) ? request.method : "OTHER",
+            path: MCP_PATH,
+            status: response.status,
+            contentType: rawContentType === "application/json" ? rawContentType : rawContentType ? "other" : "missing",
+            mcpMethod: allowedMethods.has(rawMethod) ? rawMethod : "unknown",
+            protocolVersion: /^\d{4}-\d{2}-\d{2}$/.test(rawProtocolVersion) ? rawProtocolVersion : null,
+            origin,
+            rayId: /^[A-Za-z0-9-]{8,80}$/.test(rawRayId) ? rawRayId : null,
+            errorCategory: categories.has(errorCategory) ? errorCategory : "other",
+            durationMs: Math.max(0, Date.now() - diagnosticStartedAt),
+          };
+          try { console.info("[exportflow-mcp-connection-diagnostic]", JSON.stringify(event)); } catch {}
+        }
+        return response;
+      };
+      if (expectedHost && url.hostname !== expectedHost) {
+        return respond(jsonResponse({ error: "host_not_allowed" }, 421), { errorCategory: "host_not_allowed" });
+      }
       if (url.pathname === "/health" || url.pathname === "/") {
         if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "method_not_allowed" }, 405);
         return jsonResponse({
@@ -824,10 +866,10 @@ export function createExportFlowPreviewWorker({
         });
       }
       if (url.pathname !== MCP_PATH) return jsonResponse({ error: "not_found" }, 404);
-      if (!validateOrigin(request)) return jsonResponse({ error: "origin_not_allowed" }, 403);
+      if (!validateOrigin(request)) return respond(jsonResponse({ error: "origin_not_allowed" }, 403), { errorCategory: "origin_not_allowed" });
       if (request.method === "OPTIONS") {
         const origin = request.headers.get("origin");
-        return withCors(new Response(null, {
+        return respond(withCors(new Response(null, {
           status: 204,
           headers: {
             ...(origin ? { "access-control-allow-origin": origin, "vary": "Origin" } : {}),
@@ -835,11 +877,11 @@ export function createExportFlowPreviewWorker({
             "access-control-allow-headers": "content-type, accept, authorization, mcp-protocol-version, mcp-method, mcp-name",
             "access-control-max-age": "600",
           },
-        }), request);
+        }), request), { errorCategory: "options_preflight" });
       }
-      if (request.method !== "POST") return withCors(jsonResponse({ error: "method_not_allowed" }, 405, { allow: "POST, OPTIONS" }), request);
+      if (request.method !== "POST") return respond(withCors(jsonResponse({ error: "method_not_allowed" }, 405, { allow: "POST, OPTIONS" }), request), { errorCategory: "method_not_allowed" });
       const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (contentType !== "application/json") return withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request);
+      if (contentType !== "application/json") return respond(withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request), { errorCategory: "unsupported_media_type" });
       const acceptedTypes = new Set((request.headers.get("accept") || "").toLowerCase()
         .split(",")
         .map((entry) => {
@@ -849,28 +891,28 @@ export function createExportFlowPreviewWorker({
         })
         .filter(Boolean));
       if (!acceptedTypes.has("application/json") || !acceptedTypes.has("text/event-stream")) {
-        return withCors(jsonResponse({ error: "not_acceptable" }, 406), request);
+        return respond(withCors(jsonResponse({ error: "not_acceptable" }, 406), request), { errorCategory: "not_acceptable" });
       }
       const declaredLength = request.headers.get("content-length");
       if (declaredLength !== null) {
-        if (!/^\d+$/.test(declaredLength)) return withCors(jsonResponse({ error: "invalid_content_length" }, 400), request);
-        if (Number(declaredLength) > MAX_BODY_BYTES) return withCors(jsonResponse({ error: "request_too_large" }, 413), request);
+        if (!/^\d+$/.test(declaredLength)) return respond(withCors(jsonResponse({ error: "invalid_content_length" }, 400), request), { errorCategory: "invalid_content_length" });
+        if (Number(declaredLength) > MAX_BODY_BYTES) return respond(withCors(jsonResponse({ error: "request_too_large" }, 413), request), { errorCategory: "request_too_large" });
       }
       const authRequest = request.clone();
       let raw;
       try {
         raw = await readBoundedRequestText(request, MAX_BODY_BYTES);
       } catch (error) {
-        if (error?.code === "REQUEST_TOO_LARGE") return withCors(jsonResponse({ error: "request_too_large" }, 413), request);
-        return withCors(jsonResponse({ error: "invalid_body" }, 400), request);
+        if (error?.code === "REQUEST_TOO_LARGE") return respond(withCors(jsonResponse({ error: "request_too_large" }, 413), request), { errorCategory: "request_too_large" });
+        return respond(withCors(jsonResponse({ error: "invalid_body" }, 400), request), { errorCategory: "invalid_body" });
       }
       let message;
       try {
         message = JSON.parse(raw);
       } catch {
-        return withCors(jsonResponse(rpcError(null, -32700, "Parse error."), 400), request);
+        return respond(withCors(jsonResponse(rpcError(null, -32700, "Parse error."), 400), request), { errorCategory: "parse_error" });
       }
-      if (Array.isArray(message)) return withCors(jsonResponse(rpcError(null, -32600, "JSON-RPC batches are not supported."), 400), request);
+      if (Array.isArray(message)) return respond(withCors(jsonResponse(rpcError(null, -32600, "JSON-RPC batches are not supported."), 400), request), { errorCategory: "batch_not_supported" });
       if (isJsonRpcRequest(message) && message.id === undefined) {
         return withCors(new Response(null, {
           status: 202,
@@ -878,6 +920,7 @@ export function createExportFlowPreviewWorker({
         }), request);
       }
 
+      const rpcMethod = typeof message?.method === "string" ? message.method : undefined;
       const modernVersion = request.headers.get("mcp-protocol-version");
       const declaredVersion = message?.params?._meta?.[PROTOCOL_VERSION_META_KEY];
       const modernEraCandidate =
@@ -886,15 +929,15 @@ export function createExportFlowPreviewWorker({
       if (modernEraCandidate) {
         const validationError = validateModernRequest(message, request);
         if (validationError) {
-          return withCors(jsonResponse(rpcError(message?.id ?? null, validationError.code, validationError.message, validationError.data), 400), request);
+          return respond(withCors(jsonResponse(rpcError(message?.id ?? null, validationError.code, validationError.message, validationError.data), 400), request), { rpcMethod, errorCategory: "modern_header_validation" });
         }
         if (message.method === "initialize") {
-          return withCors(jsonResponse(rpcError(message.id ?? null, -32601, "Method not found for protocol 2026-07-28; use server/discover."), 404), request);
+          return respond(withCors(jsonResponse(rpcError(message.id ?? null, -32601, "Method not found for protocol 2026-07-28; use server/discover."), 404), request), { rpcMethod, errorCategory: "modern_initialize_rejected" });
         }
       }
 
       try {
-        return withCors(await handleRpc(message, request, env, authRequest), request);
+        return respond(withCors(await handleRpc(message, request, env, authRequest), request), { rpcMethod, errorCategory: "rpc_response" });
       } catch (error) {
         if (env?.EXPORTFLOW_ACCEPTANCE_MODE === "true") {
           const rawMessage = typeof error?.message === "string" ? error.message : "Unclassified MCP runtime error";
@@ -918,7 +961,7 @@ export function createExportFlowPreviewWorker({
             rayId: request.headers.get("cf-ray") || undefined,
           }));
         }
-        return withCors(jsonResponse(rpcError(message?.id ?? null, -32603, "Internal ExportFlow MCP error."), 500), request);
+        return respond(withCors(jsonResponse(rpcError(message?.id ?? null, -32603, "Internal ExportFlow MCP error."), 500), request), { rpcMethod, errorCategory: "rpc_internal_error" });
       }
     },
   });
