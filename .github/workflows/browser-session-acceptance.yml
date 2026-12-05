@@ -1,3 +1,4 @@
+# Poll the JSON subdomain endpoint; script download endpoint is multipart. [run-isolated-browser-diagnostic]
 name: Screenshot Browser Session Benchmark
 # Explicitly approved isolated Browser Session diagnostic; no Production deployment.
 
