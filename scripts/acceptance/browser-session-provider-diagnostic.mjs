@@ -44,20 +44,50 @@ async function waitForWorkerReady() {
 try {
   await waitForWorkerReady();
 
-  const poolHealth = await fetch(baseUrl + "/pool-health", {
-    headers: { authorization: "Bearer " + token },
-    signal: AbortSignal.timeout(10_000),
-  });
-  const poolHealthPayload = await poolHealth.clone().json().catch(async () => ({
-    body: (await poolHealth.clone().text()).slice(0, 300),
-  }));
-  assert.equal(
-    poolHealth.status,
-    200,
-    "Temporary Worker cannot dispatch to BrowserSessionPool: " + JSON.stringify(poolHealthPayload),
-  );
-  assert.equal(poolHealthPayload.status, "ok");
-  console.log("temporary-browser-session-pool-ready: PASS");
+  let poolHealth = null;
+  let poolHealthPayload = null;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    poolHealth = await fetch(baseUrl + "/pool-health", {
+      headers: { authorization: "Bearer " + token },
+      signal: AbortSignal.timeout(10_000),
+    });
+    const headers = {
+      contentType: poolHealth.headers.get("content-type"),
+      server: poolHealth.headers.get("server"),
+      cfRay: poolHealth.headers.get("cf-ray"),
+      worker: poolHealth.headers.get("x-exportflow-benchmark-worker"),
+      requestId: poolHealth.headers.get("x-exportflow-benchmark-request-id"),
+    };
+    const edgeHtml404 = poolHealth.status === 404 &&
+      /^text\\/html(?:;|$)/i.test(headers.contentType || "") &&
+      (headers.server || "").toLowerCase() === "cloudflare" &&
+      Boolean(headers.cfRay) &&
+      headers.worker === null &&
+      headers.requestId === null;
+    if (edgeHtml404 && attempt < 3) {
+      console.log("pool-health-edge-404-retry: " + JSON.stringify({ attempt, cfRay: headers.cfRay }));
+      await sleep(attempt === 1 ? 250 : 500);
+      continue;
+    }
+    poolHealthPayload = await poolHealth.clone().json().catch(async () => ({
+      body: (await poolHealth.clone().text()).slice(0, 300),
+    }));
+    if (edgeHtml404) {
+      throw new Error("Pool-health Cloudflare edge 404 retry budget exhausted: " + JSON.stringify({
+        attempts: attempt, cfRay: headers.cfRay,
+      }));
+    }
+    assert.equal(
+      poolHealth.status,
+      200,
+      "Temporary Worker cannot dispatch to BrowserSessionPool: " + JSON.stringify({
+        status: poolHealth.status, headers, payload: poolHealthPayload,
+      }),
+    );
+    assert.equal(poolHealthPayload.status, "ok");
+    console.log("temporary-browser-session-pool-ready: PASS (attempt " + attempt + ")");
+    break;
+  }
 
   await preflightBrowserSessionCaptureRoute({ baseUrl, token });
   const target = await fetch(targetUrl, {
