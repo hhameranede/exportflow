@@ -826,7 +826,7 @@ export function createExportFlowPreviewWorker({
             errorCategory: categories.has(errorCategory) ? errorCategory : "other",
             durationMs: Math.max(0, Date.now() - diagnosticStartedAt),
           };
-          try { console.info("[exportflow-mcp-connection-diagnostic]", JSON.stringify(event)); } catch {}
+          try { console.log("[exportflow-mcp-connection-diagnostic]", JSON.stringify(event)); } catch {}
         }
         return response;
       };
