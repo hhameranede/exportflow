@@ -63,13 +63,8 @@ function workerRequestForModernNotification() {
   const message = {
     jsonrpc: "2.0",
     method: "notifications/initialized",
-    params: { _meta: MODERN_CLIENT_META },
   };
-  return makeRequest(message, {
-    protocol: MODERN_PROTOCOL,
-    origin: "https://chatgpt.com",
-    headers: { "mcp-method": "notifications/initialized" },
-  });
+  return makeRequest(message, { origin: "https://chatgpt.com" });
 }
 
 function makeWorker(options = {}) {
@@ -163,6 +158,11 @@ test("Streamable HTTP negotiates media types exactly and accepts valid quality p
     headers: { accept: "application/jsonp, text/event-streamx" },
   }), env);
   assert.equal(invalidAccept.status, 406);
+
+  const zeroQualityAccept = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
+    headers: { accept: "application/json; q=0, text/event-stream" },
+  }), env);
+  assert.equal(zeroQualityAccept.status, 406);
 });
 
 test("JSON-RPC rejects malformed params rather than acknowledging a malformed notification", async () => {
