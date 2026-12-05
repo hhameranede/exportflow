@@ -177,6 +177,8 @@ jobs:
           timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --format=json 2>"$tail_error" \
             | jq -R --unbuffered -c '
                 fromjson?
+                | if type == "string" then (try fromjson catch empty) else . end
+                | select(type == "object")
                 | ([.logs[]?.message[]? | select(type == "string")]) as $messages
                 | select(any($messages[]?; contains("[exportflow-mcp-connection-diagnostic]")))
                 | {
