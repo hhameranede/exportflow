@@ -440,7 +440,7 @@ test("Close lifecycle diagnostics identify sanitized provider close failures wit
   try {
     assert.equal((await capture(pool, "https://example.com/")).status, 200);
     now += 22_000;
-    state.closeStatus = "closing";
+    state.closeStatus = "unexpected-status";
     state.closePollsBeforeClosed = 0;
     state.getSessionError = Object.assign(new Error("sensitive provider detail session-id=secret"), {
       name: "CloudflareApiError",
@@ -453,13 +453,36 @@ test("Close lifecycle diagnostics identify sanitized provider close failures wit
     assert.equal(response.status, 200);
     const diagnostic = await response.json();
     assert.deepEqual(diagnostic.closeLifecycle, {
-      phase: "close-confirmation",
-      classification: "SESSION_CLOSE_CONFIRMATION_ERROR",
+      phase: "close-status-confirmation",
+      classification: "SESSION_CLOSE_UNKNOWN_STATUS",
+      providerCloseStatus: "unexpected-status",
       providerHttpStatus: 429,
       errorName: "CloudflareApiError",
     });
     assert.equal(JSON.stringify(diagnostic).includes("secret"), false);
     assert.equal(JSON.stringify(diagnostic).includes("sensitive"), false);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("An unknown closeSession status is reconciled when getSession confirms the session has ended", async () => {
+  const originalNow = Date.now;
+  let now = Date.UTC(2026, 11, 5, 14, 0, 0);
+  Date.now = () => now;
+  const state = makeState();
+  const ctx = makeContext();
+  const pool = new BrowserSessionPool(ctx, { BROWSER: makeBrowser(state) });
+  try {
+    assert.equal((await capture(pool, "https://example.com/")).status, 200);
+    now += 22_000;
+    state.closeStatus = "unexpected-status";
+    state.closePollsBeforeClosed = 0;
+    await pool.alarm();
+    assert.deepEqual(state.closed, ["browser-1"]);
+    assert.equal(state.getSessionQueries.length, 1);
+    assert.equal(await ctx.storage.get("browser_session_record"), undefined);
+    assert.equal((await ctx.storage.get("browser_session_budget")).usedMs, 22_000);
   } finally {
     Date.now = originalNow;
   }
