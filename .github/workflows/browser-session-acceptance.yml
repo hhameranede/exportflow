@@ -1,4 +1,5 @@
 name: Screenshot Browser Session Benchmark
+# Explicitly approved isolated Browser Session diagnostic; no Production deployment.
 
 on:
   push:
