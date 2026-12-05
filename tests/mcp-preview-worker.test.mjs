@@ -321,6 +321,23 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
 });
 
+test("web_screenshot accepts the exact 5 MiB PNG boundary and reports its base64 size", async () => {
+  const maxPng = new Uint8Array(5 * 1_024 * 1_024);
+  maxPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { worker, env } = makeWorker({
+    captureScreenshot: async (input) => ({ bytes: maxPng, viewport: input.viewport }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "https://example.com/" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, undefined);
+  assert.equal(body.result.content[0].type, "image");
+  assert.equal(body.result.content[0].data.length, 6_990_508);
+  assert.equal(body.result.structuredContent.bytes, 5 * 1_024 * 1_024);
+});
+
 test("web_screenshot rejects PNGs above the 5 MiB MCP image boundary before base64 encoding", async () => {
   const oversizedPng = new Uint8Array(5 * 1_024 * 1_024 + 1);
   oversizedPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
