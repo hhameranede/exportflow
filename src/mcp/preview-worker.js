@@ -603,7 +603,6 @@ export function createExportFlowPreviewWorker({
     const { method, params = {} } = message;
     const wrapResult = (payload, cacheable = false) =>
       rpcResultForRequest(message.id, payload, request, { cacheable });
-    const oauthEndpoints = getOAuthRuntimeConfig(env);
     if (method === "server/discover" && request.headers.get("mcp-protocol-version") === MODERN_PROTOCOL) {
       return jsonResponse(wrapResult({
         supportedVersions: [MODERN_PROTOCOL],
@@ -669,6 +668,7 @@ export function createExportFlowPreviewWorker({
         return jsonResponse(wrapResult(result));
       }
 
+      const oauthEndpoints = getOAuthRuntimeConfig(env);
       if (env?.EXPORTFLOW_ACCEPTANCE_MODE === "true") {
         try {
           const jwksUrl = new URL(oauthEndpoints.jwksUrl);
@@ -780,7 +780,6 @@ export function createExportFlowPreviewWorker({
       }
       return protectedResponse;
     }
-    if (method === "notifications/initialized") return new Response(null, { status: 202 });
     return jsonResponse(rpcError(message.id, -32601, "Method not found."), 404);
   }
 
