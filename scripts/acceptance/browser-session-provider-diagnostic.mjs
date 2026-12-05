@@ -59,7 +59,7 @@ try {
       requestId: poolHealth.headers.get("x-exportflow-benchmark-request-id"),
     };
     const edgeHtml404 = poolHealth.status === 404 &&
-      /^text\\/html(?:;|$)/i.test(headers.contentType || "") &&
+      /^text\/html(?:;|$)/i.test(headers.contentType || "") &&
       (headers.server || "").toLowerCase() === "cloudflare" &&
       Boolean(headers.cfRay) &&
       headers.worker === null &&
