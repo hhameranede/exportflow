@@ -103,10 +103,17 @@ function browserRunHistoryDiagnostic(history, nowMs = Date.now()) {
       : null;
   if (!sessions) return null;
 
-  // Preserve the original recent-session closure counters while inspecting a
-  // bounded wider history window for approximate account Browser Time usage.
-  const inspected = sessions.slice(-100);
-  const recent = inspected.slice(-20);
+  // Cloudflare history is a recent-session window, but its array ordering
+  // should not determine which records are included in our bounded estimate.
+  // Sort by provider start time so the newest 100 (and newest 20 counters)
+  // are selected whether the provider returns newest-first or oldest-first.
+  const ordered = [...sessions].sort((left, right) => {
+    const leftStart = Number.isFinite(left?.startTime) && left.startTime >= 0 ? left.startTime : -1;
+    const rightStart = Number.isFinite(right?.startTime) && right.startTime >= 0 ? right.startTime : -1;
+    return rightStart - leftStart;
+  });
+  const inspected = ordered.slice(0, 100);
+  const recent = inspected.slice(0, 20);
   const now = Number.isFinite(nowMs) ? nowMs : Date.now();
   const today = new Date(now);
   const dayStartMs = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
