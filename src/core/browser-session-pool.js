@@ -637,14 +637,42 @@ export class BrowserSessionPool {
     return { budget, usedMs: budget.usedMs + sessionCharge };
   }
 
+  async storeBrowserSessionCloseDiagnostic(phase, error) {
+    if (!this.enableBrowserRunDiagnostics) return;
+    const status = Number(error?.status ?? error?.statusCode);
+    const errorName = typeof error?.name === "string" && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name)
+      ? error.name
+      : "Error";
+    const diagnostic = {
+      phase,
+      classification: phase === "close-confirmation-timeout"
+        ? "SESSION_CLOSE_CONFIRMATION_TIMEOUT"
+        : phase === "close-confirmation"
+          ? "SESSION_CLOSE_CONFIRMATION_ERROR"
+          : phase === "close-status"
+            ? "SESSION_CLOSE_UNKNOWN_STATUS"
+            : "SESSION_CLOSE_REQUEST_ERROR",
+      ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { providerHttpStatus: status } : {}),
+      errorName,
+    };
+    try {
+      await this.ctx.storage.put("browser_session_close_diagnostic", diagnostic);
+    } catch {
+      // Diagnostics must never change whether a Screenshot capture is admitted.
+    }
+    console.warn("browser-session-close-diagnostic", JSON.stringify(diagnostic));
+  }
+
   async closeStoredSession(record, nowMs = Date.now()) {
     if (!record?.sessionId) return;
+    let phase = "close-request";
     try {
       if (!this.browser || typeof this.browser.closeSession !== "function") {
         throw new Error("Browser binding is not configured.");
       }
       const status = await this.browser.closeSession(record.sessionId);
       if (status === "closing") {
+        phase = "close-confirmation";
         if (typeof this.browser.getSession !== "function") {
           throw new Error("Browser Session close state cannot be verified.");
         }
@@ -674,11 +702,16 @@ export class BrowserSessionPool {
           }
           await new Promise((resolve) => setTimeout(resolve, SESSION_CLOSE_CONFIRMATION_INTERVAL_MS));
         }
-        if (!closed) throw new Error("Browser Session is still closing.");
+        if (!closed) {
+          phase = "close-confirmation-timeout";
+          throw new Error("Browser Session is still closing.");
+        }
       } else if (status !== "closed") {
+        phase = "close-status";
         throw new Error("Browser Session close returned an unknown status.");
       }
-    } catch {
+    } catch (error) {
+      await this.storeBrowserSessionCloseDiagnostic(phase, error);
       const retryAtMs = Date.now() + 1_000;
       await this.ctx.storage.put("browser_session_record", {
         ...record,
@@ -1104,8 +1137,12 @@ export class BrowserSessionPool {
       if (request.method !== "GET") {
         return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
       }
-      const diagnostic = await this.ctx.storage.get("browser_session_provider_diagnostic");
-      return jsonResponse(diagnostic || { status: "no_provider_rejection_recorded" });
+      const provider = await this.ctx.storage.get("browser_session_provider_diagnostic");
+      const closeLifecycle = await this.ctx.storage.get("browser_session_close_diagnostic");
+      return jsonResponse({
+        provider: provider || { status: "no_provider_rejection_recorded" },
+        closeLifecycle: closeLifecycle || { status: "no_close_failure_recorded" },
+      });
     }
     if (url.pathname !== "/capture") return jsonResponse({ error: "NOT_FOUND" }, 404);
     if (request.method !== "POST") return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "POST" });
