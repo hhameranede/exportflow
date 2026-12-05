@@ -637,21 +637,29 @@ export class BrowserSessionPool {
     return { budget, usedMs: budget.usedMs + sessionCharge };
   }
 
-  async storeBrowserSessionCloseDiagnostic(phase, error) {
+  async storeBrowserSessionCloseDiagnostic(phase, error, providerCloseStatus = "not-returned") {
     if (!this.enableBrowserRunDiagnostics) return;
     const status = Number(error?.status ?? error?.statusCode);
     const errorName = typeof error?.name === "string" && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(error.name)
       ? error.name
       : "Error";
+    const safeProviderCloseStatus = providerCloseStatus === undefined
+      ? "undefined"
+      : providerCloseStatus === null
+        ? "null"
+        : typeof providerCloseStatus === "string"
+          ? (/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(providerCloseStatus) ? providerCloseStatus : "other-string")
+          : typeof providerCloseStatus;
     const diagnostic = {
       phase,
       classification: phase === "close-confirmation-timeout"
         ? "SESSION_CLOSE_CONFIRMATION_TIMEOUT"
         : phase === "close-confirmation"
           ? "SESSION_CLOSE_CONFIRMATION_ERROR"
-          : phase === "close-status"
+          : phase === "close-status-confirmation"
             ? "SESSION_CLOSE_UNKNOWN_STATUS"
             : "SESSION_CLOSE_REQUEST_ERROR",
+      providerCloseStatus: safeProviderCloseStatus,
       ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { providerHttpStatus: status } : {}),
       errorName,
     };
@@ -666,20 +674,23 @@ export class BrowserSessionPool {
   async closeStoredSession(record, nowMs = Date.now()) {
     if (!record?.sessionId) return;
     let phase = "close-request";
+    let providerCloseStatus;
+    let closeStatusReturned = false;
     try {
       if (!this.browser || typeof this.browser.closeSession !== "function") {
         throw new Error("Browser binding is not configured.");
       }
-      const status = await this.browser.closeSession(record.sessionId);
-      if (status === "closing") {
-        phase = "close-confirmation";
+      providerCloseStatus = await this.browser.closeSession(record.sessionId);
+      closeStatusReturned = true;
+      if (providerCloseStatus !== "closed") {
+        phase = providerCloseStatus === "closing" ? "close-confirmation" : "close-status-confirmation";
         if (typeof this.browser.getSession !== "function") {
           throw new Error("Browser Session close state cannot be verified.");
         }
         let closed = false;
         // Cloudflare may acknowledge close immediately while the Browser Session
-        // remains visible briefly. Poll for up to five seconds before retrying;
-        // every millisecond until confirmed closure is still included in Browser Time.
+        // remains visible briefly. Poll up to five seconds for a confirmed end.
+        // This also reconciles unknown close statuses against provider session state.
         for (let attempt = 0; attempt < SESSION_CLOSE_CONFIRMATION_ATTEMPTS; attempt += 1) {
           let active;
           try {
@@ -706,12 +717,23 @@ export class BrowserSessionPool {
           phase = "close-confirmation-timeout";
           throw new Error("Browser Session is still closing.");
         }
-      } else if (status !== "closed") {
-        phase = "close-status";
-        throw new Error("Browser Session close returned an unknown status.");
+        if (providerCloseStatus !== "closing") {
+          const safeStatus = providerCloseStatus === undefined
+            ? "undefined"
+            : providerCloseStatus === null
+              ? "null"
+              : typeof providerCloseStatus === "string"
+                ? (/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(providerCloseStatus) ? providerCloseStatus : "other-string")
+                : typeof providerCloseStatus;
+          console.warn("browser-session-close-status-reconciled", safeStatus);
+        }
       }
     } catch (error) {
-      await this.storeBrowserSessionCloseDiagnostic(phase, error);
+      await this.storeBrowserSessionCloseDiagnostic(
+        phase,
+        error,
+        closeStatusReturned ? providerCloseStatus : "not-returned",
+      );
       const retryAtMs = Date.now() + 1_000;
       await this.ctx.storage.put("browser_session_record", {
         ...record,
