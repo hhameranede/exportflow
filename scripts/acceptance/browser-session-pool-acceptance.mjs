@@ -121,11 +121,12 @@ try {
   // One cold warm-up creates a single hostname-guarded Browser Session.
   const warmup = await capture("warmup-cold", "benchmark-warmup", false);
 
-  async function runConcurrentStage(count) {
+  async function runConcurrentStage(count, wave) {
+    const stageStartedAt = performance.now();
     const concurrent = await Promise.all(Array.from({ length: count }, (_, index) =>
       capture(
-        "tenant-" + (index + 1) + "-concurrent-" + count,
-        "benchmark-" + count + "-tenant-" + (index + 1),
+        "wave-" + wave + "-tenant-" + (index + 1),
+        "benchmark-wave-" + wave + "-tenant-" + (index + 1),
         true,
       )
     ));
@@ -150,29 +151,44 @@ try {
     assert.ok(peakConcurrentRequests >= 2,
       "At least two HTTP capture intervals must overlap.");
 
+    const sorted = concurrent.map((item) => item.clientRequestMs).sort((a, b) => a - b);
+    const percentile = (p) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)];
     const results = {
+      wave,
       requestedConcurrency: count,
       successfulPngs: concurrent.length,
       distinctWorkerRequestIds: true,
       allReusedWarmPoolSession: true,
       peakOverlappingHttpRequests: peakConcurrentRequests,
+      waveWallMs: Math.round(performance.now() - stageStartedAt),
+      clientLatencyMs: {
+        min: sorted[0],
+        p50: percentile(0.50),
+        p95: percentile(0.95),
+        max: sorted[sorted.length - 1],
+      },
       browserCaptureMs: concurrent.map((item) => item.browserCaptureMs),
-      clientRequestMs: concurrent.map((item) => item.clientRequestMs),
     };
-    console.log("browser-session-concurrency-stage: PASS " + JSON.stringify(results));
+    console.log("browser-session-sustained-wave: PASS " + JSON.stringify(results));
     return results;
   }
 
-  // Stage 4 first; proceed to 8 only if every stage-4 request returned a valid PNG.
-  const stage4 = await runConcurrentStage(4);
-  const stage8 = await runConcurrentStage(8);
+  // Three bounded waves of eight tenants, spaced ten seconds apart. Any failed
+  // request aborts the run immediately; there are no capture retries.
+  const waves = [];
+  for (let wave = 1; wave <= 3; wave += 1) {
+    if (wave > 1) await sleep(10_000);
+    waves.push(await runConcurrentStage(8, wave));
+  }
 
-  console.log("browser-session-stress-acceptance: PASS " + JSON.stringify({
-    totalCaptures: 1 + stage4.successfulPngs + stage8.successfulPngs,
+  console.log("browser-session-sustained-acceptance: PASS " + JSON.stringify({
+    totalCaptures: 1 + waves.reduce((sum, item) => sum + item.successfulPngs, 0),
     warmupBrowserCaptureMs: warmup.browserCaptureMs,
-    stage4,
-    stage8,
-    note: "One bounded staged sample. Pool limits remain unchanged; this does not prove sustained throughput, fairness, or account-level Browser Time savings.",
+    waveCount: waves.length,
+    requestedConcurrencyPerWave: 8,
+    spacingBetweenWavesMs: 10_000,
+    waves,
+    note: "One bounded 3-wave burst; pool limits remain unchanged. Client latency includes queueing and network time; this is not a sustained production SLO or account-level Browser Time benchmark.",
   }));
 } finally {
   // Let the temporary warm Browser Session reach its bounded idle close before cleanup.
