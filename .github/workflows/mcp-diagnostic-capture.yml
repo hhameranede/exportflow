@@ -181,10 +181,8 @@ jobs:
           capture_started_at="$(date +%s)"
           set +e
           timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --version-id "$capture_version" --format=json 2>"$tail_error" \
-            | jq -R --unbuffered -c '
-                fromjson?
-                | if type == "string" then (try fromjson catch empty) else . end
-                | if type == "array" then .[] else . end
+            | jq --unbuffered -c '
+                if type == "array" then .[] else . end
                 | select(type == "object")
                 | (.logs // []) as $logs
                 | ([
@@ -216,8 +214,14 @@ jobs:
             exit 1
           fi
           tail_count="$(wc -l < "$events" | tr -d ' ')"
-          diagnostic_count="$(jq -s '[.[] | .diagnosticCount] | add // 0' "$events")"
+          parsed_count="$(jq -s '[.[] | select(.scriptName == "exportflow-mcp-preview" and (.eventTimestamp | type == "number") and (.outcome | type == "string"))] | length' "$events")"
           echo "Version-scoped TailItems observed: $tail_count"
+          echo "TailItems with the documented Cloudflare schema parsed: $parsed_count"
+          if [[ "$parsed_count" != "$tail_count" ]]; then
+            echo "::error::Tail output did not match Cloudflare's documented TailItem schema; refusing to report a misleading diagnostic result."
+            exit 1
+          fi
+          diagnostic_count="$(jq -s '[.[] | .diagnosticCount] | add // 0' "$events")"
           echo "Sanitized MCP diagnostic records observed: $diagnostic_count"
           if [[ "$tail_count" == "0" ]]; then
             echo "No TailItems observed for the captured Worker version; compare Cloudflare request analytics before drawing conclusions about request arrival."
