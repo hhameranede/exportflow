@@ -297,6 +297,14 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   }
 });
 
+test("2026-07-28 server/discover works without OAuth configuration", async () => {
+  const { worker } = makeWorker({ env: {} });
+  const response = await worker.fetch(makeModernRequest("server/discover"), {});
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.result.supportedVersions, [MODERN_PROTOCOL]);
+});
+
 test("2026-07-28 server/discover advertises the stateless protocol contract", async () => {
   const { worker, env } = makeWorker();
   const response = await worker.fetch(makeModernRequest("server/discover"), env);
@@ -379,7 +387,7 @@ test("2026-07-28 validates per-request metadata and mirrored HTTP headers", asyn
 
   const missingProtocolMetadata = await worker.fetch(makeModernRequest("tools/list", {}, {
     meta: { [MODERN_PROTOCOL_META_KEY]: undefined },
-  }));
+  }), env);
   assert.equal(missingProtocolMetadata.status, 400);
   assert.equal((await missingProtocolMetadata.json()).error.code, -32602);
 
