@@ -792,7 +792,7 @@ export function createExportFlowPreviewWorker({
       const respond = (response, { rpcMethod, errorCategory = "request_complete" } = {}) => {
         if (url.pathname === MCP_PATH && env?.MCP_DIAGNOSTIC_CAPTURE === "true") {
           const allowedOrigins = new Set(["https://chatgpt.com", "https://chat.openai.com", "https://claude.ai"]);
-          const allowedMethods = new Set(["initialize", "server/discover", "ping", "tools/list", "tools/call"]);
+          const allowedMethods = new Set(["initialize", "server/discover", "ping", "tools/list", "tools/call", "notifications/initialized"]);
           const rawOrigin = request.headers.get("origin");
           let origin = null;
           if (rawOrigin) {
@@ -810,7 +810,7 @@ export function createExportFlowPreviewWorker({
             "host_not_allowed", "origin_not_allowed", "options_preflight", "method_not_allowed",
             "unsupported_media_type", "not_acceptable", "invalid_content_length", "request_too_large",
             "invalid_body", "parse_error", "batch_not_supported",
-            "modern_header_validation", "modern_initialize_rejected", "rpc_response", "rpc_internal_error",
+            "modern_header_validation", "modern_initialize_rejected", "notification", "rpc_response", "rpc_internal_error",
           ]);
           const event = {
             timestamp: new Date().toISOString(),
@@ -916,10 +916,10 @@ export function createExportFlowPreviewWorker({
       }
       if (Array.isArray(message)) return respond(withCors(jsonResponse(rpcError(null, -32600, "JSON-RPC batches are not supported."), 400), request), { errorCategory: "batch_not_supported" });
       if (isJsonRpcRequest(message) && message.id === undefined) {
-        return withCors(new Response(null, {
+        return respond(withCors(new Response(null, {
           status: 202,
           headers: { "cache-control": "no-store" },
-        }), request);
+        }), request), { rpcMethod: message.method, errorCategory: "notification" });
       }
 
       const rpcMethod = typeof message?.method === "string" ? message.method : undefined;
