@@ -104,7 +104,7 @@ try {
       throw new Error("The " + sample + " Browser Session capture returned HTTP " + response.status + ".");
     }
 
-    assert.match(response.headers.get("content-type") || "", /^image\\/png(?:;|$)/i);
+    assert.match(response.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
     assert.equal(response.headers.get("x-exportflow-benchmark-worker"), "reached");
     const requestId = response.headers.get("x-exportflow-benchmark-request-id");
     assert.ok(requestId, "The response must prove it reached the temporary Worker.");
