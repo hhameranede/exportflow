@@ -154,7 +154,7 @@ jobs:
           console.log("Isolated Worker script is present and workers.dev endpoint is enabled.");
           NODE
       - name: Run two sequential isolated captures and require warm Browser Session reuse
-        if: false
+        if: true
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
