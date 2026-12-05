@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       run_isolated_browser_diagnostic:
-        description: "Run one isolated Cloudflare Browser Run capture and consume Browser Time quota."
+        description: "Run one isolated warm-up plus two concurrent tenant captures; consumes Browser Time quota."
         type: boolean
         required: true
         default: false
@@ -105,8 +105,8 @@ jobs:
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
-      - name: Benchmark local fixture pages with sequential and concurrent captures
-        if: false
+      - name: Run bounded two-tenant concurrent Browser Session acceptance
+        if: true
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-pool-acceptance.mjs
