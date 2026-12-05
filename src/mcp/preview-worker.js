@@ -270,9 +270,10 @@ function validateModernRequest(message, request) {
 }
 
 function isJsonRpcRequest(value) {
-  return value && typeof value === "object" && !Array.isArray(value) &&
-    value.jsonrpc === "2.0" && typeof value.method === "string" &&
-    (typeof value.id === "string" || typeof value.id === "number" || value.id === undefined);
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      value.jsonrpc !== "2.0" || typeof value.method !== "string") return false;
+  if (value.id !== undefined && typeof value.id !== "string" && typeof value.id !== "number") return false;
+  return value.params === undefined || (value.params !== null && typeof value.params === "object");
 }
 
 function validateOrigin(request) {
@@ -836,10 +837,15 @@ export function createExportFlowPreviewWorker({
         }), request);
       }
       if (request.method !== "POST") return withCors(jsonResponse({ error: "method_not_allowed" }, 405, { allow: "POST, OPTIONS" }), request);
-      const contentType = request.headers.get("content-type") || "";
-      if (!contentType.toLowerCase().startsWith("application/json")) return withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request);
-      const accept = (request.headers.get("accept") || "").toLowerCase();
-      if (!accept.includes("application/json") || !accept.includes("text/event-stream")) return withCors(jsonResponse({ error: "not_acceptable" }, 406), request);
+      const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (contentType !== "application/json") return withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request);
+      const acceptedTypes = new Set((request.headers.get("accept") || "").toLowerCase()
+        .split(",")
+        .map((entry) => entry.split(";")[0].trim())
+        .filter(Boolean));
+      if (!acceptedTypes.has("application/json") || !acceptedTypes.has("text/event-stream")) {
+        return withCors(jsonResponse({ error: "not_acceptable" }, 406), request);
+      }
       const declaredLength = request.headers.get("content-length");
       if (declaredLength !== null) {
         if (!/^\d+$/.test(declaredLength)) return withCors(jsonResponse({ error: "invalid_content_length" }, 400), request);
