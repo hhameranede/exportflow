@@ -258,3 +258,5 @@ jobs:
 # Isolated dispatch-boundary trace retry [run-isolated-browser-diagnostic]
 
 # Verify close-status reconciliation before the sustained Browser Session retry [run-isolated-browser-diagnostic]
+
+# Recheck sustained wave rotation semantics after idle/minimum-lifetime expiry [run-isolated-browser-diagnostic]
