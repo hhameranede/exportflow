@@ -400,6 +400,28 @@ test("Worker routes /api/auth before its generic GET-only fallback", async () =>
   assert.equal(adminBody.error.code, "ADMIN_RATE_LIMIT_UNAVAILABLE");
 });
 
+test("Worker routes path-inserted OAuth discovery aliases through Better Auth", async () => {
+  const worker = createWorker();
+  const paths = [
+    "/.well-known/oauth-authorization-server/api/auth",
+    "/.well-known/openid-configuration/api/auth",
+  ];
+
+  for (const path of paths) {
+    const response = await worker.fetch(new Request("https://exportflow.me" + path));
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.error, "AUTH_NOT_CONFIGURED");
+  }
+
+  const rejectedMethod = await worker.fetch(new Request(
+    "https://exportflow.me/.well-known/oauth-authorization-server/api/auth",
+    { method: "POST" },
+  ));
+  assert.equal(rejectedMethod.status, 405);
+  assert.equal(rejectedMethod.headers.get("allow"), "GET, HEAD");
+});
+
 test("account API requests return 503 until the Better Auth schema is migrated", async () => {
   const response = await handleAuthRequest(
     new Request("https://exportflow.me/api/auth/get-session"),
