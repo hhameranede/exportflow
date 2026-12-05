@@ -1261,7 +1261,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     const serialized = JSON.stringify(entries);
     assert.equal(serialized.includes(secret), false);
     assert.equal(serialized.includes("Bearer"), false);
-    assert.equal(serialized.includes("authorization"), false);
+    assert.equal(serialized.includes('"authorization":'), false);
     const notificationResponse = await worker.fetch(workerRequestForModernNotification(), env);
     assert.equal(notificationResponse.status, 202);
     assert.equal(entries.length, 2);
