@@ -1122,6 +1122,10 @@ export class BrowserSessionPool {
 
   async fetch(request) {
     const url = new URL(request.url);
+    const benchmarkRequestId = request.headers.get("x-exportflow-benchmark-request-id");
+    if (benchmarkRequestId) {
+      console.log("browser-session-pool-request", benchmarkRequestId, request.method, url.pathname);
+    }
     if (url.pathname === "/health") {
       if (request.method !== "GET") {
         return jsonResponse({ error: "METHOD_NOT_ALLOWED" }, 405, { allow: "GET" });
