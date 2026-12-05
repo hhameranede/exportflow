@@ -197,7 +197,7 @@ test("Two tenants can capture concurrently on one guarded warm browser for the s
   }
 });
 
-test("Single-request screenshots reuse one browser session while each request gets an isolated context", async () => {
+test("Screenshots capture at DOMContentLoaded without waiting for window load, while reusing isolated contexts", async () => {
   const originalNow = Date.now;
   const now = Date.UTC(2026, 11, 4, 14, 0, 0);
   Date.now = () => now;
