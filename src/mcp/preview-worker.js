@@ -224,8 +224,8 @@ function rpcResultForRequest(id, result, request, { cacheable = false } = {}) {
 
   const modernResult = { ...result, resultType: "complete" };
   if (cacheable) {
-    modernResult.ttlMs = 0;
-    modernResult.cacheScope = "private";
+    modernResult.ttlMs = 60_000;
+    modernResult.cacheScope = "public";
   }
   modernResult._meta = {
     ...(isJsonObject(modernResult._meta) ? modernResult._meta : {}),
@@ -596,9 +596,6 @@ export function createExportFlowPreviewWorker({
   async function handleRpc(message, request, env, authRequest = request) {
     if (!isJsonRpcRequest(message)) return jsonResponse(rpcError(null, -32600, "Invalid JSON-RPC request."), 400);
     if (message.id === undefined) {
-      if (request.headers.get("mcp-protocol-version") === MODERN_PROTOCOL) {
-        return jsonResponse(rpcError(null, -32601, "Client notifications are not supported by protocol 2026-07-28."), 404);
-      }
       return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
     }
 
@@ -841,7 +838,7 @@ export function createExportFlowPreviewWorker({
       if (request.method !== "POST") return withCors(jsonResponse({ error: "method_not_allowed" }, 405, { allow: "POST, OPTIONS" }), request);
       const contentType = request.headers.get("content-type") || "";
       if (!contentType.toLowerCase().startsWith("application/json")) return withCors(jsonResponse({ error: "unsupported_media_type" }, 415), request);
-      const accept = request.headers.get("accept") || "";
+      const accept = (request.headers.get("accept") || "").toLowerCase();
       if (!accept.includes("application/json") || !accept.includes("text/event-stream")) return withCors(jsonResponse({ error: "not_acceptable" }, 406), request);
       const declaredLength = request.headers.get("content-length");
       if (declaredLength !== null) {
@@ -863,6 +860,12 @@ export function createExportFlowPreviewWorker({
         return withCors(jsonResponse(rpcError(null, -32700, "Parse error."), 400), request);
       }
       if (Array.isArray(message)) return withCors(jsonResponse(rpcError(null, -32600, "JSON-RPC batches are not supported."), 400), request);
+      if (isJsonRpcRequest(message) && message.id === undefined) {
+        return withCors(new Response(null, {
+          status: 202,
+          headers: { "cache-control": "no-store" },
+        }), request);
+      }
 
       const modernVersion = request.headers.get("mcp-protocol-version");
       const declaredVersion = message?.params?._meta?.[PROTOCOL_VERSION_META_KEY];
