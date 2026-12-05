@@ -66,7 +66,7 @@ jobs:
             activeVersion("exportflow-platform"),
             get("/workers/scripts/exportflow-mcp-preview/settings"),
           ]);
-          assert.equal(mcpVersion, "e819f476-a32e-4819-b8d0-a959d2b2170d",
+          assert.equal(mcpVersion, "db204364-a2bb-4915-8c71-16306810ebe6",
             "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
           assert.equal(platformVersion, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
             "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
@@ -122,7 +122,7 @@ jobs:
           const platformActive = platformDeployments.deployments?.[0]?.versions ?? [];
           assert.equal(mcpActive.length, 1);
           assert.equal(mcpActive[0].percentage, 100);
-          assert.notEqual(mcpActive[0].version_id, "e819f476-a32e-4819-b8d0-a959d2b2170d",
+          assert.notEqual(mcpActive[0].version_id, "db204364-a2bb-4915-8c71-16306810ebe6",
             "MCP diagnostic deployment did not produce a new active version.");
           assert.equal(platformActive.length, 1);
           assert.equal(platformActive[0].version_id, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
