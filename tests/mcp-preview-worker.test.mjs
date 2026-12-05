@@ -142,6 +142,41 @@ function makeWorker(options = {}) {
   return { worker, env, calls };
 }
 
+test("Streamable HTTP negotiates media types exactly and accepts valid quality parameters", async () => {
+  const { worker, env } = makeWorker();
+  const valid = makeRequest(jsonRpc("tools/list"), {
+    protocol: "2025-11-25",
+    headers: {
+      "content-type": "Application/JSON; charset=utf-8",
+      accept: "Application/JSON; q=1.0, Text/Event-Stream; q=0.9",
+    },
+  });
+  const validResponse = await worker.fetch(valid, env);
+  assert.equal(validResponse.status, 200);
+
+  const invalidContentType = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
+    headers: { "content-type": "application/jsonp" },
+  }), env);
+  assert.equal(invalidContentType.status, 415);
+
+  const invalidAccept = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
+    headers: { accept: "application/jsonp, text/event-streamx" },
+  }), env);
+  assert.equal(invalidAccept.status, 406);
+});
+
+test("JSON-RPC rejects malformed params rather than acknowledging a malformed notification", async () => {
+  const { worker, env } = makeWorker();
+  const response = await worker.fetch(makeRequest({
+    jsonrpc: "2.0",
+    method: "notifications/initialized",
+    params: "not-an-object",
+  }), env);
+  assert.equal(response.status, 400);
+  const body = await response.json();
+  assert.equal(body.error.code, -32600);
+});
+
 test("Auth Service Binding supplies JWKS directly to the MCP verifier", async () => {
   const target = "https://auth-acceptance.hhameranede.workers.dev/api/auth/jwks";
   let requestSeen;
