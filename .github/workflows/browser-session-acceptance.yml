@@ -72,7 +72,7 @@ jobs:
           const headers = { authorization: "Bearer " + token, accept: "application/json" };
           const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
           const name = "exportflow-screenshot-benchmark-20261204";
-          const worker = await fetch(base + "/workers/scripts/" + name, {
+          const worker = await fetch(base + "/workers/scripts/" + name + "/subdomain", {
             headers, signal: AbortSignal.timeout(15000),
           });
           assert.equal(worker.status, 404, "Refusing to overwrite an existing temporary Worker.");
