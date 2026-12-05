@@ -754,11 +754,22 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
     });
     assert.deepEqual(diagnostic.history, {
       totalSessionCount: 2,
+      inspectedSessionCount: 2,
       inspectedRecentSessionCount: 2,
       normalClosureCount: 1,
       browserIdleCloseCount: 1,
       otherCloseReasonCount: 0,
       closedSessionDurationMs: 4_000,
+      currentUtcDay: {
+        dayKey: new Date().toISOString().slice(0, 10),
+        sessionCount: 0,
+        activeSessionCount: 0,
+        estimatedBrowserTimeMs: 0,
+        normalClosureCount: 0,
+        browserIdleCloseCount: 0,
+        otherCloseReasonCount: 0,
+        historyWindowOnly: true,
+      },
     });
     assert.equal(state.historyCalls, 1);
     const serializedDiagnostic = JSON.stringify(diagnostic);
