@@ -7,7 +7,7 @@ Status: Implemented in the isolated PR branch; Production activation follows exa
 
 ExportFlow uses Cloudflare Browser Sessions for every uncached Screenshot request. REST `POST /api/v1/screenshots` and MCP `web_screenshot` both call the same Platform-owned Durable Object pool.
 
-The pool keeps one warm Browser Session and reuses it across **individual requests**, including requests for different caller-supplied public websites. This is not a batch-only feature and does not add a batch endpoint. The first request creates the browser; subsequent requests reuse it while it remains warm.
+The pool keeps one warm Browser Session and reuses it across **individual requests for the same guarded target hostname**. A request for a different hostname cannot reuse that session: the pool closes/rotates it and may return a bounded retry interval while Cloudflare's account-wide 20-second acquisition cooldown expires. This is not a batch-only feature and does not add a batch endpoint. The first request creates the browser; subsequent same-host requests reuse it while it remains warm.
 
 ## Request isolation
 
