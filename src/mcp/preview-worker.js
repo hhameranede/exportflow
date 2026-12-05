@@ -601,11 +601,11 @@ export function createExportFlowPreviewWorker({
     }
 
     const { method, params = {} } = message;
-    const result = (payload, cacheable = false) =>
+    const wrapResult = (payload, cacheable = false) =>
       rpcResultForRequest(message.id, payload, request, { cacheable });
     const oauthEndpoints = getOAuthRuntimeConfig(env);
     if (method === "server/discover" && request.headers.get("mcp-protocol-version") === MODERN_PROTOCOL) {
-      return jsonResponse(result({
+      return jsonResponse(wrapResult({
         supportedVersions: [MODERN_PROTOCOL],
         capabilities: { tools: { listChanged: false } },
         instructions: SERVER_INSTRUCTIONS,
@@ -614,7 +614,7 @@ export function createExportFlowPreviewWorker({
     if (method === "initialize") {
       const requested = params.protocolVersion;
       const version = SUPPORTED_PROTOCOLS.has(requested) && requested !== "2026-07-28" ? requested : DEFAULT_PROTOCOL;
-      return jsonResponse(result({
+      return jsonResponse(wrapResult({
         protocolVersion: version,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "ExportFlow", version: "0.5.0-preview" },
@@ -622,7 +622,7 @@ export function createExportFlowPreviewWorker({
       }));
     }
     if (method === "ping" && request.headers.get("mcp-protocol-version") !== MODERN_PROTOCOL) {
-      return jsonResponse(result({}));
+      return jsonResponse(wrapResult({}));
     }
     if (method === "tools/list") {
       const tools = TOOL_DEFINITIONS.map((tool) => {
@@ -640,7 +640,7 @@ export function createExportFlowPreviewWorker({
           _meta: { securitySchemes: schemes },
         };
       });
-      return jsonResponse(result({ tools }, true));
+      return jsonResponse(wrapResult({ tools }, true));
     }
     if (method === "tools/call") {
       if (!params || typeof params.name !== "string") return jsonResponse(rpcError(message.id, -32602, "Tool name is required."), 400);
@@ -649,7 +649,7 @@ export function createExportFlowPreviewWorker({
       const args = params.arguments ?? {};
       const validationError = validateToolArguments(name, args);
       if (validationError) {
-        return jsonResponse(result(toolContent({
+        return jsonResponse(wrapResult(toolContent({
           error: "invalid_arguments",
           message: validationError,
         }, true)));
@@ -660,13 +660,13 @@ export function createExportFlowPreviewWorker({
           error: rate.unprotected ? "rate_limiter_not_configured" : "rate_limited",
           message: rate.unprotected ? "The MCP rate-limiter binding is missing; this tool is disabled." : "ExportFlow request budget reached. Retry after the current rate window.",
         }, true);
-        return jsonResponse(result(limited));
+        return jsonResponse(wrapResult(limited));
       }
 
       const requiredScope = TOOL_SCOPES[name];
       if (!requiredScope || isDirectApiKeyAuthorization(request.headers.get("authorization"))) {
         const result = await callTool(name, args, request, env, { rateChecked: true });
-        return jsonResponse(result(result));
+        return jsonResponse(wrapResult(result));
       }
 
       if (env?.EXPORTFLOW_ACCEPTANCE_MODE === "true") {
@@ -730,7 +730,7 @@ export function createExportFlowPreviewWorker({
             ? { "mcp/www_authenticate": [oauthToolChallenge(requiredScope, 401, oauthEndpoints.resourceMetadataUrl)] }
             : undefined;
           const failed = toolContent({ error: code, message: detail }, true, meta);
-          return jsonResponse(result(failed), status === 503 ? 503 : 200);
+          return jsonResponse(wrapResult(failed), status === 503 ? 503 : 200);
         }
 
         const authorized = await sharedTenantTaskGateway.authorizeIdentity(
@@ -745,14 +745,14 @@ export function createExportFlowPreviewWorker({
             message: authorized.message,
             retryAfterSec: authorized.retryAfterSec ?? null,
           }, true);
-          return jsonResponse(result(failed));
+          return jsonResponse(wrapResult(failed));
         }
 
         const result = await callTool(name, args, verifiedRequest, env, {
           identity: authorized.identity,
           rateChecked: true,
         });
-        return jsonResponse(result(result));
+        return jsonResponse(wrapResult(result));
       });
 
       let protectedResponse;
@@ -776,7 +776,7 @@ export function createExportFlowPreviewWorker({
             ? "The connected account has not granted the permission required for this tool."
             : "Connect your ExportFlow account to use this tool.",
         }, true, { "mcp/www_authenticate": [challenge] });
-        return jsonResponse(result(failed));
+        return jsonResponse(wrapResult(failed));
       }
       return protectedResponse;
     }
