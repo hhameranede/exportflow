@@ -87,6 +87,11 @@ const MCP_SCOPES = Object.freeze([
   "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot",
 ]);
 
+const OAUTH_DISCOVERY_ALIAS_PATHS = new Set([
+  "/.well-known/oauth-authorization-server/api/auth",
+  "/.well-known/openid-configuration/api/auth",
+]);
+
 async function hasSqliteObjects(binding, type, names) {
   if (!isD1Binding(binding)) return false;
   try {
@@ -141,7 +146,7 @@ async function getPublicAuthFeatureStatus(env, configuredStatus) {
   });
 }
 
-function textResponse(body, status = 200) {
+function textResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -149,6 +154,7 @@ function textResponse(body, status = 200) {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
+      ...extraHeaders,
     },
   });
 }
@@ -670,6 +676,17 @@ async function handleAccountTwoFactorStatus(request, env, auth) {
 
 export async function handleAuthRequest(request, env = {}) {
   const url = new URL(request.url);
+  if (OAUTH_DISCOVERY_ALIAS_PATHS.has(url.pathname)) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return textResponse({ error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
+    }
+    const metadataUrl = new URL("/api/auth/.well-known/openid-configuration", url.origin);
+    metadataUrl.search = url.search;
+    return handleAuthRequest(new Request(metadataUrl, {
+      method: request.method,
+      headers: request.headers,
+    }), env);
+  }
   const status = getAuthFeatureStatus(env);
 
   if (url.pathname === "/api/auth/config") {

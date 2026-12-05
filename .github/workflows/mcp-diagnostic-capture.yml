@@ -66,7 +66,7 @@ jobs:
             activeVersion("exportflow-platform"),
             get("/workers/scripts/exportflow-mcp-preview/settings"),
           ]);
-          assert.equal(mcpVersion, "f46b1993-1db6-4203-bd84-b2d1b5a0522d",
+          assert.equal(mcpVersion, "2ce699cb-56df-4da8-af7a-cdd1d20916e7",
             "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
           assert.equal(platformVersion, "f1229866-605f-48c5-a825-efc763b16771",
             "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
@@ -177,6 +177,8 @@ jobs:
           timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --format=json 2>"$tail_error" \
             | jq -R --unbuffered -c '
                 fromjson?
+                | if type == "string" then (try fromjson catch empty) else . end
+                | select(type == "object")
                 | ([.logs[]?.message[]? | select(type == "string")]) as $messages
                 | select(any($messages[]?; contains("[exportflow-mcp-connection-diagnostic]")))
                 | {

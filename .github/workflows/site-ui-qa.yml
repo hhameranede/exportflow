@@ -57,8 +57,11 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/ef-browser/node_modules/playwright/index.mjs
           SITE_SCREENSHOT_DIR: ${{ runner.temp }}/exportflow-site-qa
         run: node scripts/site-browser-qa.mjs
+      # Browser QA is the release gate; its screenshots/report are optional diagnostics.
+      # Keep the test result authoritative when GitHub artifact storage is temporarily full.
       - name: Upload site QA report and screenshots
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: exportflow-site-ui-qa-${{ github.sha }}
