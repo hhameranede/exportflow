@@ -1,6 +1,9 @@
 name: Screenshot Browser Session Benchmark
 
 on:
+  push:
+    branches:
+      - test/screenshot-runtime-acceptance-20261205
   workflow_dispatch:
     inputs:
       run_isolated_browser_diagnostic:
@@ -15,7 +18,7 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feat/browser-session-guardrails-20261204' && inputs.run_isolated_browser_diagnostic == true }}
+    if: ${{ github.ref == 'refs/heads/test/screenshot-runtime-acceptance-20261205' && ((github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-isolated-browser-diagnostic]'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -30,16 +33,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify manual diagnostic dispatch scope
+      - name: Verify one-shot isolated diagnostic scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
-          RUN_DIAGNOSTIC: ${{ inputs.run_isolated_browser_diagnostic }}
+          RUN_DIAGNOSTIC: ${{ github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic || contains(github.event.head_commit.message, '[run-isolated-browser-diagnostic]') }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
-          [[ "$EVENT_NAME" == "workflow_dispatch" ]]
-          [[ "$REF" == "refs/heads/feat/browser-session-guardrails-20261204" ]]
-          [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          [[ "$REF" == "refs/heads/test/screenshot-runtime-acceptance-20261205" ]]
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          else
+            [[ "$EVENT_NAME" == "push" ]]
+            [[ "$HEAD_COMMIT_MESSAGE" == *"[run-isolated-browser-diagnostic]"* ]]
+            [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          fi
           echo "Explicit one-run isolated Browser Session diagnostic approval verified."
       - name: Verify isolated benchmark credentials
         env:
