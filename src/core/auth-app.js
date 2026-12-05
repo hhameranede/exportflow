@@ -146,7 +146,7 @@ async function getPublicAuthFeatureStatus(env, configuredStatus) {
   });
 }
 
-function textResponse(body, status = 200) {
+function textResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -154,6 +154,7 @@ function textResponse(body, status = 200) {
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
+      ...extraHeaders,
     },
   });
 }
