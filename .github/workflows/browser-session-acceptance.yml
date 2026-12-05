@@ -256,3 +256,5 @@ jobs:
           NODE
 
 # Isolated dispatch-boundary trace retry [run-isolated-browser-diagnostic]
+
+# Verify close-status reconciliation before the sustained Browser Session retry [run-isolated-browser-diagnostic]
