@@ -317,6 +317,22 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
 });
 
+test("web_screenshot rejects PNGs above the 5 MiB MCP image boundary before base64 encoding", async () => {
+  const oversizedPng = new Uint8Array(5 * 1_024 * 1_024 + 1);
+  oversizedPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { worker, env } = makeWorker({
+    captureScreenshot: async (input) => ({ bytes: oversizedPng, viewport: input.viewport }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "https://example.com/" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, true);
+  assert.equal(body.result.structuredContent.error, "SCREENSHOT_TOO_LARGE");
+  assert.equal(body.result.content?.some((item) => item.type === "image"), false);
+});
+
 test("web_screenshot denies invalid destinations before Browser Run rate limiting", async () => {
   const { worker, env, calls } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
@@ -977,7 +993,11 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   const policy = body.result?.structuredContent?.browserPolicy;
+  const limits = body.result?.structuredContent?.limits;
   assert.equal(response.status, 200);
+  assert.equal(limits.maxResponseBytes, 1_048_576);
+  assert.equal(limits.maxScreenshotImageBytes, 5 * 1_024 * 1_024);
+  assert.equal(limits.maxScreenshotImageBase64Bytes, 6_990_508);
   assert.equal(policy.provider, "Cloudflare Browser Sessions");
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
