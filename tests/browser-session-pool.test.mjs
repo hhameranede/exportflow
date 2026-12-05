@@ -683,6 +683,55 @@ test("Browser Run history diagnostic estimates current UTC-day usage across the 
     Date.now = originalNow;
   }
 });
+test("Browser Run history diagnostics select the newest records regardless of provider array order", async () => {
+  const originalNow = Date.now;
+  const midnight = Date.UTC(2026, 11, 5, 0, 0, 0);
+  const now = midnight + 300_000;
+  Date.now = () => now;
+  const state = makeState();
+  state.acquireError = Object.assign(new Error("HTTP 429 Too many requests"), { status: 429 });
+  // Cloudflare's history example is newest-first. Give older records shorter
+  // durations and distinct close reasons so selecting the array tail is caught.
+  state.browserHistory = Array.from({ length: 120 }, (_, index) => {
+    const startTime = midnight + index * 1_000;
+    return {
+      startTime,
+      endTime: startTime + (index + 1) * 10,
+      closeReasonText: index < 20 ? "BrowserIdle" : index >= 100 ? "NormalClosure" : undefined,
+    };
+  }).reverse();
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const pool = new BrowserSessionPool(makeContext(), {
+      BROWSER: makeBrowser(state),
+      BROWSER_SESSION_DIAGNOSTICS: "true",
+    });
+    const response = await capture(pool, "https://example.com/");
+    assert.equal(response.status, 429);
+    const diagnostic = JSON.parse(warnings[0][1]);
+    assert.equal(diagnostic.history.inspectedSessionCount, 100);
+    assert.equal(diagnostic.history.inspectedRecentSessionCount, 20);
+    assert.equal(diagnostic.history.normalClosureCount, 20);
+    assert.equal(diagnostic.history.browserIdleCloseCount, 0);
+    assert.equal(diagnostic.history.closedSessionDurationMs, 22_100);
+    assert.deepEqual(diagnostic.history.currentUtcDay, {
+      dayKey: "2026-12-05",
+      sessionCount: 100,
+      activeSessionCount: 0,
+      estimatedBrowserTimeMs: 70_500,
+      normalClosureCount: 20,
+      browserIdleCloseCount: 0,
+      otherCloseReasonCount: 0,
+      historyWindowOnly: true,
+    });
+  } finally {
+    console.warn = originalWarn;
+    Date.now = originalNow;
+  }
+});
+
 test("Provider 429 diagnostics retain safe fields when limits show capacity is available", async () => {
   const state = makeState();
   state.acquireError = Object.assign(
