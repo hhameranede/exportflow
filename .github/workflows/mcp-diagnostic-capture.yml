@@ -173,6 +173,7 @@ jobs:
           events="$RUNNER_TEMP/mcp-diagnostic-events.jsonl"
           tail_error="$RUNNER_TEMP/mcp-tail-stderr.txt"
           : > "$events"
+          capture_started_at="$(date +%s)"
           set +e
           timeout --signal=INT --kill-after=5s 120s npx --yes wrangler@4 tail exportflow-mcp-preview --config cloudflare/mcp/wrangler.toml --format=json 2>"$tail_error" \
             | jq -R --unbuffered -c '
@@ -192,6 +193,7 @@ jobs:
               ' | tee "$events"
           statuses=("${PIPESTATUS[@]}")
           set -e
+          capture_elapsed="$(( $(date +%s) - capture_started_at ))"
           tail_status="${statuses[0]}"
           jq_status="${statuses[1]}"
           tee_status="${statuses[2]}"
@@ -199,14 +201,18 @@ jobs:
             echo "::error::Sanitized tail filtering failed; no raw tail output was retained."
             exit 1
           fi
-          if [[ "$tail_status" != "0" && "$tail_status" != "124" && "$tail_status" != "130" ]]; then
-            echo "::error::The bounded tail session ended unexpectedly; raw tail stderr is withheld."
-            exit 1
-          fi
           count="$(wc -l < "$events" | tr -d ' ')"
           echo "Sanitized MCP diagnostic events captured: $count"
           if [[ "$count" == "0" ]]; then
             echo "No matching MCP request reached the Worker during the bounded window."
+          fi
+          if [[ "$tail_status" != "0" && "$tail_status" != "124" && "$tail_status" != "130" ]]; then
+            if (( capture_elapsed >= 118 )); then
+              echo "Tail exited with status $tail_status at the configured 120-second deadline; treating signal-driven shutdown as the expected end of capture."
+            else
+              echo "::error::Tail exited before the configured capture deadline (status $tail_status after ${capture_elapsed}s); raw tail stderr is withheld."
+              exit 1
+            fi
           fi
 
       - name: Remove the temporary diagnostic secret and verify cleanup
