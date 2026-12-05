@@ -66,7 +66,7 @@ jobs:
             activeVersion("exportflow-platform"),
             get("/workers/scripts/exportflow-mcp-preview/settings"),
           ]);
-          assert.equal(mcpVersion, "f46b1993-1db6-4203-bd84-b2d1b5a0522d",
+          assert.equal(mcpVersion, "2ce699cb-56df-4da8-af7a-cdd1d20916e7",
             "MCP Production changed since this one-time release was reviewed; refusing to deploy.");
           assert.equal(platformVersion, "f1229866-605f-48c5-a825-efc763b16771",
             "Platform Production changed since this one-time release was reviewed; refusing to proceed.");
