@@ -11,9 +11,9 @@ ExportFlow gives AI agents one bounded REST/MCP interface for public-web request
 - **Evidence-backed:** outputs preserve requested/final URLs, HTTP status, retrieval time, byte counts, redirect history, and per-field evidence where available.
 - **Model-agnostic:** REST and MCP expose the same ExportFlow-owned task contracts.
 
-ExportFlow does not launch remote or user-owned browser sessions, execute website JavaScript, or offer browser-session interaction. Public HTML, text, JSON and XML resources can be retrieved as ordinary HTTP responses when they pass egress policy. JavaScript files are data, never executed. If a site only reveals its content after client-side JavaScript execution and exposes no usable public HTTP endpoint, that task is unsupported. ExportFlow has no browser-service fallback.
+ExportFlow does not expose general-purpose remote or user-owned browser sessions, execute arbitrary website JavaScript, or offer browser interaction. It does provide a narrowly scoped, authenticated **screenshot-only** capability: REST `POST /api/v1/screenshots` and MCP `web_screenshot` use Cloudflare Browser Sessions to capture a caller-supplied public URL as a bounded PNG. This is not a general browser session API and cannot click, type, run caller scripts, use custom cookies/headers, or perform browser-based Fetch, Map, Crawl, or Extract. Public HTML, text, JSON and XML resources for the request-first operations below are retrieved as ordinary HTTP responses when they pass egress policy. JavaScript files are data, never executed. If Fetch/Map/Crawl/Extract/Research needs content available only after client-side JavaScript execution and no usable public HTTP endpoint exists, that task is unsupported; there is no browser-service fallback for those operations.
 
-Playwright is used only by GitHub Actions for ExportFlow's own website QA. It is not part of customer task execution.
+Playwright is used only by GitHub Actions for ExportFlow's own website QA. It is not part of customer task execution; the separate screenshot-only capability uses Cloudflare Browser Sessions.
 
 ## Current operations
 
@@ -63,7 +63,7 @@ The application egress policy rejects:
 - ExportFlow-owned hostnames and unsafe redirect destinations;
 - HTTPS-to-HTTP redirect downgrades.
 
-Every redirect is followed manually and revalidated before the next request. Upstream response bodies are streamed under a byte ceiling. No cookies, browser sessions, or origin credentials are forwarded. Retrieved page content is untrusted data and is never treated as executable instructions.
+Every redirect is followed manually and revalidated before the next request. Upstream response bodies are streamed under a byte ceiling. HTTP retrieval operations forward no cookies, browser sessions, or origin credentials. Retrieved page content is untrusted data and is never treated as executable instructions.
 
 The application policy is paired with Cloudflare Workers' native outbound Fetch network boundary. A unit test or local simulation is not proof of target-runtime SSRF coverage; use the recorded target-runtime acceptance evidence for claims about runtime behavior.
 
@@ -91,7 +91,7 @@ The product runtime is deployed on Cloudflare Workers. The official Platform Wor
 ## Engineering principles
 
 - Inspect the exact repository revision and deployed Worker versions before making runtime claims.
-- Prefer direct public HTTP requests; never imply JavaScript rendering or browser interaction.
+- Prefer direct public HTTP requests for Fetch/Map/Crawl/Extract/Research; never imply JavaScript rendering or general browser interaction. Describe the separate Browser Sessions capability as screenshot-only.
 - Keep provider implementations behind versioned ExportFlow-owned contracts.
 - Enforce URL, redirect, origin, tenant, quota, timeout, and byte boundaries before returning data.
 - Distinguish source implementation, unit tests, target-runtime acceptance, API/MCP exposure, Production enablement, and customer readiness.
