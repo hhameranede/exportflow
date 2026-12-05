@@ -804,6 +804,7 @@ export function createExportFlowPreviewWorker({
           const rawRayId = request.headers.get("cf-ray") || "";
           const rawProtocolVersion = request.headers.get("mcp-protocol-version") || "";
           const rawContentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+          const rawResponseContentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
           const rawMethod = rpcMethod || request.headers.get("mcp-method") || "";
           const categories = new Set([
             "host_not_allowed", "origin_not_allowed", "options_preflight", "method_not_allowed",
@@ -817,6 +818,7 @@ export function createExportFlowPreviewWorker({
             path: MCP_PATH,
             status: response.status,
             contentType: rawContentType === "application/json" ? rawContentType : rawContentType ? "other" : "missing",
+            responseContentType: ["application/json", "text/event-stream"].includes(rawResponseContentType) ? rawResponseContentType : rawResponseContentType ? "other" : "missing",
             mcpMethod: allowedMethods.has(rawMethod) ? rawMethod : "unknown",
             protocolVersion: /^\d{4}-\d{2}-\d{2}$/.test(rawProtocolVersion) ? rawProtocolVersion : null,
             origin,
