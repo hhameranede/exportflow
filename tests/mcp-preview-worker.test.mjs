@@ -271,8 +271,8 @@ test("2026-07-28 server/discover advertises the stateless protocol contract", as
   assert.deepEqual(body.result.capabilities, { tools: { listChanged: false } });
   assert.match(body.result.instructions, /web_screenshot provides separate static PNG capture/i);
   assert.equal(body.result.resultType, "complete");
-  assert.equal(body.result.ttlMs, 0);
-  assert.equal(body.result.cacheScope, "private");
+  assert.equal(body.result.ttlMs, 60_000);
+  assert.equal(body.result.cacheScope, "public");
   assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
     name: "ExportFlow",
     version: "0.5.0-preview",
@@ -286,8 +286,8 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.result.resultType, "complete");
-  assert.equal(body.result.ttlMs, 0);
-  assert.equal(body.result.cacheScope, "private");
+  assert.equal(body.result.ttlMs, 60_000);
+  assert.equal(body.result.cacheScope, "public");
   assert.deepEqual(body.result._meta[MODERN_SERVER_INFO_META_KEY], {
     name: "ExportFlow",
     version: "0.5.0-preview",
@@ -311,7 +311,7 @@ test("2026-07-28 tools/call wraps results in the stateless protocol envelope", a
   });
 });
 
-test("2026-07-28 rejects initialize and legacy-only notifications", async () => {
+test("2026-07-28 rejects initialize and acknowledges notification POSTs without a body", async () => {
   const { worker, env } = makeWorker();
   const initialize = await worker.fetch(makeModernRequest("initialize", {
     protocolVersion: "2026-07-28",
@@ -321,7 +321,8 @@ test("2026-07-28 rejects initialize and legacy-only notifications", async () => 
   assert.equal(initializeBody.error.code, -32601);
 
   const notification = await worker.fetch(workerRequestForModernNotification(), env);
-  assert.equal(notification.status, 404);
+  assert.equal(notification.status, 202);
+  assert.equal(await notification.text(), "");
 });
 
 test("2026-07-28 validates per-request metadata and mirrored HTTP headers", async () => {
@@ -338,6 +339,18 @@ test("2026-07-28 validates per-request metadata and mirrored HTTP headers", asyn
   }), env);
   assert.equal(wrongMethod.status, 400);
   assert.equal((await wrongMethod.json()).error.code, -32020);
+
+  const missingProtocolMetadata = await worker.fetch(makeModernRequest("tools/list", {}, {
+    meta: { [MODERN_PROTOCOL_META_KEY]: undefined },
+  }));
+  assert.equal(missingProtocolMetadata.status, 400);
+  assert.equal((await missingProtocolMetadata.json()).error.code, -32602);
+
+  const missingMethodHeader = await worker.fetch(makeModernRequest("tools/list", {}, {
+    headers: { "mcp-method": null },
+  }));
+  assert.equal(missingMethodHeader.status, 400);
+  assert.equal((await missingMethodHeader.json()).error.code, -32020);
 
   const wrongProtocol = await worker.fetch(makeModernRequest("tools/list", {}, {
     protocol: "2025-11-25",
