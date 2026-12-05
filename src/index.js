@@ -449,6 +449,8 @@ export function createWorker(options = {}) {
         const usesAuthApp = url.pathname.startsWith("/api/auth/") ||
           url.pathname === "/oauth/consent" ||
           url.pathname === "/oauth/select-tenant" ||
+          url.pathname === "/.well-known/oauth-authorization-server/api/auth" ||
+          url.pathname === "/.well-known/openid-configuration/api/auth" ||
           usesLocalizedOAuthBrowserPage;
         if (usesAuthApp) {
           const { handleAuthRequest, handleOAuthBrowserPage } = await import("./core/auth-app.js");
