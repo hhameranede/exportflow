@@ -47,6 +47,23 @@ test("marketing hierarchy removes decorative overlines and keeps meaningful proc
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
 });
 
+test("MCP OAuth sign-in preserves the signed authorization return across every account entry path", () => {
+  assert.match(
+    MARKETING_JS,
+    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(oauthQuery\) return localeHref\("\/oauth\/select-tenant"\) \+ "\?" \+ oauthQuery;/,
+    "OAuth sign-in must resume at the signed workspace-selection route instead of /account",
+  );
+  assert.match(
+    MARKETING_JS,
+    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(!nextParam && !oauthQuery\) return;[\s\S]*?url\.searchParams\.delete\("sig"\);[\s\S]*?url\.searchParams\.delete\("ba_param"\);[\s\S]*?url\.searchParams\.append\(key, value\);/,
+    "sign-up and other account links must retain all signed OAuth query parameters without duplicates",
+  );
+  assert.match(MARKETING_JS, /var nextDest = getSafeNextPath\(localeHref\("\/account"\)\);[\s\S]*?callbackURL: window\.location\.origin \+ nextDest/,
+    "Google sign-in must use the OAuth-aware callback destination");
+  assert.match(MARKETING_JS, /promptTwoFactorInline\(form, banner, nextDest\)/,
+    "the second-factor completion path must retain the same OAuth return destination");
+});
+
 test("marketing client bundle parses, protects the mobile drawer, and avoids native alert/confirm", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
   assert.match(MARKETING_JS, /menuBtn\.getAttribute\("aria-expanded"\) !== "true"\) return/);
