@@ -885,8 +885,9 @@ test("Provider 429 diagnostics retain safe fields when limits show capacity is a
 
     const diagnosticsResponse = await pool.fetch(new Request("https://pool.internal/diagnostics"));
     assert.equal(diagnosticsResponse.status, 200);
-    assert.deepEqual((await diagnosticsResponse.json()).provider, diagnostic);
-    assert.deepEqual((await diagnosticsResponse.json()).closeLifecycle, { status: "no_close_failure_recorded" });
+    const combinedDiagnostics = await diagnosticsResponse.json();
+    assert.deepEqual(combinedDiagnostics.provider, diagnostic);
+    assert.deepEqual(combinedDiagnostics.closeLifecycle, { status: "no_close_failure_recorded" });
   } finally {
     console.warn = originalWarn;
   }
