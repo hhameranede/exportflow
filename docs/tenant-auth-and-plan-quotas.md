@@ -25,7 +25,7 @@ Human account sessions (Better Auth) and developer API credentials are separate 
 Both REST and MCP use `src/core/tenant-task-gateway.js`:
 
 1. Per-isolate pre-auth IP burst guard using only Cloudflare's `CF-Connecting-IP`; caller-supplied `X-Forwarded-For` and `X-Real-IP` are ignored.
-2. Tenant API key authentication, expiry, tenant/plan state and operation-specific scope validation.
+2. Tenant API-key authentication for REST, or validated OAuth tenant-principal resolution for ChatGPT MCP, followed by tenant/plan state and operation-specific scope validation.
 3. Per-isolate tenant burst limiter.
 4. Request contract validation and public egress/schema validation.
 5. Idempotent task acceptance in the shared Task Store. For a new key, the D1 task-insert trigger atomically creates the accepted Task, reserves one logical request in `tenant_request_usage`, snapshots the effective quota window and writes `task.accepted`. A replay does not reserve quota again.
