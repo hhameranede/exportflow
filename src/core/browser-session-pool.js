@@ -95,7 +95,7 @@ function browserRunLimitsDiagnostic(limits) {
 
 // Cloudflare history includes session IDs and other provider metadata. Keep only
 // aggregate lifecycle counters so a provider rejection never leaks identifiers.
-function browserRunHistoryDiagnostic(history) {
+function browserRunHistoryDiagnostic(history, nowMs = Date.now()) {
   const sessions = Array.isArray(history)
     ? history
     : Array.isArray(history?.sessions)
@@ -103,11 +103,30 @@ function browserRunHistoryDiagnostic(history) {
       : null;
   if (!sessions) return null;
 
-  const recent = sessions.slice(-20);
+  // Cloudflare history is a recent-session window, but its array ordering
+  // should not determine which records are included in our bounded estimate.
+  // Sort by provider start time so the newest 100 (and newest 20 counters)
+  // are selected whether the provider returns newest-first or oldest-first.
+  const ordered = [...sessions].sort((left, right) => {
+    const leftStart = Number.isFinite(left?.startTime) && left.startTime >= 0 ? left.startTime : -1;
+    const rightStart = Number.isFinite(right?.startTime) && right.startTime >= 0 ? right.startTime : -1;
+    return rightStart - leftStart;
+  });
+  const inspected = ordered.slice(0, 100);
+  const recent = inspected.slice(0, 20);
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const today = new Date(now);
+  const dayStartMs = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
   let normalClosureCount = 0;
   let browserIdleCloseCount = 0;
   let otherCloseReasonCount = 0;
   let closedSessionDurationMs = 0;
+  let currentUtcDaySessionCount = 0;
+  let currentUtcDayActiveSessionCount = 0;
+  let currentUtcDayEstimatedBrowserTimeMs = 0;
+  let currentUtcDayNormalClosureCount = 0;
+  let currentUtcDayBrowserIdleCloseCount = 0;
+  let currentUtcDayOtherCloseReasonCount = 0;
 
   for (const session of recent) {
     const reason = session?.closeReasonText;
@@ -123,13 +142,44 @@ function browserRunHistoryDiagnostic(history) {
     }
   }
 
+  for (const session of inspected) {
+    const startTime = session?.startTime;
+    if (!Number.isFinite(startTime) || startTime < 0 || startTime > now) continue;
+    const rawEndTime = session?.endTime;
+    const hasClosed = Number.isFinite(rawEndTime) && rawEndTime >= startTime;
+    const intervalEnd = hasClosed ? Math.min(rawEndTime, now) : now;
+    const overlapStart = Math.max(startTime, dayStartMs);
+    const overlapEnd = Math.min(intervalEnd, now);
+    if (overlapEnd <= overlapStart) continue;
+
+    currentUtcDaySessionCount += 1;
+    currentUtcDayEstimatedBrowserTimeMs += overlapEnd - overlapStart;
+    if (!hasClosed) currentUtcDayActiveSessionCount += 1;
+
+    const reason = session?.closeReasonText;
+    if (reason === "NormalClosure") currentUtcDayNormalClosureCount += 1;
+    else if (reason === "BrowserIdle") currentUtcDayBrowserIdleCloseCount += 1;
+    else if (typeof reason === "string" && reason) currentUtcDayOtherCloseReasonCount += 1;
+  }
+
   return {
     totalSessionCount: sessions.length,
+    inspectedSessionCount: inspected.length,
     inspectedRecentSessionCount: recent.length,
     normalClosureCount,
     browserIdleCloseCount,
     otherCloseReasonCount,
     closedSessionDurationMs,
+    currentUtcDay: {
+      dayKey: utcDayKey(now),
+      sessionCount: currentUtcDaySessionCount,
+      activeSessionCount: currentUtcDayActiveSessionCount,
+      estimatedBrowserTimeMs: currentUtcDayEstimatedBrowserTimeMs,
+      normalClosureCount: currentUtcDayNormalClosureCount,
+      browserIdleCloseCount: currentUtcDayBrowserIdleCloseCount,
+      otherCloseReasonCount: currentUtcDayOtherCloseReasonCount,
+      historyWindowOnly: true,
+    },
   };
 }
 
