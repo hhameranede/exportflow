@@ -1055,7 +1055,7 @@ export class BrowserSessionPool {
     } catch (error) {
       const code = String(error?.message || "BROWSER_SESSION_UNAVAILABLE");
       if (code === "BROWSER_SESSION_DAILY_BUDGET_EXHAUSTED") {
-        return jsonResponse({ error: code }, 429, { "retry-after": "3600" });
+        return jsonResponse({ error: code }, 429, { "retry-after": String(secondsUntilNextUtcDay()) });
       }
       if (code === "BROWSER_SESSION_PROVIDER_DAILY_LIMIT") {
         const retryAfter = Number.isSafeInteger(error?.retryAfterSeconds) && error.retryAfterSeconds > 0

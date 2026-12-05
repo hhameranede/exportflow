@@ -600,6 +600,7 @@ test("The daily cap is enforced before creating a new browser session", async ()
   try {
     const response = await capture(pool, "https://example.com/");
     assert.equal(response.status, 429);
+    assert.equal(response.headers.get("retry-after"), "36000");
     assert.equal(state.acquired, 0);
   } finally {
     Date.now = originalNow;
