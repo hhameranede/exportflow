@@ -1237,6 +1237,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     const record = JSON.parse(entries[0][1]);
     assert.deepEqual(Object.keys(record).sort(), [
       "timestamp", "method", "path", "status", "contentType", "responseContentType", "mcpMethod",
+      "toolName", "authorizationType", "toolResultIsError", "toolErrorCode", "rpcErrorCode", "oauthChallenge",
       "protocolVersion", "origin", "rayId", "errorCategory", "durationMs",
     ].sort());
     assert.match(record.timestamp, /^\d{4}-\d{2}-\d{2}T/);
@@ -1246,6 +1247,12 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
     assert.equal(record.contentType, "application/json");
     assert.equal(record.responseContentType, "application/json");
     assert.equal(record.mcpMethod, "tools/list");
+    assert.equal(record.toolName, null);
+    assert.equal(record.authorizationType, "bearer");
+    assert.equal(record.toolResultIsError, null);
+    assert.equal(record.toolErrorCode, null);
+    assert.equal(record.rpcErrorCode, null);
+    assert.equal(record.oauthChallenge, false);
     assert.equal(record.protocolVersion, null);
     assert.equal(record.origin, "https://chatgpt.com");
     assert.equal(record.rayId, "a1b2c3d4e5f60718-AMS");
