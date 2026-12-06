@@ -56,7 +56,7 @@ test("legal routes are visibly marked as drafts pending factual and legal review
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
     assert.match(html, /Review required before publication/);
-    assert.match(html, /draft framework for review, not a finalized policy/i);
+    assert.match(html, /draft framework for review\. It is not legal advice, a finalized policy/i);
     assert.doesNotMatch(html, /publication-ready structure/i);
   }
 
