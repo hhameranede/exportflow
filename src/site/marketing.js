@@ -841,7 +841,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
          </div>
          <div class="ef-info-card">
            <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(t.developers)}</h3></div>
-           <p>${isAr ? "استعرض عقد المهام ومرجع المطورين وإرشادات التشغيل المحلي." : "Explore the Phase 1 task contract, adapter catalog, and local runtime instructions."}</p>
+           <p>${isAr ? "استعرض عقد المهام ومرجع المطورين وإرشادات التشغيل المحلي." : "Explore the current task contract, production-verified capability boundaries, and developer instructions."}</p>
            <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/developers", locale)}">${escapeHtml(t.exploreDocs)} ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
          </div>
        </div>`;
