@@ -37,7 +37,7 @@ export const CAPABILITIES = Object.freeze([
     name: "Web Search & Research",
     adapterId: "web.search.v1 / web.research.v1",
     maturity: "Limited Source Coverage",
-    maturityKey: "in-development",
+    maturityKey: "development",
     summary:
       "Source-specific dataset lookup plus URL-first Research with bounded retrieval, extraction, and provenance.",
     details:
