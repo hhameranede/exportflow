@@ -43,10 +43,10 @@ const ROUTES = [
   ["/product/developer-platform", "Developer Platform", "Explore the developer entry points and current execution contract.", "development"],
   ["/developers", "Developer Center", "Build on a contract-first execution foundation.", "developers"],
   ["/docs", "Documentation", "A developer documentation structure, ready for technical content."],
-  ["/api-reference", "API Reference", "Reference content will be connected to the verified API contract."],
+  ["/api-reference", "API Reference", "Current REST task operations, tenant scopes, and execution limits."],
   ["/integrations", "Integrations", "Provider-neutral architecture and integration entry points."],
   ["/changelog", "Changelog", "A transparent record of product changes."],
-  ["/blog", "Blog", "Ideas and updates about the ExportFlow project."],
+  ["/blog", "Blog", "Editorial posts and verified project updates."],
   ["/resources", "Resources", "Technical resources for agent builders."],
   ["/faq", "Frequently Asked Questions", "Answers about ExportFlow capabilities, security boundaries, and current product status.", "faq"],
   ["/legal/terms", "Terms of Service", "Terms and conditions for use of ExportFlow."],
@@ -620,6 +620,38 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
         </div>
       </div>
     </section>`;
+  }
+
+  if (path === "/api-reference") {
+    const heading = isAr ? "مرجع REST API" : "REST API Reference";
+    const intro = isAr
+      ? "ملخص عملي للعقد الحالي. راجع Developer Center للحصول على نماذج الطلبات والاستجابات وأكواد الأخطاء."
+      : "A practical overview of the current task contract. Use the Developer Center for request and response examples and the error reference.";
+    const sections = isAr
+      ? [["إنشاء مهمة", "POST /api/v1/tasks — يتطلب Bearer API key أو تفويض tenant عبر OAuth، مع operation وURL أو URLs التي يقدّمها المستدعي."], ["قراءة حالة المهمة", "GET /api/v1/tasks/{taskId} — يتطلب scope: tasks:read، ويعيد فقط المهام التابعة لنفس tenant."], ["العمليات المدعومة", "fetch وmap وcrawl وextract وsearch وresearch. Search محدود بمجموعات Wikipedia وOpenAlex وCrossref؛ ليس بحثاً عاماً عن مواقع الويب."], ["حدود التنفيذ", "JSON body بحد أقصى 32 KiB. Fetch بحد أقصى 1 MiB و8 ثوانٍ و3 redirects. Research يقبل من 1 إلى 3 URLs يقدّمها المستدعي."]];
+      : [["Create a task", "POST /api/v1/tasks — requires a Bearer API key or OAuth tenant authorization, plus an operation and caller-supplied URL or URLs."], ["Read task status", "GET /api/v1/tasks/{taskId} — requires the tasks:read scope and returns only tasks belonging to the authenticated tenant."], ["Supported operations", "fetch, map, crawl, extract, search, and research. Search is limited to Wikipedia, OpenAlex, and Crossref datasets; it is not general website discovery."], ["Execution bounds", "JSON request body: 32 KiB maximum. Fetch: up to 1 MiB, 8 seconds, and 3 redirects. Research accepts 1–3 caller-supplied URLs."]];
+    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(intro)}</p></div></section>
+      <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${sections.map(([title, body]) => `<article class="ef-info-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
+      <div class="ef-status-banner ef-mt-20"><span class="ef-badge ef-badge-available">${isAr ? "عقد منشور" : "Published contract"}</span><span>${isAr ? "استخدم مرجع المطورين للتحقق من الحقول والأمثلة الدقيقة قبل التكامل." : "Use the Developer Center to verify exact fields and examples before integrating."}</span></div>
+      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/demo", locale)}">${isAr ? "معاينة تفاعلية" : "Interactive preview"}</a></div></div></section>`;
+  }
+
+  if (path === "/blog") {
+    const heading = isAr ? "المقالات" : "Blog";
+    const message = isAr ? "لم تُنشر مقالات بعد. سننشر التحديثات التحريرية عندما تتوفر مواد موثقة." : "No articles have been published yet. Editorial posts will appear here when verified material is ready.";
+    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(message)}</p></div></section>
+      <section class="ef-section"><div class="ef-container"><article class="ef-info-card"><h2>${isAr ? "تابع التغييرات الموثقة" : "Follow verified changes"}</h2><p>${isAr ? "راجع سجل الإصدارات وموارد المطورين للحصول على معلومات تقنية محدثة." : "For verified release notes and technical details, use the Changelog and Developer Center."}</p>
+      <div class="ef-hero-actions ef-mt-20"><a class="ef-btn ef-btn-primary" href="${hrefFor("/changelog", locale)}">${isAr ? "سجل التغييرات" : "View Changelog"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">${isAr ? "موارد المطورين" : "Developer Center"}</a></div></article></div></section>`;
+  }
+
+  if (path === "/changelog") {
+    const heading = isAr ? "سجل التغييرات" : "Changelog";
+    const items = isAr
+      ? [["6 ديسمبر 2026", "تحسين خصوصية User-Agent", "إزالة البريد الشخصي من User-Agent الصادر وإضافة Regression Test لمنع عودته."], ["5 ديسمبر 2026", "قبول Production للقدرات", "التحقق من REST وMCP للعمليات الست، Durable Task status، واختبارات Extract وBrowser Screenshot ضمن نطاق القبول المحدد."], ["25 نوفمبر 2026", "Durable Task lifecycle", "تفعيل سجل مهام tenant-scoped مع idempotency وquota reservation وقراءة الحالة واحتفاظ منطقي بالنتائج لمدة 24 ساعة."]]
+      : [["6 December 2026", "User-Agent privacy hardening", "Removed personal email from the outbound User-Agent and added a regression test to prevent its return."], ["5 December 2026", "Production capability acceptance", "Verified the six REST/MCP operations, Durable Task status, and bounded Extract and Browser Screenshot acceptance paths."], ["25 November 2026", "Durable Task lifecycle", "Released tenant-scoped task records with idempotency, quota reservation, status reads, and 24-hour logical result availability."]];
+    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${isAr ? "إصدارات وتغييرات موثقة فقط؛ لا يتضمن هذا السجل عناصر مستقبلية غير منفذة." : "Verified releases and changes only; future, unshipped roadmap items are not presented as completed."}</p></div></section>
+      <section class="ef-section"><div class="ef-container"><div class="ef-uc-stack">${items.map(([date, title, body]) => `<article class="ef-info-card"><p class="ef-code-caption">${escapeHtml(date)}</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
+      <p class="ef-section-lead ef-mt-20">${isAr ? "راجع GitHub للمصدر الكامل وتفاصيل كل إصدار." : "See GitHub for source changes and full release details."}</p></div></section>`;
   }
 
   if (path === "/about") {
