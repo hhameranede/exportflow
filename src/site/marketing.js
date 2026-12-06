@@ -623,7 +623,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
   }
 
   if (path === "/about") {
-    const aboutTitle = "About ExportFlow";
+    const aboutTitle = isAr ? "عن ExportFlow" : "About ExportFlow";
     const intro = isAr
       ? "ExportFlow مشروع يُدار بشكل فردي لبناء بنية تنفيذ مستقلة عن مزودي نماذج الذكاء الاصطناعي."
       : "ExportFlow is an individually operated project building model-agnostic agent execution infrastructure — the execution layer for AI.";
