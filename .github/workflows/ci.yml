@@ -674,7 +674,7 @@ jobs:
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
-   - name: Run real Cloudflare REST and MCP HTML Extract compatibility Acceptance
+   - name: Run isolated REST/MCP HTML Extract compatibility Acceptance and durable failure-reason regression
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.html == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs html-smoke
    - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
