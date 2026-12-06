@@ -34,6 +34,36 @@ test("contact page publishes the verified support mailbox while keeping unverifi
   assert.match(html, /Business email and official social links will be published after verification/);
 });
 
+test("about and pricing pages accurately describe the individually operated preview project", async () => {
+  const about = await getWebsiteResponse("/about").text();
+  assert.match(about, /individually operated project/i);
+  assert.match(about, /model-agnostic agent execution infrastructure/i);
+  assert.doesNotMatch(about, /incorporated company|our team|company team/i);
+
+  const aboutAr = await getWebsiteResponse("/ar/about").text();
+  assert.match(aboutAr, /مشروع يُدار بشكل فردي/);
+
+  const pricing = await getWebsiteResponse("/pricing").text();
+  assert.match(pricing, /no paid plans are currently available/i);
+  assert.match(pricing, /no public paid subscription or checkout/i);
+  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d/);
+
+  const pricingAr = await getWebsiteResponse("/ar/pricing").text();
+  assert.match(pricingAr, /لا توجد خطط مدفوعة متاحة حالياً/);
+});
+
+test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
+  for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
+    const html = await getWebsiteResponse(path).text();
+    assert.match(html, /Review required before publication/);
+    assert.match(html, /draft framework for review, not a finalized policy/i);
+    assert.doesNotMatch(html, /publication-ready structure/i);
+  }
+
+  const arabic = await getWebsiteResponse("/ar/legal/privacy").text();
+  assert.match(arabic, /مسودة أولية للمراجعة/);
+});
+
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
   const paths = [...new Set(MARKETING_PATHS)];
   assert.ok(paths.length > 0, "marketing sitemap should expose routes");
