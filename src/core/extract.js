@@ -742,6 +742,7 @@ export function extractFromStructuredSources({ html, json, url, contentType, sch
   const metadata = typeof html === "string"
     ? parseHtmlMetadataFallback(html)
     : { title: null, canonical: null, meta: {}, jsonLdBlocks: [] };
+  if (json !== undefined) metadata.jsonDocument = json;
   const blocks = metadata.jsonLdBlocks.slice();
   if (json !== undefined) blocks.push(JSON.stringify(json));
   const warnings = [];
