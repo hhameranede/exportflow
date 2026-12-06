@@ -127,6 +127,22 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   assert.match(changelogAr, /سجل التغييرات/);
 });
 
+test("short legal aliases redirect to canonical localized legal routes and preserve query strings", () => {
+  for (const [path, expectedLocation] of [
+    ["/privacy", "/legal/privacy"],
+    ["/terms?source=footer", "/legal/terms?source=footer"],
+    ["/ar/privacy", "/ar/legal/privacy"],
+    ["/fr/terms", "/fr/legal/terms"],
+    ["/en/privacy", "/legal/privacy"],
+  ]) {
+    const response = getWebsiteResponse(path);
+    assert.ok(response, `${path} should return a redirect`);
+    assert.equal(response.status, 308, `${path} should use a permanent redirect`);
+    assert.equal(response.headers.get("location"), expectedLocation);
+    assert.equal(response.headers.get("cache-control"), "public, max-age=300");
+  }
+});
+
 test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
