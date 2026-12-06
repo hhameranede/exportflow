@@ -20,7 +20,7 @@ export const HTTP_FETCH_LIMITS = Object.freeze({
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export const DEFAULT_EXPORTFLOW_USER_AGENT =
-  "ExportFlow/0.6 (https://exportflow.me; mailto:hhameranede@gmail.com)";
+  "ExportFlow/0.6 (+https://exportflow.me)";
 
 function monotonicNow() {
   const read = globalThis.performance?.now;
