@@ -396,3 +396,31 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
 });
 
 
+
+
+test("each legal route renders its own substantive English policy while remaining draft and noindex", async () => {
+  const cases = [
+    ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
+    ["/legal/privacy", /Information processed/, /Storage and retention/],
+    ["/legal/cookies", /Essential authentication storage/, /Google Fonts/],
+    ["/legal/refund-policy", /Current commercial status/, /No public paid plan or checkout/],
+    ["/legal/acceptable-use", /Prohibited activity/, /SSRF protections/],
+    ["/legal/security", /Verified application controls/, /Responsible disclosure/],
+  ];
+
+  for (const [path, first, second] of cases) {
+    const html = await getWebsiteResponse(path).then((response) => response.text());
+    assert.match(html, first, path + " should render its own policy sections");
+    assert.match(html, second, path + " should disclose relevant policy details");
+    assert.match(html, /Review required before publication/);
+    assert.match(html, /noindex, nofollow/);
+    assert.match(html, /support@exportflow\\.me/);
+  }
+
+  const privacyAr = await getWebsiteResponse("/ar/legal/privacy").then((response) => response.text());
+  assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
+  assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
+
+  const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").then((response) => response.text());
+  assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
+});
