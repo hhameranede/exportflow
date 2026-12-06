@@ -86,7 +86,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
-  assert.match(api, /Search is limited to Wikipedia, OpenAlex, and Crossref/);
+  assert.match(api, /Search is source-limited: Wikipedia is the independently verified source path/);
   assert.match(api, /32 KiB maximum/);
   assert.match(api, /3 redirects/);
 
@@ -300,12 +300,12 @@ test("system-aware design system and interactive UX components are served cleanl
   assert.doesNotMatch(js, /ef_auth_preview|window[.]ExportFlowAuth/);
 });
 
-test("developer documentation matches the six-operation release and labels durable task features as Draft", async () => {
+test("developer documentation matches the six-operation release and labels durable task features as Production Verified", async () => {
   const response = getWebsiteResponse("/developers");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /six bounded static-web operations/);
+  assert.match(html, /six bounded REST\/MCP operations/);
   assert.match(html, /does not search the open web or discover websites/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
