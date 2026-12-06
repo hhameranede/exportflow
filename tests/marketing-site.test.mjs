@@ -13,13 +13,25 @@ function getWebsiteResponse(path) {
   return handleWebsiteRequest(request, new URL(request.url));
 }
 
-test("contact form creates a safely encoded email draft instead of claiming local success", () => {
+test("contact form creates a safely encoded draft addressed to the official support mailbox", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
-  assert.ok(MARKETING_JS.includes('mailto:hhameranede@gmail.com?subject='));
+  assert.ok(MARKETING_JS.includes('mailto:support@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
   assert.ok(MARKETING_JS.includes('encodeURIComponent(mailtoBody)'));
   assert.ok(MARKETING_JS.includes("window.location.href = mailtoUrl"));
   assert.doesNotMatch(MARKETING_JS, /No external submission endpoint is connected yet/);
+});
+
+test("contact page publishes the verified support mailbox while keeping unverified channels pending", async () => {
+  const response = getWebsiteResponse("/contact");
+  assert.ok(response);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /href="mailto:support@exportflow\.me">support@exportflow\.me/);
+  assert.match(html, /Official support email/);
+  assert.match(html, /ef-badge-available">Available/);
+  assert.match(html, /Cloudflare Email Routing/);
+  assert.match(html, /Business email and official social links will be published after verification/);
 });
 
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
