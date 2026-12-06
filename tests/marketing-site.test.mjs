@@ -57,6 +57,19 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.match(pricingAr, /لا توجد خطط مدفوعة متاحة حالياً/);
 });
 
+test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
+  const platform = await getWebsiteResponse("/platform").text();
+  assert.match(platform, /Production Verified/);
+  assert.match(platform, /Production Verified \(REST tasks\)/);
+  assert.match(platform, /Search source coverage limited/);
+  assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
+
+  const useCases = await getWebsiteResponse("/use-cases").text();
+  assert.match(useCases, /Production Verified/);
+  assert.match(useCases, /Durable Task Tracking/);
+  assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
+});
+
 test("product, developer and demo pages reflect the Production task lifecycle without overstating browser or search scope", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
