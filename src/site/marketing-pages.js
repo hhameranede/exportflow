@@ -127,7 +127,7 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
                   <span class="ef-layer-step">${escapeHtml(layer.step)}</span>
                 </div>
               </div>
-              <span class="ef-badge ${layer.maturity.includes("Local Runtime Verified") ? "ef-badge-available" : "ef-badge-dev"}">
+              <span class="ef-badge ${layer.maturity.includes("Production Verified") ? "ef-badge-available" : "ef-badge-dev"}">
                 <span>${escapeHtml(layer.maturity)}</span>
               </span>
             </div>
