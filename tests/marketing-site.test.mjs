@@ -409,7 +409,7 @@ test("each legal route renders its own substantive English policy while remainin
   ];
 
   for (const [path, first, second] of cases) {
-    const html = await getWebsiteResponse(path).then((response) => response.text());
+    const html = await getWebsiteResponse(path).text();
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
     assert.match(html, /Review required before publication/);
@@ -417,10 +417,10 @@ test("each legal route renders its own substantive English policy while remainin
     assert.match(html, /support@exportflow\\.me/);
   }
 
-  const privacyAr = await getWebsiteResponse("/ar/legal/privacy").then((response) => response.text());
+  const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
 
-  const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").then((response) => response.text());
+  const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
 });
