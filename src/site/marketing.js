@@ -786,7 +786,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
            <p>تُضاف وسيلة تواصل موثقة وتاريخ سريان بعد المراجعة القانونية المختصة.</p>`
         : `<div class="ef-legal-review" role="note">${escapeHtml(t.legalReview)}</div>
            <h2 id="legal-scope">1. Scope</h2>
-           <p>This page is a draft framework for review, not a finalized policy, legal advice, or a binding statement of terms.</p>
+           <p>This page is a draft framework for review. It is not legal advice, a finalized policy, or a binding statement of terms.</p>
            <h2 id="legal-information">2. Information to confirm</h2>
            <p>Confirm the legal entity, governing jurisdiction, data practices, applicable rights, retention periods, and contact channel before publication.</p>
            <h2 id="legal-status">3. Product status</h2>
