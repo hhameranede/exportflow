@@ -2434,6 +2434,18 @@ html[data-theme="dark"] .ef-code-tabs {
   color: var(--text-muted);
 }
 
+.ef-status-banner-copy {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ef-status-banner-copy code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .ef-legal-review {
   padding: 16px 20px;
   border-radius: var(--radius-md);
