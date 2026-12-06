@@ -416,7 +416,14 @@ export default {
     if (pathname === "/health") {
       return Response.json({ status: "ok" });
     }
-    if (pathname === "/content-trust-profile") {\n      const url = new URL(request.url);\n      if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {\n        return new Response("Not found", { status: 404 });\n      }\n      return runContentTrustProfileFixture(url.searchParams.get("fixture"));\n    }\n    if (pathname === "/csv-profile") {
+    if (pathname === "/content-trust-profile") {
+      const url = new URL(request.url);
+      if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        return new Response("Not found", { status: 404 });
+      }
+      return runContentTrustProfileFixture(url.searchParams.get("fixture"));
+    }
+    if (pathname === "/csv-profile") {
       const url = new URL(request.url);
       if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
         return new Response("Not found", { status: 404 });
