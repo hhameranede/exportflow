@@ -45,6 +45,11 @@ function htmlResponse(html, method, noStore = false) {
   });
 }
 
+const LEGAL_ROUTE_ALIASES = Object.freeze({
+  "/privacy": "/legal/privacy",
+  "/terms": "/legal/terms",
+});
+
 const PAGE_ROUTES = Object.freeze({
   "/": renderHomePage,
   "/index.html": renderHomePage,
@@ -60,6 +65,23 @@ export function handleWebsiteRequest(request, url) {
   const pathname = rawPath.length > 1 && rawPath.endsWith("/")
     ? rawPath.slice(0, -1)
     : rawPath;
+
+  const localePrefix = /^\\/(en|ar|fr|es|de|pt|zh|ja)(\\/.*)$/.exec(pathname);
+  const unlocalizedPath = localePrefix?.[2] ?? pathname;
+  const canonicalLegalPath = LEGAL_ROUTE_ALIASES[unlocalizedPath];
+  if (canonicalLegalPath) {
+    const locale = localePrefix?.[1] ?? "en";
+    const targetPath = locale === "en" ? canonicalLegalPath : `/${locale}${canonicalLegalPath}`;
+    return new Response(null, {
+      status: 308,
+      headers: {
+        location: `${targetPath}${url.search}`,
+        "cache-control": "public, max-age=300",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+      },
+    });
+  }
 
   if (pathname === "/assets/site.css") {
     return assetResponse(SITE_CSS, "text/css; charset=utf-8", request.method);
