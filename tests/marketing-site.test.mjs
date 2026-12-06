@@ -32,6 +32,11 @@ test("contact page publishes the verified support mailbox while keeping unverifi
   assert.match(html, /ef-badge-available">Available/);
   assert.match(html, /Cloudflare Email Routing/);
   assert.match(html, /Business email and official social links will be published after verification/);
+  assert.match(html, /the site does not send or store the message/i);
+
+  const french = await getWebsiteResponse("/fr/contact").text();
+  assert.match(french, /le site n’envoie ni ne stocke le message/i);
+  assert.match(french, /le site n’envoie ni ne stocke mon message/i);
 });
 
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
@@ -56,6 +61,7 @@ test("legal routes are visibly marked as drafts pending factual and legal review
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
     assert.match(html, /Review required before publication/);
+    assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
     assert.match(html, /draft framework for review\. It is not legal advice, a finalized policy/i);
     assert.doesNotMatch(html, /publication-ready structure/i);
   }
