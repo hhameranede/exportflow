@@ -626,13 +626,11 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
     const channels = isAr
       ? [
           ["الاستفسارات العامة", "أسئلة عامة حول المنتج والشركة."],
-          ["الدعم الفني", "مساعدة في الإعداد المحلي والمشاكل التقنية."],
           ["استفسارات المطورين", "التوثيق وواجهات API ومفاهيم التكامل."],
           ["استفسارات الأعمال", "مناقشات الشراكات والأعمال."],
         ]
       : [
           ["General inquiries", "General product and company questions."],
-          ["Technical support", "Help with local setup and technical issues."],
           ["Developer inquiries", "Documentation, APIs, and integration concepts."],
           ["Business inquiries", "Business and partnership discussions."],
         ];
@@ -649,6 +647,14 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
       <div class="ef-container ef-contact-layout">
         <div>
           <h2 class="ef-section-title">${isAr ? "اختر قناة التواصل" : "Choose a channel"}</h2>
+          <article class="ef-channel-item">
+            <div>
+              <h3>${isAr ? "بريد الدعم الرسمي" : "Official support email"}</h3>
+              <p><a href="mailto:support@exportflow.me">support@exportflow.me</a></p>
+              <p>${isAr ? "تُوجَّه الرسائل الواردة عبر Cloudflare Email Routing إلى صندوق بريد موثّق." : "Incoming messages are routed through Cloudflare Email Routing to a verified destination inbox."}</p>
+            </div>
+            <span class="ef-badge ef-badge-available">${isAr ? "متاح" : "Available"}</span>
+          </article>
           <div class="ef-channel-list">
             ${channels.map(([a, b]) => `<article class="ef-channel-item">
               <div>
@@ -658,7 +664,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
               <span class="ef-badge ef-badge-planned">${isAr ? "قريباً" : "Pending"}</span>
             </article>`).join("")}
           </div>
-          <p class="ef-section-lead ef-mt-20 ef-text-sm">${isAr ? "بريد الدعم · بريد الأعمال · GitHub · LinkedIn — ستُضاف الروابط الرسمية فور توثيقها." : "Support email · Business email · GitHub · LinkedIn · X — official links will be added when confirmed."}</p>
+          <p class="ef-section-lead ef-mt-20 ef-text-sm">${isAr ? "بريد الأعمال والروابط الاجتماعية الرسمية ستُنشر بعد التحقق منها." : "Business email and official social links will be published after verification."}</p>
         </div>
 
         <form class="ef-contact-form" data-contact-form novalidate>
