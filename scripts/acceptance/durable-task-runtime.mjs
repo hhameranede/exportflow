@@ -150,7 +150,7 @@ async function seed() {
   ];
   const statements = [
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
-      [sql(PLAN_CODE), sql("daily"), "2", sql("durable-task-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
+      [sql(PLAN_CODE), sql("daily"), "8", sql("durable-task-acceptance-v1"), sql("active"), sql(now), sql(now)].join(", ") +
       ") ON CONFLICT(plan_code) DO NOTHING;",
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) VALUES (" +
       [sql(PROBE_PLAN_CODE), sql("daily"), String(FETCH_CANDIDATES.length), sql("durable-task-fetch-probe-v1"), sql("active"), sql(now), sql(now)].join(", ") +
@@ -982,6 +982,135 @@ async function officeSmoke() {
   await runOfficeExtractAcceptance(office);
 }
 
+function assertSuccessfulHtmlTitleTask({ transport, httpStatus, task, expectedUrl, expectedTitle, expectedSourceType, expectedPath }) {
+  assert.equal(httpStatus, 200, transport + " HTML Extract HTTP status.");
+  assert.equal(task?.state, "succeeded", transport + " HTML Extract Task state.");
+  assert.equal(task?.result?.status, "succeeded", transport + " HTML Extract result state.");
+  const data = task.result.data;
+  assert.equal(data?.httpStatus, 200, transport + " upstream HTTP status.");
+  assert.equal(data?.url, expectedUrl, transport + " final URL.");
+  assert.equal(data?.fields?.title, expectedTitle, transport + " extracted title.");
+  assert.ok(data?.fieldEvidence?.some((item) =>
+    item.field === "title" && item.sourceType === expectedSourceType &&
+    item.path === expectedPath && item.url === expectedUrl
+  ), transport + " title source evidence.");
+  return {
+    transport,
+    taskId: task.id,
+    upstreamHttpStatus: data.httpStatus,
+    title: data.fields.title,
+    sourceType: expectedSourceType,
+    sourcePath: expectedPath,
+  };
+}
+
+async function htmlSmoke() {
+  const token = process.env.EF_TASK_ALPHA_TOKEN;
+  assert.ok(token, "HTML Extract Acceptance API-key fixture is missing.");
+  const healthResponse = await fetch(PLATFORM_URL + "/api/v1/health", { signal: AbortSignal.timeout(15_000) });
+  assert.equal(healthResponse.status, 200, "Isolated Acceptance Platform health must be ready.");
+
+  const suffix = RUN_ID.slice(-24);
+  const reports = [];
+  const h1Url = "https://httpbin.org/html";
+  const h1Schema = {
+    type: "object",
+    properties: { title: { type: "string" } },
+    required: ["title"],
+  };
+  const h1Expected = "Herman Melville - Moby-Dick";
+
+  const reactUrl = "https://react.dev/";
+  const reactSchema = {
+    type: "object",
+    properties: { title: { type: "string" }, description: { type: "string" } },
+    required: ["title"],
+  };
+
+  async function verifyBothTransports(label, url, schema, expected) {
+    const restSubmission = await restPost(
+      token, "rest-html-" + label + "-" + suffix, url, "extract", schema,
+    );
+    assert.equal(restSubmission.response.status, 200, "REST " + label + " HTML Extract submission.");
+    const restCreated = taskFromApi(restSubmission, "REST " + label + " HTML Extract submission");
+    const restStatus = await waitForRestTask(token, restCreated.id);
+    reports.push(assertSuccessfulHtmlTitleTask({
+      transport: "REST " + label,
+      httpStatus: restStatus.response.status,
+      task: restStatus.body,
+      expectedUrl: expected.url,
+      expectedTitle: expected.title,
+      expectedSourceType: expected.sourceType,
+      expectedPath: expected.path,
+    }));
+
+    const mcpSubmission = await mcpCall(token, 80 + reports.length, "web_extract", {
+      url,
+      schema,
+      idempotencyKey: "mcp-html-" + label + "-" + suffix,
+    });
+    assert.equal(mcpSubmission.response.status, 200, "MCP " + label + " HTML Extract HTTP status.");
+    assert.equal(mcpSubmission.body.result?.isError || false, false, "MCP " + label + " HTML Extract tool error.");
+    const mcpCreated = mcpSubmission.body.result?.structuredContent;
+    assert.ok(typeof mcpCreated?.id === "string", "MCP " + label + " must return a Task id.");
+    const mcpStatus = await waitForRestTask(token, mcpCreated.id);
+    reports.push(assertSuccessfulHtmlTitleTask({
+      transport: "MCP→REST " + label,
+      httpStatus: mcpStatus.response.status,
+      task: mcpStatus.body,
+      expectedUrl: expected.url,
+      expectedTitle: expected.title,
+      expectedSourceType: expected.sourceType,
+      expectedPath: expected.path,
+    }));
+  }
+
+  // httpbin's fixture has a useful first H1 but no <title> or metadata title.
+  await verifyBothTransports("h1-fallback", h1Url, h1Schema, {
+    url: h1Url,
+    title: h1Expected,
+    sourceType: "page",
+    path: "h1",
+  });
+
+  // The earlier Production probe saw Fetch=200 but Extract=404 on React.dev.
+  // The compact Accept negotiation must make the real Extract request compatible.
+  await verifyBothTransports("react-metadata", reactUrl, reactSchema, {
+    url: reactUrl,
+    title: "React",
+    sourceType: "meta",
+    path: "og:title",
+  });
+
+  // A genuine missing required field on an HTTP 200 page must not be misreported
+  // as an upstream request failure.
+  const missingSchema = {
+    type: "object",
+    properties: { description: { type: "string", "x-source": "meta:description" } },
+    required: ["description"],
+  };
+  const missing = await restPost(
+    token, "rest-html-missing-field-" + suffix, h1Url, "extract", missingSchema,
+  );
+  assert.equal(missing.response.status, 200, "Missing-field Extract Task submission HTTP status.");
+  const missingCreated = taskFromApi(missing, "Missing-field Extract submission");
+  const missingStatus = await waitForRestTask(token, missingCreated.id);
+  assert.equal(missingStatus.body.state, "failed", "Missing required field must fail the Extract Task.");
+  assert.equal(missingStatus.body.result?.data?.httpStatus, 200, "Missing-field case must preserve upstream HTTP 200.");
+  assert.deepEqual(missingStatus.body.result?.data?.missingRequired, ["description"]);
+  assert.equal(missingStatus.body.events?.at(-1)?.reason, "required_fields_missing",
+    "Missing required fields must not be labelled as upstream_request_failed.");
+  reports.push({
+    transport: "REST missing-required-field diagnostic",
+    taskId: missingCreated.id,
+    upstreamHttpStatus: 200,
+    taskState: missingStatus.body.state,
+    eventReason: missingStatus.body.events.at(-1).reason,
+  });
+
+  console.log("Isolated live HTML Extract Acceptance passed: " + JSON.stringify(reports));
+}
+
 async function smoke() {
   const alpha = process.env.EF_TASK_ALPHA_TOKEN;
   const beta = process.env.EF_TASK_BETA_TOKEN;
@@ -1298,7 +1427,8 @@ const mode = process.argv[2];
 if (mode === "seed") await seed();
 else if (mode === "smoke") await smoke();
 else if (mode === "office-smoke") await officeSmoke();
+else if (mode === "html-smoke") await htmlSmoke();
 else if (mode === "csv-smoke") await csvSmoke();
 else if (mode === "crawl-smoke") await crawlSmoke();
 else if (mode === "cleanup") await cleanup();
-else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|csv-smoke|crawl-smoke|cleanup>");
+else throw new Error("Usage: node scripts/acceptance/durable-task-runtime.mjs <seed|smoke|office-smoke|html-smoke|csv-smoke|crawl-smoke|cleanup>");
