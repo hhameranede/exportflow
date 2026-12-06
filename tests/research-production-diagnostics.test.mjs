@@ -307,3 +307,50 @@ test("executeWebTask rejects urls on non-Research operations before any adapter 
   assert.equal(task.errors[0].code, "INVALID_TASK");
   assert.equal(calls.length, 0);
 });
+
+test("URL-first Research resolves JSON document paths without changing JSON-LD paths", async () => {
+  const url = "https://example.org/catalog.json";
+  const payload = { slideshow: { title: "Sample Slide Show", author: "Yours Truly" } };
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_adapterId, input) => ({
+      status: "succeeded",
+      data: {
+        status: 200,
+        httpStatus: 200,
+        contentType: "application/json",
+        body: JSON.stringify(payload),
+        finalUrl: input.url,
+      },
+      sources: [{
+        url: input.url,
+        evidence: [{ type: "http_response", status: 200, contentType: "application/json", bytes: 429 }],
+      }],
+      warnings: [],
+    }),
+  });
+
+  const result = await pipeline.execute({
+    urls: [url],
+    schema: {
+      type: "object",
+      properties: {
+        title: { type: "string", "x-source": "json:slideshow.title" },
+        author: { type: "string", "x-source": "jsonld:slideshow.author" },
+      },
+      required: ["title", "author"],
+    },
+  });
+
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.fields, {
+    title: "Sample Slide Show",
+    author: "Yours Truly",
+  });
+  assert.deepEqual(
+    result.data.fieldEvidence.map(({ field, sourceType, path }) => ({ field, sourceType, path })),
+    [
+      { field: "title", sourceType: "json", path: "slideshow.title" },
+      { field: "author", sourceType: "jsonld", path: "slideshow.author" },
+    ],
+  );
+});
