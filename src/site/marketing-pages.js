@@ -789,7 +789,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       <article class="ef-container ef-article">
         <div class="ef-status-banner">
           ${statusBadgeHtml(moduleSpecs.state, t)}
-          <span>Repository modules: <code>${escapeHtml(moduleSpecs.modules)}</code></span>
+          <span class="ef-status-banner-copy">Repository modules: <code>${escapeHtml(moduleSpecs.modules)}</code></span>
         </div>
         <h2>Current Runtime Scope</h2>
         <p>${escapeHtml(moduleSpecs.summary)}</p>
