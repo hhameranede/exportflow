@@ -3,7 +3,7 @@ export const SITE_META = Object.freeze({
   tagline: "If AI can plan it, ExportFlow helps it execute it.",
   positioning: "Agent Execution Infrastructure — The Execution Layer for AI.",
   defaultOrigin: "https://exportflow.me",
-  stageNote: "Phase 1 Foundation",
+  stageNote: "Production-verified core · Controlled preview",
 });
 
 export const NAV_ITEMS = Object.freeze([
@@ -19,12 +19,12 @@ export const CAPABILITIES = Object.freeze([
     index: "01",
     name: "HTTP Fetch",
     adapterId: "http.fetch.v1",
-    maturity: "Local Runtime Verified",
-    maturityKey: "local-verified",
+    maturity: "Production Verified",
+    maturityKey: "available",
     summary:
       "Bounded direct HTTP(S) retrieval for eligible public text, HTML, JSON, and XML resources.",
     details:
-      "Verified in Node.js 22/24 and local Cloudflare Workerd via authenticated POST /api/v1/tasks when D1 tenant auth and quota tables are configured. Enforces SSRF egress checks, manual redirect revalidation, and streamed byte caps. Production rollout is pending.",
+      "Production REST/MCP task execution is verified for bounded public HTTP(S) GET. Enforces SSRF egress checks, manual redirect revalidation, streamed byte caps, timeouts, and source provenance.",
     limits: [
       "GET only on default HTTP/HTTPS ports",
       "Max 1 MiB response body, 8s timeout, 3 redirects",
@@ -36,16 +36,16 @@ export const CAPABILITIES = Object.freeze([
     index: "02",
     name: "Web Search & Research",
     adapterId: "web.search.v1 / web.research.v1",
-    maturity: "Internal Prototype",
-    maturityKey: "prototype",
+    maturity: "Limited Source Coverage",
+    maturityKey: "development",
     summary:
-      "Normalized discovery and multi-source synthesis factories with URL revalidation and provenance capture.",
+      "Source-specific dataset lookup plus URL-first Research with bounded retrieval, extraction, and provenance.",
     details:
-      "Implemented in Core as injected-binding factories targeting bounded web search and multi-candidate extraction. Not registered in default runtime endpoints until live search bindings and policy limits are enabled.",
+      "Search is not a general web index: Wikipedia is the independently verified source path, while OpenAlex/Crossref coverage has not reached the same acceptance depth. Research accepts 1–3 caller-supplied public HTTP(S) URLs and combines selected-source search with bounded Fetch and deterministic Extract.",
     limits: [
-      "Capped at 10 deduplicated results per query",
-      "Each candidate URL revalidated against egress policy",
-      "Returns 501 unsupported on live task endpoints",
+      "Source coverage is limited and provider-dependent",
+      "Research accepts 1–3 caller-supplied URLs; ExportFlow does not discover websites",
+      "No client-side page JavaScript execution or general web search",
     ],
   },
   {
@@ -53,12 +53,12 @@ export const CAPABILITIES = Object.freeze([
     index: "03",
     name: "Mapping & Crawl",
     adapterId: "web.map.v1 / web.crawl.v1",
-    maturity: "Internal Prototype",
-    maturityKey: "prototype",
+    maturity: "Production Verified",
+    maturityKey: "available",
     summary:
       "Same-origin URL discovery via robots.txt, sitemaps, and bounded breadth-first page traversal.",
     details:
-      "Implemented and unit-tested in internal Core modules using ExportFlowBot/0.1 and RFC 9309 robots rules. Rejected with 501 OPERATION_NOT_ENABLED on the task API while Phase 1 remains scoped to single-resource fetch.",
+      "Production REST/MCP task acceptance covers bounded Map and Crawl. Operations stay on the supplied site, respect robots.txt, and use static HTTP resources rather than browser JavaScript execution.",
     limits: [
       "Same-origin links and redirects only",
       "Max 5 pages, depth 2, bounded per-page and total bytes",
@@ -70,12 +70,12 @@ export const CAPABILITIES = Object.freeze([
     index: "04",
     name: "Structured Extraction",
     adapterId: "web.extract.v1",
-    maturity: "Internal Prototype",
-    maturityKey: "prototype",
+    maturity: "Production Verified",
+    maturityKey: "available",
     summary:
-      "Deterministic field extraction against a bounded JSON Schema using JSON-LD, OpenGraph, meta tags, and x-source paths.",
+      "Deterministic field extraction against bounded source formats and JSON Schema, with field-level provenance.",
     details:
-      "Implemented as an internal adapter using deterministic parsing without LLM inference or script execution. Disabled on public HTTP endpoints until Phase 2 contract exposure is approved.",
+      "Production REST/MCP acceptance covers the supported Extract contract. Parsing is deterministic, without LLM inference or page script execution; source evidence and missing-field reporting are returned with the result.",
     limits: [
       "Schema capped at 16 KiB and 20 properties",
       "Max 20 JSON-LD blocks (128 KiB each), 100 nodes",
@@ -87,16 +87,16 @@ export const CAPABILITIES = Object.freeze([
     index: "05",
     name: "Gateway, Auth & Quotas",
     adapterId: "tenant-task-gateway / Better Auth",
-    maturity: "In Development",
-    maturityKey: "in-development",
+    maturity: "Production Verified (task lifecycle) · Account onboarding preview",
+    maturityKey: "available",
     summary:
-      "Unified execution lifecycle, per-tenant D1 API keys, UTC quota windows, Durable Object burst limiting, and Better Auth / OAuth foundations.",
+      "Tenant API-key authentication, operation scopes, UTC quota windows, Durable Object burst limits, and D1-backed task lifecycle.",
     details:
-      "Includes fail-closed D1 tenant API key verification (ef_live_*), atomic UTC request quota reservations, shared Durable Object TenantBurstRateLimiter, and Better Auth account security with TOTP 2FA and OAuth/MCP consent previews. Ephemeral single-task execution runs without durable task queues.",
+      "The tested REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status/results. Better Auth account onboarding and OAuth consent remain controlled preview flows.",
     limits: [
-      "Ephemeral per-request task execution (no stored history yet)",
-      "Quota and burst checks fail closed when D1/DO bindings are absent",
-      "Usage reports measured latency and bytes; billing cost is null",
+      "Tasks execute inline; no background queue, automatic resume, or resumable Crawl",
+      "Task result/status availability is logically limited to 24 hours (1.5 MB retained-result ceiling)",
+      "No public billing: usage.cost remains null and no checkout is enabled",
     ],
   },
 ]);
@@ -145,29 +145,29 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "agent-interface",
     step: "Layer 01",
     name: "Agent Interface",
-    maturity: "Local Runtime Verified (REST) · Preview (MCP OAuth)",
+    maturity: "Production Verified (REST tasks) · MCP OAuth preview",
     responsibility:
       "Entry point where AI systems and developer services submit structured execution requests and inspect platform capabilities.",
     howItWorks:
-      "Exposed via versioned HTTP routes (/api/v1/health, /api/v1/platform, /api/v1/router-preview, and authenticated POST /api/v1/tasks), plus a separate MCP preview worker with Better Auth OAuth 2.0 consent and tenant selection. Production public endpoints remain gated.",
+      "The versioned REST task API and MCP tool surface are deployed for the verified bounded operations. MCP OAuth consent and account onboarding remain controlled preview flows; execution requires tenant authorization.",
     controls: "Strict HTTP method handling, content-type enforcement, fail-closed JSON errors.",
   },
   {
     id: "task-contract",
     step: "Layer 02",
     name: "Task Contract",
-    maturity: "Local Runtime Verified",
+    maturity: "Production Verified",
     responsibility:
       "Schema boundary that validates every incoming payload before quota reservation, routing, or outbound network allocation occurs.",
     howItWorks:
       "Enforces a 32 KiB JSON body ceiling, fatal UTF-8 decoding, an explicit allowlist of task, URL, operation, and bounded limit fields, and rejects unknown properties before quota reservation or network allocation.",
-    controls: "Unknown properties rejected with 400 INVALID_TASK; unenabled operations fail early with 501.",
+    controls: "Unknown properties are rejected before quota reservation or outbound execution; each supported operation requires its dedicated tenant scope.",
   },
   {
     id: "auth-policy",
     step: "Layer 03",
     name: "Authentication, Quotas & Policy",
-    maturity: "Local Runtime Verified",
+    maturity: "Production Verified",
     responsibility:
       "Ensures only authorized tenants execute tasks within burst limits, plan quotas, and safe outbound network boundaries.",
     howItWorks:
@@ -178,29 +178,29 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "execution-router",
     step: "Layer 04",
     name: "Execution Router",
-    maturity: "Local Runtime Verified",
+    maturity: "Production Verified",
     responsibility:
       "Evaluates task requirements and selects the lowest-cost, lowest-risk execution path capable of fulfilling the request.",
     howItWorks:
-      "chooseExecutionPath() selects the bounded HTTP request path for every supported task; there is no alternate execution runtime.",
+      "The router selects the permitted bounded HTTP or source-specific adapter for each supported task; there is no general-purpose browser or page-JavaScript runtime.",
     controls: "Deterministic pure selection logic; never silently falls back to unconfigured bindings.",
   },
   {
     id: "engine-adapters",
     step: "Layer 05",
     name: "Engine Adapters",
-    maturity: "HTTP Live Locally · Extraction/Map/Crawl Internal",
+    maturity: "Production Verified · Search source coverage limited",
     responsibility:
       "Encapsulates concrete execution implementations behind versioned, ExportFlow-owned contracts.",
     howItWorks:
-      "Each adapter declares its id, family, capabilities, limits, and restrictions. http.fetch.v1 handles bounded text HTTP(S) retrieval; web.map.v1, web.crawl.v1, and web.extract.v1 exist internally for future phased activation.",
+      "The deployed task surface routes Fetch, Map, Crawl, Extract, Search, and URL-first Research through bounded HTTP/source adapters. Search coverage is dataset-limited; Screenshot is a separate screenshot-only capability, not general browser interaction.",
     controls: "Streaming byte cancellation, manual redirect hop checks, zero cookie/credential forwarding.",
   },
   {
     id: "result-normalization",
     step: "Layer 06",
     name: "Result Normalization",
-    maturity: "Local Runtime Verified",
+    maturity: "Production Verified",
     responsibility:
       "Coerces engine-specific outcomes into one stable response schema consumable by any downstream model or workflow.",
     howItWorks:
@@ -211,7 +211,7 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "evidence-provenance",
     step: "Layer 07",
     name: "Evidence & Provenance",
-    maturity: "Local Runtime Verified",
+    maturity: "Production Verified",
     responsibility:
       "Attaches verifiable operational metadata so agents and auditors can trace where every datum originated.",
     howItWorks:
@@ -224,8 +224,8 @@ export const USE_CASES = Object.freeze([
   {
     id: "multi-source-research",
     title: "Multi-source Research",
-    maturity: "Internal Prototype (Pipeline) · HTTP Fetch Local Verified",
-    maturityKey: "prototype",
+    maturity: "Production Verified (URL-first Research)",
+    maturityKey: "available",
     summary:
       "An agent gathers facts across multiple public pages while preserving exact source attribution for every retrieved claim.",
     problem:
@@ -237,7 +237,7 @@ export const USE_CASES = Object.freeze([
     sampleJson: {
       taskId: "ef_demo_research_01",
       state: "partial",
-      execution: { path: "http", operation: "research (prototype)", adapterId: "web.research.v1" },
+      execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
       result: {
         status: "partial",
         data: {
@@ -259,8 +259,8 @@ export const USE_CASES = Object.freeze([
   {
     id: "website-intelligence",
     title: "Website Intelligence",
-    maturity: "Internal Prototype (web.map.v1 / web.crawl.v1)",
-    maturityKey: "prototype",
+    maturity: "Production Verified (same-origin Map/Crawl)",
+    maturityKey: "available",
     summary:
       "An agent maps a public site structure via robots.txt and sitemaps before retrieving targeted pages inside strict crawl bounds.",
     problem:
@@ -272,7 +272,7 @@ export const USE_CASES = Object.freeze([
     sampleJson: {
       taskId: "ef_demo_crawl_02",
       state: "succeeded",
-      execution: { path: "http", operation: "map (prototype)", adapterId: "web.map.v1" },
+      execution: { path: "http", operation: "map", adapterId: "web.map.v1" },
       result: {
         status: "succeeded",
         data: {
@@ -286,27 +286,27 @@ export const USE_CASES = Object.freeze([
     },
   },
   {
-    id: "long-running-workflows",
-    title: "Long-running Workflows",
-    maturity: "Concept / Planned Infrastructure",
-    maturityKey: "concept",
+    id: "durable-task-lifecycle",
+    title: "Durable Task Tracking",
+    maturity: "Production Verified (inline execution)",
+    maturityKey: "available",
     summary:
-      "Multi-step agent executions requiring durable task IDs, queued state transitions, cancellation signals, and resumption.",
+      "Tenant-scoped task records, idempotent submission, quota reservation, lifecycle events, and status/result reads.",
     problem:
-      "Synchronous HTTP timeouts break complex agent workflows, leaving callers blind to partial progress or retry safety.",
+      "Callers need safe retries and a way to inspect task outcomes without treating every request as an untracked one-shot call.",
     agentRole:
-      "Submits an async task goal, listens for lifecycle state transitions, or issues an explicit cancellation.",
+      "Submits a bounded task, retains its task ID, reads status/results with the tasks:read scope, and uses idempotency for safe retries.",
     exportflowRole:
-      "Foundation already models standardized lifecycle events (task.accepted, task.started, task.succeeded / task.failed) and propagates client AbortSignal during live fetch; durable storage and queues are future milestones.",
+      "Persists tenant-scoped task metadata, bounded result JSON, usage, and lifecycle events with 24-hour logical availability. Tasks still execute inline; there are no background queues, automatic resume, or resumable Crawl.",
     sampleJson: {
       taskId: "ef_demo_lifecycle_04",
-      state: "planned_async_model",
+      state: "succeeded",
       events: [
-        { type: "task.accepted", at: "2026-11-19T12:05:00.000Z" },
-        { type: "task.started", at: "2026-11-19T12:05:00.015Z", executionPath: "http" },
-        { type: "task.succeeded", at: "2026-11-19T12:05:00.340Z" },
+        { type: "task.accepted", at: "2026-11-25T12:05:00.000Z" },
+        { type: "task.started", at: "2026-11-25T12:05:00.015Z", executionPath: "http" },
+        { type: "task.succeeded", at: "2026-11-25T12:05:00.340Z" },
       ],
-      note: "Current Phase 1 executes ephemerally per request; durable persistence is not yet connected.",
+      note: "Illustrative only: task metadata/results are logically available for 24 hours; execution is inline.",
     },
   },
   {
@@ -337,8 +337,8 @@ export const USE_CASES = Object.freeze([
   {
     id: "structured-data-collection",
     title: "Structured Data Collection",
-    maturity: "Internal Prototype (web.extract.v1)",
-    maturityKey: "prototype",
+    maturity: "Production Verified (bounded Extract)",
+    maturityKey: "available",
     summary:
       "An agent requests specific typed fields defined by JSON Schema and receives validated values paired with missing-field reporting.",
     problem:
@@ -350,7 +350,7 @@ export const USE_CASES = Object.freeze([
     sampleJson: {
       taskId: "ef_demo_extract_05",
       state: "succeeded",
-      execution: { path: "http", operation: "extract (prototype)", adapterId: "web.extract.v1" },
+      execution: { path: "http", operation: "extract", adapterId: "web.extract.v1" },
       result: {
         status: "succeeded",
         data: {
@@ -510,14 +510,14 @@ export const FAQ_ITEMS = Object.freeze([
     category: "Status",
     question: "Is the platform publicly available?",
     answer:
-      "Not as an open public SaaS execution service yet. Phase 1 implemented authenticated POST /api/v1/tasks (bounded HTTP fetch only) backed by D1 tenant keys, UTC quota windows, and Durable Object burst limits, alongside Better Auth account and MCP preview foundations. Public self-serve API keys and billing are not open yet.",
+      "The bounded REST task API and MCP tool surface are deployed and production-verified for the tested operation paths. Access requires tenant credentials and operation scopes. ExportFlow remains in controlled preview for general customer onboarding: public self-serve registration, paid plans, checkout, and SLA commitments are not open.",
   },
   {
     id: "api-or-mcp",
     category: "Integration",
     question: "Can developers integrate through an API or MCP?",
     answer:
-      "In local and acceptance Workers with D1 and Durable Object bindings, callers can exercise POST /api/v1/tasks (with an ef_live_* tenant key) alongside unauthenticated discovery routes (/api/v1/health, /api/v1/platform, /api/v1/router-preview). An MCP preview Worker with Better Auth OAuth 2.0 consent also exists in the repository for staged verification.",
+      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. MCP OAuth consent and account onboarding remain controlled preview flows; verify the current capability response before integrating.",
   },
   {
     id: "ssrf-defense",

@@ -127,7 +127,7 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
                   <span class="ef-layer-step">${escapeHtml(layer.step)}</span>
                 </div>
               </div>
-              <span class="ef-badge ${layer.maturity.includes("Local Runtime Verified") ? "ef-badge-available" : "ef-badge-dev"}">
+              <span class="ef-badge ${layer.maturity.includes("Production Verified") ? "ef-badge-available" : "ef-badge-dev"}">
                 <span>${escapeHtml(layer.maturity)}</span>
               </span>
             </div>
@@ -200,7 +200,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="uc-heading" class="ef-section-title">Execution patterns across Core adapters</h2>
-        <p class="ef-section-lead">Each blueprint separates what is verified in local HTTP Fetch today from internal prototypes and planned escalation paths.</p>
+        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, source-limited Search/Research, and planned capabilities.</p>
       </div>
 
       ${authGateWrap({
@@ -215,7 +215,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
         innerHtml: `<div class="ef-uc-stack">
         ${USE_CASES.map((uc, index) => {
           const jsonStr = JSON.stringify(uc.sampleJson, null, 2);
-          const badgeClass = uc.maturityKey === "prototype" ? "ef-badge-dev" : "ef-badge-planned";
+          const badgeClass = uc.maturityKey === "available" ? "ef-badge-available" : uc.maturityKey === "in-development" ? "ef-badge-dev" : "ef-badge-planned";
           const codeId = `uc-json-${index}`;
           return `<article class="ef-uc-card" id="uc-${escapeHtml(uc.id)}">
             <div class="ef-uc-head">
@@ -326,7 +326,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
   return `${pageHero({
 
     title: "Contract-First Execution Reference",
-    description: "Reference for six bounded static-web operations, tenant scopes, normalized provenance, and the Draft durable task lifecycle.",
+    description: "Reference for six bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
     badgeHtml: `${statusBadgeHtml("available", { available: `${t.available} · HTTP Fetch` })} <span aria-hidden="true">·</span> ${statusBadgeHtml("development", t)}`,
 
     actionsHtml: `
@@ -359,7 +359,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
           <a href="#dev-contract">2. Task Request Contract</a>
           <a href="#dev-routing">3. Deterministic Routing</a>
           <a href="#dev-response">4. Result &amp; Provenance</a>
-          <a href="#dev-durable">5. Durable Task Lifecycle (Draft)</a>
+          <a href="#dev-durable">5. Durable Task Lifecycle (Production Verified)</a>
           <a href="#dev-discovery">6. Discovery Endpoints</a>
           <a href="#dev-errors">7. Error Reference</a>
           <a href="#dev-local">8. Local Verification</a>
@@ -454,7 +454,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
           <p><strong>Production verified.</strong> The shared D1-backed task lifecycle is enabled for REST and MCP, with tenant-scoped persistence, idempotency, quota reservation, append-only events, and status reads. The bounded Production smoke workflow exercised synthetic tenant tasks through the real Workers and D1 path and cleaned up its run-scoped data. This is durable task state, not background execution: submissions still run within the request lifecycle.</p>
           <ul class="ef-spec-list">
             <li><strong>Idempotent submission:</strong> Optional REST <code>Idempotency-Key</code> values must contain 8–128 visible ASCII characters. The stored value is a tenant-scoped SHA-256 fingerprint, not the raw key. A same-tenant retry with the same effective request replays the original task without reserving quota again; reusing the key for a different request returns HTTP <code>409 IDEMPOTENCY_KEY_REUSED</code>.</li>
-            <li><strong>Task status and results:</strong> Draft REST <code>GET /api/v1/tasks/{taskId}</code> and MCP <code>web_task_status({ taskId })</code> require the separate <code>tasks:read</code> scope. Reads are filtered by both tenant and task ID; another tenant receives the same not-found response as an unknown task.</li>
+            <li><strong>Task status and results:</strong> REST <code>GET /api/v1/tasks/{taskId}</code> and MCP <code>web_task_status({ taskId })</code> require the separate <code>tasks:read</code> scope. Reads are filtered by both tenant and task ID; another tenant receives the same not-found response as an unknown task.</li>
             <li><strong>Lifecycle and retention:</strong> The proposed ledger records accepted, running, partial, succeeded, failed, cancelled, and expired states with ordered events. Results are retained for up to 24 hours, with a 1.5 MB per-task JSON ceiling; the display-only <code>goal</code> is not stored in the retained result JSON.</li>
             <li><strong>Quota boundary:</strong> The first task-row insert is designed as the single quota acceptance point. A D1 trigger updates the tenant request-usage row and appends the acceptance event atomically; an idempotency conflict must not charge quota a second time.</li>
             <li><strong>Execution limits:</strong> This version remains synchronous and Request-First. It does not add Queues, Workflows, background execution, resumable work, automatic re-run after a Worker crash, or a public cancel endpoint. Expired execution leases are marked expired rather than resumed.</li>
@@ -605,12 +605,9 @@ export function renderUnifiedDemoPage({ locale, hrefFor, escapeHtml, arrowRightI
             <div class="ef-field">
               <label for="demo-operation">Operation</label>
               <select id="demo-operation" name="operation">
-                <option value="fetch" selected>fetch (Phase 1 active)</option>
-                <option value="map">map (501 preview)</option>
-                <option value="crawl">crawl (501 preview)</option>
-                <option value="extract">extract (501 preview)</option>
-                <option value="search">search (501 preview)</option>
+                <option value="fetch" selected>fetch (simulation only)</option>
               </select>
+              <p class="ef-field-help">This workbench simulates Fetch only and sends no live request. Map, Crawl, Extract, Search, and Research are available through the REST/MCP task surface; see API Reference. Search has limited dataset coverage, and Research requires 1–3 caller-supplied URLs.</p>
             </div>
             <div class="ef-field">
               <label for="demo-redirects">Max Redirects (0–3)</label>
@@ -722,10 +719,10 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
   if (routePath === "/product") {
     const productLinks = [
-      ["/product/web-intelligence", "Web Intelligence", "available", "Bounded HTTP Fetch (http.fetch.v1) plus internal map/crawl/extract modules.", "web-intelligence"],
-      ["/product/execution-orchestration", "Execution Orchestration", "development", "Task Contract validation, deterministic routing, and tenant gateway controls.", "execution-orchestration"],
-      ["/product/developer-platform", "Developer Platform", "development", "REST endpoints, Better Auth / 2FA, and OAuth 2.0 / MCP preview flows.", "developer-platform"],
-      ["/product/persistent-intelligence", "Persistent Intelligence", "planned", "Future durable queues, long-running task storage, and resumption.", "persistent-intelligence"],
+      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search/Research remain source-limited and URL-first.", "web-intelligence"],
+      ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
+      ["/product/developer-platform", "Developer Platform", "development", "REST API and MCP tools with Better Auth account and OAuth consent preview; self-serve onboarding is not open.", "developer-platform"],
+      ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and status reads; background queues and resumable agent memory remain planned.", "persistent-intelligence"],
     ];
     return `${pageHero({
 
@@ -759,14 +756,14 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         modules: "src/core/http-fetch.js · src/core/egress-guard.js · src/core/map-crawl.js · src/core/extract.js",
-        summary: "Static public HTTP(S) retrieval is verified locally via http.fetch.v1 with 1 MiB body streaming caps, 8s timeouts, manual 3-hop redirect revalidation, and source provenance.",
-        details: "Map, Crawl (ExportFlowBot/0.1), and Schema Extract exist as unit-tested internal adapters and remain disabled on the public task endpoint (501) until Phase 2 rollout.",
+        summary: "Production REST/MCP acceptance covers bounded Fetch, same-origin Map/Crawl, and supported Extract. Fetch is capped at 1 MiB, 8 seconds, and 3 redirects.",
+        details: "Search is limited to selected datasets (Wikipedia independently verified; OpenAlex/Crossref have less complete acceptance). Research requires 1–3 caller-supplied URLs. ExportFlow does not provide general web discovery, page JavaScript execution, or general browser interaction; Screenshot is a separate screenshot-only path.",
       },
       "/product/execution-orchestration": {
-        state: "development",
-        modules: "src/core/tasks.js · src/core/router.js · src/core/tenant-task-gateway.js · src/core/durable-tenant-burst-limiter.js",
-        summary: "Validates strict JSON payloads, authenticates tenant keys against D1 SHA-256 records, enforces Durable Object burst limits, reserves UTC quotas, and routes to the lightest permitted engine.",
-        details: "Single-request execution runs ephemerally today; durable queues, streaming progress, and async job storage are future stages.",
+        state: "available",
+        modules: "src/core/tasks.js · src/core/router.js · src/core/tenant-task-gateway.js · D1 task store · Durable Object burst limiter",
+        summary: "Validates strict JSON, authenticates tenant keys, enforces operation scopes and burst limits, reserves UTC quotas, and persists idempotent tenant-scoped task state.",
+        details: "Task submissions still execute inline. Status/results are logically available for 24 hours with a 1.5 MB retained-result ceiling; background queues, resumable execution, streaming progress, and webhooks remain future stages.",
       },
       "/product/developer-platform": {
         state: "development",
@@ -775,10 +772,10 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
         details: "Local request-policy previews are available without remote credentials or outbound network calls.",
       },
       "/product/persistent-intelligence": {
-        state: "planned",
-        modules: "Planned durable task store & async queue layer",
-        summary: "Planned execution continuity layer for multi-step workflows, resumable checkpoints, cancellation webhooks, and tenant usage audits.",
-        details: "Foundation models already emit lifecycle timestamps and cancellation AbortSignals per task; durable cross-request job state is planned rather than deployed.",
+        state: "available",
+        modules: "D1 tenant task store · migrations/0005_durable_task_lifecycle.sql",
+        summary: "Production-verified tenant-scoped task persistence, idempotency, quota reservation, lifecycle events, and status reads with 24-hour logical result availability.",
+        details: "This is durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks remain planned.",
       },
     }[routePath];
 
@@ -792,7 +789,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       <article class="ef-container ef-article">
         <div class="ef-status-banner">
           ${statusBadgeHtml(moduleSpecs.state, t)}
-          <span>Repository modules: <code>${escapeHtml(moduleSpecs.modules)}</code></span>
+          <span class="ef-status-banner-copy">Repository modules: <code>${escapeHtml(moduleSpecs.modules)}</code></span>
         </div>
         <h2>Current Runtime Scope</h2>
         <p>${escapeHtml(moduleSpecs.summary)}</p>
@@ -824,7 +821,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     <section class="ef-section">
       <div class="ef-container ef-sub-grid">
         ${USE_CASES.map((uc) => `<article class="ef-info-card">
-          <div class="ef-cap-top"><span class="ef-badge ${uc.maturityKey === "prototype" ? "ef-badge-dev" : "ef-badge-planned"}"><span>${escapeHtml(uc.maturity)}</span></span></div>
+          <div class="ef-cap-top"><span class="ef-badge ${uc.maturityKey === "available" ? "ef-badge-available" : uc.maturityKey === "development" ? "ef-badge-dev" : "ef-badge-planned"}"><span>${escapeHtml(uc.maturity)}</span></span></div>
           <h3>${escapeHtml(uc.title)}</h3>
           <p>${escapeHtml(uc.summary)}</p>
           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/use-cases", locale)}#uc-${escapeHtml(uc.id)}">Inspect JSON envelope ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>

@@ -4,6 +4,7 @@ import { handleWebsiteRequest } from "../src/site/router.js";
 import { MARKETING_PATHS, renderMarketingNotFoundPage } from "../src/site/marketing.js";
 import { SEOManager } from "../src/site/seo-manager.js";
 import { MARKETING_JS } from "../src/site/marketing-client.js";
+import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 
 const ORIGIN = "https://exportflow.test";
 const LOCALIZED_PATH = /^\/(en|ar|fr|es|de|pt|zh|ja)\//;
@@ -13,13 +14,130 @@ function getWebsiteResponse(path) {
   return handleWebsiteRequest(request, new URL(request.url));
 }
 
-test("contact form creates a safely encoded email draft instead of claiming local success", () => {
+test("contact form creates a safely encoded draft addressed to the official support mailbox", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
-  assert.ok(MARKETING_JS.includes('mailto:hhameranede@gmail.com?subject='));
+  assert.ok(MARKETING_JS.includes('mailto:support@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
   assert.ok(MARKETING_JS.includes('encodeURIComponent(mailtoBody)'));
   assert.ok(MARKETING_JS.includes("window.location.href = mailtoUrl"));
   assert.doesNotMatch(MARKETING_JS, /No external submission endpoint is connected yet/);
+});
+
+test("contact page publishes the verified support mailbox while keeping unverified channels pending", async () => {
+  const response = getWebsiteResponse("/contact");
+  assert.ok(response);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /href="mailto:support@exportflow\.me">support@exportflow\.me/);
+  assert.match(html, /Official support email/);
+  assert.match(html, /ef-badge-available">Available/);
+  assert.match(html, /Cloudflare Email Routing/);
+  assert.match(html, /Business email and official social links will be published after verification/);
+  assert.match(html, /the site does not send or store the message/i);
+
+  const french = await getWebsiteResponse("/fr/contact").text();
+  assert.match(french, /le site n’envoie ni ne stocke le message/i);
+  assert.match(french, /le site n’envoie ni ne stocke mon message/i);
+});
+
+test("about and pricing pages accurately describe the individually operated preview project", async () => {
+  const about = await getWebsiteResponse("/about").text();
+  assert.match(about, /individually operated project/i);
+  assert.match(about, /model-agnostic agent execution infrastructure/i);
+  assert.doesNotMatch(about, /incorporated company|our team|company team/i);
+
+  const aboutAr = await getWebsiteResponse("/ar/about").text();
+  assert.match(aboutAr, /مشروع يُدار بشكل فردي/);
+
+  const pricing = await getWebsiteResponse("/pricing").text();
+  assert.match(pricing, /no paid plans are currently available/i);
+  assert.match(pricing, /no public paid subscription or checkout/i);
+  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d/);
+
+  const pricingAr = await getWebsiteResponse("/ar/pricing").text();
+  assert.match(pricingAr, /لا توجد خطط مدفوعة متاحة حالياً/);
+});
+
+test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
+  const platform = await getWebsiteResponse("/platform").text();
+  assert.match(platform, /Production Verified/);
+  assert.match(platform, /Production Verified \(REST tasks\)/);
+  assert.match(platform, /Search source coverage limited/);
+  assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
+
+  const useCases = await getWebsiteResponse("/use-cases").text();
+  assert.match(useCases, /Production Verified/);
+  assert.match(useCases, /Durable Task Tracking/);
+  assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
+});
+
+test("product, developer and demo pages reflect the Production task lifecycle without overstating browser or search scope", async () => {
+  const web = await getWebsiteResponse("/product/web-intelligence").text();
+  assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
+  assert.match(web, /Search is limited to selected datasets/);
+  assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
+
+  const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
+  assert.match(orchestration, /Task submissions still execute inline/);
+  assert.match(orchestration, /24 hours with a 1\.5 MB retained-result ceiling/);
+  assert.doesNotMatch(orchestration, /Single-request execution runs ephemerally today/);
+
+  const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
+  assert.match(durable, /Production-verified tenant-scoped task persistence/);
+  assert.match(durable, /not persistent agent memory or background execution/);
+
+  const developers = await getWebsiteResponse("/developers").text();
+  assert.match(developers, /Production-verified Durable Task lifecycle/);
+  assert.match(developers, /Task status and results:<\/strong> REST/);
+  assert.doesNotMatch(developers, /Durable Task Lifecycle \(Draft\)|Draft REST/);
+
+  const demo = await getWebsiteResponse("/demo").text();
+  assert.match(demo, /This workbench simulates Fetch only and sends no live request/);
+  assert.doesNotMatch(demo, /501 preview|Phase 1 active/);
+});
+
+test("long repository module paths wrap inside the status banner on narrow screens", async () => {
+  const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
+  assert.match(durable, /class="ef-status-banner-copy">Repository modules:/);
+  assert.match(MARKETING_CSS, /\.ef-status-banner-copy\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/s);
+  assert.match(MARKETING_CSS, /\.ef-status-banner-copy code\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+});
+
+test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
+  const api = await getWebsiteResponse("/api-reference").text();
+  assert.match(api, /POST \/api\/v1\/tasks/);
+  assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
+  assert.match(api, /Search is source-limited: Wikipedia is the independently verified source path/);
+  assert.match(api, /32 KiB maximum/);
+  assert.match(api, /3 redirects/);
+
+  const apiAr = await getWebsiteResponse("/ar/api-reference").text();
+  assert.match(apiAr, /مرجع REST API/);
+
+  const blog = await getWebsiteResponse("/blog").text();
+  assert.match(blog, /No articles have been published yet/);
+  assert.match(blog, /View Changelog/);
+
+  const changelog = await getWebsiteResponse("/changelog").text();
+  assert.match(changelog, /User-Agent privacy hardening/);
+  assert.match(changelog, /Production capability acceptance/);
+  assert.match(changelog, /24-hour logical result availability/);
+
+  const changelogAr = await getWebsiteResponse("/ar/changelog").text();
+  assert.match(changelogAr, /سجل التغييرات/);
+});
+
+test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
+  for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
+    const html = await getWebsiteResponse(path).text();
+    assert.match(html, /Review required before publication/);
+    assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
+    assert.match(html, /draft framework for review\. It is not legal advice, a finalized policy/i);
+    assert.doesNotMatch(html, /publication-ready structure/i);
+  }
+
+  const arabic = await getWebsiteResponse("/ar/legal/privacy").text();
+  assert.match(arabic, /مسودة أولية للمراجعة/);
 });
 
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
@@ -203,12 +321,12 @@ test("system-aware design system and interactive UX components are served cleanl
   assert.doesNotMatch(js, /ef_auth_preview|window[.]ExportFlowAuth/);
 });
 
-test("developer documentation matches the six-operation release and labels durable task features as Draft", async () => {
+test("developer documentation matches the six-operation release and labels durable task features as Production Verified", async () => {
   const response = getWebsiteResponse("/developers");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /six bounded static-web operations/);
+  assert.match(html, /six bounded REST\/MCP operations/);
   assert.match(html, /does not search the open web or discover websites/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
