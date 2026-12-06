@@ -225,7 +225,7 @@ export const USE_CASES = Object.freeze([
     id: "multi-source-research",
     title: "Multi-source Research",
     maturity: "Production Verified (URL-first Research)",
-    maturityKey: "prototype",
+    maturityKey: "available",
     summary:
       "An agent gathers facts across multiple public pages while preserving exact source attribution for every retrieved claim.",
     problem:
@@ -260,7 +260,7 @@ export const USE_CASES = Object.freeze([
     id: "website-intelligence",
     title: "Website Intelligence",
     maturity: "Production Verified (same-origin Map/Crawl)",
-    maturityKey: "prototype",
+    maturityKey: "available",
     summary:
       "An agent maps a public site structure via robots.txt and sitemaps before retrieving targeted pages inside strict crawl bounds.",
     problem:
@@ -338,7 +338,7 @@ export const USE_CASES = Object.freeze([
     id: "structured-data-collection",
     title: "Structured Data Collection",
     maturity: "Production Verified (bounded Extract)",
-    maturityKey: "prototype",
+    maturityKey: "available",
     summary:
       "An agent requests specific typed fields defined by JSON Schema and receives validated values paired with missing-field reporting.",
     problem:
@@ -510,14 +510,14 @@ export const FAQ_ITEMS = Object.freeze([
     category: "Status",
     question: "Is the platform publicly available?",
     answer:
-      "Not as an open public SaaS execution service yet. Phase 1 implemented authenticated POST /api/v1/tasks (bounded HTTP fetch only) backed by D1 tenant keys, UTC quota windows, and Durable Object burst limits, alongside Better Auth account and MCP preview foundations. Public self-serve API keys and billing are not open yet.",
+      "The bounded REST task API and MCP tool surface are deployed and production-verified for the tested operation paths. Access requires tenant credentials and operation scopes. ExportFlow remains in controlled preview for general customer onboarding: public self-serve registration, paid plans, checkout, and SLA commitments are not open.",
   },
   {
     id: "api-or-mcp",
     category: "Integration",
     question: "Can developers integrate through an API or MCP?",
     answer:
-      "In local and acceptance Workers with D1 and Durable Object bindings, callers can exercise POST /api/v1/tasks (with an ef_live_* tenant key) alongside unauthenticated discovery routes (/api/v1/health, /api/v1/platform, /api/v1/router-preview). An MCP preview Worker with Better Auth OAuth 2.0 consent also exists in the repository for staged verification.",
+      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. MCP OAuth consent and account onboarding remain controlled preview flows; verify the current capability response before integrating.",
   },
   {
     id: "ssrf-defense",
