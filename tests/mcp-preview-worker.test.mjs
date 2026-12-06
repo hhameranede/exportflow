@@ -108,15 +108,16 @@ function makeWorker(options = {}) {
     executeWebTask,
     getAdapterCatalog,
     expectedHost: HOST,
-    getScreenshot: options.getScreenshot || (async ({ ownerId, url, viewport }) => {
+    getScreenshot: options.getScreenshot || (async ({ ownerId, tenantId, url, viewport }) => {
       const capture = await (options.captureScreenshot || (async () => ({
         bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
         host: new URL(url).hostname,
         viewport: viewport || { width: 1280, height: 720 },
+        engine: "browser-session",
         browserSessionReused: true,
         browserSessionAgeMs: 125,
         browserSessionBudgetRemainingMs: 569750,
-      })))({ ownerId, url, viewport: viewport || { width: 1280, height: 720 } });
+      })))({ ownerId, tenantId, url, viewport: viewport || { width: 1280, height: 720 } });
       return { ...capture, cached: false };
     }),
     ...(tenantTaskGateway ? { tenantTaskGateway } : {}),
@@ -301,6 +302,10 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
   assert.equal(body.result.ttlMs, undefined);
   assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  const screenshotTool = tools.find((tool) => tool.name === "web_screenshot");
+  assert.match(screenshotTool.description, /DOMContentLoaded/);
+  assert.match(screenshotTool.description, /5 MiB/);
+  assert.match(screenshotTool.description, /maxResponseBytes capability applies to non-image tool output/);
   const readOnlyToolNames = new Set(["exportflow_capabilities", "web_task_status", "web_crawl_pages"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
@@ -520,7 +525,7 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   const { worker, env, calls } = makeWorker({
     captureScreenshot: async (input) => {
       captureInput = input;
-      return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
+      return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, engine: "browser-session", browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
     },
   });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
@@ -533,18 +538,53 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(result.content[0].type, "image");
   assert.equal(result.content[0].mimeType, "image/png");
   assert.equal(result.content[0].data, "iVBORw0KGgo=");
+  assert.equal(result.structuredContent.screenshotEngine, "browser-session");
   assert.equal(result.structuredContent.browserSessionReused, true);
   assert.equal(result.structuredContent.browserSessionAgeMs, 250);
   assert.equal(result.structuredContent.screenshotCacheHit, false);
   assert.equal(result.structuredContent.screenshotCacheTtlSec, 600);
   assert.equal(result.structuredContent.browserSessionBudgetRemainingMs, 569750);
   assert.equal(captureInput.ownerId, "tenant_test_001");
+  assert.equal(captureInput.tenantId, "tenant_test_001");
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
   assert.equal(calls.auth[0].requiredScope, "tasks:screenshot");
   assert.equal(calls.reservations.length, 1);
   assert.equal(calls.tasks.length, 0);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
+});
+
+test("web_screenshot accepts the exact 5 MiB PNG boundary and reports its base64 size", async () => {
+  const maxPng = new Uint8Array(5 * 1_024 * 1_024);
+  maxPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { worker, env } = makeWorker({
+    captureScreenshot: async (input) => ({ bytes: maxPng, viewport: input.viewport }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "https://example.com/" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, undefined);
+  assert.equal(body.result.content[0].type, "image");
+  assert.equal(body.result.content[0].data.length, 6_990_508);
+  assert.equal(body.result.structuredContent.bytes, 5 * 1_024 * 1_024);
+});
+
+test("web_screenshot rejects PNGs above the 5 MiB MCP image boundary before base64 encoding", async () => {
+  const oversizedPng = new Uint8Array(5 * 1_024 * 1_024 + 1);
+  oversizedPng.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const { worker, env } = makeWorker({
+    captureScreenshot: async (input) => ({ bytes: oversizedPng, viewport: input.viewport }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_screenshot", arguments: { url: "https://example.com/" },
+  }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.isError, true);
+  assert.equal(body.result.structuredContent.error, "SCREENSHOT_TOO_LARGE");
+  assert.equal(body.result.content?.some((item) => item.type === "image"), false);
 });
 
 test("web_screenshot denies invalid destinations before Browser Run rate limiting", async () => {
@@ -1207,12 +1247,17 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   const policy = body.result?.structuredContent?.browserPolicy;
+  const limits = body.result?.structuredContent?.limits;
   assert.equal(response.status, 200);
+  assert.equal(limits.maxResponseBytes, 1_048_576);
+  assert.equal(limits.maxScreenshotImageBytes, 5 * 1_024 * 1_024);
+  assert.equal(limits.maxScreenshotImageBase64Bytes, 6_990_508);
   assert.equal(policy.provider, "Cloudflare Browser Sessions");
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
   assert.equal(policy.perRequestIsolatedContext, true);
-  assert.equal(policy.idleCloseMs, 20_000);
+  assert.equal(policy.idleCloseMs, 5_000);
+  assert.equal(policy.minSessionLifetimeMs, 20_000);
 });
 
 

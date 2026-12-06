@@ -1,14 +1,19 @@
-name: Browser Session Pool Acceptance
+# Readiness polling uses the JSON subdomain resource, never the multipart script download route. [run-isolated-browser-diagnostic]
+# Poll the JSON subdomain endpoint; script download endpoint is multipart. [run-isolated-browser-diagnostic]
+name: Screenshot Browser Session Benchmark
+# Explicitly approved isolated Browser Session diagnostic; no Production deployment.
 
 on:
   push:
     branches:
-      - feat/browser-run-screenshot-only-20261203
-    paths:
-      - "src/core/browser-session-pool.js"
-      - "cloudflare/browser-session-acceptance/**"
-      - "scripts/acceptance/browser-session-pool-acceptance.mjs"
-      - ".github/workflows/browser-session-acceptance.yml"
+      - test/screenshot-runtime-acceptance-20261205
+  workflow_dispatch:
+    inputs:
+      run_isolated_browser_diagnostic:
+        description: "Run one warm-up, then three 8-tenant waves spaced 10 seconds apart; consumes Browser Time quota."
+        type: boolean
+        required: true
+        default: false
 
 concurrency:
   group: exportflow-browser-session-runtime-acceptance
@@ -16,14 +21,14 @@ concurrency:
 
 jobs:
   browser-session-runtime-acceptance:
+    if: ${{ github.ref == 'refs/heads/test/screenshot-runtime-acceptance-20261205' && ((github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic == true) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[run-isolated-browser-diagnostic]'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
-      BROWSER_SESSION_ACCEPTANCE_URL: https://exportflow-browser-session-acceptance-20261204.hhameranede.workers.dev
+      BROWSER_SESSION_BENCHMARK_URL: https://exportflow-screenshot-benchmark-20261204.hhameranede.workers.dev
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,13 +36,67 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Verify isolated Browser Session Acceptance credentials
+      - name: Syntax-check isolated Browser Session acceptance files
+        run: |
+          node --check src/core/browser-session-pool.js
+          node --check cloudflare/browser-session-acceptance/worker.js
+          node --check scripts/acceptance/browser-session-provider-diagnostic.mjs
+          node --check scripts/acceptance/browser-session-pool-acceptance.mjs
+          node --check tests/browser-session-pool.test.mjs
+      - name: Verify one-shot isolated diagnostic scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RUN_DIAGNOSTIC: ${{ github.event_name == 'workflow_dispatch' && inputs.run_isolated_browser_diagnostic || contains(github.event.head_commit.message, '[run-isolated-browser-diagnostic]') }}
+          HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/test/screenshot-runtime-acceptance-20261205" ]]
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          else
+            [[ "$EVENT_NAME" == "push" ]]
+            [[ "$HEAD_COMMIT_MESSAGE" == *"[run-isolated-browser-diagnostic]"* ]]
+            [[ "$RUN_DIAGNOSTIC" == "true" ]]
+          fi
+          echo "Explicit one-run isolated Browser Session diagnostic approval verified."
+      - name: Verify isolated benchmark credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
         run: |
           set -euo pipefail
           if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
             echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN)."
             exit 1
           fi
+      - name: Verify isolated Worker and Durable Object namespace are absent
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare isolated diagnostic credentials are required.");
+          const headers = { authorization: "Bearer " + token, accept: "application/json" };
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const name = "exportflow-screenshot-benchmark-20261204";
+          const worker = await fetch(base + "/workers/scripts/" + name + "/subdomain", {
+            headers, signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(worker.status, 404, "Refusing to overwrite an existing temporary Worker.");
+          const response = await fetch(base + "/workers/durable_objects/namespaces?per_page=1000", {
+            headers, signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(response.ok, true, "Could not inspect Durable Object namespaces.");
+          const payload = await response.json();
+          assert.equal(payload.success, true, "Cloudflare namespace listing failed.");
+          const matches = (payload.result || []).filter((item) =>
+            item.name === name + "_BrowserSessionPool" || item.script === name
+          );
+          assert.equal(matches.length, 0, "Refusing to reuse an existing temporary Durable Object namespace.");
+          console.log("Temporary Worker and namespace are absent; safe to deploy one isolated fixture.");
+          NODE
       - name: Create a one-run Authorization token
         id: token
         shell: bash
@@ -46,35 +105,158 @@ jobs:
           value="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("hex"));')"
           echo "::add-mask::$value"
           echo "value=$value" >> "$GITHUB_OUTPUT"
-      - name: Deploy only the isolated Browser Session Acceptance Worker
+      - name: Deploy only the isolated Screenshot Benchmark Worker
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
-        run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN"
-      - name: Exercise two individual requests and assert session reuse and idle cleanup
+        run: npx --yes wrangler@4 deploy --config cloudflare/browser-session-acceptance/wrangler.toml --var "ACCEPTANCE_TOKEN:$ACCEPTANCE_TOKEN" --var "BROWSER_SESSION_DIAGNOSTICS:true"
+      - name: Enable the isolated Worker on workers.dev after upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare isolated diagnostic credentials are required.");
+          const name = "exportflow-screenshot-benchmark-20261204";
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const headers = {
+            authorization: "Bearer " + token,
+            accept: "application/json",
+            "content-type": "application/json",
+          };
+          let ready = false;
+          for (let attempt = 1; attempt <= 30; attempt++) {
+            const response = await fetch(base + "/workers/scripts/" + name + "/subdomain", {
+              headers, signal: AbortSignal.timeout(15000),
+            });
+            if (response.ok) {
+              const body = await response.json();
+              assert.equal(body.success, true, "Worker script lookup failed.");
+              ready = true;
+              break;
+            }
+            if (response.status !== 404) {
+              throw new Error("Worker script readiness check failed with HTTP " + response.status);
+            }
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+          assert.equal(ready, true, "Uploaded isolated Worker did not become visible within 60 seconds.");
+          const enable = await fetch(base + "/workers/scripts/" + name + "/subdomain", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ enabled: true, previews_enabled: false }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const enableBody = await enable.json();
+          assert.equal(enable.ok && enableBody.success === true, true,
+            "Could not enable the isolated Worker workers.dev endpoint: " + JSON.stringify(enableBody.errors || []));
+          const verify = await fetch(base + "/workers/scripts/" + name + "/subdomain", {
+            headers, signal: AbortSignal.timeout(15000),
+          });
+          const verifyBody = await verify.json();
+          assert.equal(verify.ok && verifyBody.success === true && verifyBody.result?.enabled === true,
+            true, "Isolated Worker workers.dev endpoint was not enabled.");
+          console.log("Isolated Worker script is present and workers.dev endpoint is enabled.");
+          NODE
+      - name: Run two sequential isolated captures and require warm Browser Session reuse
+        if: true
+        env:
+          BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
+        run: node scripts/acceptance/browser-session-provider-diagnostic.mjs
+      - name: Run bounded sustained three-wave eight-tenant Browser Session acceptance
+        if: true
         env:
           BROWSER_SESSION_ACCEPTANCE_TOKEN: ${{ steps.token.outputs.value }}
         run: node scripts/acceptance/browser-session-pool-acceptance.mjs
-      - name: Delete the isolated Browser Session Acceptance Worker
+      - name: Delete and verify the isolated Screenshot Benchmark Worker
         if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const token = process.env.CLOUDFLARE_API_TOKEN;
           if (!account || !token) throw new Error("Cloudflare cleanup credentials are missing.");
-          const url = "https://api.cloudflare.com/client/v4/accounts/" + account +
-            "/workers/scripts/exportflow-browser-session-acceptance-20261204";
-          const response = await fetch(url, {
+          const name = "exportflow-screenshot-benchmark-20261204";
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const headers = { authorization: "Bearer " + token, accept: "application/json" };
+          const response = await fetch(base + "/workers/scripts/" + name, {
             method: "DELETE",
-            headers: { authorization: "Bearer " + token, accept: "application/json" },
+            headers,
             signal: AbortSignal.timeout(15000),
           });
           if (response.status === 404) {
-            console.log("Isolated Browser Session Acceptance Worker already absent.");
+            console.log("Isolated Screenshot Benchmark Worker was already absent.");
           } else {
             const body = await response.json();
             if (!response.ok || body.success !== true) {
-              throw new Error("Failed to delete isolated Browser Session Acceptance Worker: HTTP " + response.status);
+              throw new Error("Failed to delete isolated Screenshot Benchmark Worker: HTTP " + response.status);
             }
-            console.log("Isolated Browser Session Acceptance Worker deleted.");
+            console.log("Isolated Screenshot Benchmark Worker deleted.");
+          }
+          const verify = await fetch(base + "/workers/scripts/" + name, {
+            headers,
+            signal: AbortSignal.timeout(15000),
+          });
+          if (verify.status !== 404) {
+            throw new Error("Isolated Screenshot Benchmark Worker still exists after cleanup (HTTP " + verify.status + ").");
+          }
+          console.log("Isolated Screenshot Benchmark Worker deletion verified.");
+          const namespacesResponse = await fetch(base + "/workers/durable_objects/namespaces?per_page=1000", {
+            headers,
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!namespacesResponse.ok) {
+            throw new Error("Could not verify temporary Durable Object namespace cleanup (HTTP " + namespacesResponse.status + ").");
+          }
+          const namespacesBody = await namespacesResponse.json();
+          const leftovers = (namespacesBody.result || []).filter((item) =>
+            item.name === name + "_BrowserSessionPool" || item.script === name
+          );
+          if (leftovers.length) {
+            throw new Error("Temporary Durable Object namespace remains after Worker cleanup: " +
+              JSON.stringify(leftovers.map(({id, name: namespaceName}) => ({id, name: namespaceName}))));
+          }
+          console.log("Temporary Durable Object namespace cleanup verified.");
+          NODE
+      - name: Verify official Production versions and traffic are unchanged
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare read credentials are required.");
+          const workers = [
+            ["exportflow-platform", "23a25755-25e0-4be0-bd6c-d817cd9c5335"],
+            ["exportflow-mcp-preview", "bc2c8ac1-def1-49ee-999b-c9af53ce2855"],
+          ];
+          for (const [name, expectedVersion] of workers) {
+            const response = await fetch(
+              "https://api.cloudflare.com/client/v4/accounts/" + account +
+              "/workers/scripts/" + name + "/deployments?per_page=1",
+              {
+                headers: { authorization: "Bearer " + token, accept: "application/json" },
+                signal: AbortSignal.timeout(15000),
+              },
+            );
+            assert.equal(response.ok, true, name + " Production deployment read failed.");
+            const payload = await response.json();
+            assert.equal(payload.success, true, name + " Production deployment response failed.");
+            const active = payload.result?.deployments?.[0]?.versions ?? [];
+            assert.equal(active.length, 1, name + " must have one active version.");
+            assert.equal(active[0].version_id, expectedVersion, name + " Production version changed.");
+            assert.equal(active[0].percentage, 100, name + " Production traffic changed.");
+            console.log(name + ": audited Production version remains at 100%.");
           }
           NODE
+
+# Isolated dispatch-boundary trace retry [run-isolated-browser-diagnostic]
+
+# Verify close-status reconciliation before the sustained Browser Session retry [run-isolated-browser-diagnostic]
+
+# Recheck sustained wave rotation semantics after idle/minimum-lifetime expiry [run-isolated-browser-diagnostic]

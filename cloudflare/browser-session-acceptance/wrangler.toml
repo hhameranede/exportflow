@@ -1,13 +1,21 @@
-name = "exportflow-browser-session-acceptance-20261204"
+name = "exportflow-screenshot-benchmark-20261204"
 main = "./worker.js"
 base_dir = "../.."
 compatibility_date = "2026-11-17"
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
-workers_dev = true
+workers_dev = false
 preview_urls = false
 
 [browser]
 binding = "BROWSER"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+head_sampling_rate = 1
 
 [[durable_objects.bindings]]
 name = "BROWSER_SESSION_POOL"

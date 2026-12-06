@@ -24,20 +24,29 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
   const { namespace, calls } = namespaceFor(async (request) => {
     const body = await request.json();
     assert.equal(body.url, "https://example.com/");
+    assert.equal(body.tenantId, "tenant-alpha");
     assert.deepEqual(body.viewport, { width: 1280, height: 720 });
     return new Response(PNG, { headers: {
       "content-type": "image/png",
+      "x-exportflow-screenshot-engine": "browser-session",
       "x-exportflow-browser-session-reused": "true",
       "x-exportflow-browser-session-age-ms": "2400",
       "x-exportflow-browser-session-budget-remaining-ms": "567600",
+      "x-exportflow-browser-session-capture-ms": "73",
     }});
   });
-  const result = await capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" });
+  const result = await capturePublicScreenshot({
+    sessionPoolNamespace: namespace,
+    tenantId: "tenant-alpha",
+    url: "https://example.com/",
+  });
   assert.equal(calls.length, 1);
   assert.deepEqual(result.bytes, PNG);
+  assert.equal(result.engine, "browser-session");
   assert.equal(result.browserSessionReused, true);
   assert.equal(result.browserSessionAgeMs, 2400);
   assert.equal(result.browserSessionBudgetRemainingMs, 567600);
+  assert.equal(result.browserSessionCaptureMs, 73);
 });
 
 test("Browser Session errors preserve the retry interval", async () => {
@@ -50,6 +59,36 @@ test("Browser Session errors preserve the retry interval", async () => {
     (error) => error instanceof ScreenshotError && error.httpStatus === 429 &&
       error.code === "BROWSER_SESSION_RATE_LIMITED" && error.retryAfterSec === 20,
   );
+});
+
+test("Screenshot host-switch and rate-limit errors describe the closed-session cooldown accurately", async () => {
+  const cases = [
+    {
+      code: "BROWSER_SESSION_RATE_LIMITED",
+      messagePart: "account-wide Browser Session creation interval",
+      retryAfter: "15",
+    },
+    {
+      code: "BROWSER_SESSION_HOST_ROTATION_WAIT",
+      messagePart: "previous hostname's Browser Session has been closed",
+      retryAfter: "15",
+    },
+  ];
+  for (const item of cases) {
+    const { namespace } = namespaceFor(async () => new Response(
+      JSON.stringify({ error: item.code }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": item.retryAfter } },
+    ));
+    await assert.rejects(
+      capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" }),
+      (error) => error instanceof ScreenshotError &&
+        error.code === item.code &&
+        error.httpStatus === 429 &&
+        error.retryAfterSec === Number(item.retryAfter) &&
+        error.message.includes(item.messagePart) &&
+        !error.message.includes("Reuse the warm session"),
+    );
+  }
 });
 
 test("Per-principal PNG cache avoids additional Browser Session usage", async () => {
@@ -83,6 +122,7 @@ test("Per-principal PNG cache avoids additional Browser Session usage", async ()
     assert.equal(first.cached, false);
     assert.equal(cached.cached, true);
     assert.equal(cached.browserSessionReused, null);
+    assert.equal(cached.browserSessionCaptureMs, null);
     assert.equal(otherUser.cached, false);
     assert.equal(captures, 2);
     nowMs += 600_001;
