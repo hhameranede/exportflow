@@ -821,7 +821,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     <section class="ef-section">
       <div class="ef-container ef-sub-grid">
         ${USE_CASES.map((uc) => `<article class="ef-info-card">
-          <div class="ef-cap-top"><span class="ef-badge ${uc.maturityKey === "prototype" ? "ef-badge-dev" : "ef-badge-planned"}"><span>${escapeHtml(uc.maturity)}</span></span></div>
+          <div class="ef-cap-top"><span class="ef-badge ${uc.maturityKey === "available" ? "ef-badge-available" : uc.maturityKey === "development" ? "ef-badge-dev" : "ef-badge-planned"}"><span>${escapeHtml(uc.maturity)}</span></span></div>
           <h3>${escapeHtml(uc.title)}</h3>
           <p>${escapeHtml(uc.summary)}</p>
           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/use-cases", locale)}#uc-${escapeHtml(uc.id)}">Inspect JSON envelope ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
