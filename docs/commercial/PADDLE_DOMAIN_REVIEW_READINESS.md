@@ -61,6 +61,12 @@ Official sources:
 | Supplier identity | Individually operated project; no incorporated-company claim | **Blocking information:** confirm exact legal seller name and address for Paddle, and whether/how the legal name must appear publicly in Terms |
 | Payout/tax details | Not verified in a Paddle account | Must be completed truthfully in Paddle dashboard; never place tax IDs or identity documents in GitHub/Notion/public pages |
 
+## 3A. Public brand preference — owner-confirmed
+
+The owner has chosen **ExportFlow** as the public-facing brand for the website and legal-document presentation. Do not add the owner's personal name to public marketing copy or public policy text by default.
+
+This preference does not override Paddle's verification requirements or applicable law. Paddle's published guidance says a sole proprietor's legal name is preferred in Terms. Before finalizing public Terms or submitting the domain, obtain written confirmation from Paddle on whether the public-facing supplier can be identified as **ExportFlow** while the genuine legal seller name and address are supplied privately during dashboard/KYC onboarding, and whether any legal notice must still disclose the legal name or address publicly. If Paddle or applicable law requires public identification, pause and agree a lawful disclosure approach with the owner; do not silently publish personal details or invent a company.
+
 ## 4. Important legal and factual boundaries
 
 - Do not publish a fictional company, registration number, tax ID, address, phone number, governing-law clause, or effective date.
