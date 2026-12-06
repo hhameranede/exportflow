@@ -421,7 +421,10 @@ async function fetchCsvProfileCase(fixture, mode, stage) {
       ", mode=" + mode +
       ", stage=" + stage +
       ", elapsedMs=" + elapsedMs +
-      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)),
+      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)) +
+      ", wranglerExitCode=" + String(child.exitCode) +
+      ", wranglerSignal=" + String(child.signalCode) +
+      "\\n" + diagnosticDetails(),
       { cause: error }
     );
   }
