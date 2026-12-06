@@ -798,6 +798,9 @@ try {
   const workerdCsvMetrics = await runWorkerdCsvRuntimeMetrics();
   console.log("workerd-csv-runtime-metrics: " + JSON.stringify(workerdCsvMetrics));
 
+  const workerdContentTrustMetrics = await runWorkerdContentTrustRuntimeMetrics();
+  console.log("workerd-content-trust-runtime-metrics: " + JSON.stringify(workerdContentTrustMetrics));
+
   let parseResponse;
   try {
     parseResponse = await fetch(origin + "/parse", { signal: AbortSignal.timeout(10_000) });
