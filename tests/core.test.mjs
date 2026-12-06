@@ -272,6 +272,8 @@ test("fetch advertises CSV for both text and Extract requests", async () => {
     if (responseMode === "extract") {
       assert.ok(accept.includes("application/pdf"));
       assert.ok(accept.includes("application/octet-stream"));
+      assert.ok(accept.includes("*/*;q=0.7"));
+      assert.ok(accept.length < 200, "Extract Accept header should remain compact");
     }
   }
 });
@@ -623,7 +625,7 @@ test("fetch returns bounded DOCX and XLSX bytes only in explicit Extract respons
     assert.deepEqual(result.bodyBytes, item.bytes, item.name);
     assert.equal(result.bytes, item.bytes.byteLength, item.name);
     assert.equal(result.body, undefined, item.name);
-    assert.ok(requestHeaders.accept.includes(item.mime), item.name);
+    assert.ok(requestHeaders.accept.includes("*/*;q=0.7"), item.name);
   }
 });
 
@@ -1261,6 +1263,25 @@ test("schema extraction uses page metadata aliases but never guesses missing val
   assert.deepEqual(result.missingRequired, ["price"]);
 });
 
+
+test("schema extraction falls back to the first H1 when HTML has no title metadata", () => {
+  const result = extractFromStructuredSources({
+    html: "<html><head></head><body><h1>Herman <em>Melville</em> - Moby-Dick</h1><h1>Ignored second heading</h1></body></html>",
+    url: "https://example.com/book",
+    contentType: "text/html",
+    schema: {
+      type: "object",
+      properties: { title: { type: "string" } },
+      required: ["title"],
+    },
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.title, "Herman Melville - Moby-Dick");
+  assert.equal(result.fieldEvidence[0].sourceType, "page");
+  assert.equal(result.fieldEvidence[0].path, "h1");
+});
+
+
 test("schema validation rejects unsupported types, unsafe source paths and oversized schemas", () => {
   assert.throws(
     () => validateExtractionSchema({ type: "object", properties: { value: { type: "function" } } }),
@@ -1449,6 +1470,28 @@ test("task executor preserves partial extraction results as a partial task state
   assert.equal(task.result.status, "partial");
   assert.equal(task.events.at(-1).type, "task.partial");
 });
+
+test("task executor explains required-field Extract failures without labelling them upstream failures", async () => {
+  const task = await executeWebTask(
+    { goal: "Extract a page title", url: "https://example.com/book", operation: "extract", schema: {
+      type: "object", properties: { title: { type: "string" } }, required: ["title"],
+    } },
+    {
+      idFactory: () => "task-extract-fail-01",
+      executeAdapter: async () => ({
+        status: "failed",
+        data: { httpStatus: 200, fields: {}, missingFields: ["title"], missingRequired: ["title"] },
+        sources: [],
+        warnings: ["Required schema fields are missing: title."],
+      }),
+    },
+  );
+  assert.equal(task.state, "failed");
+  assert.equal(task.events.at(-1).type, "task.failed");
+  assert.equal(task.events.at(-1).reason, "required_fields_missing");
+});
+
+
 
 
 test("task executor dispatches query-only search operations to an injected Search adapter", async () => {

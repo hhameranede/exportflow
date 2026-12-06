@@ -71,7 +71,7 @@ const OFFICE_MIME_TYPES = new Map([
   ["application/x-latex", "tex"],
 ]);
 const DEFAULT_SOURCES = Object.freeze({
-  title: ["meta:og:title", "meta:twitter:title", "page:title", "jsonld:headline", "jsonld:name"],
+  title: ["meta:og:title", "meta:twitter:title", "page:title", "page:h1", "jsonld:headline", "jsonld:name"],
   name: ["jsonld:name", "jsonld:headline", "meta:og:site_name", "page:title"],
   headline: ["jsonld:headline", "meta:og:title", "page:title"],
   description: ["jsonld:description", "meta:description", "meta:og:description"],
@@ -249,6 +249,8 @@ function parseHtmlMetadataFallback(html) {
   const jsonLdBlocks = [];
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]*>/g, "").trim()) : null;
+  const h1Match = /<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
+  const h1 = h1Match ? decodeHtmlEntities(h1Match[1].replace(/<[^>]*>/g, "").trim()).slice(0, 500) || null : null;
   let canonical = null;
 
   const metaRegex = /<meta\b([^>]*)>/gi;
@@ -278,7 +280,7 @@ function parseHtmlMetadataFallback(html) {
       jsonLdBlocks.push(match[2]);
     }
   }
-  return { title, canonical, meta, jsonLdBlocks };
+  return { title, h1, canonical, meta, jsonLdBlocks };
 }
 
 async function parseHtmlMetadata(html) {
@@ -287,9 +289,24 @@ async function parseHtmlMetadata(html) {
   const meta = Object.create(null);
   const jsonLdBlocks = [];
   let title = "";
+  let h1 = "";
+  let h1Started = false;
+  let capturingH1 = false;
   let canonical = null;
   const titleHandler = {
     text(chunk) { title += chunk.text; },
+  };
+  const h1Handler = {
+    element(element) {
+      if (h1Started) return;
+      h1Started = true;
+      capturingH1 = true;
+      element.onEndTag(() => { capturingH1 = false; });
+    },
+    text(chunk) {
+      if (!capturingH1 || h1.length >= 500) return;
+      h1 += chunk.text.slice(0, 500 - h1.length);
+    },
   };
   const metaHandler = {
     element(element) {
@@ -330,6 +347,7 @@ async function parseHtmlMetadata(html) {
   });
   const transformed = new HTMLRewriter()
     .on("title", titleHandler)
+    .on("h1", h1Handler)
     .on("meta", metaHandler)
     .on("link[href]", linkHandler)
     .on('script[type="application/ld+json"]', jsonLdHandler)
@@ -338,6 +356,7 @@ async function parseHtmlMetadata(html) {
 
   return {
     title: title.trim() || null,
+    h1: h1.trim() || null,
     canonical,
     meta,
     jsonLdBlocks: jsonLdBlocks.map((block) => block.text),
@@ -492,6 +511,7 @@ function buildExtracted({ metadata, nodes, url, contentType, schema, warnings = 
   const missingRequired = [];
   const page = {
     title: metadata.title,
+    h1: metadata.h1,
     canonical: metadata.canonical ? safeCanonical(metadata.canonical, url) : null,
     url,
     description: metadata.meta.description || metadata.meta["og:description"] || null,

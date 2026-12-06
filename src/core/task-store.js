@@ -133,7 +133,19 @@ function taskFromRow(row, events = []) {
     startedAt: row.started_at,
     completedAt: row.completed_at,
   };
-  task.events = events;
+  const storedEvents = Array.isArray(task.events) ? task.events : [];
+  task.events = events.map((event, index) => {
+    const storedEvent = storedEvents[index];
+    if (
+      storedEvent?.type === event.type &&
+      storedEvent?.at === event.at &&
+      typeof storedEvent.reason === "string" &&
+      /^[a-z][a-z0-9_]{0,63}$/.test(storedEvent.reason)
+    ) {
+      return { ...event, reason: storedEvent.reason };
+    }
+    return event;
+  });
   task.quota = quotaSnapshot(row);
   task.persistence = {
     resultAvailable: Number(row.result_available) === 1,

@@ -441,6 +441,10 @@ export function createExportFlowPreviewWorker({
         browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
         limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
+        limitScope: {
+          adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
+          publicTasks: "limits describes the exposed MCP task contract. web_crawl uses a Durable Object coordinator with separate public-task page and depth ceilings; these are not the low-level web.crawl.v1 adapter ceilings.",
+        },
       });
     }
 

@@ -212,6 +212,57 @@ test("task reads are tenant-scoped and expose the same retained lifecycle/result
   }
 });
 
+test("durable task status preserves safe failure reasons from the retained execution result", async () => {
+  const fixture = createDurableTaskD1();
+  const executor = {
+    executeTask: async (input, options) => ({
+      id: options.idFactory(),
+      goal: input.goal,
+      requestedUrl: input.url,
+      state: "failed",
+      execution: { path: "request", operation: "extract", adapterId: "web.extract.v1" },
+      timestamps: {
+        createdAt: FIXED_TIME,
+        startedAt: FIXED_TIME,
+        completedAt: FIXED_TIME,
+      },
+      usage: { durationMs: 4, requestsAttempted: 1, responseBytes: 128, cost: null },
+      events: [
+        { type: "task.accepted", at: FIXED_TIME },
+        { type: "task.started", at: FIXED_TIME, executionPath: "request" },
+        { type: "task.failed", at: FIXED_TIME, reason: "required_fields_missing" },
+      ],
+      errors: [{ code: "EXTRACT_REQUIRED_FIELDS_MISSING", message: "Required fields are missing." }],
+      result: {
+        status: "failed",
+        data: { httpStatus: 200, missingRequired: ["description"] },
+        sources: [],
+        warnings: ["Required schema fields are missing: description."],
+      },
+    }),
+  };
+  try {
+    const completed = await executeDurableTask(runOptions(fixture, executor));
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.events.at(-1).reason, "required_fields_missing");
+
+    const status = await getDurableTask({
+      db: fixture.db,
+      tenantId: "tenant_alpha",
+      taskId: completed.task.id,
+      now: () => FIXED_TIME,
+    });
+    assert.equal(status.ok, true);
+    assert.equal(status.task.state, "failed");
+    assert.equal(status.task.events.at(-1).type, "task.failed");
+    assert.equal(status.task.events.at(-1).reason, "required_fields_missing");
+    assert.equal(status.task.result.data.httpStatus, 200);
+    assert.deepEqual(status.task.result.data.missingRequired, ["description"]);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("migration adds a tenant-expiry index for bounded cleanup", () => {
   const fixture = createDurableTaskD1();
   try {

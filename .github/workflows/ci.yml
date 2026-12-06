@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
  pull_request:
 
 jobs:
@@ -420,7 +420,10 @@ jobs:
   needs: test
   # Explicit one-time opt-in; tests use the dedicated Acceptance D1 and Workers only.
   if: >-
-   ${{ (github.event_name == 'workflow_dispatch' &&
+   ${{ (github.event_name == 'push' &&
+        github.ref == 'refs/heads/fix/extract-html-compatibility-diagnostics-20261206' &&
+        startsWith(github.event.head_commit.message, 'acceptance: run isolated HTML Extract acceptance for PR #253')) ||
+       (github.event_name == 'workflow_dispatch' &&
         inputs.run_acceptance == true &&
         github.ref == 'refs/heads/fix/pdf-extract-usage-accounting-restacked-20261128') ||
        (github.event_name == 'workflow_dispatch' &&
@@ -435,7 +438,8 @@ jobs:
          github.event.pull_request.number == 194 ||
          github.event.pull_request.number == 195 ||
          github.event.pull_request.number == 201 ||
-         github.event.pull_request.number == 217)) }}
+         github.event.pull_request.number == 217 ||
+         github.event.pull_request.number == 253)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -458,7 +462,12 @@ jobs:
       subject="$(git log -1 --format=%s)"
       echo "crawl=false" >> "$GITHUB_OUTPUT"
       echo "csv=false" >> "$GITHUB_OUTPUT"
-      if [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" ) ]]; then
+      echo "html=false" >> "$GITHUB_OUTPUT"
+      if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "html=true" >> "$GITHUB_OUTPUT"
+       echo "One-time PR #253 HTML Extract Acceptance opted in on the isolated feature branch."
+      elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" ) ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head isolated Durable Object Crawl Acceptance explicitly enabled."
@@ -493,6 +502,10 @@ jobs:
         echo "run=true" >> "$GITHUB_OUTPUT"
         echo "csv=true" >> "$GITHUB_OUTPUT"
         echo "One-time isolated CSV byte-span and MCP annotation Acceptance for PR #217."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "253" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "html=true" >> "$GITHUB_OUTPUT"
+       echo "One-time isolated HTML Extract compatibility Acceptance for PR #253 on dedicated Acceptance Workers and D1."
       elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "204" && "$subject" == "acceptance: run isolated multi-alarm Durable Object Crawl acceptance for PR #204" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
@@ -657,10 +670,13 @@ jobs:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
-     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.csv != 'true'
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Run isolated REST/MCP HTML Extract compatibility Acceptance and durable failure-reason regression
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.html == 'true'
+     run: node scripts/acceptance/durable-task-runtime.mjs html-smoke
    - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.csv == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs csv-smoke
