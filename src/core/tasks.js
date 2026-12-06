@@ -439,7 +439,19 @@ export async function executeWebTask(input, options = {}) {
     } else if (state === "partial") {
       events.push(event("task.partial", completedAt, { reason: "some_fields_missing" }));
     } else {
-      events.push(event("task.failed", completedAt, { reason: "upstream_request_failed" }));
+      const responseStatus = Number.isInteger(result.data?.httpStatus)
+        ? result.data.httpStatus
+        : Number.isInteger(result.data?.status) ? result.data.status : null;
+      const failureReason = operation === "extract"
+        ? responseStatus !== null && (responseStatus < 200 || responseStatus >= 300)
+          ? "upstream_http_error"
+          : Array.isArray(result.data?.missingRequired) && result.data.missingRequired.length > 0
+            ? "required_fields_missing"
+            : "no_fields_extracted"
+        : responseStatus !== null && (responseStatus < 200 || responseStatus >= 300)
+          ? "upstream_http_error"
+          : "upstream_request_failed";
+      events.push(event("task.failed", completedAt, { reason: failureReason }));
       if (operation === "fetch" && Number.isInteger(result.data?.status)) {
         errors.push({
           code: "UPSTREAM_HTTP_ERROR",
