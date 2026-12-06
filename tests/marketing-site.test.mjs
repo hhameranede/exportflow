@@ -57,6 +57,30 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.match(pricingAr, /لا توجد خطط مدفوعة متاحة حالياً/);
 });
 
+test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
+  const api = await getWebsiteResponse("/api-reference").text();
+  assert.match(api, /POST \/api\/v1\/tasks/);
+  assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
+  assert.match(api, /Search is limited to Wikipedia, OpenAlex, and Crossref/);
+  assert.match(api, /32 KiB maximum/);
+  assert.match(api, /3 redirects/);
+
+  const apiAr = await getWebsiteResponse("/ar/api-reference").text();
+  assert.match(apiAr, /مرجع REST API/);
+
+  const blog = await getWebsiteResponse("/blog").text();
+  assert.match(blog, /No articles have been published yet/);
+  assert.match(blog, /View Changelog/);
+
+  const changelog = await getWebsiteResponse("/changelog").text();
+  assert.match(changelog, /User-Agent privacy hardening/);
+  assert.match(changelog, /Production capability acceptance/);
+  assert.match(changelog, /24-hour logical result availability/);
+
+  const changelogAr = await getWebsiteResponse("/ar/changelog").text();
+  assert.match(changelogAr, /سجل التغييرات/);
+});
+
 test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
