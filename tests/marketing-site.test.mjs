@@ -4,6 +4,7 @@ import { handleWebsiteRequest } from "../src/site/router.js";
 import { MARKETING_PATHS, renderMarketingNotFoundPage } from "../src/site/marketing.js";
 import { SEOManager } from "../src/site/seo-manager.js";
 import { MARKETING_JS } from "../src/site/marketing-client.js";
+import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 
 const ORIGIN = "https://exportflow.test";
 const LOCALIZED_PATH = /^\/(en|ar|fr|es|de|pt|zh|ja)\//;
@@ -93,6 +94,13 @@ test("product, developer and demo pages reflect the Production task lifecycle wi
   const demo = await getWebsiteResponse("/demo").text();
   assert.match(demo, /This workbench simulates Fetch only and sends no live request/);
   assert.doesNotMatch(demo, /501 preview|Phase 1 active/);
+});
+
+test("long repository module paths wrap inside the status banner on narrow screens", async () => {
+  const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
+  assert.match(durable, /class="ef-status-banner-copy">Repository modules:/);
+  assert.match(MARKETING_CSS, /\.ef-status-banner-copy\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/s);
+  assert.match(MARKETING_CSS, /\.ef-status-banner-copy code\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
 });
 
 test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
