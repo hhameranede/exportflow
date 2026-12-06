@@ -66,7 +66,7 @@ export function handleWebsiteRequest(request, url) {
     ? rawPath.slice(0, -1)
     : rawPath;
 
-  const localePrefix = /^\\/(en|ar|fr|es|de|pt|zh|ja)(\\/.*)$/.exec(pathname);
+  const localePrefix = /^\/(en|ar|fr|es|de|pt|zh|ja)(\/.*)$/.exec(pathname);
   const unlocalizedPath = localePrefix?.[2] ?? pathname;
   const canonicalLegalPath = LEGAL_ROUTE_ALIASES[unlocalizedPath];
   if (canonicalLegalPath) {
