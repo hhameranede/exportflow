@@ -37,7 +37,9 @@ function diagnosticDetails() {
 }
 
 const CSV_PROFILE_REQUESTS = 25;
-const CSV_PROFILE_WARMUP_REQUESTS = 3;\nconst CONTENT_TRUST_PROFILE_REQUESTS = 25;\nconst CONTENT_TRUST_PROFILE_WARMUP_REQUESTS = 3;
+const CSV_PROFILE_WARMUP_REQUESTS = 3;
+const CONTENT_TRUST_PROFILE_REQUESTS = 25;
+const CONTENT_TRUST_PROFILE_WARMUP_REQUESTS = 3;
 
 async function waitForInspectorTarget() {
   let lastError;
