@@ -2434,6 +2434,12 @@ html[data-theme="dark"] .ef-code-tabs {
   color: var(--text-muted);
 }
 
+/* Let long repository paths and code identifiers wrap inside narrow status banners. */
+.ef-status-banner > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .ef-legal-review {
   padding: 16px 20px;
   border-radius: var(--radius-md);
