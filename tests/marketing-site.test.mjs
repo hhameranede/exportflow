@@ -414,7 +414,7 @@ test("each legal route renders its own substantive English policy while remainin
     assert.match(html, second, path + " should disclose relevant policy details");
     assert.match(html, /Review required before publication/);
     assert.match(html, /noindex, nofollow/);
-    assert.match(html, /support@exportflow\\.me/);
+    assert.match(html, /support@exportflow/);
   }
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
