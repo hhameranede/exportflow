@@ -145,7 +145,7 @@ test("legal routes expose readable section navigation without changing review-ga
     const html = await fetchHtml(path);
     assert.match(html, /data-legal-document/u, path + " should use the legal reading layout");
     assert.match(html, /data-reading-progress/u, path + " should expose reading progress");
-    assert.equal((html.match(/data-legal-toc-link/g) || []).length, 6, path + " should link every document section");
+    assert.equal((html.match(/data-legal-toc-link/g) || []).length, (html.match(/id="legal-section-/g) || []).length, path + " should link every document section");
     assert.match(html, /Review required before publication/u, path + " must retain the legal review notice");
     assert.match(html, /It is not legal advice/u, path + " must retain the existing legal disclaimer");
   }
