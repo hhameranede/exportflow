@@ -249,7 +249,7 @@ function parseHtmlMetadataFallback(html) {
   const jsonLdBlocks = [];
   const titleMatch = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/<[^>]*>/g, "").trim()) : null;
-  const h1Match = /<h1\\b[^>]*>([\\s\\S]*?)<\\/h1\\s*>/i.exec(html);
+  const h1Match = /<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/i.exec(html);
   const h1 = h1Match ? decodeHtmlEntities(h1Match[1].replace(/<[^>]*>/g, "").trim()).slice(0, 500) || null : null;
   let canonical = null;
 
