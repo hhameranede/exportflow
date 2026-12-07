@@ -26,17 +26,13 @@ jobs:
         run: node --test scripts/bing-rss-parser.test.mjs
       - name: Verify live Bing RSS transport and parsing
         run: node scripts/bing-rss-live-probe.mjs
-      - name: Validate Nemotron search relevance and official-source grounding
+      - name: Validate NVIDIA candidate search relevance and official-source grounding
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: node scripts/nvidia-nemotron-quality-probe.mjs
 
 # Sequential model-search probe revision: 2026-12-07
-
 # Trigger Bing RSS-backed retest after search transport correction.
-
 # Retry after parser syntax correction.
-
 # Run parser acceptance before spending NVIDIA inference requests.
-
 # Include the isolated parser-fix branch for the gated retest.
