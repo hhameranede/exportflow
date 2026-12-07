@@ -1,3 +1,5 @@
+import { parseBingRss } from "./lib/bing-rss-parser.mjs";
+
 const apiKey = process.env.NVIDIA_API_KEY;
 if (!apiKey) {
   console.log(JSON.stringify({ status: "skipped", reason: "NVIDIA_API_KEY repository secret is not configured." }, null, 2));
@@ -63,8 +65,6 @@ async function postChat(model, body) {
 }
 
 async function liveSearch(query) {
-  // Bing RSS was independently verified by search-transport-diagnostic.mjs.
-  // Avoid DuckDuckGo's HTTP 202 anti-bot/challenge responses in hosted CI.
   const url = "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query);
   const response = await fetch(url, {
     headers: {
@@ -74,31 +74,12 @@ async function liveSearch(query) {
     redirect: "follow",
     signal: AbortSignal.timeout(25_000),
   });
-  if (!response.ok) throw new Error("Search provider returned HTTP " + response.status);
   const xml = await response.text();
-  const clean = (value) => String(value || "")
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x2F;/g, "/")
-    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/\\s+/g, " ").trim();
-  const results = [];
-  const itemBlocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
-  for (const item of itemBlocks) {
-    const field = (name) => {
-      const found = item.match(new RegExp("<" + name + ">([\\\\s\\\\S]*?)</" + name + ">", "i"));
-      return found ? clean(found[1]) : "";
-    };
-    const title = field("title");
-    const href = field("link");
-    const snippet = field("description");
-    if (title && /^https?:\/\//i.test(href)) results.push({ title, url: href, snippet });
-    if (results.length >= 6) break;
-  }
+  if (!response.ok) throw new Error("Search provider returned HTTP " + response.status);
+  const results = parseBingRss(xml, 6);
   if (!results.length) {
     throw new Error("Bing RSS returned no parseable items (HTTP " + response.status +
-      ", " + xml.length + " chars, item tags: " + (xml.match(/<item>/gi) || []).length + ").");
+      ", " + xml.length + " chars, item tags: " + (xml.match(/<item\\b/gi) || []).length + ").");
   }
   return results;
 }
