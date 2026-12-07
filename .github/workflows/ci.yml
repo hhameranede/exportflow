@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, test/nvidia-catalog-native-web-discovery-20261207]
  pull_request:
 
 jobs:
@@ -1169,3 +1169,53 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ nvidia-catalog-native-web-discovery-probe:
+  if: >-
+   ${{ github.ref == 'refs/heads/test/nvidia-catalog-native-web-discovery-20261207' &&
+        (github.event_name == 'workflow_dispatch' ||
+         (github.event_name == 'push' &&
+          github.event.head_commit.message == 'test: run NVIDIA native web discovery benchmark')) }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 35
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Verify isolated NVIDIA Catalog probe gate and API key
+     env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+     run: |
+      set -euo pipefail
+      [[ "$GITHUB_REF" == "refs/heads/test/nvidia-catalog-native-web-discovery-20261207" ]]
+      if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+       :
+      elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+       [[ "$(git log -1 --format=%s)" == "test: run NVIDIA native web discovery benchmark" ]]
+      else
+       echo "::error::Unsupported NVIDIA benchmark trigger."
+       exit 1
+      fi
+      if [[ -z "$NVIDIA_API_KEY" ]]; then
+       echo "::error::NVIDIA_API_KEY GitHub Actions secret is missing."
+       exit 1
+      fi
+      echo "Isolated no-tools NVIDIA Catalog probe gate passed; no deployment permissions or credentials are provided."
+   - name: Discover live NVIDIA Catalog models and test no-tools web discovery
+     env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+     run: node scripts/nvidia-catalog-native-web-discovery-probe.mjs
+   - name: Upload per-model answers and verification report (best effort; Step Summary is primary)
+     if: always()
+     continue-on-error: true
+     uses: actions/upload-artifact@v4
+     with:
+      name: nvidia-catalog-native-web-discovery-${{ github.run_id }}
+      path: ${{ runner.temp }}/nvidia-catalog-native-web-discovery.json
+      if-no-files-found: warn
+      retention-days: 7
