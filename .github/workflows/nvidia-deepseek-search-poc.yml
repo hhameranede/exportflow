@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - poc/nvidia-deepseek-search
+      - fix/nvidia-bing-rss-parser
     paths:
       - scripts/nvidia-deepseek-search-probe.mjs
       - .github/workflows/nvidia-deepseek-search-poc.yml
@@ -36,3 +37,5 @@ jobs:
 # Retry after parser syntax correction.
 
 # Run parser acceptance before spending NVIDIA inference requests.
+
+# Include the isolated parser-fix branch for the gated retest.
