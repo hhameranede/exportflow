@@ -6,7 +6,27 @@ if (!apiKey) {
 }
 
 const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-const model = process.env.NVIDIA_MODEL || "deepseek-ai/deepseek-v4-flash-0731";
+const modelsResponse = await fetch("https://integrate.api.nvidia.com/v1/models", {
+  headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+  signal: AbortSignal.timeout(20_000),
+});
+const modelsPayload = await modelsResponse.json().catch(() => ({}));
+if (!modelsResponse.ok) throw new Error(`NVIDIA model-list endpoint returned HTTP ${modelsResponse.status}.`);
+const availableDeepSeekModels = (modelsPayload.data || [])
+  .map((item) => item.id)
+  .filter((id) => typeof id === "string" && id.toLowerCase().includes("deepseek"));
+const requestedModel = process.env.NVIDIA_MODEL || "";
+const model = availableDeepSeekModels.includes(requestedModel)
+  ? requestedModel
+  : availableDeepSeekModels[0];
+if (!model) {
+  console.log(JSON.stringify({
+    status: "no-active-deepseek-model",
+    availableDeepSeekModels,
+    note: "The authenticated NVIDIA /v1/models response listed no DeepSeek model available for inference.",
+  }, null, 2));
+  process.exit(0);
+}
 
 async function complete(body) {
   const response = await fetch(endpoint, {
