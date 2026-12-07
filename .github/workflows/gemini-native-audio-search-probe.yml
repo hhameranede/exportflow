@@ -197,7 +197,8 @@ jobs:
           }
 
           const summary = [
-            "# Gemini Native Audio Search probe",
+            "# Gemini Native Audio Search probe
+# Isolated test trigger after approved merge.",
             "",
             "- Model: " + report.model,
             "- Model listed in account catalog: " + report.catalogListed,
