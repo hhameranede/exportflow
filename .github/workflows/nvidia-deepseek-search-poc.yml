@@ -35,7 +35,7 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: node scripts/nvidia-nemotron-quality-probe.mjs
 
-# Diagnostic retest revision: refined exact NVIDIA documentation queries and fixed item counting.
+# Diagnostic retest revision: refined exact NVIDIA documentation URLs and titles.
 # Sequential model-search probe revision: 2026-12-07
 # Trigger Bing RSS-backed retest after search transport correction.
 # Retry after parser syntax correction.
