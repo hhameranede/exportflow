@@ -26,3 +26,5 @@ jobs:
         run: node --test scripts/bing-rss-parser.test.mjs
       - name: Probe live Bing RSS transport and parsing
         run: node scripts/bing-rss-live-probe.mjs
+
+# Re-run parser diagnostics after regex and fixture corrections.
