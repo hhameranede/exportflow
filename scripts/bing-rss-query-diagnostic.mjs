@@ -2,34 +2,34 @@ import { parseBingRss } from "./lib/bing-rss-parser.mjs";
 
 const queries = [
   {
-    label: "domain-only-nim-api-reference",
-    query: 'site:docs.nvidia.com "NIM for LLM and VLM" "API Reference"',
+    label: "api-reference-full-url",
+    query: '"https://docs.nvidia.com/nim/large-language-models/latest/api-reference.html"',
   },
   {
-    label: "domain-only-v1-models",
-    query: 'site:docs.nvidia.com "GET /v1/models" NVIDIA',
+    label: "api-reference-title",
+    query: '"API Reference" "NVIDIA NIM for LLM and VLM"',
   },
   {
-    label: "domain-only-tool-calling",
-    query: 'site:docs.nvidia.com "tool calling" "chat completions" NIM',
+    label: "api-reference-path",
+    query: 'site:docs.nvidia.com/nim/large-language-models/latest/api-reference.html',
   },
   {
-    label: "api-domain-tool-choice",
-    query: 'site:docs.api.nvidia.com "tool_choice" NVIDIA NIM',
+    label: "tool-calling-full-url",
+    query: '"https://docs.nvidia.com/nim/large-language-models/advanced-use-cases/tool-calling-and-mcp"',
   },
   {
-    label: "exact-model-list-documentation-phrase",
-    query: '"List models currently loaded and available for inference" NVIDIA NIM',
+    label: "tool-calling-title",
+    query: '"Tool Calling and MCP Integration" NVIDIA',
   },
   {
-    label: "exact-tool-calling-documentation-phrase",
-    query: '"Supports streaming and tool calling" NVIDIA NIM',
+    label: "tool-calling-path",
+    query: 'site:docs.nvidia.com/nim/large-language-models/advanced-use-cases/tool-calling-and-mcp',
   },
   {
-    label: "api-catalog-quickstart-title",
-    query: '"NVIDIA API Catalog Quickstart Guide" NIM',
+    label: "simple-nvidia-tool-calling",
+    query: 'NVIDIA NIM tool calling MCP integration',
   },
-];
+];;
 
 function isOfficial(url) {
   try {
