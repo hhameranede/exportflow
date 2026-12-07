@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "z-ai/glm-5.3-flash";
+const model = "stepfun-ai/step-5-preview";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
@@ -60,7 +60,9 @@ const searchTool = {
   },
 };
 
-const first = await postChat({
+let first;
+try {
+  first = await postChat({
   messages: [
     { role: "system", content: "You are a research agent. You MUST call web_search. Search for official NVIDIA documentation covering BOTH (1) the hosted API model-list endpoint, especially GET /v1/models, and (2) tool/function calling. The query MUST explicitly include tool calling or function calling AND /v1/models or list models. Search official documentation, not corporate homepages or generic NVIDIA information. Do not invent results or URLs." },
     { role: "user", content: "Find official NVIDIA documentation for BOTH (1) the hosted API model-list endpoint (GET /v1/models) and (2) tool/function calling. Your single search query must explicitly mention both topics. Search the live web now." },
@@ -70,7 +72,19 @@ const first = await postChat({
   parallel_tool_calls: false,
   temperature: 0,
   max_tokens: 450,
-});
+  });
+} catch (error) {
+  const timedOut = error?.name === "TimeoutError" || error?.name === "AbortError";
+  console.log(JSON.stringify({
+    status: timedOut ? "inconclusive-timeout" : "request-error",
+    testedAt: new Date().toISOString(),
+    model,
+    failureStage: "tool-call-request",
+    errorType: error?.name || "Error",
+    error: String(error?.message || error).slice(0, 240),
+  }, null, 2));
+  process.exit(2);
+}
 
 const message = first.choices?.[0]?.message || {};
 const call = (message.tool_calls || []).find((item) => item.function?.name === "web_search");
