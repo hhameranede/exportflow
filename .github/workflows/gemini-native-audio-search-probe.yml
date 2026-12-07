@@ -114,7 +114,12 @@ jobs:
                   }
                   if (message.setupComplete && !sent) {
                     sent = true;
-                    ws.send(JSON.stringify({ realtimeInput: { text: prompt } }));
+                    ws.send(JSON.stringify({
+                      clientContent: {
+                        turns: [{ role: "user", parts: [{ text: prompt }] }],
+                        turnComplete: true
+                      }
+                    }));
                   }
                   const content = message.serverContent;
                   if (content?.groundingMetadata) {
@@ -174,7 +179,7 @@ jobs:
 
           const searchResult = await liveTurn({
             search: true,
-            prompt: "Use Google Search now. Find the newest official Cloudflare Workers release note published in the last 30 days. Give its exact title, publication date, short summary, and source URL from developers.cloudflare.com or blog.cloudflare.com. Do not invent results."
+            prompt: "You must use the Google Search tool configured for this Live session. Search the official Cloudflare changelog for the announcement titled "Workers and Pages now keep versions for 30 days". Return the exact official source URL, exact publication date, and one-sentence summary. Read the URL aloud in your response. If Google Search does not return a source URL, say exactly "NO_SOURCE_URL_RETURNED" and do not guess or narrate your search process."
           });
           const uniqueSources = [...new Map(searchResult.grounding.map(s => [s.uri, s])).values()];
           const searchQueries = [...new Set(searchResult.groundingMetadata.flatMap(m => m.webSearchQueries ?? []))];
