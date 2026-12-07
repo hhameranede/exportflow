@@ -379,7 +379,9 @@ async function connectCdpClient() {
     try {
       // Wrangler can hot-reload Workerd after the health endpoint first becomes ready.
       // Re-discover the target on every attempt so a stale /json target is not retried.
+      console.log("[parser-smoke] phase=discover-inspector-target attempt=" + attempt);
       const webSocketUrl = await waitForInspectorTarget();
+      console.log("[parser-smoke] phase=discover-inspector-target complete attempt=" + attempt);
       const target = inspectorTargetSummary(normalizeInspectorWebSocketUrl(webSocketUrl));
       console.log("[parser-smoke] Workerd inspector attach attempt=" + attempt +
         " target=" + JSON.stringify(target));
@@ -530,7 +532,9 @@ async function measureCsvCase(cdp, fixture, mode) {
 }
 
 async function runWorkerdCsvRuntimeMetrics() {
+  console.log("[parser-smoke] phase=connect-inspector start");
   const cdp = await connectCdpClient();
+  console.log("[parser-smoke] phase=connect-inspector complete");
   try {
     const cases = [
       await measureCsvCase(cdp, "small", "baseline"),
@@ -668,6 +672,7 @@ async function waitForWranglerExit(timeoutMs) {
 let healthResponse;
 let lastError;
 try {
+  console.log("[parser-smoke] phase=wait-worker-health start origin=" + origin);
   for (let attempt = 0; attempt < 60; attempt += 1) {
     if (spawnError) {
       throw new Error("Unable to start Wrangler local runtime: " + spawnError.message + "\n" + diagnosticDetails());
@@ -697,6 +702,7 @@ try {
     );
   }
 
+  console.log("[parser-smoke] phase=wait-worker-health complete");
   const health = await healthResponse.json();
   assert.equal(health.status, "ok");
 
