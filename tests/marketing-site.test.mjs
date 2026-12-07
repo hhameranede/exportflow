@@ -29,7 +29,7 @@ test("contact page publishes the verified contact address while keeping unverifi
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /href="mailto:contact@exportflow\.me">contact@exportflow\.me/);
-  assert.match(html, /Official support email/);
+  assert.match(html, /Official contact email/);
   assert.match(html, /ef-badge-available">Available/);
   assert.match(html, /Cloudflare Email Routing/);
   assert.match(html, /Business email and official social links will be published after verification/);
