@@ -71,7 +71,7 @@ async function liveSearch(query) {
   if (!response.ok) throw new Error(`Search provider returned HTTP ${response.status}`);
   const html = await response.text();
   const results = [];
-  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>[\\s\\S]*?<a[^>]*class="result__snippet"[^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(re)) {
     const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\\s+/g, " ").trim();
     let href = clean(match[1]);
