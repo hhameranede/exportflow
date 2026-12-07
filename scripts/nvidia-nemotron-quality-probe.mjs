@@ -50,7 +50,7 @@ const searchTool = {
   type: "function",
   function: {
     name: "web_search",
-    description: "Search live web pages. For this task, search specifically for official NVIDIA NIM documentation about API model availability and tool/function calling. Prefer docs.nvidia.com and build.nvidia.com. Return real result URLs and snippets.",
+    description: "Search live web pages. For this task, search specifically for official NVIDIA documentation about BOTH GET /v1/models (hosted API model availability) AND tool/function calling. The query must explicitly cover both topics. Prefer docs.nvidia.com, docs.api.nvidia.com, and build.nvidia.com. Return real result URLs and snippets.",
     parameters: {
       type: "object",
       properties: { query: { type: "string", description: "A focused web search query; include site:docs.nvidia.com or site:build.nvidia.com." } },
@@ -62,8 +62,8 @@ const searchTool = {
 
 const first = await postChat({
   messages: [
-    { role: "system", content: "You are a research agent. You MUST call web_search. Search for official NVIDIA NIM documentation, not NVIDIA corporate homepages or generic NVIDIA information. Use a query scoped to docs.nvidia.com or build.nvidia.com. Do not invent results or URLs." },
-    { role: "user", content: "Find official NVIDIA documentation explaining (1) how to check which NIM models are available through the hosted API and (2) whether/how tool or function calling is supported. Search the live web now." },
+    { role: "system", content: "You are a research agent. You MUST call web_search. Search for official NVIDIA documentation covering BOTH (1) the hosted API model-list endpoint, especially GET /v1/models, and (2) tool/function calling. The query MUST explicitly include the terms "tool calling" or "function calling" AND "/v1/models" or "list models". Search official documentation, not corporate homepages or generic NVIDIA information. Do not invent results or URLs." },
+    { role: "user", content: "Find official NVIDIA documentation for BOTH (1) the hosted API model-list endpoint (GET /v1/models) and (2) tool/function calling. Your single search query must explicitly mention both topics. Search the live web now." },
   ],
   tools: [searchTool],
   tool_choice: { type: "function", function: { name: "web_search" } },
@@ -83,10 +83,13 @@ const official = results.filter((item) => {
   try {
     const host = new URL(item.url).hostname.toLowerCase();
     return host === "docs.nvidia.com" || host.endsWith(".docs.nvidia.com") ||
+      host === "docs.api.nvidia.com" || host.endsWith(".docs.api.nvidia.com") ||
       host === "build.nvidia.com" || host.endsWith(".build.nvidia.com");
   } catch { return false; }
 });
-const relevant = official.filter((item) => /nim|tool.?call|function.?call|api|model/i.test(item.title + " " + item.snippet));
+const toolCallingOfficial = official.filter((item) => /tool.?call|function.?call/i.test(item.title + " " + item.snippet));
+const modelAvailabilityOfficial = official.filter((item) => /\\/v1\\/models|list.{0,30}models|models.{0,30}list|available.{0,30}models|model.{0,30}availability/i.test(item.title + " " + item.snippet));
+const relevant = [...new Map([...toolCallingOfficial, ...modelAvailabilityOfficial].map((item) => [item.url, item])).values()];
 
 let answer = "";
 let synthesisUsage = null;
@@ -94,7 +97,7 @@ if (relevant.length) {
   const second = await postChat({
     messages: [
       { role: "system", content: "Answer only from the supplied official NVIDIA documentation results. Cite exact URLs. Distinguish model catalog availability from endpoint availability. If the evidence does not answer a sub-question, say so." },
-      { role: "user", content: "Question: How can a caller verify hosted NVIDIA NIM model availability, and what do official docs say about tool/function calling?\n\nOfficial relevant search results:\n" + JSON.stringify(relevant) },
+      { role: "user", content: "Question: What official documentation describes GET /v1/models for hosted model availability, and what official documentation describes NVIDIA tool/function calling? Cite evidence for BOTH.\n\nOfficial relevant search results:\n" + JSON.stringify(relevant) },
     ],
     temperature: 0,
     max_tokens: 700,
@@ -104,7 +107,9 @@ if (relevant.length) {
 }
 
 const citedOfficialUrls = relevant.filter((item) => answer.includes(item.url)).map((item) => item.url);
-const passed = relevant.length > 0 && citedOfficialUrls.length > 0 && answer.length > 0;
+const citedToolCallingUrls = toolCallingOfficial.filter((item) => answer.includes(item.url)).map((item) => item.url);
+const citedModelAvailabilityUrls = modelAvailabilityOfficial.filter((item) => answer.includes(item.url)).map((item) => item.url);
+const passed = citedToolCallingUrls.length > 0 && citedModelAvailabilityUrls.length > 0 && answer.length > 0;
 
 console.log(JSON.stringify({
   status: passed ? "quality-pass" : "search-quality-fail",
@@ -115,13 +120,17 @@ console.log(JSON.stringify({
   synthesisUsage,
   parsedResultCount: results.length,
   officialNvidiaResultCount: official.length,
+  toolCallingOfficialResultCount: toolCallingOfficial.length,
+  modelAvailabilityOfficialResultCount: modelAvailabilityOfficial.length,
   relevantOfficialResultCount: relevant.length,
   results,
   answer: answer || null,
   citedOfficialUrls,
+  citedToolCallingUrls,
+  citedModelAvailabilityUrls,
   interpretation: passed
-    ? "Nemotron completed tool calling, live Bing RSS search, and evidence-grounded synthesis using official NVIDIA documentation URLs."
-    : "Tool calling may have worked, but the search-quality gate failed: no relevant official NVIDIA documentation result and cited official URL were available. Do not treat this as a search-agent pass.",
+    ? "Nemotron completed tool calling, live Bing RSS search, and evidence-grounded synthesis with separate official citations for both tool/function calling and hosted model-list availability."
+    : "The search-quality gate failed. A pass requires separate cited official evidence for BOTH tool/function calling and hosted model-list availability; generic NIM catalog pages or a model answer mentioning the feature do not count. Do not treat this as a search-agent pass.",
 }, null, 2));
 
 if (!passed) process.exit(2);
