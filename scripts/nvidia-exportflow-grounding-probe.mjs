@@ -77,7 +77,7 @@ try {
         { role: "user", content: prompt }
       ],
       temperature: 0,
-      max_tokens: 700
+      max_tokens: Number(process.env.NVIDIA_GROUNDING_MAX_TOKENS || 1600)
     }),
     signal: AbortSignal.timeout(120000)
   });
