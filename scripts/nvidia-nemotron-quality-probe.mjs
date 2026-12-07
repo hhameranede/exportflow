@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "mistralai/mistral-large-4-1t-a52b";
+const model = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
@@ -129,7 +129,7 @@ console.log(JSON.stringify({
   citedToolCallingUrls,
   citedModelAvailabilityUrls,
   interpretation: passed
-    ? "Nemotron completed tool calling, live Bing RSS search, and evidence-grounded synthesis with separate official citations for both tool/function calling and hosted model-list availability."
+    ? "The candidate completed tool calling, live Bing RSS search, and evidence-grounded synthesis with separate official citations for both tool/function calling and hosted model-list availability."
     : "The search-quality gate failed. A pass requires separate cited official evidence for BOTH tool/function calling and hosted model-list availability; generic NIM catalog pages or a model answer mentioning the feature do not count. Do not treat this as a search-agent pass.",
 }, null, 2));
 
