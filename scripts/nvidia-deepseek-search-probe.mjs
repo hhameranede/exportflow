@@ -73,13 +73,13 @@ async function liveSearch(query) {
   const results = [];
   const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(re)) {
-    const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\\s+/g, " ").trim();
+    const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
     let href = clean(match[1]);
     try {
       const parsed = new URL(href);
       if (parsed.hostname.includes("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
     } catch {}
-    if (/^https?:\\/\\//i.test(href)) results.push({ title: clean(match[2]), url: href, snippet: clean(match[3]) });
+    if (href.startsWith("http://") || href.startsWith("https://")) results.push({ title: clean(match[2]), url: href, snippet: clean(match[3]) });
     if (results.length >= 6) break;
   }
   if (!results.length) throw new Error("Search provider returned no parseable web results.");
