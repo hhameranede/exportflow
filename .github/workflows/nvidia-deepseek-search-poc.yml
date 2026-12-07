@@ -26,3 +26,5 @@ jobs:
         run: node scripts/nvidia-deepseek-search-probe.mjs
 
 # Sequential model-search probe revision: 2026-12-07
+
+# Trigger Bing RSS-backed retest after search transport correction.
