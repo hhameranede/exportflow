@@ -9,9 +9,9 @@ const excludedTaskPattern = /(?:embed|rerank|guard|safety|clip|tts|asr|speech|tr
 
 function safeError(value) {
   return String(value || "request failed")
-    .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [REDACTED]")
     .replace(/[A-Za-z0-9_-]{32,}/g, "[REDACTED]")
-    .replace(/[\\r\\n]+/g, " ")
+    .replace(/[\r\n]+/g, " ")
     .slice(0, 220);
 }
 
@@ -39,7 +39,7 @@ const prompt = [
   "For each finding, include the model or hardware it refers to and the exact value.",
   "If you cannot independently access and retrieve live web sources in this API request, return {\"can_browse_live_web\":false,\"reason\":\"...\"}.",
   "Never invent a page, URL, date, citation, or search result."
-].join("\\n");
+].join("\n");
 
 const expected = {
   title: "How NVIDIA NIM Tuning Delivers 2x Throughput for Open Models",
@@ -93,7 +93,7 @@ async function runOne(model) {
     let status = "no-verifiable-live-source";
     if (verifiedMatch) status = "candidate-correct-source-needs-independent-fetch";
     else if (admitsNoBrowse) status = "explicitly-no-live-browsing";
-    else if (claimsSearch || /https?:\\/\\//i.test(answer)) status = "unsupported-or-incorrect-web-claim";
+    else if (claimsSearch || /https?:\/\//i.test(answer)) status = "unsupported-or-incorrect-web-claim";
     return {
       model, status, httpStatus: response.status, elapsedMs: Date.now() - started,
       answer: answer.slice(0, 1300),
@@ -172,7 +172,7 @@ const summary = {
   expectedSourceCheck: sourceCheck, totals, results
 };
 const outputPath = (process.env.RUNNER_TEMP || ".") + "/nvidia-catalog-native-web-discovery.json";
-writeFileSync(outputPath, JSON.stringify(summary, null, 2) + "\\n", { mode: 0o600 });
+writeFileSync(outputPath, JSON.stringify(summary, null, 2) + "\n", { mode: 0o600 });
 const lines = [
   "## NVIDIA Catalog native web-discovery probe",
   "",
@@ -192,5 +192,5 @@ const lines = [
   "",
   "The full per-model answers, metadata and request proofs are in the JSON artifact. API error classes are diagnostic only; HTTP 404/410 do not by themselves prove account-independent model retirement."
 ];
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\\n") + "\\n", "utf8");
+if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", "utf8");
 console.log(JSON.stringify({ report: outputPath, totals, sourceCheck }, null, 2));
