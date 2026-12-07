@@ -1,7 +1,8 @@
 import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref"]);
+export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref", "gemini_live"]);
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 const OPENALEX_DEFAULT_RETRY_MS = 1_000;
 const OPENALEX_MAX_AUTO_RETRY_MS = 3_000;
@@ -67,6 +68,185 @@ function normalizeResults(source, payload) {
       type: clean(row?.type, 80), journal: clean(Array.isArray(row?.["container-title"]) ? row["container-title"][0] : "", 180),
     };
   }).filter((r) => r.title && typeof r.url === "string");
+}
+
+
+function groundingRows(metadata, limit) {
+  const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
+  const supports = Array.isArray(metadata?.groundingSupports) ? metadata.groundingSupports : [];
+  return chunks.map((chunk, index) => {
+    const uri = chunk?.web?.uri;
+    const title = clean(chunk?.web?.title, 300);
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) return null;
+    try { validatePublicHttpUrl(uri); } catch { return null; }
+    const snippets = supports
+      .filter((item) => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
+      .map((item) => clean(item?.segment?.text, 700))
+      .filter(Boolean);
+    return {
+      rank: index + 1,
+      title: title || uri,
+      url: uri,
+      description: [...new Set(snippets)].join(" ").slice(0, 900),
+      source: "gemini_live",
+      sourceId: uri,
+    };
+  }).filter(Boolean).slice(0, limit);
+}
+
+function decodeWebSocketMessage(data) {
+  if (typeof data === "string") return Promise.resolve(data);
+  if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
+  if (ArrayBuffer.isView(data)) return Promise.resolve(new TextDecoder().decode(data));
+  if (data && typeof data.text === "function") return data.text();
+  return Promise.reject(new Error("Unsupported WebSocket message payload."));
+}
+
+async function runGeminiLiveSearch(query, limit, options = {}) {
+  const apiKey = typeof options.geminiApiKey === "string" ? options.geminiApiKey.trim() : "";
+  if (!apiKey || apiKey.length > 512) {
+    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "Gemini Live Search is not configured on this Worker.", 503);
+  }
+  const WebSocketImpl = options.WebSocketImpl || globalThis.WebSocket;
+  if (typeof WebSocketImpl !== "function") {
+    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "This Worker runtime does not provide WebSocket client support.", 503);
+  }
+  const model = typeof options.geminiModel === "string" && options.geminiModel.trim()
+    ? options.geminiModel.trim()
+    : GEMINI_LIVE_DEFAULT_MODEL;
+  if (!/^[a-zA-Z0-9._-]{3,160}$/.test(model)) {
+    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "Gemini Live model configuration is invalid.", 503);
+  }
+  const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+  const prompt = [
+    "Search the public web using the built-in Google Search tool for the query below.",
+    "Do not answer from memory. Base the answer only on information found during this search.",
+    "Give a concise factual answer. Do not invent citations or URLs.",
+    "User search query: " + query,
+  ].join("\n");
+
+  return await new Promise((resolve, reject) => {
+    let socket;
+    let settled = false;
+    let setupSent = false;
+    let answer = "";
+    let groundingMetadata = null;
+    let failure = null;
+    const signal = options.signal;
+    const timeoutMs = 35_000;
+    const timer = setTimeout(() => finish(new SearchAdapterError(
+      "SEARCH_UPSTREAM_FAILED", "Gemini Live Search timed out before completing.", 504,
+    )), timeoutMs);
+
+    const onAbort = () => finish(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
+    function finish(error, value) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      try { if (socket && socket.readyState < 2) socket.close(); } catch {}
+      if (error) reject(error);
+      else resolve(value);
+    }
+
+    if (signal?.aborted) {
+      finish(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
+      return;
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    try {
+      socket = new WebSocketImpl(endpoint);
+    } catch {
+      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Could not open a Gemini Live API session."));
+      return;
+    }
+
+    socket.addEventListener("open", () => {
+      try {
+        const setup = {
+          model: model.startsWith("models/") ? model : "models/" + model,
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 2048 },
+          outputAudioTranscription: {},
+          systemInstruction: {
+            parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
+          },
+          tools: [{ google_search: {} }],
+        };
+        socket.send(JSON.stringify({ setup }));
+      } catch {
+        finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Gemini Live API setup could not be sent."));
+      }
+    });
+
+    socket.addEventListener("message", async (event) => {
+      try {
+        const message = JSON.parse(await decodeWebSocketMessage(event.data));
+        if (message.error) {
+          const status = String(message.error.status || "").toUpperCase();
+          const code = Number(message.error.code);
+          const rateLimited = code === 429 || status === "RESOURCE_EXHAUSTED";
+          finish(new SearchAdapterError(
+            rateLimited ? "SEARCH_RATE_LIMITED" : "SEARCH_UPSTREAM_FAILED",
+            rateLimited
+              ? "Google Search grounding quota or rate limit was reached."
+              : "Gemini Live API rejected the Search request.",
+            rateLimited ? 429 : 502,
+          ));
+          return;
+        }
+        if (message.setupComplete && !setupSent) {
+          setupSent = true;
+          socket.send(JSON.stringify({
+            clientContent: {
+              turns: [{ role: "user", parts: [{ text: prompt }] }],
+              turnComplete: true,
+            },
+          }));
+        }
+        const serverContent = message.serverContent;
+        const transcript = serverContent?.outputTranscription?.text;
+        if (typeof transcript === "string" && transcript.trim()) answer += transcript;
+        const partText = serverContent?.modelTurn?.parts?.map((part) => part?.text || "").filter(Boolean).join(" ");
+        if (partText) answer += partText;
+        if (serverContent?.groundingMetadata) groundingMetadata = serverContent.groundingMetadata;
+        if (serverContent?.turnComplete) {
+          const results = groundingRows(groundingMetadata, limit);
+          if (!answer.trim() || !results.length) {
+            finish(new SearchAdapterError(
+              "SEARCH_UPSTREAM_INVALID_RESPONSE",
+              "Gemini Live API completed without a verifiable Google Search answer and source references.",
+            ));
+            return;
+          }
+          const searchQueries = Array.isArray(groundingMetadata?.webSearchQueries)
+            ? groundingMetadata.webSearchQueries.filter((item) => typeof item === "string" && item.trim()).slice(0, 10)
+            : [];
+          finish(null, {
+            answer: clean(answer, 12_000),
+            results,
+            searchQueries,
+          });
+        }
+      } catch {
+        finish(new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "Gemini Live API returned an invalid message."));
+      }
+    });
+
+    socket.addEventListener("error", () => {
+      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Gemini Live API WebSocket transport failed."));
+    });
+    socket.addEventListener("close", (event) => {
+      if (!settled) {
+        const rateLimited = event?.code === 1013;
+        finish(new SearchAdapterError(
+          rateLimited ? "SEARCH_RATE_LIMITED" : "SEARCH_UPSTREAM_FAILED",
+          rateLimited ? "Google Search grounding quota or rate limit was reached." : "Gemini Live API closed before Search completed.",
+          rateLimited ? 429 : 502,
+        ));
+      }
+    });
+  });
 }
 
 let crossrefQueue = Promise.resolve();
@@ -137,7 +317,7 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
     id: "web.search.v1", family: "web",
     capabilities: ["source-search", "wikipedia-search", "openalex-works-search", "crossref-works-search"],
     authMode: "none", limits: { maxQueryLength: 1024, maxResults: 10 },
-    restrictions: ["public-dataset-endpoints-only", "optional-openalex-api-key-secret-binding", "source-must-be-selected", "not-general-web-search", "result-urls-revalidated", "untrusted-search-results", "no-paid-search-provider"],
+    restrictions: ["public-dataset-endpoints-only", "optional-openalex-api-key-secret-binding", "source-must-be-selected", "general-web-search-through-google-grounding", "live-api-websocket-per-search", "gemini-api-key-secret-binding-required", "grounding-metadata-required-for-success", "no-caller-supplied-credentials", "untrusted-search-results"],
     async execute(input = {}, options = {}) {
       const signal = options.signal || input.signal;
       if (signal?.aborted) throw new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
@@ -145,7 +325,32 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
       const source = input.source;
       const limit = input.limit === undefined ? 5 : input.limit;
       if (!query || query.length > 1024) throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
-      if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, or crossref.", 400);
+      if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, crossref, or gemini_live.", 400);
+      if (source === "gemini_live") {
+        const live = await runGeminiLiveSearch(query, limit, options);
+        return normalizeResult({
+          status: "succeeded",
+          data: {
+            query,
+            source,
+            provider: "Google Search via Gemini Live API",
+            coverage: "Google Search grounded web results; source references are supplied by Google grounding metadata.",
+            answer: live.answer,
+            searchQueries: live.searchQueries,
+            resultCount: live.results.length,
+            results: live.results,
+            cacheStatus: null,
+            searchEndpoint: "wss://generativelanguage.googleapis.com",
+          },
+          sources: live.results.map((result) => ({
+            url: result.url,
+            retrievedAt: now(),
+            title: result.title,
+            evidence: [{ type: "google_search_grounding", provider: "gemini_live", query, rank: result.rank }],
+          })),
+          warnings: [],
+        });
+      }
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       const openAlexApiKey = typeof options.openAlexApiKey === "string" ? options.openAlexApiKey.trim() : "";
       const endpoint = endpointFor(source, query, limit, openAlexApiKey);
