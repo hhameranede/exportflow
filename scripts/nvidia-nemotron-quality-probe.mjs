@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "nvidia/nemotron-3.5-lightning-30b-a3b";
+const model = "perplexity-ai/pplx-decider-v1.3";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
