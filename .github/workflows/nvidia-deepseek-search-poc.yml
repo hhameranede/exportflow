@@ -8,6 +8,7 @@ on:
     paths:
       - scripts/nvidia-deepseek-search-probe.mjs
       - scripts/nvidia-nemotron-quality-probe.mjs
+      - scripts/nvidia-exportflow-grounding-probe.mjs
       - scripts/bing-rss-query-diagnostic.mjs
       - .github/workflows/nvidia-deepseek-search-poc.yml
 
@@ -33,8 +34,15 @@ jobs:
         if: contains(github.event.head_commit.message, '[run-model-probe]')
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_PROBE_MODEL: poolside/laguna-xs-2.1
+          NVIDIA_PROBE_MODEL: nvidia/nemotron-3.5-bolt-e4b
         run: node scripts/nvidia-nemotron-quality-probe.mjs
+
+      - name: Ground NVIDIA documentation using ExportFlow-retrieved evidence
+        if: always() && contains(github.event.head_commit.message, '[run-model-probe]')
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_GROUNDING_MODEL: nvidia/nemotron-3.5-bolt-e4b
+        run: node scripts/nvidia-exportflow-grounding-probe.mjs
 
 # Diagnostic retest revision: refined exact NVIDIA documentation URLs and titles.
 # Sequential model-search probe revision: 2026-12-07
