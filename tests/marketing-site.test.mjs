@@ -14,9 +14,9 @@ function getWebsiteResponse(path) {
   return handleWebsiteRequest(request, new URL(request.url));
 }
 
-test("contact form creates a safely encoded draft addressed to the official support mailbox", () => {
+test("contact form creates a safely encoded draft addressed to the official contact mailbox", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
-  assert.ok(MARKETING_JS.includes('mailto:support@exportflow.me?subject='));
+  assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
   assert.ok(MARKETING_JS.includes('encodeURIComponent(mailtoBody)'));
   assert.ok(MARKETING_JS.includes("window.location.href = mailtoUrl"));

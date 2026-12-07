@@ -56,7 +56,7 @@ Official sources:
 | Acceptable Use | /legal/acceptable-use has substantive bilingual rules | Draft; align with actual production controls and qualified review |
 | Security | /legal/security describes verified controls without claiming certifications | Draft; operational logging/backup/incident process still needs verification |
 | Cookies | /legal/cookies identifies known session storage, ef_theme localStorage and Google Fonts requests | Draft; final browser/runtime inventory required |
-| Contact email | support@exportflow.me inbound routing previously verified | Present; verify live immediately before submission |
+| Contact email | contact@exportflow.me and support@exportflow.me inbound Cloudflare Email Routing aliases verified; forwarding only, no outbound sending | Present; verify live immediately before submission |
 | Contact phone | No verified phone number is currently published | **Gap:** Paddle Seller Handbook asks sellers to show buyer support email and phone details |
 | Supplier identity | Individually operated project; no incorporated-company claim | **Blocking information:** confirm exact legal seller name and address for Paddle, and whether/how the legal name must appear publicly in Terms |
 | Payout/tax details | Not verified in a Paddle account | Must be completed truthfully in Paddle dashboard; never place tax IDs or identity documents in GitHub/Notion/public pages |

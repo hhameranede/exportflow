@@ -48,7 +48,7 @@ The following are source-inspected engineering facts, not a complete runtime/leg
 - The marketing client uses localStorage key ef_theme for theme preference.
 - Production configuration has included Cloudflare Workers, D1, KV, Durable Objects/Browser binding and Cloudflare Email binding. Exact active providers, locations and retention must be reconfirmed before policy publication.
 - The product processes caller-supplied URLs and may process fetched page content, extracted data, task metadata, account identifiers, IP/security signals and usage records.
-- support@exportflow.me inbound routing was previously verified. This does not prove outbound mailbox capability, ticketing, phone support or response-time commitments.
+- contact@exportflow.me and support@exportflow.me are active inbound Cloudflare Email Routing aliases to the same verified destination. They are forwarding aliases, not separately hosted mailboxes; Cloudflare Email Routing does not provide outbound sending. This does not prove ticketing, phone support or response-time commitments.
 - Google Fonts can generate third-party browser requests; all external requests and browser storage must be checked in live runtime.
 
 ## 4. Required policy content — product-first
@@ -80,7 +80,7 @@ This is a commercial policy, not a payment-provider standard. It must reflect wh
 - Inspect live Set-Cookie headers and browser storage on authenticated and unauthenticated flows; enumerate all third-party requests.
 - Test account deletion, tenant closure, API-key revocation, task expiry and data-subject request handling end to end.
 - Establish an incident/breach-response process consistent with applicable law; verify notification duties and timelines before making promises.
-- Confirm support contact capabilities. State only the verified support@exportflow.me inbound route; do not claim phone or outbound support unless tested.
+- Confirm support contact capabilities. State only the verified contact@exportflow.me and support@exportflow.me inbound aliases; do not claim phone, ticketing or outbound sending unless implemented and tested.
 - Decide whether paid checkout will exist. Only then finalize refund/cancellation language to match the actual commercial implementation.
 
 ## 6. Release gates

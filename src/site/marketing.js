@@ -718,8 +718,8 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
           <h2 class="ef-section-title">${isAr ? "اختر قناة التواصل" : "Choose a channel"}</h2>
           <article class="ef-channel-item">
             <div>
-              <h3>${isAr ? "بريد الدعم الرسمي" : "Official support email"}</h3>
-              <p><a href="mailto:support@exportflow.me">support@exportflow.me</a></p>
+              <h3>${isAr ? "البريد الرسمي للتواصل" : "Official contact email"}</h3>
+              <p><a href="mailto:contact@exportflow.me">contact@exportflow.me</a></p>
               <p>${isAr ? "تُوجَّه الرسائل الواردة عبر Cloudflare Email Routing إلى صندوق بريد موثّق." : "Incoming messages are routed through Cloudflare Email Routing to a verified destination inbox."}</p>
             </div>
             <span class="ef-badge ef-badge-available">${isAr ? "متاح" : "Available"}</span>
