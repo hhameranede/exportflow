@@ -142,7 +142,7 @@ function isOfficialNvidia(url) {
 const apiDocs = await askForSearch(
   "Find the official NVIDIA NIM API Reference documenting the hosted inference endpoint GET /v1/models (the endpoint that lists models currently loaded and available for inference). Search only this API-reference topic. Your query must explicitly include /v1/models and NVIDIA NIM.",
   "api-model-list-search",
-  (query) => /v1\\s*\\/\\s*models|models.{0,25}list|list.{0,25}models/i.test(query),
+  (query) => query.toLowerCase().includes("/v1/models") || /models.{0,25}list|list.{0,25}models/i.test(query),
 );
 
 const toolDocs = await askForSearch(
