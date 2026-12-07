@@ -17,13 +17,13 @@ const report = {
   httpStatus: response.status,
   contentType: response.headers.get("content-type"),
   responseChars: xml.length,
-  itemTagCount: (xml.match(/<item\\b/gi) || []).length,
+  itemTagCount: (xml.match(/<item\b/gi) || []).length,
   parsedResultCount: results.length,
   sampleResults: results.slice(0, 3),
   responseShape: {
-    hasCdata: /<!\\[CDATA\\[/i.test(xml),
-    hasEncodedEntities: /&(?:amp|lt|gt|quot|#\\d+|#x[\\da-f]+);/i.test(xml),
-    firstItemPreview: (xml.match(/<item\\b[^>]*>[\\s\\S]*?<\\/item\\s*>/i) || [""])[0].slice(0, 1200),
+    hasCdata: /<!\[CDATA\[/i.test(xml),
+    hasEncodedEntities: /&(?:amp|lt|gt|quot|#\d+|#x[\da-f]+);/i.test(xml),
+    firstItemPreview: (xml.match(/<item\b[^>]*>[\s\S]*?<\/item\s*>/i) || [""])[0].slice(0, 1200),
   },
 };
 console.log(JSON.stringify(report, null, 2));
