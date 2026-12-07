@@ -1,0 +1,26 @@
+name: Laguna no-tools Internet capability probe
+
+on:
+  push:
+    branches:
+      - test/laguna-no-tools-internet
+    paths:
+      - scripts/laguna-no-tools-internet-probe.mjs
+      - .github/workflows/laguna-no-tools-internet-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Call Laguna with no tools and no supplied sources
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: node scripts/laguna-no-tools-internet-probe.mjs
