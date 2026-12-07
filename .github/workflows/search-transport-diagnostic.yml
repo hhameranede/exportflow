@@ -1,0 +1,25 @@
+name: Search Transport Diagnostic (No Model Calls)
+
+on:
+  push:
+    branches:
+      - poc/nvidia-deepseek-search
+    paths:
+      - scripts/search-transport-diagnostic.mjs
+      - .github/workflows/search-transport-diagnostic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Probe public search transports independently
+        run: node scripts/search-transport-diagnostic.mjs
