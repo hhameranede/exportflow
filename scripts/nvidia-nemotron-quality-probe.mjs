@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "stepfun-ai/step-5-preview";
+const model = "thinkingmachines/inkling-2-small";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
