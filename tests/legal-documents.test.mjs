@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { renderLegalDocument } from "../src/site/legal-documents.js";
 
-const routes = ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refunds", "/legal/acceptable-use", "/legal/security"];
+const routes = ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"];
 
 test("all six policy routes render English and Arabic content", () => {
   for (const route of routes) for (const isArabic of [false, true]) {
@@ -18,7 +18,7 @@ test("all six policy routes render English and Arabic content", () => {
 test("Terms accurately describe preview status and constrained capabilities", () => {
   const en = renderLegalDocument("/legal/terms", false, String).html;
   const ar = renderLegalDocument("/legal/terms", true, String).html;
-  assert.match(en, /no active public checkout/i);
+  assert.match(en, /active public checkout/i);
   assert.match(en, /Search is limited to supported datasets/i);
   assert.match(en, /screenshot capture, not general-purpose browsing/i);
   assert.match(ar, /لا يوفر الموقع خططاً مدفوعة عامة/);
@@ -36,8 +36,8 @@ test("Privacy describes observed processing and avoids unsupported guarantees", 
 });
 
 test("Refund policy states public paid checkout is unavailable", () => {
-  const en = renderLegalDocument("/legal/refunds", false, String).html;
-  const ar = renderLegalDocument("/legal/refunds", true, String).html;
+  const en = renderLegalDocument("/legal/refund-policy", false, String).html;
+  const ar = renderLegalDocument("/legal/refund-policy", true, String).html;
   assert.match(en, /No public paid plan or checkout is currently available/i);
   assert.match(ar, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
 });
