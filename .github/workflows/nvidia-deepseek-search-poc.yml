@@ -1,0 +1,27 @@
+name: NVIDIA DeepSeek Search Capability POC
+
+on:
+  push:
+    branches:
+      - poc/nvidia-deepseek-search
+    paths:
+      - scripts/nvidia-deepseek-search-probe.mjs
+      - .github/workflows/nvidia-deepseek-search-poc.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Probe NVIDIA API Catalog
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          NVIDIA_MODEL: deepseek-ai/deepseek-v4-flash
+        run: node scripts/nvidia-deepseek-search-probe.mjs
