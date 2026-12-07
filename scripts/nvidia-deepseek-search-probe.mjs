@@ -107,3 +107,5 @@ console.log(JSON.stringify({
 // Trigger a fresh run after switching to the current Catalog model ID.
 
 // Probe revision for the active V4 Flash 0731 catalog endpoint.
+
+// Re-run probe against the latest branch model selection.
