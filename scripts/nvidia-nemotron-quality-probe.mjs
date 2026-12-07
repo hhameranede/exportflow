@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "stepfun-ai/step-5-preview";
+const model = process.env.NVIDIA_PROBE_MODEL || "stepfun-ai/step-5-preview";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
