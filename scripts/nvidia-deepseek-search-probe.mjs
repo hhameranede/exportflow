@@ -84,16 +84,16 @@ async function liveSearch(query) {
     .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/\\s+/g, " ").trim();
   const results = [];
-  for (const match of xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)) {
-    const block = match[1];
+  const itemBlocks = xml.match(/<item\b[^>]*>[\s\S]*?<\/item>/gi) || [];
+  for (const item of itemBlocks) {
     const field = (name) => {
-      const found = block.match(new RegExp("<" + name + ">([\\\\s\\\\S]*?)</" + name + ">", "i"));
+      const found = item.match(new RegExp("<" + name + ">([\\\\s\\\\S]*?)</" + name + ">", "i"));
       return found ? clean(found[1]) : "";
     };
     const title = field("title");
     const href = field("link");
     const snippet = field("description");
-    if (title && /^https?:\\/\\//i.test(href)) results.push({ title, url: href, snippet });
+    if (title && /^https?:\/\//i.test(href)) results.push({ title, url: href, snippet });
     if (results.length >= 6) break;
   }
   if (!results.length) {
