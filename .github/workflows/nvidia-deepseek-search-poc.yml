@@ -33,7 +33,7 @@ jobs:
         if: contains(github.event.head_commit.message, '[run-model-probe]')
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_PROBE_MODEL: nvidia/nemotron-3.5-bolt-e4b
+          NVIDIA_PROBE_MODEL: nvidia/nemotron-3-ultra-550b-a55b
         run: node scripts/nvidia-nemotron-quality-probe.mjs
 
 # Diagnostic retest revision: refined exact NVIDIA documentation URLs and titles.
