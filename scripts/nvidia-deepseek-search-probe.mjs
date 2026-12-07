@@ -103,3 +103,5 @@ console.log(JSON.stringify({
     toolCalling: toolProbe.usage || null,
   },
 }, null, 2));
+
+// Trigger a fresh run after switching to the current Catalog model ID.
