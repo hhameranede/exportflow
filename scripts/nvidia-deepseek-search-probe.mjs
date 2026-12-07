@@ -1,133 +1,150 @@
-// Isolated capability probe only; this file is not wired into ExportFlow runtime.
 const apiKey = process.env.NVIDIA_API_KEY;
 if (!apiKey) {
   console.log(JSON.stringify({ status: "skipped", reason: "NVIDIA_API_KEY repository secret is not configured." }, null, 2));
   process.exit(0);
 }
 
-const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-const modelsResponse = await fetch("https://integrate.api.nvidia.com/v1/models", {
-  headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+const base = "https://integrate.api.nvidia.com/v1";
+const headers = {
+  Authorization: `Bearer ${apiKey}`,
+  "Content-Type": "application/json",
+  Accept: "application/json",
+};
+
+const listResponse = await fetch(`${base}/models`, {
+  headers: { Authorization: headers.Authorization, Accept: headers.Accept },
   signal: AbortSignal.timeout(20_000),
 });
-const modelsPayload = await modelsResponse.json().catch(() => ({}));
-if (!modelsResponse.ok) throw new Error(`NVIDIA model-list endpoint returned HTTP ${modelsResponse.status}.`);
-const availableDeepSeekModels = (modelsPayload.data || [])
+const listPayload = await listResponse.json().catch(() => ({}));
+if (!listResponse.ok) throw new Error(`NVIDIA /v1/models returned HTTP ${listResponse.status}`);
+
+const excluded = /(embed|rerank|safety|guard|reward|whisper|tts|speech|translate|flux|image|video|classifier|detector|parakeet|canary)/i;
+const candidates = (listPayload.data || [])
   .map((item) => item.id)
-  .filter((id) => typeof id === "string" && id.toLowerCase().includes("deepseek"));
-const requestedModel = process.env.NVIDIA_MODEL || "";
-const model = availableDeepSeekModels.includes(requestedModel)
-  ? requestedModel
-  : availableDeepSeekModels[0];
-if (!model) {
+  .filter((id) => typeof id === "string" && !excluded.test(id))
+  .slice(0, 30);
+
+if (!candidates.length) {
   console.log(JSON.stringify({
-    status: "no-active-deepseek-model",
-    availableDeepSeekModels,
-    note: "The authenticated NVIDIA /v1/models response listed no DeepSeek model available for inference.",
+    status: "no-chat-model-candidates",
+    modelCount: (listPayload.data || []).length,
+    note: "No likely text/chat models were listed by the authenticated NVIDIA endpoint.",
   }, null, 2));
   process.exit(0);
 }
 
-async function complete(body) {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
+const searchTool = {
+  type: "function",
+  function: {
+    name: "web_search",
+    description: "Search the live public web. Returns real URLs and snippets from DuckDuckGo HTML search. You must call this tool for current or live web questions.",
+    parameters: {
+      type: "object",
+      properties: { query: { type: "string", description: "The web search query" } },
+      required: ["query"],
+      additionalProperties: false,
     },
+  },
+};
+
+async function postChat(model, body) {
+  const response = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers,
     body: JSON.stringify({ model, ...body }),
     signal: AbortSignal.timeout(45_000),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(`NVIDIA API returned HTTP ${response.status}: ${payload?.detail || payload?.message || "request failed"}`);
+    const message = payload?.detail || payload?.message || payload?.error?.message || "request failed";
+    throw new Error(`HTTP ${response.status}: ${String(message).slice(0, 240)}`);
   }
   return payload;
 }
 
-const native = await complete({
-  messages: [
-    {
-      role: "system",
-      content: "Do not invent live browsing or citations. If this request does not give you an actual web-search or browsing tool and you cannot independently retrieve live pages, say NO_LIVE_WEB_ACCESS.",
-    },
-    {
-      role: "user",
-      content: "Without being given any tools, search the live public web now for the latest official NVIDIA documentation about DeepSeek V4 Flash on API Catalog. Return NO_LIVE_WEB_ACCESS if you cannot actually retrieve current pages. If you can, give up to three exact source URLs and one current fact from each.",
-    },
-  ],
-  temperature: 0,
-  max_tokens: 900,
-});
+async function liveSearch(query) {
+  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const response = await fetch(url, {
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; ExportFlowSearchPOC/1.0)"},
+    signal: AbortSignal.timeout(25_000),
+  });
+  if (!response.ok) throw new Error(`Search provider returned HTTP ${response.status}`);
+  const html = await response.text();
+  const results = [];
+  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>[\\s\\S]*?<a[^>]*class="result__snippet"[^>]*>([\\s\\S]*?)<\\/a>/gi;
+  for (const match of html.matchAll(re)) {
+    const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\\s+/g, " ").trim();
+    let href = clean(match[1]);
+    try {
+      const parsed = new URL(href);
+      if (parsed.hostname.includes("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
+    } catch {}
+    if (/^https?:\\/\\//i.test(href)) results.push({ title: clean(match[2]), url: href, snippet: clean(match[3]) });
+    if (results.length >= 6) break;
+  }
+  if (!results.length) throw new Error("Search provider returned no parseable web results.");
+  return results;
+}
 
-const nativeMessage = native.choices?.[0]?.message || {};
-const toolProbe = await complete({
-  messages: [
-    {
-      role: "system",
-      content: "You are testing tool-calling support. Do not pretend a tool has run. Request the web_search function for the user's query.",
-    },
-    {
-      role: "user",
-      content: "Find the latest official NVIDIA documentation for DeepSeek V4 Flash API Catalog and verify whether the model supports function/tool calling.",
-    },
-  ],
-  tools: [
-    {
-      type: "function",
-      function: {
-        name: "web_search",
-        description: "Search the live public web and return current results with URLs and snippets. This function is supplied by the caller; the model does not execute it itself.",
-        parameters: {
-          type: "object",
-          properties: {
-            query: { type: "string", description: "Search query" },
-          },
-          required: ["query"],
-          additionalProperties: false,
-        },
-      },
-    },
-  ],
-  tool_choice: { type: "function", function: { name: "web_search" } },
-  parallel_tool_calls: false,
-  temperature: 0,
-  max_tokens: 500,
-});
+const attempted = [];
+let winner = null;
 
-const toolMessage = toolProbe.choices?.[0]?.message || {};
-const toolCalls = Array.isArray(toolMessage.tool_calls) ? toolMessage.tool_calls.map((call) => ({
-  name: call.function?.name || null,
-  arguments: call.function?.arguments || null,
-})) : [];
+for (const model of candidates) {
+  try {
+    const first = await postChat(model, {
+      messages: [
+        { role: "system", content: "You are ExportFlow's search agent. For live/current web questions you must call web_search. Never invent search results, URLs, citations, or claim that you searched without receiving tool results." },
+        { role: "user", content: "Search the live web for the latest official NVIDIA documentation about NVIDIA NIM API model availability and tool calling. Use web_search now, then summarize only what the returned results support." },
+      ],
+      tools: [searchTool],
+      tool_choice: { type: "function", function: { name: "web_search" } },
+      parallel_tool_calls: false,
+      temperature: 0,
+      max_tokens: 500,
+    });
+
+    const message = first.choices?.[0]?.message || {};
+    const call = (message.tool_calls || []).find((item) => item.function?.name === "web_search");
+    if (!call) throw new Error("Model did not return the required web_search tool call.");
+    const args = JSON.parse(call.function.arguments || "{}");
+    if (typeof args.query !== "string" || !args.query.trim()) throw new Error("Model returned an invalid search query.");
+
+    const results = await liveSearch(args.query);
+    const second = await postChat(model, {
+      messages: [
+        { role: "system", content: "Summarize the supplied web-search results. Use only supplied evidence. Include source URLs exactly as supplied. If evidence is insufficient, say so." },
+        { role: "user", content: "Original request: Find the latest official NVIDIA documentation about NVIDIA NIM API model availability and tool calling.\n\nActual web search results:\n" + JSON.stringify(results) },
+      ],
+      temperature: 0,
+      max_tokens: 700,
+    });
+    const answer = second.choices?.[0]?.message?.content || "";
+    const citedResultUrls = results.filter((result) => answer.includes(result.url)).map((result) => result.url);
+    if (!answer || !citedResultUrls.length) throw new Error("Model did not produce a grounded answer citing at least one actual search-result URL.");
+
+    winner = {
+      model,
+      searchQuery: args.query,
+      searchResults: results,
+      answer,
+      citedResultUrls,
+      usage: { toolCall: first.usage || null, synthesis: second.usage || null },
+    };
+    attempted.push({ model, status: "PASS", note: "Issued web_search, received live results, and synthesized an answer citing returned URLs." });
+    break;
+  } catch (error) {
+    attempted.push({ model, status: "FAIL", reason: String(error.message || error).slice(0, 320) });
+  }
+}
 
 console.log(JSON.stringify({
-  status: "completed",
-  model,
-  nativeWebAccessProbe: {
-    response: nativeMessage.content || null,
-    finishReason: native.choices?.[0]?.finish_reason || null,
-    interpretation: "A model claim or generated URL is not proof of live search; verify every cited source independently.",
-  },
-  functionCallingProbe: {
-    requestedToolCalls: toolCalls,
-    response: toolMessage.content || null,
-    finishReason: toolProbe.choices?.[0]?.finish_reason || null,
-    interpretation: toolCalls.length
-      ? "The model requested a caller-provided tool. ExportFlow must execute that function and return its result; this is not built-in web search."
-      : "No tool call was returned for this probe.",
-  },
-  usage: {
-    native: native.usage || null,
-    toolCalling: toolProbe.usage || null,
-  },
+  status: winner ? "first-working-model-found" : "no-working-model-found",
+  testedAt: new Date().toISOString(),
+  listedModelCount: (listPayload.data || []).length,
+  candidateCount: candidates.length,
+  attempted,
+  winner,
+  interpretation: winner
+    ? "The winning NVIDIA model can orchestrate caller-supplied live web search through tool calling. NVIDIA's LLM endpoint did not itself provide search; the POC executed the web_search function and returned real results to the model."
+    : "No candidate completed the end-to-end tool-calling search test. Do not adopt a model yet.",
 }, null, 2));
-
-// Trigger a fresh run after switching to the current Catalog model ID.
-
-// Probe revision for the active V4 Flash 0731 catalog endpoint.
-
-// Re-run probe against the latest branch model selection.
-
-// Refresh run for /v1/models availability discovery.
