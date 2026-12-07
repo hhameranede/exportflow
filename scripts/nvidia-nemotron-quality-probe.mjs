@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "perplexity-ai/pplx-decider-v1.3";
+const model = "z-ai/glm-5.3-flash";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
