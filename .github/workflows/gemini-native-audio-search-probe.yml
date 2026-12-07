@@ -71,8 +71,7 @@ jobs:
                   model,
                   generationConfig: { responseModalities: ["AUDIO"] },
                   outputAudioTranscription: {},
-                  enableAffectiveDialog: true
-                };
+                        };
                 if (search) setup.tools = [{ googleSearch: {} }];
                 ws.send(JSON.stringify({ setup }));
               });
