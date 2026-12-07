@@ -14,22 +14,22 @@ function getWebsiteResponse(path) {
   return handleWebsiteRequest(request, new URL(request.url));
 }
 
-test("contact form creates a safely encoded draft addressed to the official support mailbox", () => {
+test("contact form creates a safely encoded draft addressed to the official contact address", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
-  assert.ok(MARKETING_JS.includes('mailto:support@exportflow.me?subject='));
+  assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
   assert.ok(MARKETING_JS.includes('encodeURIComponent(mailtoBody)'));
   assert.ok(MARKETING_JS.includes("window.location.href = mailtoUrl"));
   assert.doesNotMatch(MARKETING_JS, /No external submission endpoint is connected yet/);
 });
 
-test("contact page publishes the verified support mailbox while keeping unverified channels pending", async () => {
+test("contact page publishes the verified contact address while keeping unverified channels pending", async () => {
   const response = getWebsiteResponse("/contact");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /href="mailto:support@exportflow\.me">support@exportflow\.me/);
-  assert.match(html, /Official support email/);
+  assert.match(html, /href="mailto:contact@exportflow\.me">contact@exportflow\.me/);
+  assert.match(html, /Official contact email/);
   assert.match(html, /ef-badge-available">Available/);
   assert.match(html, /Cloudflare Email Routing/);
   assert.match(html, /Business email and official social links will be published after verification/);
@@ -414,7 +414,7 @@ test("each legal route renders its own substantive English policy while remainin
     assert.match(html, second, path + " should disclose relevant policy details");
     assert.match(html, /Review required before publication/);
     assert.match(html, /noindex, nofollow/);
-    assert.match(html, /support@exportflow/);
+    assert.match(html, /contact@exportflow\.me/);
   }
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
