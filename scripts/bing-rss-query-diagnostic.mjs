@@ -29,7 +29,7 @@ const queries = [
     label: "api-catalog-quickstart-title",
     query: '"NVIDIA API Catalog Quickstart Guide" NIM',
   },
-];;
+];
 
 function isOfficial(url) {
   try {
@@ -66,7 +66,7 @@ async function searchOne({ label, query }) {
       query,
       status: "ok",
       httpStatus: response.status,
-      itemTagCount: (xml.match(/<item\\b/gi) || []).length,
+      itemTagCount: (xml.match(/<item\b/gi) || []).length,
       responseChars: xml.length,
       parsedResultCount: results.length,
       officialResultCount: official.length,
