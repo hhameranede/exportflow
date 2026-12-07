@@ -24,20 +24,29 @@ test("An individual screenshot is delegated to the shared Browser Session Pool",
   const { namespace, calls } = namespaceFor(async (request) => {
     const body = await request.json();
     assert.equal(body.url, "https://example.com/");
+    assert.equal(body.tenantId, "tenant-alpha");
     assert.deepEqual(body.viewport, { width: 1280, height: 720 });
     return new Response(PNG, { headers: {
       "content-type": "image/png",
+      "x-exportflow-screenshot-engine": "browser-session",
       "x-exportflow-browser-session-reused": "true",
       "x-exportflow-browser-session-age-ms": "2400",
       "x-exportflow-browser-session-budget-remaining-ms": "567600",
+      "x-exportflow-browser-session-capture-ms": "73",
     }});
   });
-  const result = await capturePublicScreenshot({ sessionPoolNamespace: namespace, url: "https://example.com/" });
+  const result = await capturePublicScreenshot({
+    sessionPoolNamespace: namespace,
+    tenantId: "tenant-alpha",
+    url: "https://example.com/",
+  });
   assert.equal(calls.length, 1);
   assert.deepEqual(result.bytes, PNG);
+  assert.equal(result.engine, "browser-session");
   assert.equal(result.browserSessionReused, true);
   assert.equal(result.browserSessionAgeMs, 2400);
   assert.equal(result.browserSessionBudgetRemainingMs, 567600);
+  assert.equal(result.browserSessionCaptureMs, 73);
 });
 
 test("Browser Session errors preserve the retry interval", async () => {
@@ -83,6 +92,7 @@ test("Per-principal PNG cache avoids additional Browser Session usage", async ()
     assert.equal(first.cached, false);
     assert.equal(cached.cached, true);
     assert.equal(cached.browserSessionReused, null);
+    assert.equal(cached.browserSessionCaptureMs, null);
     assert.equal(otherUser.cached, false);
     assert.equal(captures, 2);
     nowMs += 600_001;

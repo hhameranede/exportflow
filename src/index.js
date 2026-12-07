@@ -601,6 +601,7 @@ export function createWorker(options = {}) {
             const capture = await (options.getScreenshot || getOrCapturePublicScreenshot)({
               sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
               ownerId,
+              tenantId: auth.identity.tenantId,
               url: screenshotInput.url,
               viewport: screenshotInput.viewport,
               cache: env?.SCREENSHOT_CACHE,
@@ -614,8 +615,10 @@ export function createWorker(options = {}) {
                 "cache-control": "no-store",
                 "x-content-type-options": "nosniff",
                 "content-length": String(capture.bytes.byteLength),
+                ...(typeof capture.engine === "string" ? { "x-exportflow-screenshot-engine": capture.engine } : {}),
                 ...(typeof capture.browserSessionReused === "boolean" ? { "x-exportflow-browser-session-reused": String(capture.browserSessionReused) } : {}),
                 ...(Number.isSafeInteger(capture.browserSessionAgeMs) ? { "x-exportflow-browser-session-age-ms": String(capture.browserSessionAgeMs) } : {}),
+                ...(Number.isSafeInteger(capture.browserSessionCaptureMs) ? { "x-exportflow-browser-session-capture-ms": String(capture.browserSessionCaptureMs) } : {}),
                 ...(planQuota.limit ? { "x-plan-limit": String(planQuota.limit) } : {}),
                 ...(Number.isInteger(planQuota.remaining) ? { "x-plan-remaining": String(planQuota.remaining) } : {}),
                 ...(planQuota.resetAt ? { "x-plan-reset": planQuota.resetAt } : {}),

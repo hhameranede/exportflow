@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
+import { preflightBrowserSessionCaptureRoute } from "./browser-session-worker-preflight.mjs";
 
-const baseUrl = process.env.BROWSER_SESSION_ACCEPTANCE_URL;
+const baseUrl = process.env.BROWSER_SESSION_BENCHMARK_URL;
 const token = process.env.BROWSER_SESSION_ACCEPTANCE_TOKEN;
 for (const [name, value] of Object.entries({ baseUrl, token })) {
   assert.ok(typeof value === "string" && value.length > 0, name + " is required.");
 }
+
+const MAX_PNG_BYTES = 5 * 1024 * 1024;
+const TARGETS = Object.freeze({
+  small: "https://www.iana.org/domains/reserved",
+  medium: "https://www.rfc-editor.org/rfc/rfc9110.html",
+  large: "https://www.w3.org/TR/CSS22/",
+});
+const PROFILES = Object.keys(TARGETS);
+const results = [];
+let captureActivityAt = null;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function waitForWorkerReady() {
   let lastStatus = null;
@@ -16,74 +29,235 @@ async function waitForWorkerReady() {
     lastStatus = response.status;
     if (response.status === 200) {
       const body = await response.json();
-      assert.equal(body.status, "ok", "Acceptance Worker health payload was invalid.");
-      console.log("acceptance-worker-ready: PASS (attempt " + attempt + ")");
+      assert.equal(body.status, "ok", "Benchmark Worker health payload was invalid.");
+      console.log("benchmark-worker-ready: PASS (attempt " + attempt + ")");
       return;
     }
     const detail = (await response.text()).slice(0, 160);
     if (response.status !== 404 && response.status !== 503) {
-      throw new Error("Acceptance Worker health returned HTTP " + response.status + ": " + detail);
+      throw new Error("Benchmark Worker health returned HTTP " + response.status + ": " + detail);
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.min(2_000, attempt * 250)));
+    await sleep(Math.min(2_000, attempt * 250));
   }
-  throw new Error("Acceptance Worker did not become ready; last HTTP status " + lastStatus + ".");
+  throw new Error("Benchmark Worker did not become ready; last HTTP status " + lastStatus + ".");
 }
 
-async function capture(url) {
-  const response = await fetch(baseUrl + "/capture", {
+async function capture(profile, sample, tenantId) {
+  const targetUrl = TARGETS[profile];
+  assert.ok(targetUrl, "Unknown benchmark profile: " + profile);
+  let startedAt = performance.now();
+  captureActivityAt = startedAt;
+
+  const endpoint = baseUrl + "/capture";
+  const requestInit = {
     method: "POST",
+    redirect: "manual",
     headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-    body: JSON.stringify({ url, viewport: { width: 640, height: 480 } }),
-    signal: AbortSignal.timeout(25_000),
-  });
+    body: JSON.stringify({
+      url: targetUrl,
+      viewport: { width: 640, height: 480 },
+      tenantId,
+    }),
+    signal: AbortSignal.timeout(45_000),
+  };
+  let response;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    response = await fetch(endpoint, requestInit);
+    if (response.status === 200 || attempt > 0) break;
+
+    const diagnostic = await response.clone().json().catch(() => null);
+    let providerError = null;
+    try {
+      providerError = typeof diagnostic?.detail === "string"
+        ? JSON.parse(diagnostic.detail)
+        : diagnostic?.detail;
+    } catch {}
+    const retryAfter = Number(diagnostic?.retryAfter);
+    if (diagnostic?.status === 429 &&
+        providerError?.error === "BROWSER_SESSION_RATE_LIMITED" &&
+        Number.isSafeInteger(retryAfter) && retryAfter > 0 && retryAfter <= 60) {
+      console.log("browser-session-rate-limit-retry: " + JSON.stringify({
+        retryAfterSeconds: retryAfter,
+        attempt: attempt + 1,
+      }));
+      await sleep(retryAfter * 1_000);
+      startedAt = performance.now();
+      captureActivityAt = startedAt;
+      continue;
+    }
+    break;
+  }
+
   if (response.status !== 200) {
-    const detail = (await response.text()).slice(0, 400);
-    throw new Error("Screenshot failed for " + url + " (HTTP " + response.status + "): " + detail);
+    const body = (await response.text()).slice(0, 400);
+    const headerNames = [
+      "content-type",
+      "server",
+      "cf-ray",
+      "cf-error-type",
+      "cf-cache-status",
+      "cf-ew-via",
+      "location",
+      "x-exportflow-benchmark-worker",
+      "x-exportflow-benchmark-request-id",
+    ];
+    const headers = Object.fromEntries(headerNames
+      .map((name) => [name, response.headers.get(name)])
+      .filter(([, value]) => value !== null));
+    throw new Error("Screenshot request failed: " + JSON.stringify({
+      endpoint,
+      targetUrl,
+      status: response.status,
+      statusText: response.statusText,
+      responseUrl: response.url,
+      redirected: response.redirected,
+      responseType: response.type,
+      headers,
+      body,
+    }));
   }
   assert.match(response.headers.get("content-type") || "", /^image\/png(?:;|$)/i);
+  assert.equal(response.headers.get("x-exportflow-benchmark-worker"), "reached",
+    "The capture response must prove it passed through the isolated benchmark Worker.");
+  const workerRequestId = response.headers.get("x-exportflow-benchmark-request-id");
+  assert.ok(workerRequestId, "The capture response must include its Worker request ID.");
+
   const bytes = new Uint8Array(await response.arrayBuffer());
-  assert.ok(bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 &&
-    bytes[2] === 0x4e && bytes[3] === 0x47,
-    "Browser Session did not return a PNG for " + url + ".");
+  assert.ok(bytes.length > 8 && bytes.length <= MAX_PNG_BYTES,
+    "Screenshot PNG must remain within the existing 5 MiB limit.");
+  assert.deepEqual(
+    Array.from(bytes.subarray(0, 8)),
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    "Browser Session did not return a valid PNG signature.",
+  );
+
+  const readNumberHeader = (name) => {
+    const raw = response.headers.get(name);
+    assert.ok(raw && /^\d+$/.test(raw), "Missing numeric benchmark header: " + name);
+    const value = Number(raw);
+    assert.ok(Number.isSafeInteger(value) && value >= 0, "Invalid benchmark header: " + name);
+    return value;
+  };
+
   const reused = response.headers.get("x-exportflow-browser-session-reused");
   assert.ok(reused === "true" || reused === "false", "Session reuse header is missing.");
-  return {
-    bytes: bytes.length,
-    reused,
-    ageMs: Number(response.headers.get("x-exportflow-browser-session-age-ms")),
-    remainingMs: Number(response.headers.get("x-exportflow-browser-session-budget-remaining-ms")),
+  const result = {
+    profile,
+    sample,
+    clientMs: Math.round(performance.now() - startedAt),
+    browserCaptureMs: readNumberHeader("x-exportflow-browser-session-capture-ms"),
+    pngBytes: bytes.length,
+    sessionReused: reused === "true",
+    workerRequestId,
+    sessionAgeMs: readNumberHeader("x-exportflow-browser-session-age-ms"),
+    budgetRemainingMs: readNumberHeader("x-exportflow-browser-session-budget-remaining-ms"),
   };
+  captureActivityAt = performance.now();
+  results.push(result);
+  console.log("capture: " + JSON.stringify(result));
+  return result;
 }
 
-let reachedCapture = false;
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function median(values) {
+  const ordered = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(ordered.length / 2);
+  return ordered.length % 2 ? ordered[middle] : (ordered[middle - 1] + ordered[middle]) / 2;
+}
+
+async function runProfile(profile) {
+  const sequentialStartedAt = performance.now();
+  await capture(profile, "sequential-1", "benchmark-sequential");
+  await capture(profile, "sequential-2", "benchmark-sequential");
+  const sequentialPairMs = performance.now() - sequentialStartedAt;
+
+  const concurrentStartedAt = performance.now();
+  const [first, second] = await Promise.all([
+    capture(profile, "concurrent-a", "benchmark-tenant-a"),
+    capture(profile, "concurrent-b", "benchmark-tenant-b"),
+  ]);
+  const concurrentPairMs = performance.now() - concurrentStartedAt;
+  assert.equal(first.sessionReused, true, "Concurrent capture A should reuse the warm Browser Session.");
+  assert.equal(second.sessionReused, true, "Concurrent capture B should reuse the warm Browser Session.");
+
+  const record = {
+    profile,
+    sequentialPairMs: round(sequentialPairMs),
+    concurrentPairMs: round(concurrentPairMs),
+    measuredPairSpeedup: round(sequentialPairMs / Math.max(1, concurrentPairMs)),
+    sequentialCaptureMs: results.filter((x) => x.profile === profile && x.sample.startsWith("sequential")).map((x) => x.browserCaptureMs),
+    concurrentCaptureMs: [first.browserCaptureMs, second.browserCaptureMs],
+    sequentialPngBytes: results.filter((x) => x.profile === profile && x.sample.startsWith("sequential")).map((x) => x.pngBytes),
+    concurrentPngBytes: [first.pngBytes, second.pngBytes],
+  };
+  console.log("profile-summary: " + JSON.stringify(record));
+  return record;
+}
+
+async function preflightTargets() {
+  for (const profile of PROFILES) {
+    const targetUrl = TARGETS[profile];
+    const response = await fetch(targetUrl, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(12_000),
+      headers: { "user-agent": "ExportFlow-Screenshot-Benchmark/1.0" },
+    });
+    const contentType = response.headers.get("content-type") || "";
+    assert.equal(response.status, 200, "Benchmark target must return HTTP 200 without redirects: " + targetUrl);
+    assert.match(contentType, /^text\/html(?:;|$)/i, "Benchmark target must serve HTML: " + targetUrl);
+    console.log("target-preflight: " + JSON.stringify({
+      profile,
+      url: targetUrl,
+      status: response.status,
+      contentType,
+      contentLength: response.headers.get("content-length"),
+    }));
+    try { await response.body?.cancel(); } catch {}
+  }
+}
+
 let primaryError = null;
 try {
   await waitForWorkerReady();
-  const first = await capture("https://example.com/");
-  reachedCapture = true;
-  assert.equal(first.reused, "false", "The first individual request should create one Browser Session.");
-  assert.ok(Number.isFinite(first.ageMs) && first.ageMs >= 0);
-  assert.ok(Number.isFinite(first.remainingMs) && first.remainingMs >= 0);
+  const routePreflight = await preflightBrowserSessionCaptureRoute({ baseUrl, token });
+  console.log("browser-session-post-route-preflight: PASS " + JSON.stringify(routePreflight));
+  await preflightTargets();
 
-  const second = await capture("https://example.org/");
-  assert.equal(second.reused, "true", "The second individual request should reuse the first Browser Session.");
-  assert.ok(Number.isFinite(second.ageMs) && second.ageMs >= first.ageMs);
-  assert.ok(Number.isFinite(second.remainingMs) && second.remainingMs >= 0);
-  console.log("browser-session-individual-reuse: PASS (example.com → example.org; one shared Browser Session)");
-  console.log("browser-session-second-request-reused: " + second.reused);
-  console.log("browser-session-png-bytes: " + first.bytes + ", " + second.bytes);
+  const warmup = await capture("small", "warmup", "benchmark-warmup");
+  assert.equal(warmup.sessionReused, false, "Warm-up should create the first isolated Browser Session.");
 
-  await new Promise((resolve) => setTimeout(resolve, 22_000));
-  const afterIdle = await capture("https://example.net/");
-  assert.equal(afterIdle.reused, "false",
-    "After 20 seconds idle, the prior Session must be closed and the next individual request must create a fresh Session.");
-  console.log("browser-session-idle-close: PASS (after 20 seconds idle, next request opened a fresh Session)");
+  const profileSummaries = [];
+  for (const profile of PROFILES) {
+    profileSummaries.push(await runProfile(profile));
+  }
+
+  const allClientMs = results.map((x) => x.clientMs);
+  const allBrowserCaptureMs = results.map((x) => x.browserCaptureMs);
+  console.log("benchmark-summary: " + JSON.stringify({
+    captures: results.length,
+    clientLatencyMedianMs: median(allClientMs),
+    browserCaptureMedianMs: median(allBrowserCaptureMs),
+    pngBytesMedian: median(results.map((x) => x.pngBytes)),
+    profileSummaries,
+  }));
+
+  // The pool's idle deadline is max(last-use + 5 seconds, session-create + 20 seconds).
+  await sleep(22_000);
+  const afterIdle = await capture("small", "after-idle-rotation", "benchmark-after-idle");
+  assert.equal(afterIdle.sessionReused, false,
+    "After the idle deadline, the next individual capture must create a fresh Browser Session.");
+  console.log("browser-session-idle-rotation: PASS");
 } catch (error) {
   primaryError = error;
 } finally {
-  if (reachedCapture) {
-    // Let the last acceptance session reach its idle TTL before the workflow deletes its Worker.
-    await new Promise((resolve) => setTimeout(resolve, 22_000));
+  // Allow the last temporary Browser Session to reach its idle close before Worker deletion.
+  if (captureActivityAt !== null) {
+    const elapsed = performance.now() - captureActivityAt;
+    if (elapsed < 22_000) await sleep(22_000 - elapsed);
   }
 }
+
 if (primaryError) throw primaryError;

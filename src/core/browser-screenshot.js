@@ -8,7 +8,8 @@ export const SCREENSHOT_LIMITS = Object.freeze({
   minViewportHeight: 240,
   maxViewportHeight: 1_080,
   navigationTimeoutMs: 12_000,
-  sessionIdleTtlMs: 20_000,
+  sessionIdleTtlMs: 5_000,
+  sessionMinLifetimeMs: 20_000,
   browserDailyBudgetMs: 570_000,
   cacheTtlSec: 600,
 });
@@ -154,9 +155,11 @@ async function readScreenshotCache(cache, key, request, nowMs) {
       contentType: "image/png",
       viewport: request.viewport,
       host: metadata.host,
+      engine: "cache",
       browserSessionReused: null,
       browserSessionAgeMs: null,
       browserSessionBudgetRemainingMs: null,
+      browserSessionCaptureMs: null,
       cached: true,
       cacheAgeMs: Math.max(0, nowMs - metadata.createdAtMs),
       cacheExpiresAtMs: metadata.expiresAtMs,
@@ -192,6 +195,7 @@ async function writeScreenshotCache(cache, key, capture, nowMs) {
 export async function getOrCapturePublicScreenshot({
   sessionPoolNamespace,
   ownerId,
+  tenantId,
   url,
   viewport,
   cache,
@@ -208,6 +212,7 @@ export async function getOrCapturePublicScreenshot({
   try {
     captured = await capture({
       sessionPoolNamespace,
+      tenantId,
       url: request.url,
       viewport: request.viewport,
     });
@@ -233,7 +238,7 @@ export async function getOrCapturePublicScreenshot({
   return Object.freeze(result);
 }
 
-export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewport } = {}) {
+export async function capturePublicScreenshot({ sessionPoolNamespace, tenantId, url, viewport } = {}) {
   const request = validateScreenshotRequest({ url, ...(viewport ? { viewport } : {}) });
   if (!sessionPoolNamespace || typeof sessionPoolNamespace.idFromName !== "function" ||
       typeof sessionPoolNamespace.get !== "function") {
@@ -256,7 +261,11 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewp
     response = await stub.fetch(new Request("https://browser-session-pool.internal/capture", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ url: request.url, viewport: request.viewport }),
+      body: JSON.stringify({
+        url: request.url,
+        viewport: request.viewport,
+        ...(typeof tenantId === "string" && tenantId.trim().length > 0 ? { tenantId } : {}),
+      }),
     }));
   } catch {
     throw new ScreenshotError("BROWSER_SESSION_POOL_UNAVAILABLE", "Browser Session Pool is temporarily unavailable.", 503);
@@ -300,8 +309,10 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewp
     contentType: "image/png",
     viewport: request.viewport,
     host: new URL(request.url).hostname,
+    engine: response.headers.get("x-exportflow-screenshot-engine") || "browser-session",
     browserSessionReused: response.headers.get("x-exportflow-browser-session-reused") === "true",
     browserSessionAgeMs: numberHeader("x-exportflow-browser-session-age-ms"),
     browserSessionBudgetRemainingMs: numberHeader("x-exportflow-browser-session-budget-remaining-ms"),
+    browserSessionCaptureMs: numberHeader("x-exportflow-browser-session-capture-ms"),
   });
 }
