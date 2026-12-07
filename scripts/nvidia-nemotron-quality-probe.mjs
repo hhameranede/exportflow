@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "minimaxai/minimax-m3.1-flash";
+const model = "moonshotai/kimi-k3.1-pro";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
