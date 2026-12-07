@@ -41,7 +41,7 @@ jobs:
         if: always() && (contains(github.event.head_commit.message, '[run-model-probe]') || contains(github.event.head_commit.message, '[run-grounding-probe]'))
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          NVIDIA_GROUNDING_MODEL: stepfun-ai/step-5-preview
+          NVIDIA_GROUNDING_MODEL: mistralai/mistral-large-4-1t-a52b
           NVIDIA_GROUNDING_MAX_TOKENS: 1600
         run: node scripts/nvidia-exportflow-grounding-probe.mjs
 
