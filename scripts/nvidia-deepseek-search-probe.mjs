@@ -6,7 +6,7 @@ if (!apiKey) {
 }
 
 const endpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-const model = process.env.NVIDIA_MODEL || "deepseek-ai/deepseek-v4.1-flash";
+const model = process.env.NVIDIA_MODEL || "deepseek-ai/deepseek-v4-flash-0731";
 
 async function complete(body) {
   const response = await fetch(endpoint, {
