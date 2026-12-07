@@ -1,0 +1,28 @@
+name: Bing RSS Parser Diagnostic
+
+on:
+  push:
+    branches:
+      - fix/nvidia-bing-rss-parser
+    paths:
+      - scripts/lib/bing-rss-parser.mjs
+      - scripts/bing-rss-parser.test.mjs
+      - scripts/bing-rss-live-probe.mjs
+      - .github/workflows/bing-rss-parser-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Unit-test RSS parser fixtures
+        run: node --test scripts/bing-rss-parser.test.mjs
+      - name: Probe live Bing RSS transport and parsing
+        run: node scripts/bing-rss-live-probe.mjs
