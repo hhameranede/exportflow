@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "moonshotai/kimi-k3.1-pro";
+const model = "mistralai/mistral-large-4-1t-a52b";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
