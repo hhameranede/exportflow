@@ -6,7 +6,7 @@ if (!apiKey) {
   process.exit(0);
 }
 
-const model = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning";
+const model = "minimaxai/minimax-m3.1-flash";
 const base = "https://integrate.api.nvidia.com/v1";
 const headers = {
   Authorization: `Bearer ${apiKey}`,
