@@ -1,3 +1,4 @@
+// Isolated capability probe only; this file is not wired into ExportFlow runtime.
 const apiKey = process.env.NVIDIA_API_KEY;
 if (!apiKey) {
   console.log(JSON.stringify({ status: "skipped", reason: "NVIDIA_API_KEY repository secret is not configured." }, null, 2));
