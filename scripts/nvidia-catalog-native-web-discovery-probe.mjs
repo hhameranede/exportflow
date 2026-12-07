@@ -44,7 +44,7 @@ const models = [
   "sarvamai/sarvam-m",
   "stepfun-ai/step-3.5-flash",
   "stockmark/stockmark-2-100b-instruct",
-  "thinking-machines/inkling",
+  "thinkingmachines/inkling",
   "upstage/solar-10.7b-instruct",
   "z-ai/glm4.7",
   "z-ai/glm5.1",
