@@ -183,7 +183,38 @@ jobs:
           });
           const uniqueSources = [...new Map(searchResult.grounding.map(s => [s.uri, s])).values()];
           const searchQueries = [...new Set(searchResult.groundingMetadata.flatMap(m => m.webSearchQueries ?? []))];
-          const official = uniqueSources.some(s => /^https?:\/\/(developers|blog)\.cloudflare\.com\//i.test(s.uri));
+          const resolvedSources = await Promise.all(uniqueSources.slice(0, 8).map(async source => {
+            if (!source.uri.startsWith("https://vertexaisearch.cloud.google.com/grounding-api-redirect/")) {
+              return { title: source.title, originalUri: source.uri, error: "UNEXPECTED_REDIRECT_HOST" };
+            }
+            try {
+              const response = await fetch(source.uri, { redirect: "follow", signal: AbortSignal.timeout(10000) });
+              const finalUrl = response.url;
+              const finalHost = new URL(finalUrl).hostname.toLowerCase();
+              const isOfficialCloudflare = finalHost === "cloudflare.com" || finalHost.endsWith(".cloudflare.com");
+              let pageTitle = "";
+              let containsExpectedTitle = false;
+              const contentType = response.headers.get("content-type") ?? "";
+              const contentLength = Number(response.headers.get("content-length") ?? "0");
+              if (response.ok && /text\/html/i.test(contentType) && (!contentLength || contentLength <= 2000000)) {
+                const html = (await response.text()).slice(0, 2000000);
+                pageTitle = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 240) ?? "";
+                containsExpectedTitle = /workers and pages now keep versions for 30 days/i.test(html);
+              }
+              return {
+                title: source.title,
+                originalUri: source.uri,
+                finalUrl,
+                status: response.status,
+                isOfficialCloudflare,
+                pageTitle,
+                containsExpectedTitle
+              };
+            } catch (error) {
+              return { title: source.title, originalUri: source.uri, error: String(error).slice(0, 300) };
+            }
+          }));
+          const official = resolvedSources.some(s => s.status >= 200 && s.status < 300 && s.isOfficialCloudflare);
           const searchPass = !searchResult.failure && !searchResult.timedOut && searchQueries.length > 0 && official;
           console.log("NATIVE_AUDIO_GOOGLE_SEARCH_GROUNDING=" + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"));
           console.log("SEARCH_ERROR=" + JSON.stringify(searchResult.failure));
@@ -191,6 +222,7 @@ jobs:
           console.log("GROUNDING_SEARCH_QUERIES=" + JSON.stringify(searchQueries));
           console.log("GROUNDING_METADATA=" + JSON.stringify(searchResult.groundingMetadata).slice(0, 8000));
           console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 15)));
+          console.log("RESOLVED_GROUNDING_SOURCES=" + JSON.stringify(resolvedSources));
           console.log("RAW_MESSAGE_SHAPES=" + JSON.stringify(searchResult.messageShapes.slice(0, 40)));
           console.log("RAW_SEARCH_FIELDS=" + JSON.stringify(searchResult.rawSearchFields.slice(0, 80)).slice(0, 12000));
 
@@ -204,6 +236,7 @@ jobs:
             "- Built-in Google Search grounding: " + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"),
             "- Search queries: " + searchQueries.join("; "),
             "- Grounding sources: " + uniqueSources.map(s => s.uri).join(", "),
+            "- Resolved grounding sources: " + resolvedSources.map(s => s.finalUrl ?? s.error ?? s.originalUri).join(", "),
             "- Search transcript: " + (searchResult.transcript || "(none)").replace(/\n/g, " ").slice(0, 1800)
           ].join("\n");
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
