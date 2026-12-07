@@ -1,0 +1,16 @@
+name: Actions Runner Diagnostic
+
+on:
+  push:
+    branches:
+      - test/gemini-native-audio-search-20261207
+
+permissions:
+  contents: read
+
+jobs:
+  runner-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm runner starts
+        run: echo "GITHUB_ACTIONS_RUNNER_OK"
