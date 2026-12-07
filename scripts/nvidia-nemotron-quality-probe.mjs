@@ -19,7 +19,7 @@ async function postChat(body) {
     method: "POST",
     headers,
     body: JSON.stringify({ model, ...body }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(180_000),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
