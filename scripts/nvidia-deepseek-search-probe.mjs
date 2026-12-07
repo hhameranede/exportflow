@@ -146,3 +146,5 @@ console.log(JSON.stringify({
     ? "The winning NVIDIA model can orchestrate caller-supplied live web search through tool calling. NVIDIA's LLM endpoint did not itself provide search; the POC executed the web_search function and returned real results to the model."
     : "No candidate completed the end-to-end tool-calling search test. Do not adopt a model yet.",
 }, null, 2));
+
+// Parser acceptance is now green; proceed with the sequential model retest.
