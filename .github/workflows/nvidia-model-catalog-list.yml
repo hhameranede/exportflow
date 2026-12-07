@@ -1,0 +1,26 @@
+name: NVIDIA Hosted Model Catalog Inventory
+
+on:
+  push:
+    branches:
+      - fix/nvidia-bing-rss-parser
+    paths:
+      - scripts/nvidia-model-catalog-list.mjs
+      - .github/workflows/nvidia-model-catalog-list.yml
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Read authenticated NVIDIA hosted model catalog
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: node scripts/nvidia-model-catalog-list.mjs
