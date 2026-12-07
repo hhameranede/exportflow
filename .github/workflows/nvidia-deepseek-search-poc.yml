@@ -7,6 +7,7 @@ on:
       - fix/nvidia-bing-rss-parser
     paths:
       - scripts/nvidia-deepseek-search-probe.mjs
+      - scripts/nvidia-nemotron-quality-probe.mjs
       - .github/workflows/nvidia-deepseek-search-poc.yml
 
 permissions:
@@ -29,6 +30,10 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: node scripts/nvidia-deepseek-search-probe.mjs
+      - name: Validate Nemotron search relevance and official-source grounding
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: node scripts/nvidia-nemotron-quality-probe.mjs
 
 # Sequential model-search probe revision: 2026-12-07
 
