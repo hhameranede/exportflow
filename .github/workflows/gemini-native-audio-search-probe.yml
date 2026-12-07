@@ -57,6 +57,8 @@ jobs:
               const transcript = [];
               const grounding = [];
               const groundingMetadata = [];
+              const rawSearchFields = [];
+              const messageShapes = [];
               let failure = null;
               const finish = (extra = {}) => {
                 if (done) return;
@@ -81,6 +83,30 @@ jobs:
                 try {
                   const raw = typeof event.data === "string" ? event.data : await event.data.text();
                   const message = JSON.parse(raw);
+                  const server = message.serverContent ?? {};
+                  messageShapes.push({
+                    keys: Object.keys(message),
+                    serverContentKeys: Object.keys(server),
+                    turnComplete: Boolean(server.turnComplete)
+                  });
+                  const inspectSearchFields = (value, path = "") => {
+                    if (!value || typeof value !== "object") return;
+                    if (Array.isArray(value)) {
+                      value.forEach((item, index) => inspectSearchFields(item, path + "[" + index + "]"));
+                      return;
+                    }
+                    for (const [key, child] of Object.entries(value)) {
+                      const childPath = path ? path + "." + key : key;
+                      if (/(ground|search|citation|web)/i.test(key)) {
+                        let rendered;
+                        try { rendered = JSON.stringify(child).slice(0, 3000); }
+                        catch { rendered = String(child).slice(0, 3000); }
+                        rawSearchFields.push({ path: childPath, value: rendered });
+                      }
+                      if (key !== "inlineData" && key !== "data") inspectSearchFields(child, childPath);
+                    }
+                  };
+                  inspectSearchFields(message);
                   if (message.error) {
                     failure = message.error;
                     finish();
@@ -160,6 +186,8 @@ jobs:
           console.log("GROUNDING_SEARCH_QUERIES=" + JSON.stringify(searchQueries));
           console.log("GROUNDING_METADATA=" + JSON.stringify(searchResult.groundingMetadata).slice(0, 8000));
           console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 15)));
+          console.log("RAW_MESSAGE_SHAPES=" + JSON.stringify(messageShapes.slice(0, 40)));
+          console.log("RAW_SEARCH_FIELDS=" + JSON.stringify(rawSearchFields.slice(0, 80)).slice(0, 12000));
 
           const fs = await import("node:fs");
           const summary = [
