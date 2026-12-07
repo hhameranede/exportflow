@@ -63,26 +63,43 @@ async function postChat(model, body) {
 }
 
 async function liveSearch(query) {
-  const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
+  const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
   const response = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; ExportFlowSearchPOC/1.0)"},
+    headers: { "User-Agent": "Mozilla/5.0 (compatible; ExportFlowSearchPOC/1.0)" },
     signal: AbortSignal.timeout(25_000),
   });
-  if (!response.ok) throw new Error(`Search provider returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error("Search provider returned HTTP " + response.status);
   const html = await response.text();
+  const clean = (value) => String(value || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/\s+/g, " ").trim();
+  const getAttribute = (tag, name) => {
+    const match = tag.match(new RegExp("\\b" + name + "=[\\\"']([^\\\"']+)[\\\"']", "i"));
+    return match ? clean(match[1]) : "";
+  };
   const results = [];
-  const re = /<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
-  for (const match of html.matchAll(re)) {
-    const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
-    let href = clean(match[1]);
+  const anchorPattern = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
+  for (const match of html.matchAll(anchorPattern)) {
+    const anchor = match[0];
+    const tag = anchor.slice(0, anchor.indexOf(">") + 1);
+    if (!/\bresult__a\b/i.test(getAttribute(tag, "class"))) continue;
+    let href = getAttribute(tag, "href");
     try {
-      const parsed = new URL(href);
-      if (parsed.hostname.includes("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
-    } catch {}
-    if (href.startsWith("http://") || href.startsWith("https://")) results.push({ title: clean(match[2]), url: href, snippet: clean(match[3]) });
+      const parsed = new URL(href, "https://duckduckgo.com");
+      if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
+      else href = parsed.href;
+    } catch { continue; }
+    const title = clean(anchor.slice(tag.length).replace(/<\/a>$/i, ""));
+    if (!title || !/^https?:\/\//i.test(href)) continue;
+    results.push({ title, url: href, snippet: "" });
     if (results.length >= 6) break;
   }
-  if (!results.length) throw new Error("Search provider returned no parseable web results.");
+  if (!results.length) {
+    throw new Error("Search provider returned no parseable result anchors (HTTP " + response.status +
+      ", " + html.length + " chars, result__a classes: " + (html.match(/result__a/g) || []).length + ").");
+  }
   return results;
 }
 
