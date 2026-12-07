@@ -1,0 +1,26 @@
+name: Bing RSS Query Relevance Diagnostic
+
+on:
+  push:
+    branches:
+      - fix/nvidia-bing-rss-parser
+    paths:
+      - scripts/bing-rss-query-diagnostic.mjs
+      - .github/workflows/bing-rss-query-diagnostic.yml
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify Bing RSS parser fixtures
+        run: node --test scripts/bing-rss-parser.test.mjs
+      - name: Compare deterministic NVIDIA documentation queries
+        run: node scripts/bing-rss-query-diagnostic.mjs
