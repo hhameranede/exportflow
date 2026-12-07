@@ -148,3 +148,5 @@ console.log(JSON.stringify({
 }, null, 2));
 
 // Parser acceptance is now green; proceed with the sequential model retest.
+
+// Retry with validated Bing RSS parser and gated acceptance steps.
