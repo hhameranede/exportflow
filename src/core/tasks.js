@@ -287,6 +287,13 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.openAlexApiKey === "string" && options.openAlexApiKey.trim()
           ? { openAlexApiKey: options.openAlexApiKey }
           : {}),
+        ...(typeof options.geminiApiKey === "string" && options.geminiApiKey.trim()
+          ? { geminiApiKey: options.geminiApiKey }
+          : {}),
+        ...(typeof options.geminiModel === "string" && options.geminiModel.trim()
+          ? { geminiModel: options.geminiModel }
+          : {}),
+        ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
         onUsageReceipt: observeUsageReceipt,
       }),
     };
