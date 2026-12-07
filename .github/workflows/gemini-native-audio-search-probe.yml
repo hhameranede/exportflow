@@ -10,6 +10,13 @@ permissions:
   contents: read
 
 jobs:
+  runner-preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm this workflow creates a runner job
+        run: echo "GEMINI_WORKFLOW_RUNNER_PREFLIGHT_OK"
+
   live-search-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 6
