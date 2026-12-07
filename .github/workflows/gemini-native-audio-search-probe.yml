@@ -9,54 +9,152 @@ permissions:
   contents: read
 
 jobs:
-  gemini-catalog-preflight:
+  gemini-live-search-probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 8
     steps:
-      - name: Enumerate all Gemini model catalog pages
+      - name: Test Gemini Live baseline and native Google Search grounding
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           node --input-type=module <<'NODE'
-          const key = process.env.GEMINI_API_KEY;
-          if (!key) {
-            console.error("GEMINI_API_KEY_MISSING");
-            process.exit(1);
-          }
+          const apiKey = process.env.GEMINI_API_KEY;
+          if (!apiKey) throw new Error("GEMINI_API_KEY_MISSING");
 
-          const all = [];
-          const seen = new Set();
-          let pageToken = "";
-          for (let page = 0; page < 10; page++) {
-            const url = new URL("https://generativelanguage.googleapis.com/v1beta/models");
-            url.searchParams.set("pageSize", "1000");
-            if (pageToken) url.searchParams.set("pageToken", pageToken);
-            const response = await fetch(url, {
-              headers: { "x-goog-api-key": key },
-              signal: AbortSignal.timeout(20000)
-            });
-            const body = await response.json().catch(() => ({}));
-            if (!response.ok) {
-              console.error("GEMINI_CATALOG_HTTP_" + response.status);
-              console.error(JSON.stringify(body.error ?? {}).slice(0, 500));
-              process.exit(1);
+          const model = "models/gemini-3.8-live";
+
+          function collectGrounding(value, out = []) {
+            if (!value || typeof value !== "object") return out;
+            if (Array.isArray(value)) {
+              for (const item of value) collectGrounding(item, out);
+              return out;
             }
-            all.push(...(body.models ?? []));
-            const next = body.nextPageToken ?? "";
-            if (!next || seen.has(next)) break;
-            seen.add(next);
-            pageToken = next;
+            if (value.web && typeof value.web === "object" && typeof value.web.uri === "string") {
+              out.push({ title: value.web.title ?? "", uri: value.web.uri });
+            }
+            if (typeof value.uri === "string" && /^https?:\/\//i.test(value.uri)) {
+              out.push({ title: value.title ?? "", uri: value.uri });
+            }
+            for (const child of Object.values(value)) collectGrounding(child, out);
+            return out;
           }
 
-          const matches = all.filter(m => /native.audio|live/i.test(m.name ?? ""));
-          console.log("GEMINI_CATALOG_OK totalModels=" + all.length);
-          console.log(JSON.stringify(matches.map(m => ({
-            name: m.name,
-            displayName: m.displayName,
-            methods: m.supportedGenerationMethods ?? []
-          })), null, 2));
-          if (!matches.length) {
-            console.error("NO_NATIVE_AUDIO_OR_LIVE_MODEL_LISTED");
-            process.exit(2);
+          async function liveTurn({ search, prompt }) {
+            return await new Promise((resolve) => {
+              const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+              const ws = new WebSocket(url);
+              let sent = false;
+              let done = false;
+              const transcript = [];
+              const grounding = [];
+              let failure = null;
+              const finish = (extra = {}) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                try { ws.close(); } catch {}
+                resolve({ transcript: transcript.join(" ").trim(), grounding, failure, ...extra });
+              };
+              const timer = setTimeout(() => finish({ timedOut: true }), 60000);
+
+              ws.addEventListener("open", () => {
+                const setup = {
+                  model,
+                  generationConfig: { responseModalities: ["AUDIO"] },
+                  outputAudioTranscription: {}
+                };
+                if (search) setup.tools = [{ googleSearch: {} }];
+                ws.send(JSON.stringify({ setup }));
+              });
+
+              ws.addEventListener("message", async (event) => {
+                try {
+                  const raw = typeof event.data === "string" ? event.data : await event.data.text();
+                  const message = JSON.parse(raw);
+                  if (message.error) {
+                    failure = message.error;
+                    finish();
+                    return;
+                  }
+                  if (message.setupComplete && !sent) {
+                    sent = true;
+                    ws.send(JSON.stringify({
+                      clientContent: {
+                        turns: [{ role: "user", parts: [{ text: prompt }] }],
+                        turnComplete: true
+                      }
+                    }));
+                  }
+                  const content = message.serverContent;
+                  const output = content?.outputTranscription?.text;
+                  if (typeof output === "string" && output.trim()) transcript.push(output);
+                  const textParts = content?.modelTurn?.parts?.map(p => p.text ?? "").filter(Boolean) ?? [];
+                  transcript.push(...textParts);
+                  grounding.push(...collectGrounding(message));
+                  if (content?.turnComplete) finish();
+                } catch (error) {
+                  failure = { message: String(error).slice(0, 400) };
+                  finish();
+                }
+              });
+              ws.addEventListener("error", () => {
+                failure = failure ?? { message: "WebSocket transport error" };
+                finish();
+              });
+              ws.addEventListener("close", event => {
+                if (!done) {
+                  failure = failure ?? { message: "WebSocket closed before turn completion", code: event.code, reason: event.reason };
+                  finish();
+                }
+              });
+            });
           }
+
+          const baseline = await liveTurn({
+            search: false,
+            prompt: "Reply with exactly these words: GEMINI_LIVE_BASELINE_OK"
+          });
+          const baselinePass = baseline.transcript.includes("GEMINI_LIVE_BASELINE_OK");
+          console.log("BASELINE=" + (baselinePass ? "PASS" : "FAIL"));
+          if (baseline.failure) console.log("BASELINE_ERROR=" + JSON.stringify(baseline.failure));
+          console.log("BASELINE_TRANSCRIPT=" + baseline.transcript.slice(0, 600));
+
+          let searchResult = null;
+          if (baselinePass) {
+            searchResult = await liveTurn({
+              search: true,
+              prompt: "Find the newest official Cloudflare Workers release note published in the last 30 days. Give its exact title, publication date, and a concise summary. Include at least one source URL from developers.cloudflare.com or blog.cloudflare.com. If you cannot perform a live search, explicitly say so."
+            });
+          }
+
+          const uniqueSources = [...new Map((searchResult?.grounding ?? []).map(s => [s.uri, s])).values()];
+          const officialSource = uniqueSources.some(s => /^https?:\/\/(developers|blog)\.cloudflare\.com\//i.test(s.uri));
+          const transcript = searchResult?.transcript ?? "";
+          const transcriptUrls = [...new Set(transcript.match(/https?:\/\/[^\s)\]}>,]+/g) ?? [])];
+          const searchPass = Boolean(searchResult && !searchResult.failure && !searchResult.timedOut && officialSource);
+
+          console.log("MODEL=" + model);
+          console.log("LIVE_INFERENCE=" + (baselinePass ? "PASS" : "FAIL"));
+          console.log("GOOGLE_SEARCH_GROUNDING=" + (searchPass ? "PASS" : searchResult?.timedOut ? "TIMEOUT" : searchResult?.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"));
+          console.log("SEARCH_ERROR=" + JSON.stringify(searchResult?.failure ?? null));
+          console.log("SEARCH_TRANSCRIPT=" + transcript.slice(0, 2200));
+          console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 12)));
+          console.log("TRANSCRIPT_URLS=" + JSON.stringify(transcriptUrls.slice(0, 12)));
+
+          const summary = [
+            "# Gemini 3.8 Live Search probe",
+            "",
+            "- Model: " + model,
+            "- Live inference baseline: " + (baselinePass ? "PASS" : "FAIL"),
+            "- Built-in Google Search grounding: " + (searchPass ? "PASS" : searchResult?.timedOut ? "TIMEOUT" : searchResult?.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"),
+            "- Grounding sources: " + uniqueSources.length,
+            "- Search transcript: " + (transcript || "(none)").replace(/\n/g, " ").slice(0, 1800),
+            "- Source URLs: " + uniqueSources.map(s => s.uri).join(", ")
+          ].join("\n");
+          if (process.env.GITHUB_STEP_SUMMARY) {
+            const fs = await import("node:fs");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+          }
+
+          if (!baselinePass || !searchPass) process.exitCode = 1;
           NODE
