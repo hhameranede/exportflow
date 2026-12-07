@@ -179,7 +179,7 @@ jobs:
 
           const searchResult = await liveTurn({
             search: true,
-            prompt: "You must use the Google Search tool configured for this Live session. Search the official Cloudflare changelog for the announcement titled "Workers and Pages now keep versions for 30 days". Return the exact official source URL, exact publication date, and one-sentence summary. Read the URL aloud in your response. If Google Search does not return a source URL, say exactly "NO_SOURCE_URL_RETURNED" and do not guess or narrate your search process."
+            prompt: "You must use the Google Search tool configured for this Live session. Search the official Cloudflare changelog for the announcement Workers and Pages now keep versions for 30 days. Return the exact official source URL, exact publication date, and one-sentence summary. Read the URL aloud in your response. If Google Search does not return a source URL, reply NO_SOURCE_URL_RETURNED and do not guess or narrate your search process."
           });
           const uniqueSources = [...new Map(searchResult.grounding.map(s => [s.uri, s])).values()];
           const searchQueries = [...new Set(searchResult.groundingMetadata.flatMap(m => m.webSearchQueries ?? []))];
