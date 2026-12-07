@@ -58,7 +58,7 @@ async function liveSearch(query) {
   if (!results.length) throw new Error("Bing RSS returned no parseable results");
   return {
     httpStatus: response.status,
-    itemTagCount: (xml.match(/<item\\b/gi) || []).length,
+    itemTagCount: (xml.match(/<item\b/gi) || []).length,
     parsedResultCount: results.length,
     results,
   };
