@@ -62,7 +62,7 @@ const searchTool = {
 
 const first = await postChat({
   messages: [
-    { role: "system", content: "You are a research agent. You MUST call web_search. Search for official NVIDIA documentation covering BOTH (1) the hosted API model-list endpoint, especially GET /v1/models, and (2) tool/function calling. The query MUST explicitly include the terms "tool calling" or "function calling" AND "/v1/models" or "list models". Search official documentation, not corporate homepages or generic NVIDIA information. Do not invent results or URLs." },
+    { role: "system", content: "You are a research agent. You MUST call web_search. Search for official NVIDIA documentation covering BOTH (1) the hosted API model-list endpoint, especially GET /v1/models, and (2) tool/function calling. The query MUST explicitly include tool calling or function calling AND /v1/models or list models. Search official documentation, not corporate homepages or generic NVIDIA information. Do not invent results or URLs." },
     { role: "user", content: "Find official NVIDIA documentation for BOTH (1) the hosted API model-list endpoint (GET /v1/models) and (2) tool/function calling. Your single search query must explicitly mention both topics. Search the live web now." },
   ],
   tools: [searchTool],
