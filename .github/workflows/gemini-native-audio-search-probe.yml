@@ -4,13 +4,16 @@ on:
   push:
     branches:
       - test/gemini-native-audio-search-20261207
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   live-search-probe:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/test/gemini-native-audio-search-20261207' && startsWith(github.event.head_commit.message, 'test: run Gemini native audio Search probe') }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/test/gemini-native-audio-search-20261207' && startsWith(github.event.head_commit.message, 'test: run Gemini native audio Search probe')) || (github.event_name == 'pull_request' && github.head_ref == 'test/gemini-native-audio-search-20261207') }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
