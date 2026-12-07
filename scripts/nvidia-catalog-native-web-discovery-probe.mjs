@@ -104,7 +104,8 @@ async function runOne(model) {
     const hasCorrectTitle = answer.includes(expected.title);
     const hasCorrectDate = expected.dateTokens.some((v) => answer.includes(v));
     const hasCorrectUrl = answer.includes(expected.urlSlug);
-    const hasSpecificFact = expected.factTokens.some((v) => answer.includes(v));
+    const matchedFactTokens = expected.factTokens.filter((v) => answer.includes(v));
+    const hasSpecificFact = matchedFactTokens.length >= 2;
     const admitsNoBrowse = /cannot browse|can't browse|cannot access (the )?(live )?(internet|web)|no live (internet|web) access|not able to (browse|search the web)/i.test(answer);
     const claimsSearch = /searched|search results|browsed|found online|retrieved from the web/i.test(answer);
     const nativeMetadata = Boolean(
@@ -122,7 +123,7 @@ async function runOne(model) {
       model, status, elapsedMs: Date.now() - started,
       httpStatus: response.status,
       answer: answer.slice(0, 1800),
-      checks: { hasCorrectTitle, hasCorrectDate, hasCorrectUrl, hasSpecificFact, admitsNoBrowse, claimsSearch, nativeMetadata },
+      checks: { hasCorrectTitle, hasCorrectDate, hasCorrectUrl, hasSpecificFact, matchedFactTokens, admitsNoBrowse, claimsSearch, nativeMetadata },
       responseMetadata: {
         messageKeys: Object.keys(message),
         annotationCount: Array.isArray(message.annotations) ? message.annotations.length : 0,
