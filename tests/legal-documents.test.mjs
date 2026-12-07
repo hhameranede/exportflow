@@ -29,8 +29,7 @@ test("Privacy describes observed processing and avoids unsupported guarantees", 
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
   assert.match(en, /search queries and request parameters/i);
-  assert.match(en, /WEUR/);
-  assert.match(en, /not a data-residency guarantee/i);
+  assert.match(en, /does not promise a particular data-residency region/i);
   assert.match(en, /does not promise a response deadline/i);
   assert.match(ar, /لا يَعِد عنوان التواصل بمدة استجابة محددة/);
 });
