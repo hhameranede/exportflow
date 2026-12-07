@@ -131,7 +131,6 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let setupSent = false;
     let answer = "";
     let groundingMetadata = null;
-    let failure = null;
     const signal = options.signal;
     const timeoutMs = 35_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
@@ -326,6 +325,7 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
       const limit = input.limit === undefined ? 5 : input.limit;
       if (!query || query.length > 1024) throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
       if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, crossref, or gemini_live.", 400);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       if (source === "gemini_live") {
         const live = await runGeminiLiveSearch(query, limit, options);
         return normalizeResult({
@@ -351,7 +351,6 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
           warnings: [],
         });
       }
-      if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       const openAlexApiKey = typeof options.openAlexApiKey === "string" ? options.openAlexApiKey.trim() : "";
       const endpoint = endpointFor(source, query, limit, openAlexApiKey);
       validatePublicHttpUrl(endpoint.href);
