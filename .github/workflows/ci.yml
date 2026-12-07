@@ -1169,3 +1169,21 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ laguna-no-tools-internet-probe:
+  if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/laguna-no-tools-internet' }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 3
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Run Laguna XS 2.1 with no tools and no supplied evidence
+     env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+     run: node scripts/laguna-no-tools-internet-probe.mjs
