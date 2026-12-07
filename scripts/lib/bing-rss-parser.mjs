@@ -1,11 +1,11 @@
 function decodeXmlEntities(value) {
   return String(value ?? "")
-    .replace(/&#(\\d+);/g, (_, digits) => {
+    .replace(/&#(\d+);/g, (_, digits) => {
       const codePoint = Number(digits);
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
         ? String.fromCodePoint(codePoint) : "";
     })
-    .replace(/&#x([\\da-f]+);/gi, (_, digits) => {
+    .replace(/&#x([\da-f]+);/gi, (_, digits) => {
       const codePoint = Number.parseInt(digits, 16);
       return Number.isInteger(codePoint) && codePoint >= 0 && codePoint <= 0x10ffff
         ? String.fromCodePoint(codePoint) : "";
@@ -22,16 +22,16 @@ function extractTag(block, name) {
   const match = block.match(expression);
   if (!match) return "";
   return match[1]
-    .replace(/<!\\[CDATA\\[([\\s\\S]*?)\\]\\]>/g, "$1")
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .trim();
 }
 
 function cleanText(value) {
   return decodeXmlEntities(String(value ?? "")
-    .replace(/<script\\b[^>]*>[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[^>]*>[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]*>/g, " "))
-    .replace(/\\s+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -41,7 +41,7 @@ function cleanText(value) {
  */
 export function parseBingRss(xml, maxResults = 8) {
   const source = String(xml ?? "");
-  const itemBlocks = source.match(/<item\\b[^>]*>[\\s\\S]*?<\\/item\\s*>/gi) || [];
+  const itemBlocks = source.match(/<item\b[^>]*>[\s\S]*?<\/item\s*>/gi) || [];
   const results = [];
 
   for (const item of itemBlocks) {
