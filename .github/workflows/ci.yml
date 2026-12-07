@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, test/laguna-no-tools-internet]
  pull_request:
 
 jobs:
@@ -1171,7 +1171,7 @@ jobs:
      run: node scripts/acceptance/production-extract-acceptance.mjs
 
  laguna-no-tools-internet-probe:
-  if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/laguna-no-tools-internet' }}
+  if: ${{ github.ref == 'refs/heads/test/laguna-no-tools-internet' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
