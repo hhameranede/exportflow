@@ -2,26 +2,34 @@ import { parseBingRss } from "./lib/bing-rss-parser.mjs";
 
 const queries = [
   {
-    label: "nim-api-reference-tool-calling",
-    query: 'site:docs.nvidia.com/nim/large-language-models "API Reference" "tool calling"',
+    label: "domain-only-nim-api-reference",
+    query: 'site:docs.nvidia.com "NIM for LLM and VLM" "API Reference"',
   },
   {
-    label: "nim-api-reference-v1-models",
-    query: 'site:docs.nvidia.com/nim/large-language-models "GET /v1/models"',
+    label: "domain-only-v1-models",
+    query: 'site:docs.nvidia.com "GET /v1/models" NVIDIA',
   },
   {
-    label: "api-catalog-tool-choice",
-    query: 'site:docs.api.nvidia.com/nim/reference "tool_choice" "chat/completions"',
+    label: "domain-only-tool-calling",
+    query: 'site:docs.nvidia.com "tool calling" "chat completions" NIM',
   },
   {
-    label: "api-catalog-list-models",
-    query: 'site:docs.api.nvidia.com/nim "List available models" NVIDIA',
+    label: "api-domain-tool-choice",
+    query: 'site:docs.api.nvidia.com "tool_choice" NVIDIA NIM',
   },
   {
-    label: "combined-nvidia-nim-docs",
-    query: '"NVIDIA NIM" "GET /v1/models" "tool calling" documentation',
+    label: "exact-model-list-documentation-phrase",
+    query: '"List models currently loaded and available for inference" NVIDIA NIM',
   },
-];
+  {
+    label: "exact-tool-calling-documentation-phrase",
+    query: '"Supports streaming and tool calling" NVIDIA NIM',
+  },
+  {
+    label: "api-catalog-quickstart-title",
+    query: '"NVIDIA API Catalog Quickstart Guide" NIM',
+  },
+];;
 
 function isOfficial(url) {
   try {
@@ -93,6 +101,7 @@ console.log(JSON.stringify({
     queriesWithOfficialResults: reports.filter((item) => (item.officialResultCount || 0) > 0).length,
     queriesWithToolCallingEvidence: reports.filter((item) => (item.toolCallingOfficialCount || 0) > 0).length,
     queriesWithModelListEvidence: reports.filter((item) => (item.modelListOfficialCount || 0) > 0).length,
+    resultStatus: reports.some((item) => (item.officialResultCount || 0) > 0) ? "official-results-found" : "no-official-results-found",
   },
 }, null, 2));
 if (reports.some((item) => item.status === "http-error" || item.status === "timeout" || item.status === "request-error")) {
