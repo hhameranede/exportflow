@@ -39,7 +39,7 @@ const searchTool = {
   type: "function",
   function: {
     name: "web_search",
-    description: "Search the live public web. Returns real URLs and snippets from DuckDuckGo HTML search. You must call this tool for current or live web questions.",
+    description: "Search the live public web. Returns real URLs and snippets from Bing RSS search. You must call this tool for current or live web questions.",
     parameters: {
       type: "object",
       properties: { query: { type: "string", description: "The web search query" } },
