@@ -88,12 +88,7 @@ jobs:
                   }
                   if (message.setupComplete && !sent) {
                     sent = true;
-                    ws.send(JSON.stringify({
-                      clientContent: {
-                        turns: [{ role: "user", parts: [{ text: prompt }] }],
-                        turnComplete: true
-                      }
-                    }));
+                    ws.send(JSON.stringify({ realtimeInput: { text: prompt } }));
                   }
                   const content = message.serverContent;
                   if (content?.groundingMetadata) {
