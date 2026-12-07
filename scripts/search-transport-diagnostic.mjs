@@ -5,13 +5,13 @@ function decodeEntities(value) {
   return String(value || "")
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x2F;/g, "/")
-    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
 }
 function stripHtml(value) {
-  return decodeEntities(String(value || "").replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]*>/g, " "))
-    .replace(/\\s+/g, " ").trim();
+  return decodeEntities(String(value || "").replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]*>/g, " "))
+    .replace(/\s+/g, " ").trim();
 }
 function getAttr(tag, name) {
   const match = tag.match(new RegExp("\\b" + name + "=[\\\"']([^\\\"']+)[\\\"']", "i"));
@@ -28,12 +28,12 @@ function normalizeHref(raw) {
 }
 function parseDdg(html) {
   const results = [];
-  const anchorRe = /<a\\b[^>]*>[^]*?<\\/a>/gi;
+  const anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
   for (const match of html.matchAll(anchorRe)) {
     const tag = match[0].slice(0, match[0].indexOf(">") + 1);
-    if (!/\\bresult__a\\b/i.test(getAttr(tag, "class"))) continue;
+    if (!/\bresult__a\b/i.test(getAttr(tag, "class"))) continue;
     const url = normalizeHref(getAttr(tag, "href"));
-    const title = stripHtml(match[0].slice(tag.length).replace(/<\\/a>$/i, ""));
+    const title = stripHtml(match[0].slice(tag.length).replace(/<\/a>$/i, ""));
     if (url && title) results.push({ title, url });
     if (results.length === 8) break;
   }
@@ -41,12 +41,12 @@ function parseDdg(html) {
 }
 function parseDdgLite(html) {
   const results = [];
-  const re = /<a\\b[^>]*>[^]*?<\\/a>/gi;
-  for (const match of html.matchAll(re)) {
+  const anchorRe = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
+  for (const match of html.matchAll(anchorRe)) {
     const tag = match[0].slice(0, match[0].indexOf(">") + 1);
     const href = getAttr(tag, "href");
-    const title = stripHtml(match[0].slice(tag.length).replace(/<\\/a>$/i, ""));
-    if (!href || !title || /duckduckgo\\.com\\/about|duckduckgo\\.com\\/settings/i.test(href)) continue;
+    const title = stripHtml(match[0].slice(tag.length).replace(/<\/a>$/i, ""));
+    if (!href || !title || /duckduckgo\.com\/about|duckduckgo\.com\/settings/i.test(href)) continue;
     const url = normalizeHref(href);
     if (url && !url.includes("duckduckgo.com")) results.push({ title, url });
     if (results.length === 8) break;
@@ -55,39 +55,25 @@ function parseDdgLite(html) {
 }
 function parseBingRss(xml) {
   const results = [];
-  for (const match of xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)) {
+  for (const match of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
     const block = match[1];
     const field = (name) => {
-      const m = block.match(new RegExp("<" + name + ">([\\s\\S]*?)<\\/" + name + ">", "i"));
+      const m = block.match(new RegExp("<" + name + ">([\\s\\S]*?)</" + name + ">", "i"));
       return m ? stripHtml(m[1]) : "";
     };
     const title = field("title");
     const url = decodeEntities(field("link"));
     const snippet = field("description");
-    try {
-      if (title && /^https?:\\/\\//i.test(url)) results.push({ title, url, snippet });
-    } catch {}
+    if (title && /^https?:\/\//i.test(url)) results.push({ title, url, snippet });
     if (results.length === 8) break;
   }
   return results;
 }
 
 const providers = [
-  {
-    id: "duckduckgo-html",
-    url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query),
-    parse: parseDdg,
-  },
-  {
-    id: "duckduckgo-lite",
-    url: "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query),
-    parse: parseDdgLite,
-  },
-  {
-    id: "bing-rss",
-    url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query),
-    parse: parseBingRss,
-  },
+  { id: "duckduckgo-html", url: "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), parse: parseDdg },
+  { id: "duckduckgo-lite", url: "https://lite.duckduckgo.com/lite/?q=" + encodeURIComponent(query), parse: parseDdgLite },
+  { id: "bing-rss", url: "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query), parse: parseBingRss },
 ];
 
 const outcomes = [];
@@ -111,7 +97,7 @@ for (const provider of providers) {
       parsedResultCount: results.length,
       sampleResults: results.slice(0, 3),
       diagnostic: {
-        hasTitleTag: /<title[\\s>]/i.test(body),
+        hasTitleTag: /<title[\s>]/i.test(body),
         resultAnchorClassCount: (body.match(/result__a/g) || []).length,
         rssItemCount: (body.match(/<item>/gi) || []).length,
         bodyPreview: stripHtml(body.slice(0, 1200)).slice(0, 240),
