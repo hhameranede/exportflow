@@ -1,4 +1,4 @@
-name: Gemini Native Audio Search Probe
+name: Gemini 2.5 Flash Native Audio Dialog Search Probe
 
 on:
   push:
@@ -9,11 +9,11 @@ permissions:
   contents: read
 
 jobs:
-  gemini-standard-search-probe:
+  gemini-25-native-audio-dialog:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - name: Test standard Gemini model with built-in Google Search
+      - name: Verify exact Gemini 2.5 Native Audio Dialog model and Live API Search grounding
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -21,108 +21,153 @@ jobs:
           const apiKey = process.env.GEMINI_API_KEY;
           if (!apiKey) throw new Error("GEMINI_API_KEY_MISSING");
 
+          const model = "models/gemini-2.5-flash-native-audio-preview-12-2025";
           const catalogResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", {
             headers: { "x-goog-api-key": apiKey },
             signal: AbortSignal.timeout(20000)
           });
           const catalog = await catalogResponse.json().catch(() => ({}));
           if (!catalogResponse.ok) {
-            console.error("CATALOG_HTTP_" + catalogResponse.status, JSON.stringify(catalog.error ?? {}).slice(0, 500));
+            console.error("CATALOG_HTTP_" + catalogResponse.status, JSON.stringify(catalog.error ?? {}).slice(0, 700));
             process.exit(1);
           }
 
-          const models = catalog.models ?? [];
-          const preferred = [
-            /^models\/gemini-3\.8-flash$/,
-            /^models\/gemini-3\.5-flash-lite$/,
-            /^models\/gemini-2\.5-flash$/
-          ];
-          let model = null;
-          for (const pattern of preferred) {
-            model = models.find(m => pattern.test(m.name ?? "") &&
-              (m.supportedGenerationMethods ?? []).includes("generateContent"));
-            if (model) break;
+          const entry = (catalog.models ?? []).find(m => m.name === model);
+          console.log("TARGET_MODEL=" + model);
+          console.log("MODEL_IN_CATALOG=" + (entry ? "YES" : "NO"));
+          if (entry) {
+            console.log("SUPPORTED_METHODS=" + JSON.stringify(entry.supportedGenerationMethods ?? []));
+            console.log("DISPLAY_NAME=" + (entry.displayName ?? ""));
           }
-          if (!model) {
-            console.error("NO_SUPPORTED_STANDARD_FLASH_MODEL_FOUND");
-            console.log(JSON.stringify(models.filter(m => /flash/i.test(m.name ?? "")).map(m => ({
-              name: m.name, methods: m.supportedGenerationMethods ?? []
-            })), null, 2));
+          if (!entry) {
+            console.log("AVAILABLE_NATIVE_AUDIO_MODELS=" + JSON.stringify(
+              (catalog.models ?? []).filter(m => /native.audio/i.test(m.name ?? "")).map(m => ({
+                name: m.name, displayName: m.displayName, methods: m.supportedGenerationMethods ?? []
+              }))
+            ));
             process.exit(2);
           }
 
-          console.log("MODEL_SELECTED=" + model.name);
-          const endpoint = "https://generativelanguage.googleapis.com/v1beta/" + model.name + ":generateContent";
-          const baselineResponse = await fetch(endpoint, {
-            method: "POST",
-            headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: "Reply with exactly: GEMINI_STANDARD_BASELINE_OK" }] }],
-              generationConfig: { temperature: 0, maxOutputTokens: 80 }
-            }),
-            signal: AbortSignal.timeout(45000)
+          async function liveTurn({ search, prompt }) {
+            return await new Promise(resolve => {
+              const url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+              const ws = new WebSocket(url);
+              let sent = false;
+              let done = false;
+              const transcript = [];
+              const grounding = [];
+              let failure = null;
+              const finish = (extra = {}) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                try { ws.close(); } catch {}
+                resolve({ transcript: transcript.join(" ").trim(), grounding, failure, ...extra });
+              };
+              const timer = setTimeout(() => finish({ timedOut: true }), 65000);
+
+              ws.addEventListener("open", () => {
+                const setup = {
+                  model,
+                  generationConfig: { responseModalities: ["AUDIO"] },
+                  outputAudioTranscription: {},
+                  enableAffectiveDialog: true
+                };
+                if (search) setup.tools = [{ googleSearch: {} }];
+                ws.send(JSON.stringify({ setup }));
+              });
+
+              ws.addEventListener("message", async event => {
+                try {
+                  const raw = typeof event.data === "string" ? event.data : await event.data.text();
+                  const message = JSON.parse(raw);
+                  if (message.error) {
+                    failure = message.error;
+                    finish();
+                    return;
+                  }
+                  if (message.setupComplete && !sent) {
+                    sent = true;
+                    ws.send(JSON.stringify({
+                      clientContent: {
+                        turns: [{ role: "user", parts: [{ text: prompt }] }],
+                        turnComplete: true
+                      }
+                    }));
+                  }
+                  const content = message.serverContent;
+                  const output = content?.outputTranscription?.text;
+                  if (typeof output === "string" && output.trim()) transcript.push(output);
+                  const parts = content?.modelTurn?.parts ?? [];
+                  for (const part of parts) {
+                    if (part.text) transcript.push(part.text);
+                    const metadata = part.inlineData?.metadata;
+                    if (metadata) transcript.push(JSON.stringify(metadata));
+                  }
+                  const walk = value => {
+                    if (!value || typeof value !== "object") return;
+                    if (Array.isArray(value)) { for (const item of value) walk(item); return; }
+                    if (value.web && typeof value.web === "object" && typeof value.web.uri === "string") {
+                      grounding.push({ title: value.web.title ?? "", uri: value.web.uri });
+                    }
+                    for (const child of Object.values(value)) walk(child);
+                  };
+                  walk(message);
+                  if (content?.turnComplete) finish();
+                } catch (error) {
+                  failure = { message: String(error).slice(0, 500) };
+                  finish();
+                }
+              });
+              ws.addEventListener("error", () => {
+                failure = failure ?? { message: "WebSocket transport error" };
+                finish();
+              });
+              ws.addEventListener("close", event => {
+                if (!done) {
+                  failure = failure ?? { message: "WebSocket closed before turn completion", code: event.code, reason: event.reason };
+                  finish();
+                }
+              });
+            });
+          }
+
+          const baseline = await liveTurn({
+            search: false,
+            prompt: "Reply with exactly these words: GEMINI_25_NATIVE_AUDIO_DIALOG_BASELINE_OK"
           });
-          const baselineBody = await baselineResponse.json().catch(() => ({}));
-          const baselineText = (baselineBody.candidates?.[0]?.content?.parts ?? []).map(p => p.text ?? "").join(" ");
-          console.log("STANDARD_INFERENCE_BASELINE=" + (baselineResponse.ok && baselineText.includes("GEMINI_STANDARD_BASELINE_OK") ? "PASS" : "FAIL"));
-          if (!baselineResponse.ok) {
-            console.log("STANDARD_BASELINE_ERROR=" + JSON.stringify(baselineBody.error ?? {}).slice(0, 800));
+          const baselinePass = baseline.transcript.includes("GEMINI_25_NATIVE_AUDIO_DIALOG_BASELINE_OK");
+          console.log("NATIVE_AUDIO_DIALOG_BASELINE=" + (baselinePass ? "PASS" : "FAIL"));
+          console.log("BASELINE_TRANSCRIPT=" + baseline.transcript.slice(0, 700));
+          if (baseline.failure) console.log("BASELINE_ERROR=" + JSON.stringify(baseline.failure));
+          if (!baselinePass) {
+            console.log("BASELINE_TIMEOUT=" + Boolean(baseline.timedOut));
             process.exit(3);
           }
 
-          const response = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-goog-api-key": apiKey
-            },
-            body: JSON.stringify({
-              contents: [{
-                role: "user",
-                parts: [{
-                  text: "Search the web for the newest official Cloudflare Workers release note or changelog entry published in the last 30 days. Return the exact title, publication date, a brief factual summary, and cite official source URLs. Do not guess or invent sources."
-                }]
-              }],
-              tools: [{ googleSearch: {} }],
-              generationConfig: { temperature: 0.2, maxOutputTokens: 1200 }
-            }),
-            signal: AbortSignal.timeout(90000)
+          const searchResult = await liveTurn({
+            search: true,
+            prompt: "Use Google Search now. Find the newest official Cloudflare Workers release note published in the last 30 days. Give its exact title, publication date, short summary, and source URL from developers.cloudflare.com or blog.cloudflare.com. Do not invent results."
           });
-          const result = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            console.log("GEMINI_SEARCH_HTTP=" + response.status);
-            console.log("GEMINI_SEARCH_ERROR=" + JSON.stringify(result.error ?? {}).slice(0, 1000));
-            process.exit(3);
-          }
-
-          const candidate = result.candidates?.[0] ?? {};
-          const text = (candidate.content?.parts ?? []).map(p => p.text ?? "").filter(Boolean).join("\n");
-          const metadata = candidate.groundingMetadata ?? {};
-          const sources = (metadata.groundingChunks ?? [])
-            .map(chunk => chunk.web ? { title: chunk.web.title ?? "", uri: chunk.web.uri ?? "" } : null)
-            .filter(x => x?.uri);
-          const unique = [...new Map(sources.map(s => [s.uri, s])).values()];
-          const official = unique.some(s => /^https?:\/\/(developers|blog)\.cloudflare\.com\//i.test(s.uri));
-
-          console.log("STANDARD_GEMINI_INFERENCE=" + (text ? "PASS" : "FAIL"));
-          console.log("GOOGLE_SEARCH_GROUNDING=" + (official ? "PASS" : unique.length ? "SOURCES_NON_OFFICIAL_OR_UNVERIFIED" : "NO_GROUNDING_SOURCES"));
-          console.log("WEB_SEARCH_QUERIES=" + JSON.stringify(metadata.webSearchQueries ?? []));
-          console.log("ANSWER=" + text.slice(0, 2600));
-          console.log("GROUNDING_SOURCES=" + JSON.stringify(unique.slice(0, 15)));
-          console.log("MODEL=" + model.name);
-          console.log("USAGE=" + JSON.stringify(result.usageMetadata ?? {}));
+          const uniqueSources = [...new Map(searchResult.grounding.map(s => [s.uri, s])).values()];
+          const official = uniqueSources.some(s => /^https?:\/\/(developers|blog)\.cloudflare\.com\//i.test(s.uri));
+          const searchPass = !searchResult.failure && !searchResult.timedOut && official;
+          console.log("NATIVE_AUDIO_GOOGLE_SEARCH_GROUNDING=" + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"));
+          console.log("SEARCH_ERROR=" + JSON.stringify(searchResult.failure));
+          console.log("SEARCH_TRANSCRIPT=" + searchResult.transcript.slice(0, 2600));
+          console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 15)));
 
           const fs = await import("node:fs");
           const summary = [
-            "# Standard Gemini Google Search probe",
+            "# Gemini 2.5 Flash Native Audio Dialog",
             "",
-            "- Model: " + model.name,
-            "- Inference: " + (text ? "PASS" : "FAIL"),
-            "- Grounding: " + (official ? "PASS" : unique.length ? "UNVERIFIED_SOURCES" : "NO_SOURCES"),
-            "- Search queries: " + (metadata.webSearchQueries ?? []).join("; "),
-            "- Sources: " + unique.map(s => s.uri).join(", "),
-            "- Answer: " + (text || "(none)").replace(/\n/g, " ").slice(0, 1800)
+            "- Exact model: " + model,
+            "- Catalog: PASS",
+            "- Native Audio Dialog baseline: " + (baselinePass ? "PASS" : "FAIL"),
+            "- Built-in Google Search grounding: " + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"),
+            "- Grounding sources: " + uniqueSources.map(s => s.uri).join(", "),
+            "- Search transcript: " + (searchResult.transcript || "(none)").replace(/\n/g, " ").slice(0, 1800)
           ].join("\n");
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
-          if (!text || !official) process.exitCode = 4;
+          if (!searchPass) process.exitCode = 4;
           NODE
