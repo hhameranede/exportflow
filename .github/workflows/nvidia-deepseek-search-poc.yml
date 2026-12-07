@@ -42,6 +42,7 @@ jobs:
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_GROUNDING_MODEL: stepfun-ai/step-5-preview
+          NVIDIA_GROUNDING_MAX_TOKENS: 1600
         run: node scripts/nvidia-exportflow-grounding-probe.mjs
 
 # Diagnostic retest revision: refined exact NVIDIA documentation URLs and titles.
