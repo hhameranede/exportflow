@@ -6,7 +6,7 @@ test("parses Bing RSS items with CDATA, escaped entities, and multiline fields",
   const xml = `<?xml version="1.0" encoding="UTF-8"?>
     <rss><channel>
       <item>
-        <title><![CDATA[NVIDIA NIM &amp; Tool Calling]]></title>
+        <title><![CDATA[NVIDIA NIM & Tool Calling]]></title>
         <link>https://docs.nvidia.com/nim/tool-calling?x=1&amp;y=2</link>
         <description><![CDATA[Official <b>documentation</b> with
           multiple lines and &#x1F680; examples.]]></description>
