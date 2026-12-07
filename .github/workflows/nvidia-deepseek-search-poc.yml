@@ -20,6 +20,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Unit-test Bing RSS parser fixtures
+        run: node --test scripts/bing-rss-parser.test.mjs
+      - name: Verify live Bing RSS transport and parsing
+        run: node scripts/bing-rss-live-probe.mjs
       - name: Probe NVIDIA API Catalog
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
@@ -30,3 +34,5 @@ jobs:
 # Trigger Bing RSS-backed retest after search transport correction.
 
 # Retry after parser syntax correction.
+
+# Run parser acceptance before spending NVIDIA inference requests.
