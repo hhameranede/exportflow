@@ -88,7 +88,7 @@ const official = results.filter((item) => {
   } catch { return false; }
 });
 const toolCallingOfficial = official.filter((item) => /tool.?call|function.?call/i.test(item.title + " " + item.snippet));
-const modelAvailabilityOfficial = official.filter((item) => /\\/v1\\/models|list.{0,30}models|models.{0,30}list|available.{0,30}models|model.{0,30}availability/i.test(item.title + " " + item.snippet));
+const modelAvailabilityOfficial = official.filter((item) => /v1[/.]models|list.{0,30}models|models.{0,30}list|available.{0,30}models|model.{0,30}availability/i.test(item.title + " " + item.snippet));
 const relevant = [...new Map([...toolCallingOfficial, ...modelAvailabilityOfficial].map((item) => [item.url, item])).values()];
 
 let answer = "";
