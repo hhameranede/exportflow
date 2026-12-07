@@ -63,42 +63,42 @@ async function postChat(model, body) {
 }
 
 async function liveSearch(query) {
-  const url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query);
+  // Bing RSS was independently verified by search-transport-diagnostic.mjs.
+  // Avoid DuckDuckGo's HTTP 202 anti-bot/challenge responses in hosted CI.
+  const url = "https://www.bing.com/search?format=rss&q=" + encodeURIComponent(query);
   const response = await fetch(url, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; ExportFlowSearchPOC/1.0)" },
+    headers: {
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36 ExportFlowSearchPOC/1.0",
+      Accept: "application/rss+xml,application/xml;q=0.9,*/*;q=0.8",
+    },
+    redirect: "follow",
     signal: AbortSignal.timeout(25_000),
   });
   if (!response.ok) throw new Error("Search provider returned HTTP " + response.status);
-  const html = await response.text();
+  const xml = await response.text();
   const clean = (value) => String(value || "")
     .replace(/<[^>]*>/g, " ")
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'")
-    .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-    .replace(/\s+/g, " ").trim();
-  const getAttribute = (tag, name) => {
-    const match = tag.match(new RegExp("\\b" + name + "=[\\\"']([^\\\"']+)[\\\"']", "i"));
-    return match ? clean(match[1]) : "";
-  };
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#x2F;/g, "/")
+    .replace(/&#(\\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([\\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/\\s+/g, " ").trim();
   const results = [];
-  const anchorPattern = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
-  for (const match of html.matchAll(anchorPattern)) {
-    const anchor = match[0];
-    const tag = anchor.slice(0, anchor.indexOf(">") + 1);
-    if (!/\bresult__a\b/i.test(getAttribute(tag, "class"))) continue;
-    let href = getAttribute(tag, "href");
-    try {
-      const parsed = new URL(href, "https://duckduckgo.com");
-      if (parsed.hostname.endsWith("duckduckgo.com") && parsed.searchParams.has("uddg")) href = parsed.searchParams.get("uddg");
-      else href = parsed.href;
-    } catch { continue; }
-    const title = clean(anchor.slice(tag.length).replace(/<\/a>$/i, ""));
-    if (!title || !/^https?:\/\//i.test(href)) continue;
-    results.push({ title, url: href, snippet: "" });
+  for (const match of xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)) {
+    const block = match[1];
+    const field = (name) => {
+      const found = block.match(new RegExp("<" + name + ">([\\\\s\\\\S]*?)</" + name + ">", "i"));
+      return found ? clean(found[1]) : "";
+    };
+    const title = field("title");
+    const href = field("link");
+    const snippet = field("description");
+    if (title && /^https?:\\/\\//i.test(href)) results.push({ title, url: href, snippet });
     if (results.length >= 6) break;
   }
   if (!results.length) {
-    throw new Error("Search provider returned no parseable result anchors (HTTP " + response.status +
-      ", " + html.length + " chars, result__a classes: " + (html.match(/result__a/g) || []).length + ").");
+    throw new Error("Bing RSS returned no parseable items (HTTP " + response.status +
+      ", " + xml.length + " chars, item tags: " + (xml.match(/<item>/gi) || []).length + ").");
   }
   return results;
 }
