@@ -26,10 +26,6 @@ jobs:
         run: node --test scripts/bing-rss-parser.test.mjs
       - name: Verify live Bing RSS transport and parsing
         run: node scripts/bing-rss-live-probe.mjs
-      - name: Probe NVIDIA API Catalog
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-        run: node scripts/nvidia-deepseek-search-probe.mjs
       - name: Validate Nemotron search relevance and official-source grounding
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
