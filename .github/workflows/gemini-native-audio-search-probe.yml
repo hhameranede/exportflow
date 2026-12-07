@@ -56,13 +56,14 @@ jobs:
               let done = false;
               const transcript = [];
               const grounding = [];
+              const groundingMetadata = [];
               let failure = null;
               const finish = (extra = {}) => {
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
                 try { ws.close(); } catch {}
-                resolve({ transcript: transcript.join(" ").trim(), grounding, failure, ...extra });
+                resolve({ transcript: transcript.join(" ").trim(), grounding, groundingMetadata, failure, ...extra });
               };
               const timer = setTimeout(() => finish({ timedOut: true }), 65000);
 
@@ -95,6 +96,12 @@ jobs:
                     }));
                   }
                   const content = message.serverContent;
+                  if (content?.groundingMetadata) {
+                    groundingMetadata.push(content.groundingMetadata);
+                    for (const chunk of content.groundingMetadata.groundingChunks ?? []) {
+                      if (chunk.web?.uri) grounding.push({ title: chunk.web.title ?? "", uri: chunk.web.uri });
+                    }
+                  }
                   const output = content?.outputTranscription?.text;
                   if (typeof output === "string" && output.trim()) transcript.push(output);
                   const parts = content?.modelTurn?.parts ?? [];
@@ -149,11 +156,14 @@ jobs:
             prompt: "Use Google Search now. Find the newest official Cloudflare Workers release note published in the last 30 days. Give its exact title, publication date, short summary, and source URL from developers.cloudflare.com or blog.cloudflare.com. Do not invent results."
           });
           const uniqueSources = [...new Map(searchResult.grounding.map(s => [s.uri, s])).values()];
+          const searchQueries = [...new Set(searchResult.groundingMetadata.flatMap(m => m.webSearchQueries ?? []))];
           const official = uniqueSources.some(s => /^https?:\/\/(developers|blog)\.cloudflare\.com\//i.test(s.uri));
-          const searchPass = !searchResult.failure && !searchResult.timedOut && official;
+          const searchPass = !searchResult.failure && !searchResult.timedOut && searchQueries.length > 0 && official;
           console.log("NATIVE_AUDIO_GOOGLE_SEARCH_GROUNDING=" + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"));
           console.log("SEARCH_ERROR=" + JSON.stringify(searchResult.failure));
           console.log("SEARCH_TRANSCRIPT=" + searchResult.transcript.slice(0, 2600));
+          console.log("GROUNDING_SEARCH_QUERIES=" + JSON.stringify(searchQueries));
+          console.log("GROUNDING_METADATA=" + JSON.stringify(searchResult.groundingMetadata).slice(0, 8000));
           console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 15)));
 
           const fs = await import("node:fs");
@@ -164,6 +174,7 @@ jobs:
             "- Catalog: PASS",
             "- Native Audio Dialog baseline: " + (baselinePass ? "PASS" : "FAIL"),
             "- Built-in Google Search grounding: " + (searchPass ? "PASS" : searchResult.timedOut ? "TIMEOUT" : searchResult.failure ? "API_ERROR" : "NO_VERIFIABLE_OFFICIAL_SOURCE"),
+            "- Search queries: " + searchQueries.join("; "),
             "- Grounding sources: " + uniqueSources.map(s => s.uri).join(", "),
             "- Search transcript: " + (searchResult.transcript || "(none)").replace(/\n/g, " ").slice(0, 1800)
           ].join("\n");
