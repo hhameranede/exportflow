@@ -65,7 +65,7 @@ jobs:
                 done = true;
                 clearTimeout(timer);
                 try { ws.close(); } catch {}
-                resolve({ transcript: transcript.join(" ").trim(), grounding, groundingMetadata, failure, ...extra });
+                resolve({ transcript: transcript.join(" ").trim(), grounding, groundingMetadata, rawSearchFields, messageShapes, failure, ...extra });
               };
               const timer = setTimeout(() => finish({ timedOut: true }), 65000);
 
