@@ -10,6 +10,7 @@ permissions:
   contents: read
 
 jobs:
+  # Isolated runner preflight before the Gemini API probe.
   runner-preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 2
