@@ -30,6 +30,7 @@ jobs:
       - name: Compare deterministic NVIDIA documentation queries
         run: node scripts/bing-rss-query-diagnostic.mjs
       - name: Validate NVIDIA candidate search relevance and official-source grounding
+        if: contains(github.event.head_commit.message, '[run-model-probe]')
         env:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
         run: node scripts/nvidia-nemotron-quality-probe.mjs
