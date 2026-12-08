@@ -1,5 +1,5 @@
 export const SITE_META = Object.freeze({
-  brandName: "ExportFlow AI",
+  brandName: "ExportFlow",
   tagline: "Give AI the Power to Execute.",
   positioning: "Agent Execution Infrastructure — The Execution Layer for AI.",
   defaultOrigin: "https://exportflow.me",
@@ -459,9 +459,9 @@ export const FAQ_ITEMS = Object.freeze([
   {
     id: "what-is-exportflow",
     category: "Overview",
-    question: "What is ExportFlow AI?", 
+    question: "What is ExportFlow?", 
     answer:
-      "ExportFlow AI is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
+      "ExportFlow is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
   },
   {
     id: "diff-from-ai-model",
