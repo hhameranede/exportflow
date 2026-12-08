@@ -936,7 +936,7 @@ jobs:
       });
       if (!initResponse.ok) throw new Error("MCP initialize returned HTTP " + initResponse.status + ": " + (await initResponse.text()).slice(0, 300));
       const init = await initResponse.json();
-      if (init.result?.serverInfo?.name !== "ExportFlow AI" || init.result?.protocolVersion !== "2025-11-25") {
+      if (init.result?.serverInfo?.name !== "ExportFlow" || init.result?.protocolVersion !== "2025-11-25") {
         throw new Error("MCP initialize returned an unexpected response");
       }
       console.log("mcp-initialize: HTTP " + initResponse.status + " OK");
@@ -974,7 +974,7 @@ jobs:
       });
       if (!capabilityResponse.ok) throw new Error("MCP capabilities call returned HTTP " + capabilityResponse.status + ": " + (await capabilityResponse.text()).slice(0, 300));
       const capabilities = await capabilityResponse.json();
-      if (capabilities.result?.isError || capabilities.result?.structuredContent?.name !== "ExportFlow AI") {
+      if (capabilities.result?.isError || capabilities.result?.structuredContent?.name !== "ExportFlow") {
         throw new Error("MCP capabilities tool returned an unexpected response");
       }
       console.log("mcp-capabilities: HTTP " + capabilityResponse.status + " OK");
