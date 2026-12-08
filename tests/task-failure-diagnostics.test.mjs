@@ -22,7 +22,6 @@ test("task diagnostics emit only allow-listed reasons and warning codes", () => 
     result: {
       status: "failed",
       data: {
-        provider: "openalex",
         selectedUrl: "https://example.org/private/customer-123?token=secret",
         fetchStatus: "succeeded",
         missingFields: ["title", "customer-secret-value"],
