@@ -13,7 +13,6 @@ const adapter = createSearchAdapter();
 const result = await adapter.execute(
   {
     query: "Find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
-    source: "web",
     limit: 3,
   },
   {
@@ -24,7 +23,7 @@ const result = await adapter.execute(
 );
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
-assert.equal(result.data?.source, "web", "The public source must remain provider-neutral.");
+assert.equal(result.data?.source, "web", "The unified Search result must identify the general web source.");
 assert.equal(typeof result.data?.answer, "string");
 assert.ok(result.data.answer.trim().length > 0, "A grounded answer is required.");
 assert.ok(Array.isArray(result.data.results) && result.data.results.length > 0, "Grounded source URLs are required.");
