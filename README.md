@@ -34,7 +34,7 @@ A capability being present in Core or exposed through REST/MCP does not mean eve
 
 The primary integration pattern is:
 
-`AI Agent Search / Discovery → candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
+`AI Agent or ExportFlow web_search → grounded candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
 
 The calling Agent or user can use web_search to discover relevant public-web sources through Gemini Native Audio with Google Search grounding. Search returns only URLs present in validated grounding metadata. The URL execution tools validate supplied URLs under the public-web egress policy, perform bounded HTTP work, and return normalized content, structured fields, provenance, and warnings. Research still requires 1–3 URLs supplied by the Agent/user; ExportFlow does not discover Research candidates automatically.
 
