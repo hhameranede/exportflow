@@ -1,4 +1,4 @@
-name: Gemini 2.0 Flash-Lite retired model smoke test
+name: Gemini 3.8 Live Google Search smoke test
 
 on:
   push:
@@ -12,45 +12,126 @@ permissions:
   contents: read
 
 jobs:
-  retired-model-smoke:
+  live-google-search-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 4
     steps:
-      - name: One minimal Gemini API request
+      - name: One bounded Gemini Live API Google Search request
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           node --input-type=module <<'NODE'
-          const key = process.env.GEMINI_API_KEY;
-          if (!key) {
+          const apiKey = process.env.GEMINI_API_KEY;
+          if (!apiKey) {
             console.log("RESULT=BLOCKED; reason=GEMINI_API_KEY secret unavailable");
             process.exit(2);
           }
-          const model = "gemini-2.0-flash-lite";
-          const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
-          const response = await fetch(url, {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-goog-api-key": key
-            },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: "Reply with exactly: EXPORTFLOW_SMOKE_OK" }] }],
-              generationConfig: { temperature: 0, maxOutputTokens: 16 }
-            }),
-            signal: AbortSignal.timeout(25000)
+
+          const model = "gemini-3.8-live";
+          const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+          const prompt = [
+            "Search online now for the latest official documentation about Cloudflare Workers Versions and Deployments.",
+            "Do not answer from memory. Use current Google Search results.",
+            "In no more than 70 words, explain what a Worker Version is and how a Deployment publishes it.",
+            "Return a concise answer and cite the actual source URLs found by Search. Never invent URLs."
+          ].join(" ");
+
+          const ws = new WebSocket(endpoint);
+          const transcripts = [];
+          const groundingChunks = [];
+          const searchQueries = [];
+          let setupComplete = false;
+          let turnComplete = false;
+          let failure = null;
+          let settled = false;
+
+          const timeout = setTimeout(() => finish({ timeout: true }), 65000);
+          function finish(extra = {}) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            try { ws.close(); } catch {}
+            const uniqueSources = [...new Map(groundingChunks
+              .filter((item) => typeof item.uri === "string" && /^https?:\\/\\//i.test(item.uri))
+              .map((item) => [item.uri, { title: String(item.title ?? "").slice(0, 240), url: item.uri }])).values()];
+            const answer = transcripts.join(" ").replace(/\\s+/g, " ").trim().slice(0, 1400);
+            console.log("MODEL=" + model);
+            console.log("API=" + "Gemini Live API v1beta BidiGenerateContent");
+            console.log("SETUP_COMPLETE=" + setupComplete);
+            console.log("TURN_COMPLETE=" + turnComplete);
+            console.log("ANSWER=" + answer);
+            console.log("SEARCH_QUERY_COUNT=" + new Set(searchQueries.filter(Boolean)).size);
+            console.log("SEARCH_QUERIES=" + JSON.stringify([...new Set(searchQueries.filter(Boolean))].slice(0, 5)));
+            console.log("GROUNDING_SOURCE_COUNT=" + uniqueSources.length);
+            console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 8)));
+            console.log("ERROR=" + (failure ? JSON.stringify(failure).slice(0, 800) : "none"));
+            const passed = !extra.timeout && !failure && setupComplete && turnComplete && answer.length > 0 && uniqueSources.length > 0;
+            console.log("RESULT=" + (passed ? "SUCCESS" : "FAILED"));
+            if (!passed) process.exitCode = 1;
+          }
+
+          ws.addEventListener("open", () => {
+            ws.send(JSON.stringify({
+              setup: {
+                model: "models/" + model,
+                generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
+                outputAudioTranscription: {},
+                tools: [{ googleSearch: {} }]
+              }
+            }));
           });
-          const raw = await response.text();
-          let data = {};
-          try { data = JSON.parse(raw); } catch {}
-          const message = String(data?.error?.message ?? "").slice(0, 500);
-          const text = (data?.candidates?.[0]?.content?.parts ?? [])
-            .map(part => part.text ?? "").join("").slice(0, 200);
-          console.log("MODEL=" + model);
-          console.log("HTTP_STATUS=" + response.status);
-          console.log("API_STATUS=" + String(data?.error?.status ?? "none"));
-          console.log("API_MESSAGE=" + message);
-          console.log("MODEL_REPLY=" + text);
-          console.log("RESULT=" + (response.ok ? "SUCCESS" : "FAILED"));
-          if (!response.ok) process.exitCode = 1;
+
+          ws.addEventListener("message", async (event) => {
+            try {
+              const raw = typeof event.data === "string" ? event.data : await event.data.text();
+              const message = JSON.parse(raw);
+              if (message.error) {
+                failure = {
+                  code: message.error.code ?? null,
+                  status: message.error.status ?? null,
+                  message: String(message.error.message ?? "").slice(0, 500)
+                };
+                finish();
+                return;
+              }
+              if (message.setupComplete && !setupComplete) {
+                setupComplete = true;
+                // Realtime text input is intentional: Google documents this path for full grounding metadata.
+                ws.send(JSON.stringify({ realtimeInput: { text: prompt } }));
+              }
+              const serverContent = message.serverContent ?? {};
+              const transcription = serverContent.outputTranscription?.text;
+              if (typeof transcription === "string" && transcription.trim()) transcripts.push(transcription);
+              for (const part of (serverContent.modelTurn?.parts ?? [])) {
+                if (typeof part.text === "string" && part.text.trim()) transcripts.push(part.text);
+              }
+              const metadata = serverContent.groundingMetadata ?? message.groundingMetadata;
+              if (metadata && typeof metadata === "object") {
+                for (const item of (metadata.groundingChunks ?? [])) {
+                  if (item?.web?.uri) groundingChunks.push({ uri: item.web.uri, title: item.web.title ?? "" });
+                }
+                for (const query of (metadata.webSearchQueries ?? [])) {
+                  if (typeof query === "string" && query.trim()) searchQueries.push(query.trim());
+                }
+              }
+              if (serverContent.turnComplete) {
+                turnComplete = true;
+                finish();
+              }
+            } catch (error) {
+              failure = { message: String(error).slice(0, 300) };
+              finish();
+            }
+          });
+
+          ws.addEventListener("error", () => {
+            failure = { message: "WebSocket transport error" };
+            finish();
+          });
+          ws.addEventListener("close", (event) => {
+            if (!settled) {
+              failure = { code: event.code, reason: String(event.reason ?? "").slice(0, 300) };
+              finish();
+            }
+          });
           NODE
