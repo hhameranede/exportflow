@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/gemini-native-audio-search-20261207
+      - fix/provider-neutral-gemini-search-20261208
   pull_request:
     branches:
       - main
