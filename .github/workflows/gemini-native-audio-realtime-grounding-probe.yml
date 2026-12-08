@@ -4,13 +4,16 @@ on:
   push:
     branches:
       - test/gemini-native-audio-realtime-grounding-20261208
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   compare-input-transports:
-    if: github.ref == 'refs/heads/test/gemini-native-audio-realtime-grounding-20261208'
+    if: github.ref == 'refs/heads/test/gemini-native-audio-realtime-grounding-20261208' || github.head_ref == 'test/gemini-native-audio-realtime-grounding-20261208'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
