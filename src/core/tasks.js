@@ -202,7 +202,7 @@ export async function executeWebTask(input, options = {}) {
   const idFactory = options.idFactory || createId;
   const runAdapter = options.executeAdapter || executeAdapter;
   const startMs = Date.now();
-  const isGeminiLiveSearch = input?.operation === "search" && input?.source === "gemini_live";
+  const isGeminiLiveSearch = input?.operation === "search";
   const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
     ? options.taskTimeoutMs
     : isGeminiLiveSearch ? 45_000 : DEFAULT_TASK_TIMEOUT_MS;
@@ -375,7 +375,7 @@ export async function executeWebTask(input, options = {}) {
         const result = normalizeResult({
           status: "failed",
           data: null,
-          warnings: ["The selected public search source is not configured; no request was made."],
+          warnings: ["The Gemini Search adapter is not configured; no request was made."],
         });
         events.push(event("task.unsupported", completedAt, { reason: "search_adapter_unavailable" }));
         return buildTask({
@@ -384,7 +384,7 @@ export async function executeWebTask(input, options = {}) {
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
-      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, source: input.source, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, source: "web", limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
       const completedAt = now();
       const state = result.status === "succeeded"
         ? "succeeded"
