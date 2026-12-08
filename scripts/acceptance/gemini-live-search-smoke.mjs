@@ -12,7 +12,7 @@ const receipts = [];
 const adapter = createSearchAdapter();
 const result = await adapter.execute(
   {
-    query: "Search the official Cloudflare changelog for the announcement Workers and Pages now keep versions for 30 days. Return the exact official source URL, exact publication date, and a concise summary. Do not answer from memory; invoke Google Search.",
+    query: "Search Cloudflare official developer documentation for the Workers Versions and Deployments guide. Explain what a Worker version is and how versions are deployed. Use Google Search, cite an exact official Cloudflare documentation URL, and do not rely on third-party sites or memory.",
     source: "web",
     limit: 3,
   },
@@ -39,15 +39,28 @@ assert.equal(receipts.length, 1, "One Search request must emit exactly one usage
 assert.ok(receipts[0].responseBodyBytesRead > 0, "The usage receipt must include received response bytes.");
 
 const fetchReceiptRows = [];
-const fetchedSource = await fetchPublicResource(result.data.results[0].url, {
-  timeoutMs: 8_000,
-  maxRedirects: 3,
-  cacheMode: "bypass",
-  onUsageReceipt: (receipt) => fetchReceiptRows.push(receipt),
-});
-assert.ok(fetchedSource.status >= 200 && fetchedSource.status < 400, "ExportFlow Fetch must be able to follow a grounded source URL.");
-assert.ok(fetchedSource.finalUrl, "Fetch must return the resolved source URL.");
-assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for the grounded source URL.");
+let fetchedSource = null;
+for (const row of result.data.results) {
+  try {
+    const candidate = await fetchPublicResource(row.url, {
+      timeoutMs: 8_000,
+      maxRedirects: 3,
+      cacheMode: "bypass",
+      onUsageReceipt: (receipt) => fetchReceiptRows.push(receipt),
+    });
+    if (candidate.status >= 200 && candidate.status < 400 && candidate.finalUrl) {
+      const hostname = new URL(candidate.finalUrl).hostname.toLowerCase();
+      if (hostname === "cloudflare.com" || hostname.endsWith(".cloudflare.com")) {
+        fetchedSource = candidate;
+        break;
+      }
+    }
+  } catch {
+    // Continue to the next grounded result; no source is accepted unless Fetch resolves it to Cloudflare's official domain.
+  }
+}
+assert.ok(fetchedSource, "At least one grounded source must resolve through ExportFlow Fetch to an official Cloudflare domain.");
+assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for an official grounded source URL.");
 
 console.log(JSON.stringify({
   acceptance: "passed",
