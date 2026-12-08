@@ -27,9 +27,9 @@ The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in 
 
 ## Validation before production
 
-1. Configure the secret on both Workers.
-2. Run a REST Search task with `source: "gemini_live"`.
-3. Verify answer text, `groundingMetadata` source URLs, and `webSearchQueries`.
-4. Repeat through MCP `web_search`.
+1. Configure the `GEMINI_API_KEY` secret on both Workers.
+2. Run a REST Search task with `operation: "search"` and a `query`; omit `source`.
+3. Verify answer text, validated `groundingMetadata` source URLs, and `webSearchQueries`.
+4. Repeat through MCP `web_search` using only `query` (and optional `limit`).
 5. Verify missing-key, quota, timeout, cancellation, and missing-grounding failures.
-6. Keep the feature disabled in Production until both transports pass live acceptance.
+6. Confirm both REST and MCP route to the same Gemini-backed `web.search.v1` adapter.
