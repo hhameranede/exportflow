@@ -1,0 +1,35 @@
+# Gemini Live Search setup
+
+ExportFlow's `web.search.v1` adapter can use Gemini 2.5 Flash Native Audio Live API with Google's built-in Search grounding. The Worker opens one short-lived Live API WebSocket session per Search task and returns only answer text and URLs present in Google's grounding metadata. It does not scrape search-result pages automatically.
+
+## Runtime configuration
+
+Set the same Gemini API key already used by the existing Native Audio probe as a Cloudflare Worker secret. Never put it in source, plain-text `vars`, client input, or logs.
+
+```sh
+npx wrangler secret put GEMINI_API_KEY --name exportflow-platform
+npx wrangler secret put GEMINI_API_KEY --name exportflow-mcp-preview
+```
+
+Optional model override:
+
+- `GEMINI_LIVE_MODEL`: defaults to `gemini-3.8-live`.
+
+The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in its own runtime, so both require the secret when Search is invoked over either transport.
+
+## Free-tier constraints
+
+- Cloudflare Workers Free hosts the gateway; Google hosts inference and Search grounding.
+- Each Search task opens one outbound WebSocket session and consumes a Cloudflare Worker request. No Docker, VM, container, paid cache, or R2 is required.
+- Google Search grounding availability is model- and tier-specific. Google's current pricing page lists Grounding with Google Search as supported on the Free tier for Gemini 3.8 Live; confirm the project's actual quota in Google AI Studio before relying on it. A single customer Search request may trigger multiple underlying Google queries. Monitor usage and quotas; this is not unlimited.
+- Do not assume an unlimited daily quota. Google can change per-project model and grounding limits.
+- The API key is never returned in task results. Search succeeds only when the Live API returns answer text and verifiable grounding source metadata.
+
+## Validation before production
+
+1. Configure the secret on both Workers.
+2. Run a REST Search task with `source: "gemini_live"`.
+3. Verify answer text, `groundingMetadata` source URLs, and `webSearchQueries`.
+4. Repeat through MCP `web_search`.
+5. Verify missing-key, quota, timeout, cancellation, and missing-grounding failures.
+6. Keep the feature disabled in Production until both transports pass live acceptance.

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createSearchAdapter, SearchAdapterError } from "../src/core/search.js";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
+import { validateTaskRequest } from "../src/core/task-contract.js";
 
 const QUERY = { query: "climate change", source: "openalex", limit: 2 };
 const API_KEY = "openalex-test-key-do-not-leak";
@@ -115,4 +116,99 @@ test("OpenAlex retry wait respects task cancellation", async () => {
     (error) => error instanceof SearchAdapterError && error.code === "TASK_CANCELLED",
   );
   assert.equal(calls, 1);
+});
+
+
+class FakeGeminiWebSocket {
+  static instances = [];
+  constructor(url) {
+    this.url = url;
+    this.listeners = new Map();
+    this.readyState = 1;
+    FakeGeminiWebSocket.instances.push(this);
+    queueMicrotask(() => this.emit("open", {}));
+  }
+  addEventListener(name, callback) {
+    const rows = this.listeners.get(name) || [];
+    rows.push(callback);
+    this.listeners.set(name, rows);
+  }
+  emit(name, event) {
+    for (const callback of this.listeners.get(name) || []) callback(event);
+  }
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      return;
+    }
+    if (message.realtimeInput) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        serverContent: {
+          modelTurn: { parts: [{ text: "A current grounded answer." }] },
+          groundingMetadata: {
+            webSearchQueries: ["current grounded query"],
+            groundingChunks: [{ web: { uri: "https://example.com/source", title: "Grounded source" } }],
+            groundingSupports: [{ segment: { text: "A supporting passage." }, groundingChunkIndices: [0] }],
+          },
+          turnComplete: true,
+        },
+      }) }));
+    }
+  }
+  close() { this.readyState = 3; }
+}
+
+test("Gemini Live Search accepts only server-side credentials and uses Google grounding over Live WebSocket", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const adapter = createSearchAdapter();
+  await assert.rejects(
+    adapter.execute({ query: "latest Cloudflare Workers", source: "gemini_live", limit: 3 }),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UNAVAILABLE",
+  );
+  const result = await adapter.execute(
+    { query: "latest Cloudflare Workers", source: "gemini_live", limit: 3 },
+    { geminiApiKey: "gemini-test-secret-do-not-leak", WebSocketImpl: FakeGeminiWebSocket },
+  );
+  const socket = FakeGeminiWebSocket.instances[0];
+  assert.match(socket.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\//);
+  assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.provider, "Google Search via Gemini Live API");
+  assert.equal(result.data.answer, "A current grounded answer.");
+  assert.equal(result.data.results[0].url, "https://example.com/source");
+  assert.equal(result.data.results[0].description, "A supporting passage.");
+  assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+test("Gemini Live Search requires grounding source metadata and never invents a source", async () => {
+  class NoGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: { modelTurn: { parts: [{ text: "Answer without citations." }] }, turnComplete: true },
+        }) }));
+      }
+    }
+  }
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "test query", source: "gemini_live" },
+      { geminiApiKey: "gemini-test-secret", WebSocketImpl: NoGroundingWebSocket },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  );
+});
+
+test("task contract exposes Gemini Live as an explicit Search provider", () => {
+  const validated = validateTaskRequest({
+    goal: "Search the public web",
+    operation: "search",
+    query: "latest Cloudflare Workers",
+    source: "gemini_live",
+  });
+  assert.equal(validated.source, "gemini_live");
 });

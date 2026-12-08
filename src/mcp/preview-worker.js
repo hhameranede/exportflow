@@ -117,7 +117,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "web_crawl_pages",
 ]);
 
-const SEARCH_SOURCE_SCHEMA = { type: "string", enum: ["wikipedia", "openalex", "crossref"] };
+const SEARCH_SOURCE_SCHEMA = { type: "string", enum: ["wikipedia", "openalex", "crossref", "gemini_live"] };
 const QUERY_SCHEMA = { type: "string", minLength: 1, maxLength: 1024 };
 const RESEARCH_URLS_SCHEMA = {
   type: "array",
@@ -149,8 +149,8 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_extract", title: "Extract structured page data",
     description: "Extracts explicit fields from a caller-supplied public URL. Supported inputs include static HTML/XHTML, JSON, JSON Lines (NDJSON), XML/SVG, TXT, CSV/TSV, PDF text, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, Markdown, EPUB and LaTeX. Use x-source prefixes matching the format (for example json:path.to.value, jsonl:records.id, xml:root.child, csv:Column Name, pdf:text, docx:text, pptx:text, md:text or epub:text). JSONL is limited to 1,000 non-empty records; TSV uses the bounded CSV parser and preserves values as strings. Office-family documents are parsed to bounded text only; macros, attachments and OCR are not processed, and spreadsheet formulas are never executed. PDF extraction returns bounded PDF text from its text layer only (1 MiB input, 10 pages, 65,536 output characters, 5-second parser deadline); scanned pages are not OCR-processed. CSV values remain strings, including formula-looking cells. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Missing fields are never guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
-  { name: "web_search", title: "Search a selected public dataset",
-    description: "Dataset lookup only: searches Wikipedia (encyclopedic), OpenAlex (scholarly works; optional server-side API key), or Crossref (DOI metadata). It does not discover websites, search arbitrary domains, or provide general web search. Do not use it to find URLs for a website task. Requires tasks:search.",
+  { name: "web_search", title: "Search the public web or selected datasets",
+    description: "Searches the public web through Gemini Live API with Google Search grounding (source: gemini_live), or searches Wikipedia, OpenAlex, and Crossref datasets. Gemini Live Search returns the model answer plus Google grounding source URLs; it requires the server-side GEMINI_API_KEY secret. No client-supplied API keys are accepted. Requires tasks:search.",
     inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, source: SEARCH_SOURCE_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query", "source"], additionalProperties: false } },
   { name: "web_research", title: "Research supplied public URLs",
     description: "Requires 1–3 public HTTP(S) URLs supplied by the caller or AI Agent. ExportFlow does not search the web, discover websites, or find URLs. It validates the supplied candidates, performs bounded Fetch and deterministic Extract, and returns source evidence. If no URL is available, use your own discovery capability first and ask the caller for a URL when needed. JavaScript rendering is not supported. Requires tasks:research.",
@@ -587,7 +587,7 @@ export function createExportFlowPreviewWorker({
       signal: request.signal,
       executeTask: executeWebTask,
       startCrawl: ({ taskId, tenantId, input: crawlInput }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input: crawlInput }),
-      executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY },
+      executeOptions: { openAlexApiKey: env?.OPENALEX_API_KEY, geminiApiKey: env?.GEMINI_API_KEY, geminiModel: env?.GEMINI_LIVE_MODEL },
     });
     if (!outcome.ok) {
       return toolContent({
