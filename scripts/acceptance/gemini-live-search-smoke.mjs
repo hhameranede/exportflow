@@ -12,7 +12,7 @@ const receipts = [];
 const adapter = createSearchAdapter();
 const result = await adapter.execute(
   {
-    query: "Use Google Search to find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
+    query: "Find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
     source: "web",
     limit: 3,
   },
