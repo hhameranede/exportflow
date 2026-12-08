@@ -159,25 +159,35 @@ class FakeGeminiWebSocket {
   close() { this.readyState = 3; }
 }
 
-test("Gemini Live Search accepts only server-side credentials and uses Google grounding over Live WebSocket", async () => {
+test("general web Search uses the server-side grounded adapter without exposing its provider", async () => {
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
   await assert.rejects(
     adapter.execute({ query: "latest Cloudflare Workers", source: "gemini_live", limit: 3 }),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UNAVAILABLE",
   );
+  const receipts = [];
   const result = await adapter.execute(
-    { query: "latest Cloudflare Workers", source: "gemini_live", limit: 3 },
-    { geminiApiKey: "gemini-test-secret-do-not-leak", WebSocketImpl: FakeGeminiWebSocket },
+    { query: "latest Cloudflare Workers", source: "web", limit: 3 },
+    {
+      geminiApiKey: "gemini-test-secret-do-not-leak",
+      WebSocketImpl: FakeGeminiWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
   );
   const socket = FakeGeminiWebSocket.instances[0];
   assert.match(socket.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\//);
   assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
   assert.equal(result.status, "succeeded");
-  assert.equal(result.data.provider, "Google Search via Gemini Live API");
+  assert.equal(result.data.source, "web");
+  assert.equal(Object.hasOwn(result.data, "provider"), false);
+  assert.equal(Object.hasOwn(result.data, "searchEndpoint"), false);
   assert.equal(result.data.answer, "A current grounded answer.");
   assert.equal(result.data.results[0].url, "https://example.com/source");
   assert.equal(result.data.results[0].description, "A supporting passage.");
+  assert.equal(result.data.results[0].source, "web");
+  assert.equal(receipts.length, 1);
+  assert.ok(receipts[0].responseBodyBytesRead > 0);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
 });
 
@@ -196,19 +206,28 @@ test("Gemini Live Search requires grounding source metadata and never invents a 
   }
   await assert.rejects(
     createSearchAdapter().execute(
-      { query: "test query", source: "gemini_live" },
+      { query: "test query", source: "web" },
       { geminiApiKey: "gemini-test-secret", WebSocketImpl: NoGroundingWebSocket },
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
 });
 
-test("task contract exposes Gemini Live as an explicit Search provider", () => {
+test("task contract exposes provider-neutral general web Search", () => {
   const validated = validateTaskRequest({
     goal: "Search the public web",
     operation: "search",
     query: "latest Cloudflare Workers",
-    source: "gemini_live",
+    source: "web",
   });
-  assert.equal(validated.source, "gemini_live");
+  assert.equal(validated.source, "web");
+  assert.throws(
+    () => validateTaskRequest({
+      goal: "Search the public web",
+      operation: "search",
+      query: "latest Cloudflare Workers",
+      source: "gemini_live",
+    }),
+    (error) => error?.code === "INVALID_SEARCH_SOURCE",
+  );
 });
