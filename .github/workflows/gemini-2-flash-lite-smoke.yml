@@ -52,11 +52,11 @@ jobs:
             clearTimeout(timeout);
             try { ws.close(); } catch {}
             const uniqueSources = [...new Map(groundingChunks
-              .filter((item) => typeof item.uri === "string" && /^https?:\\/\\//i.test(item.uri))
+              .filter((item) => typeof item.uri === "string" && (item.uri.startsWith("https://") || item.uri.startsWith("http://")))
               .map((item) => [item.uri, { title: String(item.title ?? "").slice(0, 240), url: item.uri }])).values()];
-            const answer = transcripts.join(" ").replace(/\\s+/g, " ").trim().slice(0, 1400);
+            const answer = transcripts.join(" ").trim().slice(0, 1400);
             console.log("MODEL=" + model);
-            console.log("API=" + "Gemini Live API v1beta BidiGenerateContent");
+            console.log("API=Gemini Live API v1beta BidiGenerateContent");
             console.log("SETUP_COMPLETE=" + setupComplete);
             console.log("TURN_COMPLETE=" + turnComplete);
             console.log("ANSWER=" + answer);
