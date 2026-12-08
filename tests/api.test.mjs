@@ -802,9 +802,9 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
   );
   const platformData = await configuredPlatform.json();
   assert.deepEqual(platformData.liveCapabilities, ["http.fetch.v1"]);
-  assert.equal(platformData.discoveryPolicy.generalWebSearch, false);
-  assert.equal(platformData.discoveryPolicy.websiteDiscovery, false);
-  assert.equal(platformData.discoveryPolicy.callerMustSupplyUrl, true);
+  assert.equal(platformData.discoveryPolicy.generalWebSearch, true);
+  assert.equal(platformData.discoveryPolicy.websiteDiscovery, true);
+  assert.equal(platformData.discoveryPolicy.urlExecutionRequiresCallerSuppliedUrls, true);
   assert.equal(platformData.discoveryPolicy.researchRequiresSuppliedUrls, true);
   assert.equal(platformData.auth.ready, true);
   assert.equal(platformData.taskStore.ready, true);
