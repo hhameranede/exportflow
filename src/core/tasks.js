@@ -71,7 +71,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   TASK_TIMEOUT: "Task exceeded its maximum execution time.",
   SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
   SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
-  SEARCH_UPSTREAM_FAILED: "The selected public search source could not complete the query.",
+  SEARCH_UPSTREAM_FAILED: "Gemini web search could not complete the query.",
   SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
