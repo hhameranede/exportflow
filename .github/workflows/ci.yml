@@ -88,7 +88,7 @@ jobs:
    - name: Syntax-check the one-request live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
    - name: Run one live Gemini general-web Search acceptance (validation PR only)
-     if: ${{ github.ref == 'refs/pull/269/merge' }}
+     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 271 }}
      env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
