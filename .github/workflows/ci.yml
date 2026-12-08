@@ -1085,7 +1085,7 @@ jobs:
   if: >-
    ${{ needs.test.result == 'success' &&
        github.event_name == 'push' &&
-       github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' }}
+       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208') }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
