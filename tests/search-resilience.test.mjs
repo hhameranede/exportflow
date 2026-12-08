@@ -195,7 +195,7 @@ test("task contract defaults web Search to Gemini and rejects retired provider s
     operation: "search",
     query: "latest Cloudflare Workers",
   });
-  assert.equal(validated.source, "web");
+  assert.equal(validated.source, undefined);
   assert.equal(validated.limit, 5);
   for (const source of ["web", "wikipedia", "openalex", "crossref"]) {
     assert.throws(
