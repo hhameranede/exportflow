@@ -562,7 +562,6 @@ export class CrawlCoordinator {
               responseBytes += receipt.responseBodyBytesRead;
             }
             recordUsageReceipt(usageMeter, receipt, "web.crawl.v1");
-            const snapshot = snapshotUsageMeter(usageMeter);
             this.sql.exec(
               "UPDATE crawl_state SET usage_meter_json=?,requests_attempted=?,response_bytes=?,updated_at=? WHERE task_id=?",
               JSON.stringify(usageMeter),
