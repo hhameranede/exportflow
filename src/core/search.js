@@ -120,7 +120,7 @@ function decodeWebSocketMessage(data) {
 async function runGeminiLiveSearch(query, limit, options = {}) {
   const apiKey = typeof options.geminiApiKey === "string" ? options.geminiApiKey.trim() : "";
   if (!apiKey || apiKey.length > 512) {
-    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "Gemini Live Search is not configured on this Worker.", 503);
+    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "ExportFlow Search is not configured on this Worker.", 503);
   }
   const WebSocketImpl = options.WebSocketImpl || globalThis.WebSocket;
   if (typeof WebSocketImpl !== "function") {
@@ -130,7 +130,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     ? options.geminiModel.trim()
     : GEMINI_LIVE_DEFAULT_MODEL;
   if (!/^[a-zA-Z0-9._-]{3,160}$/.test(model)) {
-    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "Gemini Live model configuration is invalid.", 503);
+    throw new SearchAdapterError("SEARCH_UNAVAILABLE", "ExportFlow Search configuration is invalid.", 503);
   }
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
@@ -159,7 +159,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     const signal = options.signal;
     const timeoutMs = 90_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
-      "SEARCH_UPSTREAM_FAILED", "Gemini Live Search timed out before completing.", 504,
+      "SEARCH_UPSTREAM_FAILED", "ExportFlow Search timed out before completing.", 504,
     )), timeoutMs);
 
     const onAbort = () => finish(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
@@ -186,7 +186,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     try {
       socket = new WebSocketImpl(endpoint);
     } catch {
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Could not open a Gemini Live API session."));
+      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Could not open an ExportFlow Search session."));
       return;
     }
 
@@ -203,7 +203,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         };
         socket.send(JSON.stringify({ setup }));
       } catch {
-        finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Gemini Live API setup could not be sent."));
+        finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search session setup could not be sent."));
       }
     });
 
@@ -225,8 +225,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           finish(new SearchAdapterError(
             rateLimited ? "SEARCH_RATE_LIMITED" : "SEARCH_UPSTREAM_FAILED",
             rateLimited
-              ? "Google Search grounding quota or rate limit was reached."
-              : "Gemini Live API rejected the Search request.",
+              ? "The upstream search quota or rate limit was reached."
+              : "ExportFlow Search rejected the request.",
             rateLimited ? 429 : 502,
           ));
           return;
@@ -266,7 +266,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               validatedResultCount: results.length, lastMessageKeys, lastServerContentKeys, metadataEvents }); } catch {}
             finish(new SearchAdapterError(
               "SEARCH_UPSTREAM_INVALID_RESPONSE",
-              "Gemini Live API completed without a verifiable Google Search answer and source references.",
+              "ExportFlow Search completed without verifiable source references.",
             ));
             return;
           }
@@ -280,19 +280,19 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           });
         }
       } catch {
-        finish(new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "Gemini Live API returned an invalid message."));
+        finish(new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "ExportFlow Search returned an invalid response."));
       }
     });
 
     socket.addEventListener("error", () => {
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "Gemini Live API WebSocket transport failed."));
+      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
     });
     socket.addEventListener("close", (event) => {
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(
           rateLimited ? "SEARCH_RATE_LIMITED" : "SEARCH_UPSTREAM_FAILED",
-          rateLimited ? "Google Search grounding quota or rate limit was reached." : "Gemini Live API closed before Search completed.",
+          rateLimited ? "The upstream search quota or rate limit was reached." : "ExportFlow Search closed before completing the request.",
           rateLimited ? 429 : 502,
         ));
       }
@@ -303,9 +303,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
 export function createSearchAdapter({ now = () => new Date().toISOString() } = {}) {
   return Object.freeze({
     id: "web.search.v1", family: "web",
-    capabilities: ["general-web-search", "google-search-grounding", "grounded-source-metadata"],
+    capabilities: ["general-web-search", "grounded-source-metadata"],
     authMode: "none", limits: { maxQueryLength: 1024, maxResults: 10 },
-    restrictions: ["bounded-public-web-search", "gemini-native-audio-live-api", "google-search-grounding-required", "grounded-source-metadata-required", "server-side-provider-credentials-only", "untrusted-search-results"],
+    restrictions: ["bounded-public-web-search", "exportflow-search-engine", "grounded-source-metadata-required", "server-side-provider-credentials-only", "untrusted-search-results"],
     async execute(input = {}, options = {}) {
       const signal = options.signal || input.signal;
       if (signal?.aborted) throw new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
@@ -323,8 +323,8 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         data: {
           query,
           source: "web",
-          engine: "gemini-native-audio-google-search",
-          coverage: "General public-web search using Gemini Native Audio Live API with Google's built-in Search grounding.",
+          engine: "exportflow-search",
+          coverage: "ExportFlow Search provides general public-web discovery with validated, source-backed results.",
           answer: live.answer,
           searchQueries: live.searchQueries,
           resultCount: live.results.length,
