@@ -1497,7 +1497,7 @@ test("task executor explains required-field Extract failures without labelling t
 test("task executor dispatches query-only search operations to an injected Search adapter", async () => {
   let received;
   const task = await executeWebTask(
-    { goal: "Find official Cloudflare docs", operation: "search", query: "Cloudflare Workers docs", source: "openalex", limit: 4 },
+    { goal: "Find official Cloudflare docs", operation: "search", query: "Cloudflare Workers docs", limit: 4 },
     {
       idFactory: () => "task-search-0001",
       searchAdapter: {
@@ -1644,74 +1644,6 @@ test("fetch follows a safe redirect without waiting for a stalled redirect-body 
   assert.equal(result.body, "done");
   assert.equal(result.redirects.length, 1);
   assert.equal(cancelCalls, 1);
-});
-
-test("public search adapter calls only the explicitly selected free source", async () => {
-  const calls = [];
-  const fixtures = {
-    wikipedia: { query: { search: [{ pageid: 42, title: "Example result", snippet: "<span>Public</span> result" }] } },
-    openalex: { results: [{ id: "https://openalex.org/W1", title: "Research paper", publication_year: 2024, primary_location: { landing_page_url: "https://papers.example.org/one" }, cited_by_count: 7 }] },
-    crossref: { message: { items: [{ DOI: "10.1000/example", title: ["DOI paper"], URL: "https://doi.org/10.1000/example", type: "journal-article" }] } },
-  };
-  const adapter = createSearchAdapter({ fetchResource: async (url, options) => {
-    calls.push({ url, options });
-    const host = new URL(url).hostname;
-    const source = host === "en.wikipedia.org" ? "wikipedia" : host === "api.openalex.org" ? "openalex" : "crossref";
-    return { ok: true, status: 200, contentType: "application/json", body: JSON.stringify(fixtures[source]),
-      bytes: 256, finalUrl: url, retrievedAt: "2026-11-24T10:00:00.000Z", cacheStatus: "HIT" };
-  }});
-  for (const source of ["wikipedia", "openalex", "crossref"]) {
-    const result = await adapter.execute({ query: "test subject", source, limit: 3 });
-    assert.equal(result.status, "succeeded");
-    assert.equal(result.data.source, source);
-    assert.equal(result.data.resultCount, 1);
-    assert.equal(result.data.cacheStatus, "HIT");
-    assert.equal(result.data.results[0].rank, 1);
-    assert.ok(result.sources[0].url.startsWith("https://"));
-    assert.ok(result.data.coverage.length > 20);
-  }
-  assert.equal(calls.length, 3);
-  assert.ok(calls.some((call) => new URL(call.url).hostname === "en.wikipedia.org"));
-  assert.ok(calls.some((call) => new URL(call.url).hostname === "api.openalex.org"));
-  assert.ok(calls.some((call) => new URL(call.url).hostname === "api.crossref.org"));
-  assert.ok(calls.every((call) => call.options.userAgent.startsWith("ExportFlow/")));
-  const crossrefCall = calls.find((call) => new URL(call.url).hostname === "api.crossref.org");
-  assert.equal(new URL(crossrefCall.url).searchParams.get("mailto"), "hhameranede@gmail.com");
-});
-
-test("public search adapter rejects unknown sources and invalid queries before network access", async () => {
-  let calls = 0;
-  const adapter = createSearchAdapter({ fetchResource: async () => { calls++; throw new Error("must not fetch"); } });
-  await assert.rejects(adapter.execute({ query: "valid", source: "general-web" }), (error) => error instanceof SearchAdapterError && error.code === "INVALID_SEARCH_SOURCE");
-  await assert.rejects(adapter.execute({ query: "", source: "openalex" }), (error) => error instanceof SearchAdapterError && error.code === "INVALID_QUERY");
-  await assert.rejects(adapter.execute({ query: "valid", source: "openalex", limit: 11 }), (error) => error instanceof SearchAdapterError && error.code === "INVALID_LIMIT");
-  assert.equal(calls, 0);
-});
-
-test("public search adapter honours cancellation before the source request", async () => {
-  const controller = new AbortController();
-  controller.abort();
-  let calls = 0;
-  const adapter = createSearchAdapter({ fetchResource: async () => { calls++; return {}; } });
-  await assert.rejects(adapter.execute({ query: "valid", source: "openalex", signal: controller.signal }),
-    (error) => error instanceof SearchAdapterError && error.code === "TASK_CANCELLED");
-  assert.equal(calls, 0);
-});
-
-test("task executor uses the registered public search adapter without an injected AI binding", async () => {
-  const task = await executeWebTask(
-    { goal: "Find a scholarly source", operation: "search", query: "edge computing", source: "openalex" },
-    { idFactory: () => "task-free-search-01", fetchImpl: async (url) => {
-      assert.equal(new URL(url).hostname, "api.openalex.org");
-      return new Response(JSON.stringify({ results: [{
-        id: "https://openalex.org/W1", title: "Edge computing paper",
-        primary_location: { landing_page_url: "https://papers.example.org/edge" },
-      }] }), { headers: { "content-type": "application/json" } });
-    }},
-  );
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.execution.adapterId, "web.search.v1");
-  assert.equal(task.result.data.results[0].title, "Edge computing paper");
 });
 
 test("default Research fetches caller-supplied URLs and performs deterministic extraction without Search", async () => {
