@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, feat/gemini-live-web-search-20261208]
  pull_request:
 
 jobs:
@@ -1175,10 +1175,9 @@ jobs:
   needs: test
   if: >-
    ${{ needs.test.result == 'success' &&
-       github.event_name == 'pull_request' &&
-       github.event.pull_request.number == 265 &&
-       github.head_ref == 'feat/gemini-live-web-search-20261208' &&
-       github.event.pull_request.head.repo.full_name == github.repository }}
+       github.event_name == 'push' &&
+       github.ref == 'refs/heads/feat/gemini-live-web-search-20261208' &&
+       startsWith(github.event.head_commit.message, 'ci: trigger Gemini secret sync') }}
   runs-on: ubuntu-latest
   timeout-minutes: 5
   permissions:
