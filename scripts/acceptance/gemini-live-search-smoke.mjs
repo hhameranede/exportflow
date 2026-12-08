@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createSearchAdapter } from "../../src/core/search.js";
+import { fetchPublicResource } from "../../src/core/http-fetch.js";
 
 const apiKey = typeof process.env.GEMINI_API_KEY === "string"
   ? process.env.GEMINI_API_KEY.trim()
@@ -35,6 +36,17 @@ for (const row of result.data.results) {
 assert.equal(receipts.length, 1, "One Search request must emit exactly one usage receipt.");
 assert.ok(receipts[0].responseBodyBytesRead > 0, "The usage receipt must include received response bytes.");
 
+const fetchReceiptRows = [];
+const fetchedSource = await fetchPublicResource(result.data.results[0].url, {
+  timeoutMs: 15_000,
+  maxRedirects: 5,
+  cacheMode: "bypass",
+  onUsageReceipt: (receipt) => fetchReceiptRows.push(receipt),
+});
+assert.ok(fetchedSource.status >= 200 && fetchedSource.status < 400, "ExportFlow Fetch must be able to follow a grounded source URL.");
+assert.ok(fetchedSource.finalUrl, "Fetch must return the resolved source URL.");
+assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for the grounded source URL.");
+
 console.log(JSON.stringify({
   acceptance: "passed",
   publicSource: result.data.source,
@@ -44,4 +56,8 @@ console.log(JSON.stringify({
   usageReceipts: receipts.length,
   responseBytesRead: receipts[0].responseBodyBytesRead,
   sourceHosts: [...new Set(result.data.results.map((row) => new URL(row.url).hostname))],
+  fetchStatus: fetchedSource.status,
+  fetchRedirects: fetchedSource.redirects.length,
+  resolvedSourceHost: new URL(fetchedSource.finalUrl).hostname,
+  fetchResponseBytes: fetchReceiptRows.reduce((sum, receipt) => sum + (receipt.responseBodyBytesRead || 0), 0),
 }));
