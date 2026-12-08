@@ -1019,9 +1019,9 @@ test("invalid task contracts do not consume the persistent tenant request quota"
   assert.equal(fetchCalls, 1);
 });
 
-test("REST Search defaults to Gemini and requires no provider selector", async () => {
+test("REST Search exposes ExportFlow Search and requires no provider selector", async () => {
   let fetchCalls = 0;
-  const worker = createWorker({ fetchImpl: async () => { fetchCalls++; throw new Error("Gemini Search must not use generic HTTP fetch."); } });
+  const worker = createWorker({ fetchImpl: async () => { fetchCalls++; throw new Error("ExportFlow Search must not use generic HTTP fetch."); } });
   const response = await worker.fetch(makeTaskRequest({
     goal: "Search the public web", operation: "search", query: "latest Cloudflare Workers",
   }), makeTestEnv({ scopes: ["tasks:search"] }));
