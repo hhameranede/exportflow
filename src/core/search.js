@@ -109,6 +109,15 @@ function mergeGroundingMetadata(current, incoming) {
   return { ...current, ...incoming, groundingChunks, groundingSupports, webSearchQueries };
 }
 
+function monotonicNow() {
+  const read = globalThis.performance?.now;
+  if (typeof read === "function") {
+    const value = read.call(globalThis.performance);
+    if (Number.isFinite(value)) return value;
+  }
+  return Date.now();
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -141,6 +150,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     "User search query: " + query,
   ].join("\n");
 
+  const startedAtMs = monotonicNow();
   return await new Promise((resolve, reject) => {
     let socket;
     let settled = false;
@@ -171,7 +181,34 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try { if (socket && socket.readyState < 2) socket.close(); } catch {}
       if (searchRequestSent && !usageReceiptEmitted) {
         usageReceiptEmitted = true;
-        try { options.onUsageReceipt?.({ responseBodyBytesRead: responseBytesRead }); } catch {}
+        const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+          ? error.code
+          : null;
+        const outcome = !error
+          ? "response"
+          : errorCode === "TASK_CANCELLED"
+            ? "cancelled"
+            : error?.httpStatus === 504
+              ? "timeout"
+              : "upstream_error";
+        const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
+        const searchQueryCount = Array.isArray(value?.searchQueries) ? value.searchQueries.length : 0;
+        try {
+          options.onUsageReceipt?.({
+            schemaVersion: 1,
+            transport: "websocket",
+            requestCount: 1,
+            outcome,
+            responseBodyBytesRead,
+            bytesSource: "websocket_message_utf8",
+            elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
+            elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+            errorCode,
+            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+            groundedResultCount,
+            searchQueryCount,
+          });
+        } catch {}
       }
       if (error) reject(error);
       else resolve(value);
