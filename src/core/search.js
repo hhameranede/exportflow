@@ -141,8 +141,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   }
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
-    "You MUST invoke the configured Google Search tool for this request. Do not answer from memory and do not skip the tool call.",
-    "Search the public web for the exact user query below. Use the search results as the only factual basis for your answer.",
+    "Search online for this request before answering. Do not answer from memory or skip the search.",
+    "Use only information found in the search results as the factual basis for your answer.",
     "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
     "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
     "User search query: " + query,
@@ -195,10 +195,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512, temperature: 1.0 },
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
+            parts: [{ text: "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources." }],
           },
           tools: [{ googleSearch: {} }],
         };
