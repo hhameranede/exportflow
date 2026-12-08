@@ -457,7 +457,7 @@ test("validateTaskRequest enables bounded operations and rejects unknown propert
     ["map", { url: "https://example.com", maxUrls: 10 }],
     ["crawl", { url: "https://example.com", maxPages: 3, maxDepth: 1 }],
     ["extract", { url: "https://example.com", schema: { type: "object", properties: { title: { type: "string" } } } }],
-    ["search", { query: "example", source: "openalex", limit: 5 }],
+    ["search", { query: "example", limit: 5 }],
     ["research", { urls: ["https://example.com/"], schema: { type: "object", properties: { title: { type: "string" } } } }],
   ]) assert.equal(validateTaskRequest({ goal: "Run " + operation, operation, ...payload }).operation, operation);
   for (const badLimits of [null, [], "fast", { timeoutMs: 0 }, { timeoutMs: -1 }, { timeoutMs: 1.5 }, { timeoutMs: "1000" }, { timeoutMs: 99_999 }, { maxBytes: 0 }, { maxBytes: 2_000_000 }, { maxRedirects: -1 }, { maxRedirects: 4 }, { unknownLimit: 10 }]) {
@@ -1019,36 +1019,27 @@ test("invalid task contracts do not consume the persistent tenant request quota"
   assert.equal(fetchCalls, 1);
 });
 
-test("REST Search works with its own tenant scope and public OpenAlex source", async () => {
-  const worker = createWorker({ fetchImpl: async (url) => {
-    assert.equal(new URL(url).hostname, "api.openalex.org");
-    return new Response(JSON.stringify({ results: [{
-      id: "https://openalex.org/W42", title: "A public research result",
-      primary_location: { landing_page_url: "https://papers.example.org/42" },
-    }] }), { headers: { "content-type": "application/json" } });
-  }});
+test("REST Search defaults to Gemini and requires no provider selector", async () => {
+  let fetchCalls = 0;
+  const worker = createWorker({ fetchImpl: async () => { fetchCalls++; throw new Error("Gemini Search must not use generic HTTP fetch."); } });
   const response = await worker.fetch(makeTaskRequest({
-    goal: "Search a public research dataset", operation: "search", query: "public data", source: "openalex", limit: 3,
+    goal: "Search the public web", operation: "search", query: "latest Cloudflare Workers",
   }), makeTestEnv({ scopes: ["tasks:search"] }));
   const task = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.execution.adapterId, "web.search.v1");
-  assert.equal(task.result.data.results[0].title, "A public research result");
+  assert.equal(response.status, 503);
+  assert.equal(task.state, "failed");
+  assert.equal(task.result.data.errorCode, "SEARCH_UNAVAILABLE");
+  assert.equal(fetchCalls, 0);
 });
 
-test("REST Search preserves an upstream 429 response as HTTP 429", async () => {
-  const worker = createWorker({ fetchImpl: async (url) => {
-    assert.equal(new URL(url).hostname, "api.openalex.org");
-    return new Response("rate limited", { status: 429, headers: { "content-type": "text/plain" } });
-  }});
+test("REST Search rejects retired dataset source selectors", async () => {
+  const worker = createWorker();
   const response = await worker.fetch(makeTaskRequest({
-    goal: "Search a public research dataset", operation: "search", query: "public data", source: "openalex",
+    goal: "Search the public web", operation: "search", query: "public data", source: "openalex",
   }), makeTestEnv({ scopes: ["tasks:search"] }));
-  const task = await response.json();
-  assert.equal(response.status, 429);
-  assert.equal(task.state, "failed");
-  assert.equal(task.result.data.errorCode, "SEARCH_RATE_LIMITED");
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error.code, "INVALID_SEARCH_SOURCE");
 });
 
 test("REST Map is enabled only with tasks:map and uses the bounded static mapper", async () => {
