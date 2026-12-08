@@ -17,7 +17,7 @@ The product is software/API infrastructure for developers and AI-agent builders.
 - Fetch of caller-supplied public URLs.
 - Same-origin Map and Crawl with bounded traversal and robots.txt handling.
 - Extract for verified supported formats (CSV, PDF, DOCX, XLSX; additional formats must be described only if current acceptance confirms them).
-- General public-web Search through Gemini 2.5 Flash Native Audio Live API with Google Search grounding. Search has no source selector and returns only validated grounded URLs; Google quotas and model availability apply.
+- General public-web discovery through ExportFlow Search. Search has no source selector and returns only validated, source-backed URLs; upstream availability and quotas apply.
 - URL-first Research: caller supplies 1–3 URLs; use web_search for public-web source discovery.
 - Browser screenshot is a separate screenshot-only capability, not general browser interaction or AI browsing.
 

@@ -46,7 +46,7 @@ class FakeGeminiWebSocket {
   close() { this.readyState = 3; }
 }
 
-test("web_search defaults to Gemini Native Audio with Google Search grounding", async () => {
+test("web_search exposes ExportFlow Search while keeping its runtime engine internal", async () => {
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
   await assert.rejects(
@@ -78,6 +78,8 @@ test("web_search defaults to Gemini Native Audio with Google Search grounding", 
   assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
   assert.equal(result.status, "succeeded");
   assert.equal(result.data.source, "web");
+  assert.equal(result.data.engine, "exportflow-search");
+  assert.match(result.data.coverage, /ExportFlow Search/);
   assert.equal(Object.hasOwn(result.data, "provider"), false);
   assert.equal(Object.hasOwn(result.data, "searchEndpoint"), false);
   assert.equal(result.data.answer, "A current grounded answer.");
@@ -189,7 +191,7 @@ test("Gemini Live Search accumulates grounding chunks across metadata events", a
   assert.deepEqual(result.data.searchQueries, ["first query", "second query", "final metadata-only query"]);
 });
 
-test("task contract defaults web Search to Gemini and rejects retired provider selectors", () => {
+test("task contract keeps ExportFlow Search provider-neutral and rejects source selectors", () => {
   const validated = validateTaskRequest({
     goal: "Search the public web",
     operation: "search",

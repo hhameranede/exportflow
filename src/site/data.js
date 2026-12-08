@@ -1,6 +1,6 @@
 export const SITE_META = Object.freeze({
-  brandName: "ExportFlow",
-  tagline: "If AI can plan it, ExportFlow helps it execute it.",
+  brandName: "ExportFlow AI",
+  tagline: "Give AI the Power to Execute.",
   positioning: "Agent Execution Infrastructure — The Execution Layer for AI.",
   defaultOrigin: "https://exportflow.me",
   stageNote: "Production-verified core · Controlled preview",
@@ -34,16 +34,16 @@ export const CAPABILITIES = Object.freeze([
   {
     id: "web-search",
     index: "02",
-    name: "Web Search & Research",
+    name: "ExportFlow Search & Research",
     adapterId: "web.search.v1 / web.research.v1",
-    maturity: "Gemini Grounded Search",
+    maturity: "ExportFlow Search",
     maturityKey: "development",
     summary:
-      "General public-web Search through Gemini Native Audio Google Search grounding, plus URL-first Research with bounded retrieval, extraction, and provenance.",
+      "ExportFlow Search provides grounded general public-web discovery, plus URL-first Research with bounded retrieval, extraction, and provenance.",
     details:
-      "web_search uses Gemini 2.5 Flash Native Audio Live API with Google Search grounding and returns only validated source URLs. Research remains URL-first: it accepts 1–3 caller-supplied public HTTP(S) URLs for bounded Fetch and deterministic Extract.",
+      "web_search exposes ExportFlow Search and returns only validated, source-backed public-web URLs. Research remains URL-first: it accepts 1–3 caller-supplied public HTTP(S) URLs for bounded Fetch and deterministic Extract.",
     limits: [
-      "Search uses one automatic Gemini Native Audio engine; Google Search grounding quotas apply",
+      "Search runs automatically through ExportFlow Search; upstream availability and quotas may apply",
       "Research accepts 1–3 caller-supplied URLs; use web_search to discover public sources",
       "No client-side page JavaScript execution or general browser interaction",
     ],
@@ -459,9 +459,9 @@ export const FAQ_ITEMS = Object.freeze([
   {
     id: "what-is-exportflow",
     category: "Overview",
-    question: "What is ExportFlow?",
+    question: "What is ExportFlow AI?", 
     answer:
-      "ExportFlow is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
+      "ExportFlow AI is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
   },
   {
     id: "diff-from-ai-model",

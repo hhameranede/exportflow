@@ -100,9 +100,9 @@ test("URL-first Research usage counts only supplied-page Fetch requests", async 
   assert.ok(task.result.sources[0].evidence.some((item) => item.type === "agent_supplied_url"));
 });
 
-test("Gemini web Search Tasks report observed response bytes and request counts", async () => {
+test("ExportFlow Search Tasks report observed response bytes and request counts", async () => {
   const task = await executeWebTask({
-    goal: "Measure Gemini Search upstream bytes",
+    goal: "Measure ExportFlow Search upstream bytes",
     operation: "search",
     query: "search usage fixture",
   }, {
@@ -114,7 +114,7 @@ test("Gemini web Search Tasks report observed response bytes and request counts"
       options.onUsageReceipt({ responseBodyBytesRead: 234 });
       return {
         status: "succeeded",
-        data: { source: "web", engine: "gemini-native-audio-google-search", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
+        data: { source: "web", engine: "exportflow-search", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
         sources: [{
           url: "https://example.org/search-usage",
           evidence: [{ type: "web_search_result", query: "search usage fixture" }],

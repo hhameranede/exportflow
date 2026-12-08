@@ -744,7 +744,7 @@ export function createWorker(options = {}) {
             taskStoreReady = authReady && await hasTaskExecutionSchema(env);
           }
           return json({
-            name: "ExportFlow",
+            name: "ExportFlow AI",
             positioning: "Model-agnostic agentic web infrastructure",
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
@@ -752,7 +752,7 @@ export function createWorker(options = {}) {
               websiteDiscovery: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              searchScope: "General public web via Gemini Native Audio and Google Search grounding",
+              searchScope: "General public web via ExportFlow Search with verified source metadata",
               note: "web_search discovers grounded public-web sources. Fetch, Map, Crawl, Extract, and Research execute against caller-supplied public URLs; Research does not discover websites.",
             },
             executionPaths: ["http"],

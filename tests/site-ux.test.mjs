@@ -22,7 +22,7 @@ test("FAQ is included in the marketing routes and renders eight accessible discl
   assert.match(html, /aria-label="Frequently asked questions"/);
   assert.match(html, /Does ExportFlow find or search for websites by itself/i,
     "the FAQ should state that ExportFlow does not discover websites");
-  assert.match(html, /web_search discovers public-web sources through Gemini Native Audio/i,
+  assert.match(html, /web_search exposes ExportFlow Search to discover public-web sources/i,
     "the FAQ should explain that web_search performs public-web discovery");
   assert.match(html, /URL execution tools still require caller-supplied public URLs/i,
     "the FAQ should preserve the caller-supplied URL boundary for execution tools");

@@ -619,12 +619,12 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     verifyCrawlTaskSummary(task, transport, args);
   } else if (operation === "search") {
     assert.equal(data.source, "web", transport + " Search must use the single web source.");
-    assert.equal(data.engine, "gemini-native-audio-google-search", transport + " Search engine mismatch.");
+    assert.equal(data.engine, "exportflow-search", transport + " Search engine mismatch.");
     assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
       data.results.length <= (args.limit || 3), transport + " Search must return bounded results.");
     assert.ok(sources.some((item) => item.evidence?.some((evidence) =>
       evidence.type === "web_search_result" && evidence.query === args.query)),
-      transport + " Gemini-grounded Search provenance missing.");
+      transport + " ExportFlow Search provenance missing.");
   } else if (operation === "research") {
     assert.equal(data.rendering, "static-http-only");
     assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
@@ -798,7 +798,7 @@ async function runUnifiedCapabilityAcceptance() {
 
   console.log("Unified Production capability acceptance passed: " + JSON.stringify({
     operations: ["fetch", "map", "crawl", "extract+readability", "research", "search"],
-    searchEngine: "Gemini Native Audio with Google Search grounding",
+    searchEngine: "ExportFlow Search",
     transports: ["REST", "MCP"],
     capabilityCatalog: "verified",
     crawlPageProvenance: crawlPageReports,
@@ -934,7 +934,7 @@ async function main() {
       status: "passed",
       workers: { platform: platformUrl, mcp: mcpUrl },
       transports: ["REST", "MCP"],
-      capabilities: ["fetch", "map", "crawl", "extract", "readability", "search:gemini-native-audio-google-search", "research", "task_status", "capabilities"],
+      capabilities: ["fetch", "map", "crawl", "extract", "readability", "search:exportflow-search", "research", "task_status", "capabilities"],
       formats: ["CSV", "PDF", "DOCX", "XLSX"],
       reports,
       syntheticData: "one run-scoped tenant; SHA-256 key hash only; no customer data",

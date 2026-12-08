@@ -145,9 +145,9 @@ export function renderHomePage(requestUrl) {
   return renderDocument({
     path: "/",
     requestUrl,
-    title: "ExportFlow — Give AI a way to execute",
+    title: "ExportFlow AI — Give AI the Power to Execute", 
     description:
-      "Agent execution infrastructure for AI. One execution layer coordinating multiple engines to deliver bounded, evidence-backed results.",
+      "ExportFlow AI is the agent execution layer that coordinates bounded web tools and returns evidence-backed results.",
     bodyHtml,
     ogEyebrow: "AGENT EXECUTION INFRASTRUCTURE",
     includeAlternates: false,
@@ -336,7 +336,7 @@ export function renderUseCasesPage(requestUrl) {
   return renderDocument({
     path: "/use-cases",
     requestUrl,
-    title: "Use Cases — ExportFlow",
+    title: "Use Cases — ExportFlow AI",
     description:
       "Explore AI agent execution workflows for multi-source research, website intelligence, structured data collection, and long-running tasks.",
     bodyHtml,
@@ -530,8 +530,8 @@ curl -sS -X POST http://127.0.0.1:3000/api/v1/tasks \\
             </p>
             <ul class="ef-list">
               <li>Content-Type must be <code>application/json</code> (otherwise <code>415</code>) and body size must not exceed <code>32,768</code> bytes (<code>413</code>).</li>
-              <li>Every request requires a non-empty <code>goal</code> (up to 2,000 characters) and a supported <code>operation</code>. Fetch, Map, Crawl and Extract require a caller-supplied public HTTP(S) <code>url</code>. Research requires <code>urls</code> with 1–3 caller-supplied public URLs plus a schema. web_search discovers grounded public-web sources through Gemini Native Audio with Google Search grounding. Fetch, Map, Crawl, Extract and Research still require caller-supplied URLs; Research requires 1–3 URLs.</li>
-              <li>Operation limits are enforced server-side: Map accepts up to 15 same-origin URLs from a supplied seed; Crawl accepts up to 3 pages and depth 1 from a supplied seed; Search accepts up to 10 Gemini-grounded public-web results without a source selector; Research accepts 1–3 supplied candidate URLs.</li>
+              <li>Every request requires a non-empty <code>goal</code> (up to 2,000 characters) and a supported <code>operation</code>. Fetch, Map, Crawl and Extract require a caller-supplied public HTTP(S) <code>url</code>. Research requires <code>urls</code> with 1–3 caller-supplied public URLs plus a schema. web_search discovers grounded public-web sources through ExportFlow Search. Fetch, Map, Crawl, Extract and Research still require caller-supplied URLs; Research requires 1–3 URLs.</li>
+              <li>Operation limits are enforced server-side: Map accepts up to 15 same-origin URLs from a supplied seed; Crawl accepts up to 3 pages and depth 1 from a supplied seed; Search accepts up to 10 ExportFlow Search results with validated source metadata and no source selector; Research accepts 1–3 supplied candidate URLs.</li>
               <li><code>cacheMode</code> is <code>default</code> or <code>bypass</code>. Fetch-specific limits support bounded timeout, response bytes, and redirect count. No JavaScript execution or interactive controls are accepted.</li>
             </ul>
             ${renderCodeBlock({
@@ -803,7 +803,7 @@ export function renderDemoPage(requestUrl) {
   return renderDocument({
     path: "/demo",
     requestUrl,
-    title: "Interactive Product Preview — ExportFlow",
+    title: "Interactive Product Preview — ExportFlow AI",
     description:
       "Explore ExportFlow's bounded execution stages, policy validation, routing, and normalized evidence JSON in an illustrative browser preview.",
     bodyHtml,
@@ -866,7 +866,7 @@ export function renderFaqPage(requestUrl) {
   return renderDocument({
     path: "/faq",
     requestUrl,
-    title: "FAQ — ExportFlow",
+    title: "FAQ — ExportFlow AI",
     description:
       "Answers about ExportFlow's agent execution infrastructure, adapters, source evidence, AI provider neutrality, MCP plans, and current availability.",
     bodyHtml,

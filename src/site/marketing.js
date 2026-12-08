@@ -87,11 +87,11 @@ function arrowUpRightIcon(cls = "ef-icon ef-icon-sm ef-btn-arrow ef-dir-arrow") 
 }
 
 function logo(locale = "en") {
-  return `<a class="ef-brand ef-brand-new" href="${hrefFor("/", locale)}" aria-label="ExportFlow home">
+  return `<a class="ef-brand ef-brand-new" href="${hrefFor("/", locale)}" aria-label="ExportFlow AI home">
     <span class="ef-mark ef-mark-cat" aria-hidden="true">
       ${renderBrandCatSvg("ef-brand-cat-svg")}
     </span>
-    <span>Export<span class="ef-brand-muted">Flow</span></span>
+    <span>Export<span class="ef-brand-muted">Flow</span> AI</span>
   </a>`;
 }
 
@@ -256,7 +256,7 @@ function footer(locale, t) {
         </div>`).join("")}
       </div>
       <div class="ef-footer-bottom">
-        <span>© 2026 ExportFlow</span>
+        <span>© 2026 ExportFlow AI</span>
         <span>${escapeHtml(t.footerBottomNote)}</span>
         <span>${escapeHtml(t.footerSocialNote)}</span>
       </div>
@@ -583,9 +583,9 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
       : description;
     const questions = isAr
       ? [
-          ["ما هي منصة ExportFlow؟", "ExportFlow بنية تنفيذ للويب مستقلة عن المزود؛ تفصل منطق الوكيل الذكي عن التنفيذ المنضبط على الويب وتطبيق السياسات وإرجاع النتائج المهيكلة مع سجل الأدلة."],
-          ["ما القدرات المفعلة حالياً؟", "يعرض REST وMCP أداة web_search للبحث العام في الويب عبر Gemini Native Audio وGoogle Search grounding. أما Fetch وMap وCrawl وExtract وResearch فتعمل على روابط عامة يزوّدها المستخدم أو AI Agent، وResearch يحتاج من 1 إلى 3 روابط."],
-          ["هل تبحث ExportFlow عن المواقع بنفسها؟", "نعم. أداة web_search تبحث في الويب العام باستخدام Gemini Native Audio وGoogle Search grounding وترجع روابط المصادر الموثقة. أما عمليات Fetch وMap وCrawl وExtract وResearch فتتطلب روابط عامة يقدّمها المستدعي؛ Research يقبل من 1 إلى 3 روابط."],
+          ["ما هي منصة ExportFlow AI؟", "ExportFlow بنية تنفيذ للويب مستقلة عن المزود؛ تفصل منطق الوكيل الذكي عن التنفيذ المنضبط على الويب وتطبيق السياسات وإرجاع النتائج المهيكلة مع سجل الأدلة."],
+          ["ما القدرات المفعلة حالياً؟", "يعرض REST وMCP أداة web_search باسم ExportFlow Search لاكتشاف المصادر العامة الموثقة. أما Fetch وMap وCrawl وExtract وResearch فتعمل على روابط عامة يزوّدها المستخدم أو AI Agent، وResearch يحتاج من 1 إلى 3 روابط."],
+          ["هل تبحث ExportFlow عن المواقع بنفسها؟", "نعم. أداة ExportFlow Search عبر web_search تبحث في الويب العام وترجع روابط المصادر التي تم التحقق منها. أما عمليات Fetch وMap وCrawl وExtract وResearch فتتطلب روابط عامة يقدّمها المستدعي؛ Research يقبل من 1 إلى 3 روابط."],
           ["هل تتجاوز المنصة تسجيل الدخول أو الحمايات؟", "لا. المنصة مصممة للموارد العامة المتاحة عبر HTTP(S) ولا تتجاوز المصادقة أو الجدران المدفوعة أو اختبارات CAPTCHA."],
           ["هل تعتمد ExportFlow على مزود نموذج ذكاء اصطناعي واحد؟", "لا. عقد التنفيذ محايد تماماً عن النماذج؛ يرسل الوكيل النية والحدود فتتولى النواة التحقق والتوجيه وإرجاع النتائج."],
           ["هل تنفذ ExportFlow JavaScript داخل صفحات الويب؟", "لا. التنفيذ Request-first عبر HTTP(S) فقط. يمكن جلب public API endpoints والبيانات العامة مباشرة؛ أما المحتوى الذي يتطلب تشغيل JavaScript ولا يملك endpoint عاماً قابلاً للجلب فيُعتبر unsupported."],
@@ -593,9 +593,9 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
           ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين واستخدم لوحة التجربة التفاعلية للتحقق من قواعد العقد والأدلة."],
         ]
       : [
-          ["What is ExportFlow?", "ExportFlow is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
-          ["Which capabilities are currently available?", "The deployed REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, Gemini Native Audio web_search with Google Search grounding, and URL-first Research. Search discovers grounded public-web sources with no source selector. Research requires 1–3 caller-supplied public URLs. Screenshot is a separate screenshot-only capability, not general browser interaction."],
-          ["Does ExportFlow find or search for websites by itself?", "Yes. web_search discovers public-web sources through Gemini Native Audio and Google Search grounding, returning validated URLs. URL execution tools still require caller-supplied public URLs; Research requires one to three URLs and a schema. ExportFlow then performs bounded Fetch, same-origin Map/Crawl, structured Extract, and returns evidence."],
+          ["What is ExportFlow AI?",  "ExportFlow AI is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
+          ["Which capabilities are currently available?", "The deployed REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, ExportFlow Search through web_search, and URL-first Research. Search discovers grounded public-web sources with no source selector. Research requires 1–3 caller-supplied public URLs. Screenshot is a separate screenshot-only capability, not general browser interaction."],
+          ["Does ExportFlow find or search for websites by itself?", "Yes. web_search exposes ExportFlow Search to discover public-web sources and returns validated URLs. URL execution tools still require caller-supplied public URLs; Research requires one to three URLs and a schema. ExportFlow then performs bounded Fetch, same-origin Map/Crawl, structured Extract, and returns evidence."],
           ["Can ExportFlow interact with logged-in websites or bypass protections?", "No. The platform is designed for eligible public HTTP(S) resources. It does not bypass authentication, paywalls, CAPTCHAs, or anti-bot controls, and it must enforce destination and redirect restrictions."],
           ["Does ExportFlow depend on one AI model provider?", "No. The execution contract is model-agnostic. Agents supply task intent through the documented interface; the Core validates the request, applies policy, routes supported work, and returns normalized output with provenance."],
           ["Does ExportFlow execute JavaScript inside websites?", "No. Execution is request-first over HTTP(S). Public API endpoints and public data can be retrieved directly; content that exists only after client-side JavaScript execution and has no usable public HTTP endpoint is unsupported."],
@@ -629,8 +629,8 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
       ? "ملخص عملي للعقد الحالي. راجع Developer Center للحصول على نماذج الطلبات والاستجابات وأكواد الأخطاء."
       : "A practical overview of the current task contract. Use the Developer Center for request and response examples and the error reference.";
     const sections = isAr
-      ? [["إنشاء مهمة", "POST /api/v1/tasks — يتطلب Bearer API key أو تفويض tenant عبر OAuth، مع operation وURL أو URLs التي يقدّمها المستدعي."], ["قراءة حالة المهمة", "GET /api/v1/tasks/{taskId} — يتطلب scope: tasks:read، ويعيد فقط المهام التابعة لنفس tenant."], ["العمليات المدعومة", "fetch وmap وcrawl وextract وsearch وresearch. أداة Search تستخدم Gemini Native Audio مع Google Search grounding للبحث العام، ولا تحتاج source selector. Research يقبل من 1 إلى 3 روابط يقدّمها المستدعي."], ["حدود التنفيذ", "JSON body بحد أقصى 32 KiB. Fetch بحد أقصى 1 MiB و8 ثوانٍ و3 redirects. Research يقبل من 1 إلى 3 URLs يقدّمها المستدعي."]]
-      : [["Create a task", "POST /api/v1/tasks — requires a Bearer API key or OAuth tenant authorization, plus an operation and either a Search query or caller-supplied URL(s)."], ["Read task status", "GET /api/v1/tasks/{taskId} — requires the tasks:read scope and returns only tasks belonging to the authenticated tenant."], ["Supported operations", "fetch, map, crawl, extract, search, and research. Search uses Gemini Native Audio with Google Search grounding for general public-web discovery and requires no source selector. Research accepts 1–3 caller-supplied URLs."], ["Execution bounds", "JSON request body: 32 KiB maximum. Fetch: up to 1 MiB, 8 seconds, and 3 redirects. Research accepts 1–3 caller-supplied URLs."]];
+      ? [["إنشاء مهمة", "POST /api/v1/tasks — يتطلب Bearer API key أو تفويض tenant عبر OAuth، مع operation وURL أو URLs التي يقدّمها المستدعي."], ["قراءة حالة المهمة", "GET /api/v1/tasks/{taskId} — يتطلب scope: tasks:read، ويعيد فقط المهام التابعة لنفس tenant."], ["العمليات المدعومة", "fetch وmap وcrawl وextract وsearch وresearch. أداة ExportFlow Search للبحث العام لا تحتاج إلى source selector. Research يقبل من 1 إلى 3 روابط يقدّمها المستدعي."], ["حدود التنفيذ", "JSON body بحد أقصى 32 KiB. Fetch بحد أقصى 1 MiB و8 ثوانٍ و3 redirects. Research يقبل من 1 إلى 3 URLs يقدّمها المستدعي."]]
+      : [["Create a task", "POST /api/v1/tasks — requires a Bearer API key or OAuth tenant authorization, plus an operation and either a Search query or caller-supplied URL(s)."], ["Read task status", "GET /api/v1/tasks/{taskId} — requires the tasks:read scope and returns only tasks belonging to the authenticated tenant."], ["Supported operations", "fetch, map, crawl, extract, search, and research. ExportFlow Search provides general public-web discovery and requires no source selector. Research accepts 1–3 caller-supplied URLs."], ["Execution bounds", "JSON request body: 32 KiB maximum. Fetch: up to 1 MiB, 8 seconds, and 3 redirects. Research accepts 1–3 caller-supplied URLs."]];
     return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(intro)}</p></div></section>
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${sections.map(([title, body]) => `<article class="ef-info-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
       <div class="ef-status-banner ef-mt-20"><span class="ef-badge ef-badge-available">${isAr ? "عقد منشور" : "Published contract"}</span><span>${isAr ? "استخدم مرجع المطورين للتحقق من الحقول والأمثلة الدقيقة قبل التكامل." : "Use the Developer Center to verify exact fields and examples before integrating."}</span></div>
@@ -656,13 +656,13 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
   }
 
   if (path === "/about") {
-    const aboutTitle = isAr ? "عن ExportFlow" : "About ExportFlow";
+    const aboutTitle = isAr ? "عن ExportFlow AI" : "About ExportFlow AI";
     const intro = isAr
       ? "ExportFlow مشروع يُدار بشكل فردي لبناء بنية تنفيذ مستقلة عن مزودي نماذج الذكاء الاصطناعي."
-      : "ExportFlow is an individually operated project building model-agnostic agent execution infrastructure — the execution layer for AI.";
+      : "ExportFlow AI is an individually operated project building model-agnostic agent execution infrastructure — the execution layer for AI.";
     const what = isAr
       ? "تنسّق ExportFlow عمليات ويب عامة ومحددة النطاق وتنفيذاً Request-first مضبوطاً. يقدّم المستخدم أو AI Agent الرابط أو الروابط، ثم تطبّق المنصة حدود السياسات وتنفذ العمليات المدعومة وتعيد نتائج منظمة مع أدلة المصدر."
-      : "ExportFlow coordinates bounded public-web intelligence and controlled request-first execution. The caller supplies the URL or URLs; ExportFlow applies policy boundaries, performs supported operations, and returns structured results with source evidence.";
+      : "ExportFlow AI coordinates bounded public-web intelligence and controlled request-first execution. The caller supplies the URL or URLs; ExportFlow applies policy boundaries, performs supported operations, and returns structured results with source evidence.";
     const principles = isAr
       ? [["مستقلة عن النماذج", "لا تفرض ExportFlow مزود نموذج ذكاء اصطناعي محدداً."], ["URL-first", "يقدّم الوكيل أو المستخدم عناوين URL؛ لا تدّعي المنصة اكتشافاً عاماً لمواقع الويب."], ["تنفيذ مضبوط", "تُطبّق حدود الوجهات والتحويلات والموارد قبل تنفيذ الطلبات."], ["أدلة قابلة للتحقق", "تُعاد النتائج مع بيانات المصدر وحالة التنفيذ."]]
       : [["Model-agnostic", "No specific AI model provider is required."], ["URL-first", "The agent or user supplies URLs; the platform does not claim general website discovery."], ["Bounded execution", "Destination, redirect, and resource boundaries are applied to supported requests."], ["Verifiable evidence", "Results include source metadata and execution status."]];

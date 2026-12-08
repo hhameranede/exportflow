@@ -200,7 +200,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="uc-heading" class="ef-section-title">Execution patterns across Core adapters</h2>
-        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, Gemini-grounded public-web Search, URL-first Research, and planned capabilities.</p>
+        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, ExportFlow Search discovery, URL-first Research, and planned capabilities.</p>
       </div>
 
       ${authGateWrap({
@@ -369,7 +369,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       <div class="ef-doc-body">
         <div class="ef-status-banner">
           ${statusBadgeHtml("available", t)}
-          <span>REST and MCP expose bounded web execution tools plus web_search discovers grounded public-web sources through Gemini Native Audio and Google Search grounding. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
+          <span>REST and MCP expose bounded web execution tools plus web_search discovers grounded public-web sources through ExportFlow Search. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
         </div>
 
         <section id="dev-auth" class="ef-doc-section">
@@ -409,11 +409,11 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>search</code>, <code>research</code></td>
-                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. Search uses Gemini Native Audio with Google Search grounding and needs only a query.</td>
+                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. ExportFlow Search needs only a query to discover grounded public-web sources.</td>
                 </tr>
                 <tr>
                   <td><code>query</code>, <code>schema</code></td>
-                  <td>Search uses a 1–1,024 character query and automatically routes to Gemini Native Audio with Google Search grounding; there is no <code>source</code> selector. Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
+                  <td>ExportFlow Search accepts a 1–1,024 character query and automatically selects its search backend; there is no <code>source</code> selector. Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
                   <td><code>limits</code></td>
@@ -719,7 +719,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
   if (routePath === "/product") {
     const productLinks = [
-      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search uses Gemini Native Audio Google Search grounding, while Research remains URL-first.", "web-intelligence"],
+      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search uses ExportFlow Search, while Research remains URL-first.", "web-intelligence"],
       ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
       ["/product/developer-platform", "Developer Platform", "development", "REST API and MCP tools with Better Auth account and OAuth consent preview; self-serve onboarding is not open.", "developer-platform"],
       ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and status reads; background queues and resumable agent memory remain planned.", "persistent-intelligence"],
@@ -757,7 +757,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
         state: "available",
         modules: "src/core/http-fetch.js · src/core/egress-guard.js · src/core/map-crawl.js · src/core/extract.js",
         summary: "Production REST/MCP acceptance covers bounded Fetch, same-origin Map/Crawl, and supported Extract. Fetch is capped at 1 MiB, 8 seconds, and 3 redirects.",
-        details: "Search uses Gemini Native Audio with Google Search grounding and returns validated source URLs. Research requires 1–3 caller-supplied URLs. ExportFlow does not provide page JavaScript execution or general browser interaction; Screenshot is a separate screenshot-only path.",
+        details: "ExportFlow Search returns validated source URLs with source evidence. Research requires 1–3 caller-supplied URLs. ExportFlow does not provide page JavaScript execution or general browser interaction; Screenshot is a separate screenshot-only path.",
       },
       "/product/execution-orchestration": {
         state: "available",

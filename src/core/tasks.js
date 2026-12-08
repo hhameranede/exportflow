@@ -71,7 +71,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   TASK_TIMEOUT: "Task exceeded its maximum execution time.",
   SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
   SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
-  SEARCH_UPSTREAM_FAILED: "Gemini web search could not complete the query.",
+  SEARCH_UPSTREAM_FAILED: "ExportFlow Search could not complete the query.",
   SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
@@ -372,7 +372,7 @@ export async function executeWebTask(input, options = {}) {
         const result = normalizeResult({
           status: "failed",
           data: null,
-          warnings: ["The Gemini Search adapter is not configured; no request was made."],
+          warnings: ["ExportFlow Search is not configured; no request was made."],
         });
         events.push(event("task.unsupported", completedAt, { reason: "search_adapter_unavailable" }));
         return buildTask({

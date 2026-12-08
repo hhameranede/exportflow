@@ -68,7 +68,7 @@ function formatSeoDescription(rawDescription) {
   }
   if (clean.length >= 90) return clampText(clean, 160);
   return clampText(
-    `${clean} ExportFlow provides bounded execution, deterministic routing, and verifiable source evidence.`,
+    `${clean} ExportFlow AI provides bounded execution, deterministic routing, and verifiable source evidence.`,
     160,
   );
 }
@@ -381,7 +381,7 @@ export class SEOManager {
     <text x="22" y="36" fill="#0B1220" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18">AI agent</text>
     <path d="M224 29h44M260 22l8 7-8 7" stroke="#1D4ED8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="282" width="236" height="58" rx="10" fill="#EFF6FF" stroke="url(#og-accent)" stroke-width="1.8"/>
-    <text x="304" y="36" fill="#1E3A8A" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" font-weight="600">ExportFlow</text>
+    <text x="304" y="36" fill="#1E3A8A" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" font-weight="600">ExportFlow AI</text>
     <path d="M532 29h44M568 22l8 7-8 7" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="590" width="204" height="58" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.6"/>
     <text x="612" y="36" fill="#047857" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" font-weight="600">HTTP Fetch</text>
