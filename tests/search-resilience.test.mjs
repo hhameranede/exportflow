@@ -145,6 +145,43 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
 });
 
+test("degraded Search fallback receipt is attached and delivered once when primary receipt construction fails", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const originalNow = globalThis.performance.now;
+  let clockCalls = 0;
+  const receipts = [];
+  const diagnostics = [];
+  globalThis.performance.now = function () {
+    clockCalls += 1;
+    if (clockCalls === 2) throw new Error("simulated primary receipt clock failure");
+    return 100;
+  };
+
+  try {
+    const result = await createSearchAdapter().execute(
+      { query: "Exercise the degraded receipt callback", limit: 2 },
+      {
+        geminiApiKey: "gemini-fallback-test-secret",
+        WebSocketImpl: FakeGeminiWebSocket,
+        onUsageReceipt: (receipt) => receipts.push(receipt),
+        onDiagnostic: (event) => diagnostics.push(event),
+      },
+    );
+
+    assert.equal(result.status, "succeeded");
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].transport, "websocket");
+    assert.equal(receipts[0].requestCount, 1);
+    assert.equal(receipts[0].elapsedMs, null);
+    assert.equal(receipts[0].elapsedBasis, "unavailable");
+    assert.equal(receipts[0].searchQueryCount, 1);
+    assert.equal(receipts[0].searchQueryCountKnown, true);
+    assert.ok(diagnostics.some((event) => event.reason === "usage_receipt_fallback_created"));
+  } finally {
+    globalThis.performance.now = originalNow;
+  }
+});
+
 test("Search task records one WebSocket request without exposing provider or query details", async () => {
   FakeGeminiWebSocket.instances = [];
   const searchDiagnostics = [];

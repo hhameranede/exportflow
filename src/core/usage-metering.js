@@ -13,6 +13,7 @@ const OUTCOMES = new Set([
   "timeout",
   "cancelled",
   "response_rejected",
+  "redirect_rejected",
   "failed",
   "upstream_error",
 ]);

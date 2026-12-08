@@ -42,6 +42,20 @@ test("provider token usage aggregates only bounded documented counters and modal
   assert.equal(JSON.stringify(snapshot).includes("must-not-be-retained"), false);
 });
 
+test("rejected redirects retain their dedicated observational outcome", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    requestCount: 1,
+    outcome: "redirect_rejected",
+    errorCode: "REDIRECT_NOT_ALLOWED",
+    httpStatus: 302,
+  }, "http.fetch.v1");
+
+  const snapshot = snapshotUsageMeter(meter);
+  assert.equal(snapshot.byAdapter["http.fetch.v1"].byOutcome.redirect_rejected, 1);
+  assert.equal(snapshot.byAdapter["http.fetch.v1"].byOutcome.other, undefined);
+});
+
 test("Fetch usage receipts are immutable, sanitized and observational", async () => {
   let receiptCalls = 0;
   let observedReceipt = null;
