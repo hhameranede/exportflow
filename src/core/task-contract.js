@@ -208,8 +208,8 @@ export function validateTaskRequest(payload) {
     if (typeof payload.query !== "string" || !payload.query.trim() || payload.query.length > 1024) {
       throw new TaskContractError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
     }
-    if (!["wikipedia", "openalex", "crossref", "gemini_live"].includes(payload.source)) {
-      throw new TaskContractError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, crossref, or gemini_live as the source.", 400);
+    if (!["web", "wikipedia", "openalex", "crossref"].includes(payload.source)) {
+      throw new TaskContractError("INVALID_SEARCH_SOURCE", "Choose web, wikipedia, openalex, or crossref as the source.", 400);
     }
   } else {
     try { url = validatePublicHttpUrl(payload.url).href; }

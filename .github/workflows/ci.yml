@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, feat/gemini-live-web-search-20261208]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, feat/gemini-live-web-search-20261208, fix/provider-neutral-gemini-search-20261208]
  pull_request:
 
 jobs:
@@ -85,6 +85,13 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
+   - name: Syntax-check the one-request live Gemini Search acceptance
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one live Gemini general-web Search acceptance (validation PR only)
+     if: ${{ github.ref == 'refs/pull/269/merge' }}
+     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
