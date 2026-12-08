@@ -23,7 +23,16 @@ class FakeGeminiWebSocket {
   emit(name, event) {
     this.emittedEvents = this.emittedEvents || [];
     this.emittedEvents.push(name);
-    for (const callback of this.listeners.get(name) || []) callback(event);
+    for (const callback of this.listeners.get(name) || []) {
+      const result = callback(event);
+      if (result && typeof result.then === "function") {
+        this.callbackResults = this.callbackResults || [];
+        result.then(
+          () => this.callbackResults.push(name + ":resolved"),
+          (error) => this.callbackResults.push(name + ":rejected:" + String(error?.message || error)),
+        );
+      }
+    }
   }
   send(payload) {
     const message = JSON.parse(payload);
@@ -141,6 +150,7 @@ test("Search task records one WebSocket request without exposing provider or que
     sockets: FakeGeminiWebSocket.instances.map((socket) => ({
       sentMessageKinds: socket.sentMessages.map((message) => Object.keys(message)),
       emittedEvents: socket.emittedEvents || [],
+      callbackResults: socket.callbackResults || [],
       listenerKinds: [...socket.listeners.keys()],
       readyState: socket.readyState,
     })),
