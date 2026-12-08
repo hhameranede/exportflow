@@ -24,6 +24,7 @@ const result = await adapter.execute(
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.equal(result.data?.source, "web", "The unified Search result must identify the general web source.");
+assert.equal(result.data?.engine, "gemini-native-audio-google-search", "The unified Search result must identify its configured Gemini engine.");
 assert.equal(typeof result.data?.answer, "string");
 assert.ok(result.data.answer.trim().length > 0, "A grounded answer is required.");
 assert.ok(Array.isArray(result.data.results) && result.data.results.length > 0, "Grounded source URLs are required.");
