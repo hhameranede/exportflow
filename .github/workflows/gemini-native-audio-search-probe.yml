@@ -108,7 +108,7 @@ jobs:
                   generationConfig: { responseModalities: ["AUDIO"] },
                   outputAudioTranscription: {}
                 };
-                if (useSearch) setup.tools = [{ google_search: {} }];
+                if (useSearch) setup.tools = [{ googleSearch: {} }];
                 ws.send(JSON.stringify({ setup }));
               });
 
