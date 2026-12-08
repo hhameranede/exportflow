@@ -236,7 +236,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               ? "timeout"
               : "upstream_error";
         const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
-        const searchQueryCount = Array.isArray(value?.searchQueries) ? value.searchQueries.length : 0;
+        const searchQueryCount = Number.isSafeInteger(value?.searchQueryCount) &&
+            value.searchQueryCount >= 0 && value.searchQueryCount <= 100
+          ? value.searchQueryCount
+          : Array.isArray(value?.searchQueries) ? value.searchQueries.length : 0;
         const usageReceipt = Object.freeze({
           schemaVersion: 1,
           transport: "websocket",
@@ -375,6 +378,11 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             answer: clean(answer, 12_000),
             results,
             searchQueries,
+            // Keep the full bounded count for metering; the public list remains
+            // capped at ten entries so large provider metadata is not returned.
+            searchQueryCount: Math.min(100, Array.isArray(groundingMetadata?.webSearchQueries)
+              ? groundingMetadata.webSearchQueries.length
+              : 0),
           });
         }
       } catch {

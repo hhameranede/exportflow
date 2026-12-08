@@ -150,6 +150,42 @@ test("Search task records one WebSocket request without exposing provider or que
   assert.equal(serialized.includes("googleapis.com"), false);
 });
 
+test("Search metering counts all bounded grounding queries even when the public list is capped", async () => {
+  class ManyQueryWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 20, responseTokenCount: 5, totalTokenCount: 25 },
+          serverContent: {
+            outputTranscription: { text: "A grounded answer." },
+            groundingMetadata: {
+              webSearchQueries: Array.from({ length: 14 }, (_, index) => "query-" + index),
+              groundingChunks: [{ web: { uri: "https://example.org/source", title: "Source" } }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Count search grounding operations", limit: 2 },
+    {
+      geminiApiKey: "gemini-test-secret",
+      WebSocketImpl: ManyQueryWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(receipts[0].searchQueryCount, 14);
+  assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
+});
+
 test("Gemini Live Search finds grounding metadata outside serverContent", async () => {
   class WrappedGroundingWebSocket extends FakeGeminiWebSocket {
     send(payload) {
