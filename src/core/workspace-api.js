@@ -382,7 +382,6 @@ export async function handleWorkspaceRequest(request, env = {}, options = {}) {
         fetchImpl: options.fetchImpl,
         now: options.now,
         idFactory: options.idFactory,
-        openAlexApiKey: env?.OPENALEX_API_KEY,
         taskTimeoutMs: options.taskTimeoutMs,
         signal: request.signal,
       });
