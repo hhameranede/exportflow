@@ -1186,7 +1186,7 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
     arguments: {
       urls: ["https://example.org/a", "http://127.0.0.1/admin"],
       query: "must not be mixed",
-      source: "wikipedia",
+      source: "web",
       schema,
     },
   })), env);
