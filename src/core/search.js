@@ -222,55 +222,68 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      try { signal?.removeEventListener("abort", onAbort); } catch {}
       try { if (socket && socket.readyState < 2) socket.close(); } catch {}
+
+      const notifyDiagnostic = (event) => {
+        try { options.onDiagnostic?.(event); } catch {}
+      };
+      notifyDiagnostic({ reason: "finish_entered", hasError: Boolean(error), requestSent: searchRequestSent });
+
       if ((!error || searchRequestSent) && !usageReceiptEmitted) {
         usageReceiptEmitted = true;
-        const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
-          ? error.code
-          : null;
-        const outcome = !error
-          ? "response"
-          : errorCode === "TASK_CANCELLED"
-            ? "cancelled"
-            : error?.httpStatus === 504
-              ? "timeout"
-              : "upstream_error";
-        const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
-        const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
-        const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
-          groundingMetadata.webSearchQueries.length < 100;
-        const searchQueryCount = hasSearchQueryCount
-          ? Math.min(100, groundingMetadata.webSearchQueries.length)
-          : 0;
-        const usageReceipt = Object.freeze({
-          schemaVersion: 1,
-          transport: "websocket",
-          requestCount: !error || searchRequestSent ? 1 : 0,
-          outcome,
-          responseBodyBytesRead,
-          bytesSource: "websocket_message_utf8",
-          elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
-          elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
-          errorCode,
-          httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
-          groundedResultCount,
-          searchQueryCount,
-          searchQueryCountKnown,
-          ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
-        });
-        if (error) {
-          try {
+        try {
+          const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+            ? error.code
+            : null;
+          const outcome = !error
+            ? "response"
+            : errorCode === "TASK_CANCELLED"
+              ? "cancelled"
+              : error?.httpStatus === 504
+                ? "timeout"
+                : "upstream_error";
+          const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
+          const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
+          const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
+            groundingMetadata.webSearchQueries.length < 100;
+          const searchQueryCount = hasSearchQueryCount
+            ? Math.min(100, groundingMetadata.webSearchQueries.length)
+            : 0;
+          const usageReceipt = Object.freeze({
+            schemaVersion: 1,
+            transport: "websocket",
+            requestCount: !error || searchRequestSent ? 1 : 0,
+            outcome,
+            responseBodyBytesRead,
+            bytesSource: "websocket_message_utf8",
+            elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
+            elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+            errorCode,
+            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+            groundedResultCount,
+            searchQueryCount,
+            searchQueryCountKnown,
+            ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
+          });
+          if (error) {
             Object.defineProperty(error, "usageReceipt", {
               value: usageReceipt,
               configurable: true,
               enumerable: false,
             });
-          } catch {}
-        } else if (value && typeof value === "object") {
-          value.usageReceipt = usageReceipt;
+          } else if (value && typeof value === "object") {
+            value.usageReceipt = usageReceipt;
+          }
+          notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
+        } catch (receiptError) {
+          notifyDiagnostic({
+            reason: "usage_receipt_creation_failed",
+            errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
+          });
         }
       }
+
       if (error) reject(error);
       else resolve(value);
     }
@@ -312,6 +325,14 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         // setup/acknowledgement data; this is I/O traffic, not model-token usage.
         responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
         const message = JSON.parse(rawMessage);
+        try {
+          options.onDiagnostic?.({
+            reason: "message_parsed",
+            hasSetupComplete: Boolean(message.setupComplete),
+            hasServerContent: Boolean(message.serverContent),
+            turnComplete: message.serverContent?.turnComplete === true,
+          });
+        } catch {}
         // Live API usageMetadata is a top-level server-message field. Keep the
         // latest sanitized snapshot for this turn rather than summing repeated
         // cumulative metadata frames.

@@ -316,6 +316,7 @@ export async function executeWebTask(input, options = {}) {
           ? { geminiModel: options.geminiModel }
           : {}),
         ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
+        ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
         onUsageReceipt: usageObserverFor("web.search.v1"),
       }),
     };

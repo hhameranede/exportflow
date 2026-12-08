@@ -147,6 +147,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
 
 test("Search task records one WebSocket request without exposing provider or query details", async () => {
   FakeGeminiWebSocket.instances = [];
+  const searchDiagnostics = [];
   const task = await executeWebTask(
     {
       goal: "Search the public web for a metering test",
@@ -158,6 +159,7 @@ test("Search task records one WebSocket request without exposing provider or que
       idFactory: () => "search-meter-task-01",
       geminiApiKey: "gemini-meter-test-secret",
       WebSocketImpl: FakeGeminiWebSocket,
+      onSearchDiagnostic: (event) => searchDiagnostics.push(event),
       taskTimeoutMs: 2_000,
     },
   );
@@ -165,6 +167,7 @@ test("Search task records one WebSocket request without exposing provider or que
   assert.equal(task.state, "succeeded", JSON.stringify({
     errors: task.errors,
     state: task.state,
+    searchDiagnostics,
     sockets: FakeGeminiWebSocket.instances.map((socket) => ({
       sentMessageKinds: socket.sentMessages.map((message) => Object.keys(message)),
       emittedEvents: socket.emittedEvents || [],
