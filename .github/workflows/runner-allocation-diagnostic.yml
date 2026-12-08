@@ -1,0 +1,25 @@
+name: Runner Allocation Diagnostic
+
+on:
+  push:
+    branches:
+      - diag/gha-runner-probe-20261208
+
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    name: Hosted runner allocation probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner started
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_NAME:-}"
+          printf 'hosted-runner-started\n'
+          printf 'runner=%s\n' "$RUNNER_NAME"
+          printf 'os=%s\n' "$RUNNER_OS"
+          printf 'arch=%s\n' "$RUNNER_ARCH"
