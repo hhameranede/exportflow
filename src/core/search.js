@@ -284,13 +284,54 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           receiptPhase = "diagnostic_notify";
           notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
         } catch (receiptError) {
-          notifyDiagnostic({
-            reason: "usage_receipt_creation_failed",
-            phase: receiptPhase,
-            errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
-            errorMessage: typeof receiptError?.message === "string" ? receiptError.message.slice(0, 120) : "unknown",
-            stack: typeof receiptError?.stack === "string" ? receiptError.stack.slice(0, 240) : "",
-          });
+          // A bookkeeping bug must never erase an upstream request that already
+          // happened. Emit a deliberately degraded, conservative receipt rather
+          // than silently recording zero provider usage.
+          try {
+            const fallbackQueries = Array.isArray(groundingMetadata?.webSearchQueries)
+              ? groundingMetadata.webSearchQueries
+              : [];
+            const fallbackReceipt = Object.freeze({
+              schemaVersion: 1,
+              transport: "websocket",
+              requestCount: searchRequestSent ? 1 : 0,
+              outcome: error ? "upstream_error" : "response",
+              responseBodyBytesRead: Number.isSafeInteger(responseBytesRead) && responseBytesRead >= 0
+                ? responseBytesRead
+                : 0,
+              bytesSource: "websocket_message_utf8",
+              elapsedMs: 0,
+              elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+              errorCode: null,
+              httpStatus: null,
+              groundedResultCount: Array.isArray(value?.results) ? value.results.length : 0,
+              searchQueryCount: Math.min(100, fallbackQueries.length),
+              searchQueryCountKnown: fallbackQueries.length > 0 && fallbackQueries.length < 100,
+              ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
+              receiptDegraded: true,
+            });
+            if (error) {
+              Object.defineProperty(error, "usageReceipt", {
+                value: fallbackReceipt,
+                configurable: true,
+                enumerable: false,
+              });
+            } else if (value && typeof value === "object") {
+              value.usageReceipt = fallbackReceipt;
+            }
+            notifyDiagnostic({
+              reason: "usage_receipt_fallback_created",
+              phase: receiptPhase,
+              errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
+            });
+          } catch (fallbackError) {
+            notifyDiagnostic({
+              reason: "usage_receipt_fallback_failed",
+              phase: receiptPhase,
+              errorName: typeof fallbackError?.name === "string" ? fallbackError.name.slice(0, 40) : "Error",
+              errorMessage: typeof fallbackError?.message === "string" ? fallbackError.message.slice(0, 120) : "unknown",
+            });
+          }
         }
       }
 
