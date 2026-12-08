@@ -74,7 +74,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
 test("product, developer and demo pages reflect the Production task lifecycle without overstating browser or search scope", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
-  assert.match(web, /Search is limited to selected datasets/);
+  assert.match(web, /Search uses Gemini Native Audio with Google Search grounding/);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
@@ -107,7 +107,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
-  assert.match(api, /Search is source-limited: Wikipedia is the independently verified source path/);
+  assert.match(api, /Search uses Gemini Native Audio with Google Search grounding/);
   assert.match(api, /32 KiB maximum/);
   assert.match(api, /3 redirects/);
 
@@ -343,7 +343,7 @@ test("developer documentation matches the six-operation release and labels durab
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /six bounded REST\/MCP operations/);
-  assert.match(html, /does not search the open web or discover websites/i);
+  assert.match(html, /web_search discovers grounded public-web sources/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
   assert.match(html, /tasks:read/);
