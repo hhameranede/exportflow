@@ -314,9 +314,6 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
       if (!query || query.length > SEARCH_LIMITS.maxQueryLength) {
         throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
       }
-      if (input.source !== undefined && input.source !== "web") {
-        throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "web_search always uses Gemini Native Audio with Google Search grounding; source selection is not supported.", 400);
-      }
       if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMITS.maxResults) {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
