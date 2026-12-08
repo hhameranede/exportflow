@@ -100,12 +100,12 @@ jobs:
                 try { ws.close(); } catch {}
                 resolve({ transcripts, sources: sourceRows, failure, ...extra });
               };
-              const timer = setTimeout(() => finish({ timedOut: true }), 45000);
+              const timer = setTimeout(() => finish({ timedOut: true }), 90000);
 
               ws.addEventListener("open", () => {
                 const setup = {
                   model: modelName,
-                  generationConfig: { responseModalities: ["AUDIO"] },
+                  generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
                   outputAudioTranscription: {}
                 };
                 if (useSearch) setup.tools = [{ googleSearch: {} }];
@@ -172,7 +172,7 @@ jobs:
           } else {
             const search = await liveTurn({
               useSearch: true,
-              prompt: "Use Google Search now. Find the newest official Cloudflare Workers release note or changelog entry published in the last 30 days. Return its exact title, publication date, and at least one source URL on developers.cloudflare.com or blog.cloudflare.com. Do not guess; if search is unavailable, say so."
+              prompt: "Use Google Search to find the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
             });
             const transcript = search.transcripts.join(" ").trim();
             const sources = [...new Map(search.sources.map((s) => [s.uri, s])).values()];
@@ -221,5 +221,5 @@ jobs:
             transcriptUrls: report.transcriptUrls ?? []
           }));
 
-          if (report.inference !== "PASS") process.exitCode = 1;
+          if (report.inference !== "PASS" || report.googleSearchGrounding !== "PASS") process.exitCode = 1;
           NODE
