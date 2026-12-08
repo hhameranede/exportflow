@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { createSearchAdapter } from "../../src/core/search.js";
+import { createSearchAdapter, GEMINI_LIVE_DEFAULT_MODEL } from "../../src/core/search.js";
 import { fetchPublicResource } from "../../src/core/http-fetch.js";
 
 const apiKey = typeof process.env.GEMINI_API_KEY === "string"
   ? process.env.GEMINI_API_KEY.trim()
   : "";
 assert.ok(apiKey, "GEMINI_API_KEY is required for the one-request live acceptance.");
+assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025", "Live acceptance must use the approved Native Audio model.");
 
 const receipts = [];
 const adapter = createSearchAdapter();
@@ -27,6 +28,7 @@ assert.equal(result.data?.source, "web", "The public source must remain provider
 assert.equal(typeof result.data?.answer, "string");
 assert.ok(result.data.answer.trim().length > 0, "A grounded answer is required.");
 assert.ok(Array.isArray(result.data.results) && result.data.results.length > 0, "Grounded source URLs are required.");
+assert.ok(Array.isArray(result.data.searchQueries) && result.data.searchQueries.length > 0, "Google Search grounding queries are required.");
 assert.equal(Object.hasOwn(result.data, "provider"), false, "Provider identity must not leak in the public response.");
 assert.equal(Object.hasOwn(result.data, "searchEndpoint"), false, "Provider endpoint must not leak in the public response.");
 for (const row of result.data.results) {
