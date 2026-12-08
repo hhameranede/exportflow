@@ -12,13 +12,13 @@ const receipts = [];
 const adapter = createSearchAdapter();
 const result = await adapter.execute(
   {
-    query: "Search Cloudflare official developer documentation for the Workers Versions and Deployments guide. Explain what a Worker version is and how versions are deployed. Use Google Search, cite an exact official Cloudflare documentation URL, and do not rely on third-party sites or memory.",
+    query: "Use Google Search to find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
     source: "web",
     limit: 3,
   },
   {
     geminiApiKey: apiKey,
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(100_000),
     onUsageReceipt: (receipt) => receipts.push(receipt),
   },
 );
