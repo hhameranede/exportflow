@@ -232,10 +232,13 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
 
       if ((!error || searchRequestSent) && !usageReceiptEmitted) {
         usageReceiptEmitted = true;
+        let receiptPhase = "start";
         try {
+          receiptPhase = "error_code";
           const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
             ? error.code
             : null;
+          receiptPhase = "outcome";
           const outcome = !error
             ? "response"
             : errorCode === "TASK_CANCELLED"
@@ -243,6 +246,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               : error?.httpStatus === 504
                 ? "timeout"
                 : "upstream_error";
+          receiptPhase = "grounding_counts";
           const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
           const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
           const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
@@ -250,6 +254,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           const searchQueryCount = hasSearchQueryCount
             ? Math.min(100, groundingMetadata.webSearchQueries.length)
             : 0;
+          receiptPhase = "receipt_object";
           const usageReceipt = Object.freeze({
             schemaVersion: 1,
             transport: "websocket",
@@ -266,6 +271,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             searchQueryCountKnown,
             ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
           });
+          receiptPhase = "attach_receipt";
           if (error) {
             Object.defineProperty(error, "usageReceipt", {
               value: usageReceipt,
@@ -275,12 +281,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           } else if (value && typeof value === "object") {
             value.usageReceipt = usageReceipt;
           }
+          receiptPhase = "diagnostic_notify";
           notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
         } catch (receiptError) {
           notifyDiagnostic({
             reason: "usage_receipt_creation_failed",
+            phase: receiptPhase,
             errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
             errorMessage: typeof receiptError?.message === "string" ? receiptError.message.slice(0, 120) : "unknown",
+            stack: typeof receiptError?.stack === "string" ? receiptError.stack.slice(0, 240) : "",
           });
         }
       }
