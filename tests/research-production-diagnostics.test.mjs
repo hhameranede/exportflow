@@ -109,7 +109,7 @@ test("Gemini web Search Tasks report observed response bytes and request counts"
     idFactory: () => "search-usage-0001",
     executeAdapter: async (adapterId, input, options) => {
       assert.equal(adapterId, "web.search.v1");
-      assert.equal(input.source, "web");
+      assert.equal(input.source, undefined);
       assert.equal(typeof options.onUsageReceipt, "function");
       options.onUsageReceipt({ responseBodyBytesRead: 234 });
       return {
