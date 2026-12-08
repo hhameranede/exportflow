@@ -163,7 +163,7 @@ test("general web Search uses the server-side grounded adapter without exposing 
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
   await assert.rejects(
-    adapter.execute({ query: "latest Cloudflare Workers", source: "gemini_live", limit: 3 }),
+    adapter.execute({ query: "latest Cloudflare Workers", source: "web", limit: 3 }),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UNAVAILABLE",
   );
   const receipts = [];
