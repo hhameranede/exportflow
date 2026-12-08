@@ -37,7 +37,10 @@ try {
 assert.ok(response, "Gemini GenerateContent must return an HTTP response.");
 assert.ok(responseBytes.byteLength <= 1_048_576, "Gemini response exceeded the bounded 1 MiB acceptance limit.");
 const payload = JSON.parse(new TextDecoder().decode(responseBytes));
-assert.equal(response.ok, true, `Gemini GenerateContent HTTP status: ${response.status} (${payload.error?.status || "unknown"}).`);
+const safeErrorMessage = typeof payload.error?.message === "string"
+  ? payload.error.message.replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 700)
+  : "";
+assert.equal(response.ok, true, `Gemini GenerateContent HTTP status: ${response.status} (${payload.error?.status || "unknown"}): ${safeErrorMessage}`);
 
 const candidate = payload.candidates?.[0];
 const answer = (candidate?.content?.parts || [])
