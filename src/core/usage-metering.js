@@ -122,6 +122,7 @@ function createAdapterMeter() {
     ioElapsedMs: 0,
     groundedResultCount: 0,
     searchQueryCount: 0,
+    searchQueryCountKnown: null,
     byOutcome: Object.create(null),
     byTransport: Object.create(null),
     byHttpStatusClass: Object.create(null),
@@ -214,6 +215,12 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
   item.ioElapsedMs += elapsedMs;
   item.groundedResultCount = safeAdd(item.groundedResultCount, groundedResults);
   item.searchQueryCount = safeAdd(item.searchQueryCount, searchQueries);
+  if (adapter === "web.search.v1") {
+    const known = receipt.searchQueryCountKnown === true;
+    item.searchQueryCountKnown = item.searchQueryCountKnown === null
+      ? known
+      : item.searchQueryCountKnown && known;
+  }
 
   if (receipt.providerTokenUsage) {
     if (!item.providerTokenUsage) item.providerTokenUsage = createProviderTokenAccumulator();
@@ -242,6 +249,7 @@ export function snapshotUsageMeter(meter) {
       ioElapsedMs: value.ioElapsedMs,
       groundedResultCount: value.groundedResultCount,
       searchQueryCount: value.searchQueryCount,
+      searchQueryCountKnown: value.searchQueryCountKnown,
       byOutcome: { ...value.byOutcome },
       byTransport: { ...value.byTransport },
       byHttpStatusClass: { ...value.byHttpStatusClass },
@@ -256,6 +264,8 @@ export function snapshotUsageMeter(meter) {
     const tokenUsage = snapshotProviderTokenUsage(value.providerTokenUsage);
     if (tokenUsage) providerTokenUsage[adapterId] = tokenUsage;
   }
+
+  const searchQueryCountUnknown = source.byAdapter?.["web.search.v1"]?.searchQueryCountKnown === false;
 
   return {
     schemaVersion: 1,
@@ -277,6 +287,7 @@ export function snapshotUsageMeter(meter) {
       "provider_token_usage_for_adapters_without_usage_metadata",
       "provider_invoice_cost",
       "cloudflare_invoice_allocation",
+      ...(searchQueryCountUnknown ? ["search_grounding_query_count_when_provider_metadata_is_missing"] : []),
     ],
   };
 }

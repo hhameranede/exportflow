@@ -108,6 +108,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(receipts[0].providerTokenUsage.promptTokenCount, 120);
   assert.equal(receipts[0].providerTokenUsage.cachedContentTokenCount, 10);
   assert.equal(receipts[0].providerTokenUsage.responseTokenCount, 24);
+  assert.equal(receipts[0].searchQueryCount, 1);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
   assert.deepEqual(receipts[0].providerTokenUsage.promptTokensDetails, [{ modality: "TEXT", tokenCount: 120 }]);
   assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
@@ -183,7 +185,46 @@ test("Search metering counts all bounded grounding queries even when the public 
 
   assert.equal(result.data.searchQueries.length, 10);
   assert.equal(receipts[0].searchQueryCount, 14);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
   assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
+});
+
+test("failed Search receipts still count grounding queries when metadata is present", async () => {
+  class GroundingFailureWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 30, responseTokenCount: 4, totalTokenCount: 34 },
+          serverContent: {
+            outputTranscription: { text: "No source result was returned." },
+            groundingMetadata: { webSearchQueries: ["failed-query-1", "failed-query-2"], groundingChunks: [] },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+
+  const receipts = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "A search that does not yield grounded sources" },
+      {
+        geminiApiKey: "gemini-test-secret",
+        WebSocketImpl: GroundingFailureWebSocket,
+        onUsageReceipt: (receipt) => receipts.push(receipt),
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  );
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].outcome, "upstream_error");
+  assert.equal(receipts[0].searchQueryCount, 2);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
+  assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
 });
 
 test("Gemini Live Search finds grounding metadata outside serverContent", async () => {
