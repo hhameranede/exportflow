@@ -142,10 +142,10 @@ class FakeGeminiWebSocket {
       queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
       return;
     }
-    if (message.clientContent) {
+    if (message.realtimeInput) {
       queueMicrotask(() => this.emit("message", { data: JSON.stringify({
         serverContent: {
-          outputTranscription: { text: "A current grounded answer." },
+          modelTurn: { parts: [{ text: "A current grounded answer." }] },
           groundingMetadata: {
             webSearchQueries: ["current grounded query"],
             groundingChunks: [{ web: { uri: "https://example.com/source", title: "Grounded source" } }],
@@ -189,7 +189,7 @@ test("Gemini Live Search requires grounding source metadata and never invents a 
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
       } else {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({
-          serverContent: { outputTranscription: { text: "Answer without citations." }, turnComplete: true },
+          serverContent: { modelTurn: { parts: [{ text: "Answer without citations." }] }, turnComplete: true },
         }) }));
       }
     }
