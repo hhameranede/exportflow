@@ -193,22 +193,31 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               : "upstream_error";
         const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
         const searchQueryCount = Array.isArray(value?.searchQueries) ? value.searchQueries.length : 0;
-        try {
-          options.onUsageReceipt?.({
-            schemaVersion: 1,
-            transport: "websocket",
-            requestCount: 1,
-            outcome,
-            responseBodyBytesRead,
-            bytesSource: "websocket_message_utf8",
-            elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
-            elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
-            errorCode,
-            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
-            groundedResultCount,
-            searchQueryCount,
-          });
-        } catch {}
+        const usageReceipt = Object.freeze({
+          schemaVersion: 1,
+          transport: "websocket",
+          requestCount: 1,
+          outcome,
+          responseBodyBytesRead,
+          bytesSource: "websocket_message_utf8",
+          elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
+          elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+          errorCode,
+          httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+          groundedResultCount,
+          searchQueryCount,
+        });
+        if (error) {
+          try {
+            Object.defineProperty(error, "usageReceipt", {
+              value: usageReceipt,
+              configurable: true,
+              enumerable: false,
+            });
+          } catch {}
+        } else if (value && typeof value === "object") {
+          value.usageReceipt = usageReceipt;
+        }
       }
       if (error) reject(error);
       else resolve(value);
@@ -356,7 +365,18 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
       if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMITS.maxResults) {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
-      const live = await runGeminiLiveSearch(query, limit, options);
+      let live;
+      try {
+        live = await runGeminiLiveSearch(query, limit, options);
+      } catch (error) {
+        if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
+          try { options.onUsageReceipt(error.usageReceipt); } catch {}
+        }
+        throw error;
+      }
+      if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
+        try { options.onUsageReceipt(live.usageReceipt); } catch {}
+      }
       return normalizeResult({
         status: "succeeded",
         data: {
