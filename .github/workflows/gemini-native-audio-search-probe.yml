@@ -185,7 +185,7 @@ jobs:
           } else {
             const search = await liveTurn({
               useSearch: true,
-              prompt: "Use Google Search to find the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
+              prompt: "Search online for the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
             });
             const transcript = search.transcripts.join(" ").trim();
             report.searchEventShapes = search.eventShapes.slice(0, 25);
