@@ -2,7 +2,7 @@ import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
 export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref", "gemini_live"]);
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-3.8-live";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 const OPENALEX_DEFAULT_RETRY_MS = 1_000;
 const OPENALEX_MAX_AUTO_RETRY_MS = 3_000;
@@ -165,8 +165,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 2048 },
-          outputAudioTranscription: {},
+          generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 2048 },
           systemInstruction: {
             parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
           },
@@ -196,12 +195,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         }
         if (message.setupComplete && !setupSent) {
           setupSent = true;
-          socket.send(JSON.stringify({
-            clientContent: {
-              turns: [{ role: "user", parts: [{ text: prompt }] }],
-              turnComplete: true,
-            },
-          }));
+          socket.send(JSON.stringify({ realtimeInput: { text: prompt } }));
         }
         const serverContent = message.serverContent;
         const transcript = serverContent?.outputTranscription?.text;
