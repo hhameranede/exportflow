@@ -571,7 +571,7 @@ export function createExportFlowPreviewWorker({
     if (name === "web_extract" || name === "web_research") input.schema = args.schema;
     if (name === "web_extract" && args.includeArticle === true) input.includeArticle = true;
     if (name === "web_search") {
-      input.query = args.query; input.source = "web";
+      input.query = args.query;
       if (args.limit !== undefined) input.limit = args.limit;
     }
     if (name === "web_research") input.urls = args.urls;
