@@ -270,13 +270,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         }
         if (message.setupComplete && !setupSent) {
           setupSent = true;
+          // Mark the outbound request before send so a synchronous transport
+          // failure/close is still counted as an attempted Search operation.
+          searchRequestSent = true;
           socket.send(JSON.stringify({
             clientContent: {
               turns: [{ role: "user", parts: [{ text: prompt }] }],
               turnComplete: true,
             },
           }));
-          searchRequestSent = true;
         }
         const serverContent = message.serverContent;
         const transcript = serverContent?.outputTranscription?.text;
