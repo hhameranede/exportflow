@@ -369,7 +369,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       <div class="ef-doc-body">
         <div class="ef-status-banner">
           ${statusBadgeHtml("available", t)}
-          <span>REST and MCP expose bounded web execution tools plus web_search, which discovers grounded public-web sources through Gemini Native Audio and Google Search grounding. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
+          <span>REST and MCP expose bounded web execution tools plus web_search discovers grounded public-web sources through Gemini Native Audio and Google Search grounding. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
         </div>
 
         <section id="dev-auth" class="ef-doc-section">
