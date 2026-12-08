@@ -86,7 +86,8 @@ jobs:
               ws.addEventListener("open", () => {
                 const setup = {
                   model: "models/gemini-4-live",
-                  generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 512 }
+                  generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
+                  outputAudioTranscription: {}
                 };
                 if (useSearch) setup.tools = [{ googleSearch: {} }];
                 ws.send(JSON.stringify({ setup }));
