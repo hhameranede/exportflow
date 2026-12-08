@@ -287,9 +287,6 @@ export async function executeWebTask(input, options = {}) {
       execute: (searchInput) => runAdapter("web.search.v1", searchInput, {
         ...(searchInput.signal ? { signal: searchInput.signal } : {}),
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
-        ...(typeof options.openAlexApiKey === "string" && options.openAlexApiKey.trim()
-          ? { openAlexApiKey: options.openAlexApiKey }
-          : {}),
         ...(typeof options.geminiApiKey === "string" && options.geminiApiKey.trim()
           ? { geminiApiKey: options.geminiApiKey }
           : {}),
