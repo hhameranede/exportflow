@@ -38,8 +38,8 @@ assert.ok(receipts[0].responseBodyBytesRead > 0, "The usage receipt must include
 
 const fetchReceiptRows = [];
 const fetchedSource = await fetchPublicResource(result.data.results[0].url, {
-  timeoutMs: 15_000,
-  maxRedirects: 5,
+  timeoutMs: 8_000,
+  maxRedirects: 3,
   cacheMode: "bypass",
   onUsageReceipt: (receipt) => fetchReceiptRows.push(receipt),
 });
