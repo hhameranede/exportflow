@@ -14,6 +14,35 @@ function getWebsiteResponse(path) {
   return handleWebsiteRequest(request, new URL(request.url));
 }
 
+
+test("public branding names the platform ExportFlow and keeps search under ExportFlow Search", async () => {
+  for (const path of ["/", "/about", "/faq", "/api-reference", "/product/web-intelligence"]) {
+    const response = getWebsiteResponse(path);
+    assert.ok(response, `${path} should resolve`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /<meta property="og:site_name" content="ExportFlow">/i, `${path} should publish ExportFlow as the site brand`);
+    assert.doesNotMatch(html, /ExportFlow AI|Gemini|Google Search grounding/i, `${path} must not rename the platform or disclose the Search provider`);
+  }
+
+  const home = await getWebsiteResponse("/").text();
+  assert.match(home, /aria-label="ExportFlow home"/);
+  assert.match(home, /<span>Export<span class="ef-brand-muted">Flow<\/span><\/span>/);
+  assert.match(home, /© 2026 ExportFlow/);
+
+  const faq = await getWebsiteResponse("/faq").text();
+  assert.match(faq, /What is ExportFlow\?/);
+  assert.match(faq, /ExportFlow Search/);
+
+  const faqAr = await getWebsiteResponse("/ar/faq").text();
+  assert.match(faqAr, /ما هي منصة ExportFlow؟/);
+  assert.match(faqAr, /ExportFlow Search/);
+
+  const about = await getWebsiteResponse("/about").text();
+  assert.match(about, /About ExportFlow/);
+  assert.match(about, /ExportFlow is an individually operated project/i);
+});
+
 test("contact form creates a safely encoded draft addressed to the official contact address", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
   assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
