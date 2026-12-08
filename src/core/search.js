@@ -116,6 +116,54 @@ function findGroundingMetadata(value, depth = 0) {
   return null;
 }
 
+function mergeGroundingMetadata(current, incoming) {
+  if (!current) return {
+    ...incoming,
+    groundingChunks: Array.isArray(incoming?.groundingChunks) ? [...incoming.groundingChunks] : [],
+    groundingSupports: Array.isArray(incoming?.groundingSupports) ? [...incoming.groundingSupports] : [],
+    webSearchQueries: Array.isArray(incoming?.webSearchQueries) ? [...new Set(incoming.webSearchQueries)] : [],
+  };
+  const groundingChunks = Array.isArray(current.groundingChunks) ? [...current.groundingChunks] : [];
+  const chunkIndexes = new Map();
+  const chunkKey = (chunk) => typeof chunk?.web?.uri === "string"
+    ? chunk.web.uri
+    : JSON.stringify(chunk);
+  groundingChunks.forEach((chunk, index) => chunkIndexes.set(chunkKey(chunk), index));
+  const incomingChunks = Array.isArray(incoming?.groundingChunks) ? incoming.groundingChunks : [];
+  const remappedIndexes = new Map();
+  for (let index = 0; index < incomingChunks.length; index += 1) {
+    const chunk = incomingChunks[index];
+    const key = chunkKey(chunk);
+    let targetIndex = chunkIndexes.get(key);
+    if (targetIndex === undefined && groundingChunks.length < 100) {
+      targetIndex = groundingChunks.length;
+      groundingChunks.push(chunk);
+      chunkIndexes.set(key, targetIndex);
+    }
+    if (targetIndex !== undefined) remappedIndexes.set(index, targetIndex);
+  }
+  const groundingSupports = Array.isArray(current.groundingSupports) ? [...current.groundingSupports] : [];
+  const supportKeys = new Set(groundingSupports.map((item) => JSON.stringify(item)));
+  const incomingSupports = Array.isArray(incoming?.groundingSupports) ? incoming.groundingSupports : [];
+  for (const support of incomingSupports) {
+    if (groundingSupports.length >= 200) break;
+    const mapped = Array.isArray(support?.groundingChunkIndices)
+      ? support.groundingChunkIndices.map((index) => remappedIndexes.get(index)).filter(Number.isInteger)
+      : [];
+    const normalized = { ...support, groundingChunkIndices: mapped };
+    const key = JSON.stringify(normalized);
+    if (mapped.length && !supportKeys.has(key)) {
+      groundingSupports.push(normalized);
+      supportKeys.add(key);
+    }
+  }
+  const webSearchQueries = [...new Set([
+    ...(Array.isArray(current.webSearchQueries) ? current.webSearchQueries : []),
+    ...(Array.isArray(incoming?.webSearchQueries) ? incoming.webSearchQueries : []),
+  ].filter((item) => typeof item === "string" && item.trim()).slice(0, 100))];
+  return { ...current, ...incoming, groundingChunks, groundingSupports, webSearchQueries };
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -255,7 +303,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         if (partText) answer += partText;
         const observedGrounding = findGroundingMetadata(message);
         if (observedGrounding) {
-          groundingMetadata = observedGrounding;
+          groundingMetadata = mergeGroundingMetadata(groundingMetadata, observedGrounding);
           groundingMetadataCount += 1;
           const chunkCount = Array.isArray(observedGrounding.groundingChunks) ? observedGrounding.groundingChunks.length : 0;
           const queryCount = Array.isArray(observedGrounding.webSearchQueries) ? observedGrounding.webSearchQueries.length : 0;
