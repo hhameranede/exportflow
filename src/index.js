@@ -749,6 +749,7 @@ export function createWorker(options = {}) {
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
               generalWebSearch: true,
+              websiteDiscovery: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
               searchScope: "General public web via Gemini Native Audio and Google Search grounding",
