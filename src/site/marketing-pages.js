@@ -412,7 +412,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                   <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. Search uses Gemini Native Audio with Google Search grounding and needs only a query.</td>
                 </tr>
                 <tr>
-                  <td><code>query</code>, <code>source</code>, <code>schema</code></td>
+                  <td><code>query</code>, <code>schema</code></td>
                   <td>Search uses a 1–1,024 character query and automatically routes to Gemini Native Audio with Google Search grounding; there is no <code>source</code> selector. Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
