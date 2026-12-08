@@ -249,6 +249,13 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(terminal.execution.path, "durable-object");
     assert.equal(terminal.result.data.pageCount, 10);
     assert.equal(terminal.result.contentBoundary.instructionAuthority, "none");
+    assert.equal(terminal.usage.schemaVersion, 2);
+    assert.equal(terminal.usage.cost, null);
+    assert.equal(terminal.usage.receipts.billingStatus, "observational_not_billable");
+    assert.equal(terminal.usage.receipts.byAdapter["web.crawl.v1"].requestsAttempted, fetcher.calls.length);
+    assert.equal(terminal.usage.receipts.receiptCount, fetcher.calls.length);
+    assert.equal(terminal.usage.resourceMetrics.workerCpuMs, null);
+    assert.equal(terminal.usage.resourceMetrics.durableObjectDurationGbSeconds, null);
     assert.equal(terminal.result.contentBoundary.handling, "data_only");
     assert.equal(terminal.result.data.pagesEndpoint, "/api/v1/tasks/" + accepted.task.id + "/pages");
     assert.equal(terminal.result.data.pageSize, 10);
