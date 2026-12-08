@@ -1,0 +1,33 @@
+name: Gemini Native Audio Realtime Grounding Probe
+
+on:
+  push:
+    branches:
+      - test/gemini-native-audio-realtime-grounding-20261208
+
+permissions:
+  contents: read
+
+jobs:
+  compare-input-transports:
+    if: github.ref == 'refs/heads/test/gemini-native-audio-realtime-grounding-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify API key availability without exposing it
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY is unavailable to this workflow."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is present (value not displayed)."
+      - name: Compare clientContent and realtimeInput grounding
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini-native-audio-realtime-grounding-probe.mjs
