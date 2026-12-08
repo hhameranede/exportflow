@@ -87,7 +87,7 @@ function arrowUpRightIcon(cls = "ef-icon ef-icon-sm ef-btn-arrow ef-dir-arrow") 
 }
 
 function logo(locale = "en") {
-  return `<a class="ef-brand ef-brand-new" href="${hrefFor("/", locale)}" aria-label="ExportFlow AI home">
+  return `<a class="ef-brand ef-brand-new" href="${hrefFor("/", locale)}" aria-label="ExportFlow home">
     <span class="ef-mark ef-mark-cat" aria-hidden="true">
       ${renderBrandCatSvg("ef-brand-cat-svg")}
     </span>
@@ -256,7 +256,7 @@ function footer(locale, t) {
         </div>`).join("")}
       </div>
       <div class="ef-footer-bottom">
-        <span>© 2026 ExportFlow AI</span>
+        <span>© 2026 ExportFlow</span>
         <span>${escapeHtml(t.footerBottomNote)}</span>
         <span>${escapeHtml(t.footerSocialNote)}</span>
       </div>
@@ -583,7 +583,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
       : description;
     const questions = isAr
       ? [
-          ["ما هي منصة ExportFlow AI؟", "ExportFlow بنية تنفيذ للويب مستقلة عن المزود؛ تفصل منطق الوكيل الذكي عن التنفيذ المنضبط على الويب وتطبيق السياسات وإرجاع النتائج المهيكلة مع سجل الأدلة."],
+          ["ما هي منصة ExportFlow؟", "ExportFlow بنية تنفيذ للويب مستقلة عن المزود؛ تفصل منطق الوكيل الذكي عن التنفيذ المنضبط على الويب وتطبيق السياسات وإرجاع النتائج المهيكلة مع سجل الأدلة."],
           ["ما القدرات المفعلة حالياً؟", "يعرض REST وMCP أداة web_search باسم ExportFlow Search لاكتشاف المصادر العامة الموثقة. أما Fetch وMap وCrawl وExtract وResearch فتعمل على روابط عامة يزوّدها المستخدم أو AI Agent، وResearch يحتاج من 1 إلى 3 روابط."],
           ["هل تبحث ExportFlow عن المواقع بنفسها؟", "نعم. أداة ExportFlow Search عبر web_search تبحث في الويب العام وترجع روابط المصادر التي تم التحقق منها. أما عمليات Fetch وMap وCrawl وExtract وResearch فتتطلب روابط عامة يقدّمها المستدعي؛ Research يقبل من 1 إلى 3 روابط."],
           ["هل تتجاوز المنصة تسجيل الدخول أو الحمايات؟", "لا. المنصة مصممة للموارد العامة المتاحة عبر HTTP(S) ولا تتجاوز المصادقة أو الجدران المدفوعة أو اختبارات CAPTCHA."],
@@ -593,7 +593,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
           ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين واستخدم لوحة التجربة التفاعلية للتحقق من قواعد العقد والأدلة."],
         ]
       : [
-          ["What is ExportFlow AI?",  "ExportFlow AI is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
+          ["What is ExportFlow?",  "ExportFlow is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
           ["Which capabilities are currently available?", "The deployed REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, ExportFlow Search through web_search, and URL-first Research. Search discovers grounded public-web sources with no source selector. Research requires 1–3 caller-supplied public URLs. Screenshot is a separate screenshot-only capability, not general browser interaction."],
           ["Does ExportFlow find or search for websites by itself?", "Yes. web_search exposes ExportFlow Search to discover public-web sources and returns validated URLs. URL execution tools still require caller-supplied public URLs; Research requires one to three URLs and a schema. ExportFlow then performs bounded Fetch, same-origin Map/Crawl, structured Extract, and returns evidence."],
           ["Can ExportFlow interact with logged-in websites or bypass protections?", "No. The platform is designed for eligible public HTTP(S) resources. It does not bypass authentication, paywalls, CAPTCHAs, or anti-bot controls, and it must enforce destination and redirect restrictions."],
@@ -656,13 +656,13 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
   }
 
   if (path === "/about") {
-    const aboutTitle = isAr ? "عن ExportFlow AI" : "About ExportFlow AI";
+    const aboutTitle = isAr ? "عن ExportFlow" : "About ExportFlow";
     const intro = isAr
       ? "ExportFlow مشروع يُدار بشكل فردي لبناء بنية تنفيذ مستقلة عن مزودي نماذج الذكاء الاصطناعي."
-      : "ExportFlow AI is an individually operated project building model-agnostic agent execution infrastructure — the execution layer for AI.";
+      : "ExportFlow is an individually operated project building model-agnostic agent execution infrastructure — the execution layer for AI.";
     const what = isAr
       ? "تنسّق ExportFlow عمليات ويب عامة ومحددة النطاق وتنفيذاً Request-first مضبوطاً. يقدّم المستخدم أو AI Agent الرابط أو الروابط، ثم تطبّق المنصة حدود السياسات وتنفذ العمليات المدعومة وتعيد نتائج منظمة مع أدلة المصدر."
-      : "ExportFlow AI coordinates bounded public-web intelligence and controlled request-first execution. The caller supplies the URL or URLs; ExportFlow applies policy boundaries, performs supported operations, and returns structured results with source evidence.";
+      : "ExportFlow coordinates bounded public-web intelligence and controlled request-first execution. The caller supplies the URL or URLs; ExportFlow applies policy boundaries, performs supported operations, and returns structured results with source evidence.";
     const principles = isAr
       ? [["مستقلة عن النماذج", "لا تفرض ExportFlow مزود نموذج ذكاء اصطناعي محدداً."], ["URL-first", "يقدّم الوكيل أو المستخدم عناوين URL؛ لا تدّعي المنصة اكتشافاً عاماً لمواقع الويب."], ["تنفيذ مضبوط", "تُطبّق حدود الوجهات والتحويلات والموارد قبل تنفيذ الطلبات."], ["أدلة قابلة للتحقق", "تُعاد النتائج مع بيانات المصدر وحالة التنفيذ."]]
       : [["Model-agnostic", "No specific AI model provider is required."], ["URL-first", "The agent or user supplies URLs; the platform does not claim general website discovery."], ["Bounded execution", "Destination, redirect, and resource boundaries are applied to supported requests."], ["Verifiable evidence", "Results include source metadata and execution status."]];
