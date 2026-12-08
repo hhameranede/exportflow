@@ -88,10 +88,17 @@ jobs:
    - name: Syntax-check the one-request live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
    - name: Run one live Gemini general-web Search acceptance (validation PR only)
-     if: ${{ github.ref == 'refs/pull/270/merge' }}
+     if: ${{ github.ref == 'refs/pull/269/merge' }}
      env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Syntax-check the direct Gemini GenerateContent acceptance
+     run: node --check scripts/acceptance/gemini-generate-content-search-smoke.mjs
+   - name: Run direct Gemini GenerateContent Search + ExportFlow Fetch acceptance
+     if: ${{ github.ref == 'refs/pull/270/merge' }}
+     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+     run: node scripts/acceptance/gemini-generate-content-search-smoke.mjs
    - run: npm run check
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
