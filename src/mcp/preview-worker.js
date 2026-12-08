@@ -429,8 +429,8 @@ export function createExportFlowPreviewWorker({
         adapterCatalog: getAdapterCatalog(),
         availableTools: TOOL_DEFINITIONS.map((tool) => tool.name),
         discoveryPolicy: {
-          generalWebSearch: false,
-          websiteDiscovery: false,
+          generalWebSearch: true,
+          websiteDiscovery: true,
           urlExecutionRequiresCallerSuppliedUrls: true,
           researchRequiresSuppliedUrls: true,
           searchScope: "General public web via Gemini Native Audio and Google Search grounding",
@@ -862,7 +862,7 @@ export function createExportFlowPreviewWorker({
           authentication: "OAuth 2.1 for ChatGPT; direct tenant API keys remain supported",
           tools: TOOL_DEFINITIONS.map((tool) => tool.name),
           discoveryPolicy: "web_search discovers grounded public-web sources with Gemini Native Audio. URL execution tools require caller-supplied public URLs; web_research does not discover websites.",
-          note: "Supply a public HTTP(S) URL. ExportFlow validates the URL and performs bounded HTTP Fetch, same-origin Map/Crawl, and structured extraction. web_screenshot provides static PNG capture through Cloudflare Browser Sessions; general browser interaction is not supported. Task execution requires a provisioned tenant and EXPORTFLOW_AUTH_DB binding.",
+          note: "Use web_search with a query to discover grounded public-web sources. For Fetch, Map, Crawl, Extract, and Research, supply public HTTP(S) URLs; Research accepts 1–3 URLs. ExportFlow validates destinations and performs bounded HTTP execution. web_screenshot provides static PNG capture through Cloudflare Browser Sessions; general browser interaction is not supported. Task execution requires a provisioned tenant and EXPORTFLOW_AUTH_DB binding.",
         });
       }
       if (url.pathname === "/.well-known/oauth-protected-resource" ||
