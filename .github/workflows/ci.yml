@@ -893,12 +893,12 @@ jobs:
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-     run: npx --yes wrangler@4 deploy --config wrangler.toml
+     run: npx --yes wrangler@4.171.1 deploy --config wrangler.toml
    - name: Deploy official ExportFlow MCP Worker
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-     run: npx --yes wrangler@4 deploy --config cloudflare/mcp/wrangler.toml
+     run: npx --yes wrangler@4.171.1 deploy --config cloudflare/mcp/wrangler.toml
    - name: Read-only production smoke checks
      run: |
       node --input-type=module <<'NODE'
