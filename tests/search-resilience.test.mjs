@@ -172,7 +172,8 @@ test("degraded Search fallback receipt is attached and delivered once when prima
     assert.equal(receipts.length, 1);
     assert.equal(receipts[0].transport, "websocket");
     assert.equal(receipts[0].requestCount, 1);
-    assert.equal(receipts[0].elapsedBasis, "io_inclusive_wall_elapsed_not_cpu");
+    assert.equal(receipts[0].elapsedMs, null);
+    assert.equal(receipts[0].elapsedBasis, "unavailable");
     assert.equal(receipts[0].searchQueryCount, 1);
     assert.equal(receipts[0].searchQueryCountKnown, true);
     assert.ok(diagnostics.some((event) => event.reason === "usage_receipt_fallback_created"));
