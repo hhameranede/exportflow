@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSearchAdapter, SearchAdapterError } from "../src/core/search.js";
+import { createSearchAdapter, SearchAdapterError, GEMINI_LIVE_DEFAULT_MODEL } from "../src/core/search.js";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { validateTaskRequest } from "../src/core/task-contract.js";
 
@@ -124,6 +124,7 @@ class FakeGeminiWebSocket {
   constructor(url) {
     this.url = url;
     this.listeners = new Map();
+    this.sentMessages = [];
     this.readyState = 1;
     FakeGeminiWebSocket.instances.push(this);
     queueMicrotask(() => this.emit("open", {}));
@@ -138,6 +139,7 @@ class FakeGeminiWebSocket {
   }
   send(payload) {
     const message = JSON.parse(payload);
+    this.sentMessages.push(message);
     if (message.setup) {
       queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
       return;
@@ -176,6 +178,17 @@ test("general web Search uses the server-side grounded adapter without exposing 
     },
   );
   const socket = FakeGeminiWebSocket.instances[0];
+  const setup = socket.sentMessages.find((message) => message.setup)?.setup;
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
+  assert.deepEqual(setup?.outputAudioTranscription, {});
+  assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
+  const promptMessage = socket.sentMessages.find((message) => message.clientContent);
+  assert.equal(promptMessage?.clientContent?.turnComplete, true);
+  assert.equal(promptMessage?.clientContent?.turns?.[0]?.role, "user");
+  assert.match(promptMessage?.clientContent?.turns?.[0]?.parts?.[0]?.text || "", /latest Cloudflare Workers/);
+  assert.equal(socket.sentMessages.some((message) => message.realtimeInput), false);
   assert.match(socket.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\//);
   assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
   assert.equal(result.status, "succeeded");
