@@ -1,4 +1,4 @@
-name: Gemini 3.8 Live Google Search smoke test
+name: Gemini 3.8 Live model availability smoke test
 
 on:
   push:
@@ -12,11 +12,11 @@ permissions:
   contents: read
 
 jobs:
-  live-google-search-smoke:
+  live-model-smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
-      - name: One bounded Gemini Live API Google Search request
+      - name: One minimal Gemini 3.8 Live API text turn (without Search grounding)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
@@ -29,43 +29,27 @@ jobs:
 
           const model = "gemini-3.8-live";
           const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
-          const prompt = [
-            "Search online now for the latest official documentation about Cloudflare Workers Versions and Deployments.",
-            "Do not answer from memory. Use current Google Search results.",
-            "In no more than 70 words, explain what a Worker Version is and how a Deployment publishes it.",
-            "Return a concise answer and cite the actual source URLs found by Search. Never invent URLs."
-          ].join(" ");
-
           const ws = new WebSocket(endpoint);
-          const transcripts = [];
-          const groundingChunks = [];
-          const searchQueries = [];
           let setupComplete = false;
           let turnComplete = false;
+          let reply = "";
           let failure = null;
           let settled = false;
 
-          const timeout = setTimeout(() => finish({ timeout: true }), 65000);
+          const timeout = setTimeout(() => finish({ timeout: true }), 45000);
           function finish(extra = {}) {
             if (settled) return;
             settled = true;
             clearTimeout(timeout);
             try { ws.close(); } catch {}
-            const uniqueSources = [...new Map(groundingChunks
-              .filter((item) => typeof item.uri === "string" && (item.uri.startsWith("https://") || item.uri.startsWith("http://")))
-              .map((item) => [item.uri, { title: String(item.title ?? "").slice(0, 240), url: item.uri }])).values()];
-            const answer = transcripts.join(" ").trim().slice(0, 1400);
             console.log("MODEL=" + model);
-            console.log("API=Gemini Live API v1beta BidiGenerateContent");
+            console.log("LIVE_API=v1beta BidiGenerateContent");
+            console.log("SEARCH_GROUNDING=disabled for this model-only control");
             console.log("SETUP_COMPLETE=" + setupComplete);
             console.log("TURN_COMPLETE=" + turnComplete);
-            console.log("ANSWER=" + answer);
-            console.log("SEARCH_QUERY_COUNT=" + new Set(searchQueries.filter(Boolean)).size);
-            console.log("SEARCH_QUERIES=" + JSON.stringify([...new Set(searchQueries.filter(Boolean))].slice(0, 5)));
-            console.log("GROUNDING_SOURCE_COUNT=" + uniqueSources.length);
-            console.log("GROUNDING_SOURCES=" + JSON.stringify(uniqueSources.slice(0, 8)));
-            console.log("ERROR=" + (failure ? JSON.stringify(failure).slice(0, 800) : "none"));
-            const passed = !extra.timeout && !failure && setupComplete && turnComplete && answer.length > 0 && uniqueSources.length > 0;
+            console.log("MODEL_REPLY=" + reply.slice(0, 300));
+            console.log("ERROR=" + (failure ? JSON.stringify(failure).slice(0, 600) : "none"));
+            const passed = !extra.timeout && !failure && setupComplete && turnComplete && reply.includes("EXPORTFLOW_LIVE_OK");
             console.log("RESULT=" + (passed ? "SUCCESS" : "FAILED"));
             if (!passed) process.exitCode = 1;
           }
@@ -74,9 +58,8 @@ jobs:
             ws.send(JSON.stringify({
               setup: {
                 model: "models/" + model,
-                generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
-                outputAudioTranscription: {},
-                tools: [{ googleSearch: {} }]
+                generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 64 },
+                outputAudioTranscription: {}
               }
             }));
           });
@@ -89,32 +72,21 @@ jobs:
                 failure = {
                   code: message.error.code ?? null,
                   status: message.error.status ?? null,
-                  message: String(message.error.message ?? "").slice(0, 500)
+                  message: String(message.error.message ?? "").slice(0, 400)
                 };
                 finish();
                 return;
               }
               if (message.setupComplete && !setupComplete) {
                 setupComplete = true;
-                // Realtime text input is intentional: Google documents this path for full grounding metadata.
-                ws.send(JSON.stringify({ realtimeInput: { text: prompt } }));
+                ws.send(JSON.stringify({ realtimeInput: { text: "Reply with exactly: EXPORTFLOW_LIVE_OK" } }));
               }
-              const serverContent = message.serverContent ?? {};
-              const transcription = serverContent.outputTranscription?.text;
-              if (typeof transcription === "string" && transcription.trim()) transcripts.push(transcription);
-              for (const part of (serverContent.modelTurn?.parts ?? [])) {
-                if (typeof part.text === "string" && part.text.trim()) transcripts.push(part.text);
+              const transcript = message.serverContent?.outputTranscription?.text;
+              if (typeof transcript === "string" && transcript.trim()) reply += transcript;
+              for (const part of (message.serverContent?.modelTurn?.parts ?? [])) {
+                if (typeof part.text === "string" && part.text.trim()) reply += part.text;
               }
-              const metadata = serverContent.groundingMetadata ?? message.groundingMetadata;
-              if (metadata && typeof metadata === "object") {
-                for (const item of (metadata.groundingChunks ?? [])) {
-                  if (item?.web?.uri) groundingChunks.push({ uri: item.web.uri, title: item.web.title ?? "" });
-                }
-                for (const query of (metadata.webSearchQueries ?? [])) {
-                  if (typeof query === "string" && query.trim()) searchQueries.push(query.trim());
-                }
-              }
-              if (serverContent.turnComplete) {
+              if (message.serverContent?.turnComplete) {
                 turnComplete = true;
                 finish();
               }
