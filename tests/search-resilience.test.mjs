@@ -129,10 +129,19 @@ test("Search task records one WebSocket request without exposing provider or que
       idFactory: () => "search-meter-task-01",
       geminiApiKey: "gemini-meter-test-secret",
       WebSocketImpl: FakeGeminiWebSocket,
+      taskTimeoutMs: 2_000,
     },
   );
 
-  assert.equal(task.state, "succeeded");
+  assert.equal(task.state, "succeeded", JSON.stringify({
+    errors: task.errors,
+    state: task.state,
+    sockets: FakeGeminiWebSocket.instances.map((socket) => ({
+      sentMessageKinds: socket.sentMessages.map((message) => Object.keys(message)),
+      readyState: socket.readyState,
+    })),
+    usage: task.usage,
+  }));
   assert.equal(task.usage.schemaVersion, 2);
   assert.equal(task.usage.requestsAttempted, 1);
   assert.ok(task.usage.responseBytes > 0);
