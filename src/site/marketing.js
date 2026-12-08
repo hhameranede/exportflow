@@ -256,7 +256,7 @@ function footer(locale, t) {
         </div>`).join("")}
       </div>
       <div class="ef-footer-bottom">
-        <span>© 2026 ExportFlow</span>
+        <span>© 2026 ExportFlow AI</span>
         <span>${escapeHtml(t.footerBottomNote)}</span>
         <span>${escapeHtml(t.footerSocialNote)}</span>
       </div>
