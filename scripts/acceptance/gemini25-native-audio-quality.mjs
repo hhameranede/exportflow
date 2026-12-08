@@ -139,12 +139,13 @@ try {
 }
 
 let adapterReport;
+let adapterDiagnostics = null;
 try {
   const startedAt = Date.now();
   const adapter = createSearchAdapter();
   const result = await adapter.execute(
     { query: adapterQuery, source: "web", limit: 3 },
-    { geminiApiKey: apiKey, signal: AbortSignal.timeout(100_000) },
+    { geminiApiKey: apiKey, signal: AbortSignal.timeout(100_000), onDiagnostic: (details) => { adapterDiagnostics = details; } },
   );
   adapterReport = { status: "passed", durationMs: Date.now() - startedAt,
     resultCount: result.data.results.length, answerLength: result.data.answer?.length || 0,
@@ -183,6 +184,7 @@ console.log(JSON.stringify({
   model: GEMINI_LIVE_DEFAULT_MODEL,
   adapterDirectControl: adapterControlReport,
   exportFlowAdapterSmoke: adapterReport,
+  adapterDiagnostics,
   directNativeSearch: { passedCases: directPassed, totalCases: cases.length, cases: reports },
   interpretation: directPassed > 0
     ? "Direct model capability and ExportFlow adapter are reported separately; adapter failure is not counted as model failure."
