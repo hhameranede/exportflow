@@ -107,7 +107,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
-  assert.match(api, /ExportFlow Search returns validated source URLs with source evidence/);
+  assert.match(api, /ExportFlow Search provides general public-web discovery/);
   assert.match(api, /32 KiB maximum/);
   assert.match(api, /3 redirects/);
 
