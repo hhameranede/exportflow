@@ -679,7 +679,6 @@ export function createWorker(options = {}) {
             executeOptions: {
               fetchImpl: options.fetchImpl,
               now: options.now,
-              openAlexApiKey: env?.OPENALEX_API_KEY,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
             },
@@ -749,12 +748,11 @@ export function createWorker(options = {}) {
             positioning: "Model-agnostic agentic web infrastructure",
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
-              generalWebSearch: false,
-              websiteDiscovery: false,
+              generalWebSearch: true,
               callerMustSupplyUrl: true,
               researchRequiresSuppliedUrls: true,
-              searchScope: "Wikipedia, OpenAlex, or Crossref dataset lookup only",
-              note: "The calling Agent or user must find and provide public HTTP(S) URLs. ExportFlow executes bounded retrieval and extraction; it does not find websites.",
+              searchScope: "General public web via Gemini Native Audio and Google Search grounding",
+              note: "web_search discovers grounded public-web sources. Fetch, Map, Crawl, Extract, and Research execute against caller-supplied public URLs; Research does not discover websites.",
             },
             executionPaths: ["http"],
             adapterCatalog: getAdapterCatalog(),
