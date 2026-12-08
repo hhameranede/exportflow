@@ -1,0 +1,184 @@
+name: Gemini 4 Live Search Acceptance
+
+on:
+  push:
+    branches:
+      - test/gemini4-live-search-20261208
+  workflow_dispatch:
+    inputs:
+      confirm_test:
+        description: Run the isolated Gemini 4 Live Search acceptance
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  gemini-4-live-search:
+    if: github.ref == 'refs/heads/test/gemini4-live-search-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify API key availability without exposing it
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY repository secret is missing or unavailable."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is configured; value is not displayed."
+      - name: Test Gemini 4 Live built-in Google Search directly
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const apiKey = process.env.GEMINI_API_KEY;
+          if (!apiKey) throw new Error("GEMINI_API_KEY missing");
+
+          const modelResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-live", {
+            headers: { "x-goog-api-key": apiKey },
+            signal: AbortSignal.timeout(20000)
+          });
+          const modelInfo = await modelResponse.json().catch(() => ({}));
+          if (!modelResponse.ok) {
+            console.log(JSON.stringify({
+              stage: "model_lookup",
+              status: modelResponse.status,
+              errorStatus: modelInfo.error?.status ?? null,
+              errorMessage: String(modelInfo.error?.message ?? "").slice(0, 500)
+            }));
+            process.exit(1);
+          }
+          const methods = modelInfo.supportedGenerationMethods ?? [];
+          if (!methods.some((method) => /bidiGenerateContent/i.test(method))) {
+            console.log(JSON.stringify({ stage: "model_lookup", model: modelInfo.name, supportedGenerationMethods: methods }));
+            process.exit(1);
+          }
+
+          const prompt = [
+            "Use the built-in Google Search tool now. Search the live public web for the official Cloudflare Workers documentation about Versions and Deployments.",
+            "Explain in at most 100 words the difference between a Worker Version and a Deployment, and identify the newest relevant official Cloudflare changelog or documentation update you can verify.",
+            "Return exact source URLs. Do not answer from memory and do not invent dates or citations."
+          ].join(" ");
+
+          const wsUrl = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+          const result = await new Promise((resolve) => {
+            const ws = new WebSocket(wsUrl);
+            let setupComplete = false;
+            let done = false;
+            let answer = "";
+            let grounding = null;
+            let failure = null;
+            const eventKeys = [];
+            const finish = (extra = {}) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              try { ws.close(); } catch {}
+              resolve({ answer, grounding, failure, eventKeys, ...extra });
+            };
+            const timer = setTimeout(() => finish({ timedOut: true }), 90000);
+
+            ws.addEventListener("open", () => {
+              ws.send(JSON.stringify({
+                setup: {
+                  model: "models/gemini-4-live",
+                  generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 1024 },
+                  tools: [{ googleSearch: {} }]
+                }
+              }));
+            });
+
+            ws.addEventListener("message", async (event) => {
+              try {
+                const raw = typeof event.data === "string" ? event.data : await event.data.text();
+                const message = JSON.parse(raw);
+                if (eventKeys.length < 30) eventKeys.push({
+                  keys: Object.keys(message).slice(0, 16),
+                  serverContentKeys: Object.keys(message.serverContent ?? {}).slice(0, 16),
+                  interactionStatus: message.serverContent?.interactionStatus ?? null,
+                  turnComplete: message.serverContent?.turnComplete === true
+                });
+                if (message.error) {
+                  failure = {
+                    code: message.error.code ?? null,
+                    status: message.error.status ?? null,
+                    message: String(message.error.message ?? "").slice(0, 500)
+                  };
+                  finish();
+                  return;
+                }
+                if (message.setupComplete && !setupComplete) {
+                  setupComplete = true;
+                  ws.send(JSON.stringify({ realtimeInput: { text: prompt } }));
+                }
+                const serverContent = message.serverContent;
+                for (const part of serverContent?.modelTurn?.parts ?? []) {
+                  if (typeof part.text === "string") answer += part.text;
+                }
+                if (typeof serverContent?.outputTranscription?.text === "string") {
+                  answer += serverContent.outputTranscription.text;
+                }
+                const candidateGrounding = serverContent?.groundingMetadata
+                  ?? serverContent?.modelTurn?.groundingMetadata
+                  ?? message.groundingMetadata;
+                if (candidateGrounding) grounding = candidateGrounding;
+                if (serverContent?.turnComplete === true) finish();
+                if (serverContent?.interactionStatus === "IDLE" && answer.trim()) finish();
+              } catch (error) {
+                failure = { message: String(error).slice(0, 300) };
+                finish();
+              }
+            });
+            ws.addEventListener("error", () => {
+              failure = failure ?? { message: "WebSocket transport error" };
+              finish();
+            });
+            ws.addEventListener("close", (event) => {
+              if (!done) {
+                failure = failure ?? { message: "Socket closed before a completed answer", code: event.code, reason: event.reason };
+                finish();
+              }
+            });
+          });
+
+          const chunks = Array.isArray(result.grounding?.groundingChunks) ? result.grounding.groundingChunks : [];
+          const sources = chunks.map((chunk) => ({
+            title: String(chunk?.web?.title ?? "").slice(0, 250),
+            url: typeof chunk?.web?.uri === "string" ? chunk.web.uri : ""
+          })).filter((source) => /^https?:\/\//i.test(source.url));
+          const queries = Array.isArray(result.grounding?.webSearchQueries)
+            ? result.grounding.webSearchQueries.filter((query) => typeof query === "string").slice(0, 10)
+            : [];
+          const officialCloudflareSource = sources.some((source) => {
+            try {
+              const host = new URL(source.url).hostname.toLowerCase();
+              return host === "cloudflare.com" || host.endsWith(".cloudflare.com");
+            } catch { return false; }
+          });
+          const report = {
+            model: modelInfo.name,
+            modelMethods: methods,
+            liveApiSearch: result.failure ? "API_ERROR" : result.timedOut ? "TIMEOUT" : "COMPLETED",
+            answerCharacters: result.answer.trim().length,
+            answer: result.answer.trim().slice(0, 1800),
+            googleSearchQueries: queries,
+            groundedSources: sources.slice(0, 12),
+            officialCloudflareSource,
+            error: result.failure,
+            eventKeys: result.eventKeys
+          };
+          console.log(JSON.stringify(report, null, 2));
+          if (result.failure || result.timedOut || !result.answer.trim() || !queries.length || !sources.length || !officialCloudflareSource) {
+            console.log("ACCEPTANCE: FAIL — answer, Google Search query metadata, and an official Cloudflare source are all required.");
+            process.exit(1);
+          }
+          console.log("ACCEPTANCE: PASS — Gemini 4 Live searched with its built-in Google Search tool and returned verifiable source metadata.");
+          NODE
