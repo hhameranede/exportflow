@@ -744,7 +744,7 @@ export function createWorker(options = {}) {
             taskStoreReady = authReady && await hasTaskExecutionSchema(env);
           }
           return json({
-            name: "ExportFlow",
+            name: "ExportFlow AI",
             positioning: "Model-agnostic agentic web infrastructure",
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
