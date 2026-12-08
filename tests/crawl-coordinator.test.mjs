@@ -481,3 +481,88 @@ test("CrawlCoordinator adds response digests without losing existing page record
     storage.close();
   }
 });
+
+
+test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage", () => {
+  const storage = makeSqlStorage();
+  try {
+    // Model the pre-v2 Durable Object schema: every legacy column exists,
+    // but usage_meter_json has not been added yet.
+    storage.database.exec(`
+      CREATE TABLE crawl_state (
+        task_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        input_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('seeding','queued','running','succeeded','partial','failed','cancelled')),
+        origin TEXT NOT NULL,
+        requested_url TEXT NOT NULL,
+        robots_json TEXT NOT NULL,
+        max_pages INTEGER NOT NULL,
+        max_depth INTEGER NOT NULL,
+        max_urls INTEGER NOT NULL,
+        url_count INTEGER NOT NULL DEFAULT 1,
+        queued_count INTEGER NOT NULL DEFAULT 0,
+        max_page_bytes INTEGER NOT NULL,
+        max_total_bytes INTEGER NOT NULL,
+        page_count INTEGER NOT NULL DEFAULT 0,
+        failed_count INTEGER NOT NULL DEFAULT 0,
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        requests_attempted INTEGER NOT NULL DEFAULT 0,
+        response_bytes INTEGER NOT NULL DEFAULT 0,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        expires_at TEXT NOT NULL,
+        seed_attempts INTEGER NOT NULL DEFAULT 0,
+        seed_lease_until INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    storage.database.prepare(
+      "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,requests_attempted,response_bytes,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    ).run(
+      "task_legacy_01",
+      "tenant_alpha",
+      JSON.stringify({ operation: "crawl", url: "https://example.com/" }),
+      "running",
+      "https://example.com",
+      "https://example.com/",
+      "{}",
+      10,
+      1,
+      50,
+      7,
+      4096,
+      "2026-12-01T10:00:00.000Z",
+      "2026-12-01T10:01:00.000Z",
+      "2026-12-02T10:00:00.000Z",
+    );
+
+    new CrawlCoordinator({ storage: storage.storage }, {});
+
+    const columns = storage.database.prepare("PRAGMA table_info(crawl_state)").all();
+    const usageColumn = columns.find(column => column.name === "usage_meter_json");
+    assert.ok(usageColumn, "migration must add usage_meter_json");
+    assert.equal(usageColumn.notnull, 1);
+    assert.equal(usageColumn.dflt_value, "'{}'");
+
+    const retained = storage.database.prepare(
+      "SELECT task_id,tenant_id,status,requests_attempted,response_bytes,usage_meter_json FROM crawl_state WHERE task_id=?",
+    ).get("task_legacy_01");
+    assert.deepEqual({ ...retained }, {
+      task_id: "task_legacy_01",
+      tenant_id: "tenant_alpha",
+      status: "running",
+      requests_attempted: 7,
+      response_bytes: 4096,
+      usage_meter_json: "{}",
+    });
+
+    // Reconstructing the Durable Object must not attempt the ALTER twice.
+    new CrawlCoordinator({ storage: storage.storage }, {});
+    const repeatedColumns = storage.database.prepare("PRAGMA table_info(crawl_state)").all();
+    assert.equal(repeatedColumns.filter(column => column.name === "usage_meter_json").length, 1);
+  } finally {
+    storage.close();
+  }
+});
