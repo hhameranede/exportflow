@@ -530,8 +530,8 @@ curl -sS -X POST http://127.0.0.1:3000/api/v1/tasks \\
             </p>
             <ul class="ef-list">
               <li>Content-Type must be <code>application/json</code> (otherwise <code>415</code>) and body size must not exceed <code>32,768</code> bytes (<code>413</code>).</li>
-              <li>Every request requires a non-empty <code>goal</code> (up to 2,000 characters) and a supported <code>operation</code>. Fetch, Map, Crawl and Extract require a caller-supplied public HTTP(S) <code>url</code>. Research requires <code>urls</code> with 1–3 caller-supplied public URLs plus a schema. ExportFlow does not search the open web or discover websites; the user or connected AI Agent must find and supply URLs.</li>
-              <li>Operation limits are enforced server-side: Map accepts up to 15 same-origin URLs from a supplied seed; Crawl accepts up to 3 pages and depth 1 from a supplied seed; Search accepts up to 10 results from Wikipedia, OpenAlex, or Crossref only; Research accepts 1–3 supplied candidate URLs.</li>
+              <li>Every request requires a non-empty <code>goal</code> (up to 2,000 characters) and a supported <code>operation</code>. Fetch, Map, Crawl and Extract require a caller-supplied public HTTP(S) <code>url</code>. Research requires <code>urls</code> with 1–3 caller-supplied public URLs plus a schema. web_search performs general public-web search through Gemini Native Audio with Google Search grounding. Fetch, Map, Crawl, Extract and Research still require caller-supplied URLs; Research requires 1–3 URLs.</li>
+              <li>Operation limits are enforced server-side: Map accepts up to 15 same-origin URLs from a supplied seed; Crawl accepts up to 3 pages and depth 1 from a supplied seed; Search accepts up to 10 Gemini-grounded public-web results without a source selector; Research accepts 1–3 supplied candidate URLs.</li>
               <li><code>cacheMode</code> is <code>default</code> or <code>bypass</code>. Fetch-specific limits support bounded timeout, response bytes, and redirect count. No JavaScript execution or interactive controls are accepted.</li>
             </ul>
             ${renderCodeBlock({
