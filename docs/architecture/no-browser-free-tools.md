@@ -14,16 +14,14 @@ A request-only system can retrieve public HTML, text, JSON, XML, static JavaScri
 - `web_map`: same-origin discovery through robots.txt, sitemaps and static HTML links.
 - `web_crawl`: bounded same-origin static-page crawl; robots.txt respected.
 - `web_extract`: deterministic extraction from supported static HTML/JSON, JSON-LD and metadata.
-- `web_search`: explicitly selected public source: Wikipedia, OpenAlex, or Crossref. These sources have domain-limited coverage; they are not a general web search index.
-- `web_research`: selected-source search, bounded HTTP retrieval and deterministic schema extraction. It does not execute page JavaScript.
+- web_search: general public-web search through Gemini 2.5 Flash Native Audio Live API with Google Search grounding. The engine is automatic; no source selector or client-supplied provider key is accepted. Only URLs present in validated Google grounding metadata are returned.
+- web_research: bounded HTTP retrieval and deterministic schema extraction from 1–3 caller-supplied URLs. It does not discover websites or execute page JavaScript.
 
 The six operations share a request contract and operation-specific tenant scopes. Source implementation, REST/MCP exposure, Production acceptance and customer readiness must be tracked separately; a registered tool is not proof that every upstream case works.
 
 ## Cost and coverage
 
-Search uses public endpoints without ExportFlow API keys or paid-provider fallback. Public services enforce their own fair-use and rate limits; 429 responses are surfaced. ExportFlow also applies tenant scopes, quotas, response-size limits, time limits, redirect checks and URL egress validation.
-
-OpenAlex searches scholarly works metadata; Crossref searches DOI metadata; Wikipedia searches encyclopedic pages. Publisher access determines whether full text is available. No whole-web coverage claim is made.
+Search uses the Gemini Native Audio Live API with Google Search grounding. Google model availability and Search grounding quotas apply independently of Cloudflare Worker quotas. The adapter fails closed when answer text or verifiable grounding URLs are missing; it never invents source URLs. ExportFlow also applies tenant scopes, quotas, request timeouts, URL validation and bounded result counts.
 
 ## Durable task lifecycle
 
