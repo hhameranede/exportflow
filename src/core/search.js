@@ -199,7 +199,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           systemInstruction: {
             parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
           },
-          tools: [{ googleSearch: {} }],
+          tools: [{ google_search: {} }],
         };
         socket.send(JSON.stringify({ setup }));
       } catch {
