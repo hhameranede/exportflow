@@ -256,7 +256,7 @@ export function validateTaskRequest(payload) {
   }
   return {
     goal: payload.goal.trim(), operation, ...(url ? { url } : {}),
-    ...(queryOperation ? { query: payload.query.trim(), source: "web", limit } : {}),
+    ...(queryOperation ? { query: payload.query.trim(), limit } : {}),
     ...(researchOperation ? { urls, schema } : {}),
     ...(operation === "extract" ? { schema, ...(payload.includeArticle === true ? { includeArticle: true } : {}) } : {}),
     ...(maxUrls !== undefined ? { maxUrls } : {}),
