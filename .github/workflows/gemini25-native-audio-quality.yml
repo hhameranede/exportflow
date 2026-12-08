@@ -1,0 +1,48 @@
+name: Gemini 2.5 Native Audio Search Quality
+
+on:
+  push:
+    branches:
+      - test/gemini25-native-audio-quality-20261208
+    paths:
+      - ".github/workflows/gemini25-native-audio-quality.yml"
+      - "scripts/acceptance/gemini25-native-audio-quality.mjs"
+      - "src/core/search.js"
+      - "src/core/http-fetch.js"
+  pull_request:
+    branches:
+      - fix/provider-neutral-gemini-search-20261208
+    paths:
+      - ".github/workflows/gemini25-native-audio-quality.yml"
+      - "scripts/acceptance/gemini25-native-audio-quality.mjs"
+      - "src/core/search.js"
+      - "src/core/http-fetch.js"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini25-native-audio-quality
+  cancel-in-progress: false
+
+jobs:
+  native-search-quality:
+    name: Gemini 2.5 Native Audio direct Search + adapter smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout isolated test branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Syntax-check direct quality acceptance
+        run: node --check scripts/acceptance/gemini25-native-audio-quality.mjs
+      - name: Run direct native Google Search benchmark and independent ExportFlow adapter smoke test
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini25-native-audio-quality.mjs

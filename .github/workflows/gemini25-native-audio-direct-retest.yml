@@ -1,0 +1,34 @@
+name: Gemini 2.5 Native Audio Direct Search Retest
+
+on:
+  push:
+    branches:
+      - test/gemini25-native-audio-quality-20261208
+    paths:
+      - ".github/workflows/gemini25-native-audio-direct-retest.yml"
+      - "scripts/acceptance/gemini25-native-audio-quality.mjs"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini25-native-audio-direct-retest
+  cancel-in-progress: false
+
+jobs:
+  direct-native-search:
+    name: Direct Native Audio Search plus adapter diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: node --check scripts/acceptance/gemini25-native-audio-quality.mjs
+      - name: Run direct native Search benchmark and separate adapter smoke
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini25-native-audio-quality.mjs
