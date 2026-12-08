@@ -197,13 +197,15 @@ test("task contract defaults web Search to Gemini and rejects retired provider s
   });
   assert.equal(validated.source, "web");
   assert.equal(validated.limit, 5);
-  assert.throws(
-    () => validateTaskRequest({
-      goal: "Search the public web",
-      operation: "search",
-      query: "latest Cloudflare Workers",
-      source: "openalex",
-    }),
-    (error) => error?.code === "INVALID_SEARCH_SOURCE",
-  );
+  for (const source of ["web", "wikipedia", "openalex", "crossref"]) {
+    assert.throws(
+      () => validateTaskRequest({
+        goal: "Search the public web",
+        operation: "search",
+        query: "latest Cloudflare Workers",
+        source,
+      }),
+      (error) => error?.code === "INVALID_SEARCH_SOURCE",
+    );
+  }
 });
