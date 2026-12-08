@@ -179,7 +179,10 @@ test("Search task records one WebSocket request without exposing provider or que
     usage: task.usage,
   }));
   assert.equal(task.usage.schemaVersion, 2);
-  assert.equal(task.usage.requestsAttempted, 1);
+  assert.equal(task.usage.requestsAttempted, 1, JSON.stringify({
+    searchDiagnostics,
+    usage: task.usage,
+  }));
   assert.ok(task.usage.responseBytes > 0);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 1);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].byTransport.websocket, 1);
