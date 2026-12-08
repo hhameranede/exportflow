@@ -204,6 +204,36 @@ test("general web Search uses the server-side grounded adapter without exposing 
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
 });
 
+test("Gemini Live Search finds grounding metadata outside serverContent", async () => {
+  class WrappedGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          groundingMetadata: {
+            webSearchQueries: ["wrapped metadata query"],
+            groundingChunks: [{ web: { uri: "https://example.org/grounded", title: "Wrapped grounded source" } }],
+            groundingSupports: [{ segment: { text: "Wrapped supporting passage." }, groundingChunkIndices: [0] }],
+          },
+          serverContent: {
+            outputTranscription: { text: "A grounded answer from a wrapped response." },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "Search for an official source", source: "web", limit: 2 },
+    { geminiApiKey: "gemini-test-secret", WebSocketImpl: WrappedGroundingWebSocket },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.results[0].url, "https://example.org/grounded");
+  assert.deepEqual(result.data.searchQueries, ["wrapped metadata query"]);
+});
+
 test("Gemini Live Search requires grounding source metadata and never invents a source", async () => {
   class NoGroundingWebSocket extends FakeGeminiWebSocket {
     send(payload) {
@@ -224,6 +254,54 @@ test("Gemini Live Search requires grounding source metadata and never invents a 
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
+});
+
+
+test("Gemini Live Search accumulates grounding chunks across metadata events", async () => {
+  class StreamingGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          groundingMetadata: {
+            webSearchQueries: ["first query"],
+            groundingChunks: [{ web: { uri: "https://example.net/first", title: "First source" } }],
+            groundingSupports: [{ segment: { text: "First supporting passage." }, groundingChunkIndices: [0] }],
+          },
+        }) }));
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          groundingMetadata: {
+            webSearchQueries: ["second query"],
+            groundingChunks: [{ web: { uri: "https://example.net/second", title: "Second source" } }],
+            groundingSupports: [{ segment: { text: "Second supporting passage." }, groundingChunkIndices: [0] }],
+          },
+        }) }));
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          groundingMetadata: { webSearchQueries: ["final metadata-only query"] },
+          serverContent: {
+            outputTranscription: { text: "A streamed grounded answer." },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "Search with streamed grounding metadata", source: "web", limit: 3 },
+    { geminiApiKey: "gemini-test-secret", WebSocketImpl: StreamingGroundingWebSocket },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results.map((item) => item.url), [
+    "https://example.net/first",
+    "https://example.net/second",
+  ]);
+  assert.deepEqual(result.data.results.map((item) => item.description), [
+    "First supporting passage.",
+    "Second supporting passage.",
+  ]);
+  assert.deepEqual(result.data.searchQueries, ["first query", "second query", "final metadata-only query"]);
 });
 
 test("task contract exposes provider-neutral general web Search", () => {
