@@ -276,9 +276,11 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
   assert.equal(modernTools.status, 200);
   assert.equal(modernToolsBody.result.tools.length, 10);
   const webSearch = modernToolsBody.result.tools.find((tool) => tool.name === "web_search");
-  assert.deepEqual(webSearch.inputSchema.properties.source.enum, ["web", "wikipedia", "openalex", "crossref"]);
+  assert.equal(webSearch.inputSchema.properties.source, undefined);
+  assert.deepEqual(webSearch.inputSchema.required, ["query"]);
   assert.match(webSearch.description, /general public web/i);
-  assert.doesNotMatch(webSearch.description, /Gemini|Google|GEMINI_API_KEY/i);
+  assert.match(webSearch.description, /Gemini.*Google Search grounding/i);
+  assert.doesNotMatch(webSearch.description, /GEMINI_API_KEY/i);
 });
 
 test("MCP initialize negotiates a supported protocol version", async () => {
@@ -946,16 +948,16 @@ test("protected tool calls return an OAuth challenge scoped to the configured MC
   assert.equal(calls.tasks.length, 0);
 });
 
-test("web_search maps the selected public source to shared task execution with its own scope", async () => {
+test("web_search automatically maps to Gemini Search execution with its own scope", async () => {
   const { worker, env, calls } = makeWorker({ taskResult: { id: "task_search_123", state: "succeeded" } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_search", arguments: { query: "public APIs", source: "openalex", limit: 4, cacheMode: "bypass" },
+    name: "web_search", arguments: { query: "public APIs", limit: 4, cacheMode: "bypass" },
   }), { headers: { "cf-connecting-ip": "203.0.113.47", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.result.isError, undefined);
   assert.equal(calls.tasks[0].input.operation, "search");
-  assert.equal(calls.tasks[0].input.source, "openalex");
+  assert.equal(calls.tasks[0].input.source, "web");
   assert.equal(calls.tasks[0].input.query, "public APIs");
   assert.equal(calls.tasks[0].input.cacheMode, "bypass");
   assert.equal(calls.auth[0].requiredScope, "tasks:search");
