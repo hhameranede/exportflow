@@ -225,7 +225,7 @@ jobs:
           NODE
 
   direct-native-search-retest:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/test/gemini25-native-audio-quality-20261208' && startsWith(github.event.head_commit.message, 'test: add direct Gemini native audio search retest workflow') }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/test/gemini25-native-audio-quality-20261208' && startsWith(github.event.head_commit.message, 'test: trigger direct Gemini native audio benchmark') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
