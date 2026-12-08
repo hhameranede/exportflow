@@ -1,0 +1,197 @@
+name: Gemini 3.8 Flash Native Search Acceptance
+
+on:
+  push:
+    branches:
+      - test/gemini38-flash-search-20261208
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gemini-3-8-flash-search:
+    if: github.ref == 'refs/heads/test/gemini38-flash-search-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify Gemini API secret is available without exposing it
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY repository secret is missing or unavailable."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is configured; value is not displayed."
+      - name: Test Gemini 3.8 Flash inference and native Google Search
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const apiKey = process.env.GEMINI_API_KEY;
+          if (!apiKey) throw new Error("GEMINI_API_KEY missing");
+          const model = "gemini-3.8-flash";
+          const base = "https://generativelanguage.googleapis.com/v1beta";
+          const headers = {
+            "content-type": "application/json",
+            "x-goog-api-key": apiKey
+          };
+          const report = {
+            model,
+            apiSurface: "Gemini Developer API / GenerateContent",
+            modelLookup: "NOT_RUN",
+            baselineInference: "NOT_RUN",
+            nativeGoogleSearch: [],
+            acceptance: "FAIL"
+          };
+
+          const lookupResponse = await fetch(`${base}/models/${model}`, {
+            headers,
+            signal: AbortSignal.timeout(20000)
+          });
+          const lookup = await lookupResponse.json().catch(() => ({}));
+          if (!lookupResponse.ok) {
+            report.modelLookup = {
+              status: lookupResponse.status,
+              errorStatus: lookup.error?.status ?? null,
+              errorMessage: String(lookup.error?.message ?? "Model lookup failed").slice(0, 700)
+            };
+            console.log(JSON.stringify(report, null, 2));
+            console.log("ACCEPTANCE: FAIL — model is not available through this Gemini Developer API key/surface.");
+            process.exit(1);
+          }
+          report.modelLookup = {
+            status: "PASS",
+            name: lookup.name,
+            supportedGenerationMethods: lookup.supportedGenerationMethods ?? []
+          };
+          if (!(lookup.supportedGenerationMethods ?? []).includes("generateContent")) {
+            console.log(JSON.stringify(report, null, 2));
+            console.log("ACCEPTANCE: FAIL — generateContent is not listed as a supported method.");
+            process.exit(1);
+          }
+
+          async function generate(body) {
+            const response = await fetch(`${base}/models/${model}:generateContent`, {
+              method: "POST",
+              headers,
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(90000)
+            });
+            const data = await response.json().catch(() => ({}));
+            return { status: response.status, ok: response.ok, data };
+          }
+
+          const baseline = await generate({
+            contents: [{ role: "user", parts: [{ text: "Reply with exactly: GEMINI_38_FLASH_BASELINE_OK" }] }],
+            generationConfig: { temperature: 1, maxOutputTokens: 128 }
+          });
+          const baselineText = (baseline.data.candidates ?? [])
+            .flatMap(candidate => candidate.content?.parts ?? [])
+            .map(part => part.text ?? "")
+            .join("");
+          const baselinePass = baseline.ok && baselineText.includes("GEMINI_38_FLASH_BASELINE_OK");
+          report.baselineInference = {
+            result: baselinePass ? "PASS" : "FAIL",
+            httpStatus: baseline.status,
+            answer: baselineText.trim().slice(0, 300),
+            error: baseline.data.error ? {
+              status: baseline.data.error.status ?? null,
+              message: String(baseline.data.error.message ?? "").slice(0, 600)
+            } : null
+          };
+          if (!baselinePass) {
+            console.log(JSON.stringify(report, null, 2));
+            console.log("ACCEPTANCE: FAIL — base inference failed; Search cannot be isolated.");
+            process.exit(1);
+          }
+
+          const cases = [
+            {
+              id: "cloudflare-workers-versions",
+              prompt: "Search the live web using your built-in Google Search tool. Find the official Cloudflare Developers documentation explaining the difference between a Worker Version and a Deployment. Summarize the distinction in at most 90 words and cite exact official source URLs. Do not answer from memory.",
+              domains: ["developers.cloudflare.com", "cloudflare.com"],
+              required: ["version", "deployment"]
+            },
+            {
+              id: "gemini-api-rate-limits",
+              prompt: "Search the live web using your built-in Google Search tool. Find the current official Google AI for Developers documentation describing Gemini API rate limits. Identify the three rate-limit dimensions and explain what each measures in at most 90 words. Cite exact official source URLs. Do not answer from memory.",
+              domains: ["ai.google.dev"],
+              required: ["requests", "tokens"]
+            },
+            {
+              id: "cloudflare-durable-objects",
+              prompt: "Search the live web using your built-in Google Search tool. Find official Cloudflare Developers documentation describing Durable Objects and their role in stateful coordination. Summarize the key role in at most 90 words and cite exact official source URLs. Do not answer from memory.",
+              domains: ["developers.cloudflare.com"],
+              required: ["durable", "object"]
+            }
+          ];
+
+          for (const test of cases) {
+            const result = await generate({
+              contents: [{ role: "user", parts: [{ text: test.prompt }] }],
+              tools: [{ google_search: {} }],
+              generationConfig: { temperature: 1, maxOutputTokens: 700 }
+            });
+            const candidate = result.data.candidates?.[0];
+            const answer = (candidate?.content?.parts ?? [])
+              .map(part => part.text ?? "")
+              .join("");
+            const metadata = candidate?.groundingMetadata
+              ?? candidate?.grounding_metadata
+              ?? {};
+            const chunks = metadata.groundingChunks ?? metadata.grounding_chunks ?? [];
+            const sources = chunks.map(chunk => {
+              const web = chunk.web ?? chunk.retrievedContext ?? {};
+              return {
+                title: String(web.title ?? "").slice(0, 200),
+                url: typeof web.uri === "string" ? web.uri : (typeof web.url === "string" ? web.url : "")
+              };
+            }).filter(source => /^https:\/\//i.test(source.url));
+            const queries = metadata.webSearchQueries ?? metadata.web_search_queries ?? [];
+            const official = sources.filter(source => {
+              try {
+                const host = new URL(source.url).hostname.toLowerCase();
+                return test.domains.some(domain => host === domain || host.endsWith("." + domain));
+              } catch { return false; }
+            });
+            const answerLower = answer.toLowerCase();
+            const requiredTermsPresent = test.required.every(term => answerLower.includes(term));
+            const passed = result.ok && answer.trim().length > 40
+              && Array.isArray(queries) && queries.length > 0
+              && official.length > 0 && requiredTermsPresent;
+            report.nativeGoogleSearch.push({
+              id: test.id,
+              result: passed ? "PASS" : result.ok ? "NO_VERIFIABLE_GROUNDED_RESULT" : "API_ERROR",
+              httpStatus: result.status,
+              answer: answer.trim().slice(0, 900),
+              searchQueries: Array.isArray(queries) ? queries.slice(0, 8) : [],
+              groundedSources: sources.slice(0, 8),
+              matchingOfficialSources: official.slice(0, 5),
+              requiredTermsPresent,
+              error: result.data.error ? {
+                status: result.data.error.status ?? null,
+                message: String(result.data.error.message ?? "").slice(0, 700)
+              } : null
+            });
+          }
+
+          const passed = report.nativeGoogleSearch.filter(test => test.result === "PASS").length;
+          report.summary = { passed, total: cases.length };
+          report.acceptance = passed === cases.length ? "PASS" : "FAIL";
+          const output = JSON.stringify(report, null, 2);
+          console.log(output);
+          await import("node:fs/promises").then(fs =>
+            fs.appendFile(process.env.GITHUB_STEP_SUMMARY, "```json\n" + output + "\n```\n")
+          );
+          if (report.acceptance !== "PASS") {
+            console.log("ACCEPTANCE: FAIL — one or more live native Search checks did not return verifiable official grounding metadata.");
+            process.exit(1);
+          }
+          console.log("ACCEPTANCE: PASS — all live queries used native Google Search and returned official source metadata.");
+          NODE
