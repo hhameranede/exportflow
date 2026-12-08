@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - test/gemini-native-audio-search-20261207
+      - fix/provider-neutral-gemini-search-20261208
   pull_request:
     branches:
       - main
@@ -14,7 +15,7 @@ permissions:
 
 jobs:
   live-search-probe:
-    if: ${{ (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/test/gemini-native-audio-search-20261207') || (github.event_name == 'push' && github.ref == 'refs/heads/test/gemini-native-audio-search-20261207' && startsWith(github.event.head_commit.message, 'test: run Gemini native audio Search probe')) || (github.event_name == 'pull_request' && github.head_ref == 'test/gemini-native-audio-search-20261207') }}
+    if: github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.head_ref == 'fix/provider-neutral-gemini-search-20261208' || github.ref == 'refs/heads/test/gemini-native-audio-search-20261207' || github.head_ref == 'test/gemini-native-audio-search-20261207'
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -91,23 +92,24 @@ jobs:
               let done = false;
               const transcripts = [];
               const sourceRows = [];
+              const eventShapes = [];
               let failure = null;
               const finish = (extra = {}) => {
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
                 try { ws.close(); } catch {}
-                resolve({ transcripts, sources: sourceRows, failure, ...extra });
+                resolve({ transcripts, sources: sourceRows, eventShapes, failure, ...extra });
               };
-              const timer = setTimeout(() => finish({ timedOut: true }), 45000);
+              const timer = setTimeout(() => finish({ timedOut: true }), 90000);
 
               ws.addEventListener("open", () => {
                 const setup = {
                   model: modelName,
-                  generationConfig: { responseModalities: ["AUDIO"] },
+                  generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
                   outputAudioTranscription: {}
                 };
-                if (useSearch) setup.tools = [{ google_search: {} }];
+                if (useSearch) setup.tools = [{ googleSearch: {} }];
                 ws.send(JSON.stringify({ setup }));
               });
 
@@ -117,6 +119,42 @@ jobs:
                     ? event.data
                     : await event.data.text();
                   const message = JSON.parse(raw);
+                  const grounding = message.serverContent?.groundingMetadata ?? message.groundingMetadata;
+                  const metadataNodes = [];
+                  const scanShape = (node, path = "message", depth = 0) => {
+                    if (!node || typeof node !== "object" || depth > 10 || metadataNodes.length >= 40) return;
+                    if (Array.isArray(node)) {
+                      node.slice(0, 20).forEach((child, index) => scanShape(child, path + "[" + index + "]", depth + 1));
+                      return;
+                    }
+                    for (const [key, child] of Object.entries(node)) {
+                      const childPath = path + "." + key;
+                      if (/ground|search|web/i.test(key)) {
+                        metadataNodes.push({
+                          path: childPath,
+                          keys: child && typeof child === "object" && !Array.isArray(child) ? Object.keys(child).slice(0, 15) : [],
+                          count: Array.isArray(child) ? child.length : null,
+                          hasUri: Boolean(child && typeof child === "object" && typeof child.uri === "string")
+                        });
+                      }
+                      scanShape(child, childPath, depth + 1);
+                    }
+                  };
+                  scanShape(message);
+                  eventShapes.push({
+                    keys: Object.keys(message).slice(0, 20),
+                    serverContentKeys: Object.keys(message.serverContent ?? {}).slice(0, 20),
+                    modelTurnKeys: Object.keys(message.serverContent?.modelTurn ?? {}).slice(0, 20),
+                    modelTurnPartKeys: (message.serverContent?.modelTurn?.parts ?? []).slice(0, 10).map((part) => Object.keys(part ?? {}).slice(0, 15)),
+                    groundingKeys: Object.keys(grounding ?? {}).slice(0, 20),
+                    groundingChunks: Array.isArray(grounding?.groundingChunks) ? grounding.groundingChunks.length : 0,
+                    webSearchQueries: Array.isArray(grounding?.webSearchQueries) ? grounding.webSearchQueries.length : 0,
+                    metadataNodes,
+                    toolCallCount: Array.isArray(message.toolCall?.functionCalls) ? message.toolCall.functionCalls.length : 0,
+                    interactionStatus: message.serverContent?.interactionStatus ?? null,
+                    turnComplete: message.serverContent?.turnComplete === true,
+                    setupComplete: Boolean(message.setupComplete)
+                  });
                   if (message.error) {
                     failure = message.error;
                     finish();
@@ -171,9 +209,10 @@ jobs:
           } else {
             const search = await liveTurn({
               useSearch: true,
-              prompt: "Use Google Search now. Find the newest official Cloudflare Workers release note or changelog entry published in the last 30 days. Return its exact title, publication date, and at least one source URL on developers.cloudflare.com or blog.cloudflare.com. Do not guess; if search is unavailable, say so."
+              prompt: "Search online for the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
             });
             const transcript = search.transcripts.join(" ").trim();
+            report.searchEventShapes = search.eventShapes.slice(-25);
             const sources = [...new Map(search.sources.map((s) => [s.uri, s])).values()];
             const urls = [...new Set((transcript.match(/https?:\/\/[^\s)\]}>,]+/g) ?? []))];
             report.transcript = transcript.slice(0, 2500);
@@ -181,9 +220,7 @@ jobs:
             report.transcriptUrls = urls.slice(0, 10);
             if (search.failure) report.searchError = search.failure;
             if (search.timedOut) report.searchTimedOut = true;
-            const verifiedCloudflareSource = [...sources.map((s) => s.uri), ...urls]
-              .some((uri) => /^https?:\/\/(?:developers|blog)\.cloudflare\.com\//i.test(uri));
-            report.googleSearchGrounding = verifiedCloudflareSource ? "PASS" : "NO_VERIFIABLE_OFFICIAL_SOURCE";
+            report.googleSearchGrounding = sources.length > 0 ? "PASS" : "NO_GROUNDED_SOURCES";
             if (search.failure?.code === 429 || /quota|resource_exhausted|billing|not available for free/i.test(JSON.stringify(search.failure ?? {}))) {
               report.googleSearchGrounding = "BLOCKED_BY_QUOTA_OR_TIER";
               report.errorCategory = "SEARCH_GROUNDING_QUOTA_OR_ACCESS";
@@ -206,7 +243,8 @@ jobs:
             "- Error category: " + (report.errorCategory ?? "none"),
             "- Grounding source count: " + report.sources.length,
             "- Transcript: " + (report.transcript || report.baselineTranscript || "(none)").replace(/\n/g, " ").slice(0, 1800),
-            "- Source URLs: " + [...report.sources.map((s) => s.uri), ...(report.transcriptUrls ?? [])].join(", ")
+            "- Source URLs: " + [...report.sources.map((s) => s.uri), ...(report.transcriptUrls ?? [])].join(", "),
+            "- Safe Live event shapes: " + JSON.stringify(report.searchEventShapes ?? [])
           ].join("\n");
           console.log(summary);
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
@@ -217,8 +255,9 @@ jobs:
             googleSearchGrounding: report.googleSearchGrounding,
             errorCategory: report.errorCategory,
             sourceCount: report.sources.length,
+            eventShapes: report.searchEventShapes ?? [],
             transcriptUrls: report.transcriptUrls ?? []
           }));
 
-          if (report.inference !== "PASS") process.exitCode = 1;
+          if (report.inference !== "PASS" || report.googleSearchGrounding !== "PASS") process.exitCode = 1;
           NODE

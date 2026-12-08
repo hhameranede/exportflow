@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
  pull_request:
 
 jobs:
@@ -85,6 +85,13 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
+   - name: Syntax-check the one-request live Gemini Search acceptance
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one live Gemini general-web Search acceptance (validation PR only)
+     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 271 }}
+     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
@@ -905,6 +912,7 @@ jobs:
       console.log("OpenAlex live smoke passed: authenticated Works search returned a valid result.");
       NODE
 
+ # Release marker and explicit owner approval are required before the official Workers deploy.
  deploy-production:
   needs: test
   if: >-
@@ -1169,3 +1177,29 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+
+
+ gemini-live-search-acceptance:
+  needs: test
+  if: >-
+   ${{ needs.test.result == 'success' &&
+       github.event_name == 'push' &&
+       github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 3
+  permissions:
+   contents: read
+  env:
+   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Syntax-check the Native Audio Live Search acceptance runner
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one live Gemini 2.5 Flash Native Audio Search and Fetch acceptance
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs

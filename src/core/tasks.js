@@ -202,7 +202,10 @@ export async function executeWebTask(input, options = {}) {
   const idFactory = options.idFactory || createId;
   const runAdapter = options.executeAdapter || executeAdapter;
   const startMs = Date.now();
-  const requestedTimeout = Number.isInteger(options.taskTimeoutMs) ? options.taskTimeoutMs : DEFAULT_TASK_TIMEOUT_MS;
+  const isGeminiLiveSearch = input?.operation === "search" && input?.source === "gemini_live";
+  const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
+    ? options.taskTimeoutMs
+    : isGeminiLiveSearch ? 45_000 : DEFAULT_TASK_TIMEOUT_MS;
   const taskTimeoutMs = Math.min(MAX_TASK_TIMEOUT_MS, Math.max(1, requestedTimeout));
   const controls = createTaskExecutionControls(options.signal, taskTimeoutMs);
   const id = idFactory();
@@ -287,6 +290,13 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.openAlexApiKey === "string" && options.openAlexApiKey.trim()
           ? { openAlexApiKey: options.openAlexApiKey }
           : {}),
+        ...(typeof options.geminiApiKey === "string" && options.geminiApiKey.trim()
+          ? { geminiApiKey: options.geminiApiKey }
+          : {}),
+        ...(typeof options.geminiModel === "string" && options.geminiModel.trim()
+          ? { geminiModel: options.geminiModel }
+          : {}),
+        ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
         onUsageReceipt: observeUsageReceipt,
       }),
     };

@@ -680,6 +680,8 @@ export function createWorker(options = {}) {
               fetchImpl: options.fetchImpl,
               now: options.now,
               openAlexApiKey: env?.OPENALEX_API_KEY,
+              geminiApiKey: env?.GEMINI_API_KEY,
+              geminiModel: env?.GEMINI_LIVE_MODEL,
             },
             ...(options.now ? { now: options.now } : {}),
             ...(options.idFactory ? { idFactory: options.idFactory } : {}),
