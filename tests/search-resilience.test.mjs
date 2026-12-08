@@ -73,6 +73,7 @@ test("web_search defaults to Gemini Native Audio with Google Search grounding", 
   assert.equal(promptMessage?.clientContent?.turnComplete, true);
   assert.equal(promptMessage?.clientContent?.turns?.[0]?.role, "user");
   assert.match(promptMessage?.clientContent?.turns?.[0]?.parts?.[0]?.text || "", /latest Cloudflare Workers/);
+  assert.match(promptMessage?.clientContent?.turns?.[0]?.parts?.[0]?.text || "", /up to 3 distinct, relevant sources/);
   assert.equal(socket.sentMessages.some((message) => message.realtimeInput), false);
   assert.match(socket.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\//);
   assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
@@ -197,6 +198,12 @@ test("task contract defaults web Search to Gemini and rejects retired provider s
   });
   assert.equal(validated.source, undefined);
   assert.equal(validated.limit, 5);
+  const maxLimit = validateTaskRequest({ goal: "Search the public web", operation: "search", query: "test", limit: 30 });
+  assert.equal(maxLimit.limit, 30);
+  assert.throws(
+    () => validateTaskRequest({ goal: "Search the public web", operation: "search", query: "test", limit: 31 }),
+    (error) => error?.code === "INVALID_LIMIT",
+  );
   for (const source of ["web", "wikipedia", "openalex", "crossref"]) {
     assert.throws(
       () => validateTaskRequest({
