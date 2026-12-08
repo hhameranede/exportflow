@@ -246,7 +246,7 @@ export async function executeWebTask(input, options = {}) {
       providerInvoiceCostUsd: null,
     },
     cost: null,
-  }),
+  });
 
   try {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
