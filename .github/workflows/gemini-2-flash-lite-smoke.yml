@@ -1,0 +1,53 @@
+name: Gemini 2.0 Flash-Lite retired model smoke test
+
+on:
+  push:
+    branches:
+      - test/gemini-2-flash-lite-smoke-20261208
+
+permissions:
+  contents: read
+
+jobs:
+  retired-model-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: One minimal Gemini API request
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const key = process.env.GEMINI_API_KEY;
+          if (!key) {
+            console.log("RESULT=BLOCKED; reason=GEMINI_API_KEY secret unavailable");
+            process.exit(2);
+          }
+          const model = "gemini-2.0-flash-lite";
+          const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
+          const response = await fetch(url, {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              "x-goog-api-key": key
+            },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: "Reply with exactly: EXPORTFLOW_SMOKE_OK" }] }],
+              generationConfig: { temperature: 0, maxOutputTokens: 16 }
+            }),
+            signal: AbortSignal.timeout(25000)
+          });
+          const raw = await response.text();
+          let data = {};
+          try { data = JSON.parse(raw); } catch {}
+          const message = String(data?.error?.message ?? "").slice(0, 500);
+          const text = (data?.candidates?.[0]?.content?.parts ?? [])
+            .map(part => part.text ?? "").join("").slice(0, 200);
+          console.log("MODEL=" + model);
+          console.log("HTTP_STATUS=" + response.status);
+          console.log("API_STATUS=" + String(data?.error?.status ?? "none"));
+          console.log("API_MESSAGE=" + message);
+          console.log("MODEL_REPLY=" + text);
+          console.log("RESULT=" + (response.ok ? "SUCCESS" : "FAILED"));
+          if (!response.ok) process.exitCode = 1;
+          NODE
