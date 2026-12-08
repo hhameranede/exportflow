@@ -369,7 +369,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       <div class="ef-doc-body">
         <div class="ef-status-banner">
           ${statusBadgeHtml("available", t)}
-          <span>REST and MCP expose bounded web execution tools. The caller or AI Agent must supply public URLs: ExportFlow does not search the open web or discover websites. It performs Fetch, same-origin Map/Crawl, structured Extract, and returns evidence. web_search is limited to Wikipedia, OpenAlex, or Crossref dataset lookup.</span>
+          <span>REST and MCP expose bounded web execution tools plus web_search for general public-web discovery through Gemini Native Audio and Google Search grounding. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
         </div>
 
         <section id="dev-auth" class="ef-doc-section">
@@ -404,16 +404,16 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Caller-supplied public HTTP(S) destination(s), checked by the egress policy. Research accepts 1–3 URLs. ExportFlow does not discover websites or search the open web.</td>
+                  <td>Caller-supplied public HTTP(S) destination(s), checked by the egress policy. Research accepts 1–3 URLs. web_search separately discovers grounded public-web sources.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>search</code>, <code>research</code></td>
-                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. Search is separate and only queries Wikipedia, OpenAlex, or Crossref datasets.</td>
+                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. Search uses Gemini Native Audio with Google Search grounding and needs only a query.</td>
                 </tr>
                 <tr>
                   <td><code>query</code>, <code>source</code>, <code>schema</code></td>
-                  <td>Only Search uses a 1–1,024 character query and a selected dataset source (<code>wikipedia</code>, <code>openalex</code>, or <code>crossref</code>). Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
+                  <td>Search uses a 1–1,024 character query and automatically routes to Gemini Native Audio with Google Search grounding; there is no <code>source</code> selector. Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
                   <td><code>limits</code></td>
@@ -757,7 +757,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
         state: "available",
         modules: "src/core/http-fetch.js · src/core/egress-guard.js · src/core/map-crawl.js · src/core/extract.js",
         summary: "Production REST/MCP acceptance covers bounded Fetch, same-origin Map/Crawl, and supported Extract. Fetch is capped at 1 MiB, 8 seconds, and 3 redirects.",
-        details: "Search is limited to selected datasets (Wikipedia independently verified; OpenAlex/Crossref have less complete acceptance). Research requires 1–3 caller-supplied URLs. ExportFlow does not provide general web discovery, page JavaScript execution, or general browser interaction; Screenshot is a separate screenshot-only path.",
+        details: "Search uses Gemini Native Audio with Google Search grounding and returns validated source URLs. Research requires 1–3 caller-supplied URLs. ExportFlow does not provide page JavaScript execution or general browser interaction; Screenshot is a separate screenshot-only path.",
       },
       "/product/execution-orchestration": {
         state: "available",
