@@ -200,7 +200,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="uc-heading" class="ef-section-title">Execution patterns across Core adapters</h2>
-        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, source-limited Search/Research, and planned capabilities.</p>
+        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, Gemini-grounded public-web Search, URL-first Research, and planned capabilities.</p>
       </div>
 
       ${authGateWrap({
@@ -719,7 +719,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
   if (routePath === "/product") {
     const productLinks = [
-      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search/Research remain source-limited and URL-first.", "web-intelligence"],
+      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search uses Gemini Native Audio Google Search grounding, while Research remains URL-first.", "web-intelligence"],
       ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
       ["/product/developer-platform", "Developer Platform", "development", "REST API and MCP tools with Better Auth account and OAuth consent preview; self-serve onboarding is not open.", "developer-platform"],
       ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and status reads; background queues and resumable agent memory remain planned.", "persistent-intelligence"],
