@@ -179,7 +179,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       try { if (socket && socket.readyState < 2) socket.close(); } catch {}
-      if (searchRequestSent && !usageReceiptEmitted) {
+      if ((!error || searchRequestSent) && !usageReceiptEmitted) {
         usageReceiptEmitted = true;
         const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
           ? error.code
@@ -196,7 +196,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         const usageReceipt = Object.freeze({
           schemaVersion: 1,
           transport: "websocket",
-          requestCount: 1,
+          requestCount: !error || searchRequestSent ? 1 : 0,
           outcome,
           responseBodyBytesRead,
           bytesSource: "websocket_message_utf8",
@@ -256,9 +256,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     socket.addEventListener("message", async (event) => {
       try {
         const rawMessage = await decodeWebSocketMessage(event.data);
-        if (searchRequestSent) {
-          responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
-        }
+        // Count inbound WebSocket frames for the search session, including
+        // setup/acknowledgement data; this is I/O traffic, not model-token usage.
+        responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
         const message = JSON.parse(rawMessage);
         lastMessageKeys = Object.keys(message).slice(0, 16);
         if (message.serverContent && typeof message.serverContent === "object") {
