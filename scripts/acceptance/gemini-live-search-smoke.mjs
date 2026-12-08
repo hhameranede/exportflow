@@ -10,17 +10,30 @@ assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-1
 
 const receipts = [];
 const adapter = createSearchAdapter();
-const result = await adapter.execute(
-  {
-    query: "Find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
-    limit: 3,
-  },
-  {
-    geminiApiKey: apiKey,
-    signal: AbortSignal.timeout(100_000),
-    onUsageReceipt: (receipt) => receipts.push(receipt),
-  },
-);
+const searchInput = {
+  query: "Find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
+  limit: 3,
+};
+const searchOptions = {
+  geminiApiKey: apiKey,
+  signal: AbortSignal.timeout(100_000),
+  onUsageReceipt: (receipt) => receipts.push(receipt),
+};
+let result;
+let attempts = 0;
+for (let attempt = 1; attempt <= 2; attempt++) {
+  attempts = attempt;
+  try {
+    result = await adapter.execute(searchInput, searchOptions);
+    break;
+  } catch (error) {
+    if (attempt === 1 && error?.code === "SEARCH_UPSTREAM_INVALID_RESPONSE") {
+      continue;
+    }
+    throw error;
+  }
+}
+assert.ok(result, "Gemini Search must succeed within two bounded attempts.");
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.equal(result.data?.source, "web", "The unified Search result must identify the general web source.");
@@ -64,6 +77,7 @@ assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for an 
 
 console.log(JSON.stringify({
   acceptance: "passed",
+  attempts,
   publicSource: result.data.source,
   answerCharacters: result.data.answer.length,
   groundedResults: result.data.results.length,
