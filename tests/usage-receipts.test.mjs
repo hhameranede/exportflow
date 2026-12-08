@@ -180,7 +180,56 @@ test("executeWebTask forwards usage receipts through Extract, Map and Crawl", as
     }
     const observedBytes = receipts.reduce((total, receipt) => total + receipt.responseBodyBytesRead, 0);
     assert.equal(task.usage.responseBytes, observedBytes, operation);
+
+    const adapterId = operation === "extract"
+      ? "web.extract.v1"
+      : operation === "map" ? "web.map.v1" : "web.crawl.v1";
+    assert.equal(task.usage.schemaVersion, 2, operation);
+    assert.equal(task.usage.cost, null, operation);
+    assert.equal(task.usage.resourceMetrics.workerCpuMs, null, operation);
+    assert.equal(task.usage.receipts.billingStatus, "observational_not_billable", operation);
+    assert.equal(task.usage.receipts.receiptCount, receipts.length, operation);
+    assert.equal(task.usage.receipts.requestsAttempted, receipts.length, operation);
+    assert.equal(task.usage.receipts.responseBytes, observedBytes, operation);
+    assert.equal(task.usage.receipts.byAdapter[adapterId].requestsAttempted, receipts.length, operation);
+    assert.equal(task.usage.receipts.byAdapter[adapterId].byTransport.http, receipts.length, operation);
+    assert.equal(JSON.stringify(task.usage.receipts).includes("example.com"), false, operation);
+    assert.equal(JSON.stringify(task.usage.receipts).includes("Public page"), false, operation);
   }
+});
+
+test("Research forwards nested HTTP receipts into the task meter", async () => {
+  const receipts = [];
+  const html = "<html><head><title>Research Meter Fixture</title></head><body><main>Evidence</main></body></html>";
+  const task = await executeWebTask(
+    {
+      goal: "Measure the caller-supplied Research URL",
+      operation: "research",
+      urls: ["https://example.com/research-meter"],
+      schema: {
+        type: "object",
+        properties: { title: { type: "string", "x-source": "page:title" } },
+        required: ["title"],
+      },
+    },
+    {
+      idFactory: () => "research-meter-task-01",
+      fetchImpl: async () => new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+      onUsageReceipt(receipt) { receipts.push(receipt); },
+    },
+  );
+
+  assert.equal(task.state, "succeeded");
+  assert.equal(receipts.length, 1);
+  assert.equal(task.usage.requestsAttempted, 1);
+  assert.equal(task.usage.receipts.receiptCount, 1);
+  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].requestsAttempted, 1);
+  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].responseBytes, new TextEncoder().encode(html).byteLength);
+  assert.equal(task.usage.receipts.byAdapter["web.research.v1"], undefined);
+  assert.equal(task.usage.cost, null);
 });
 
 test("executeWebTask forwards Fetch receipts through the internal observer only", async () => {
