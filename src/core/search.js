@@ -118,6 +118,55 @@ function monotonicNow() {
   return Date.now();
 }
 
+export function buildDegradedSearchUsageReceipt({
+  error = null,
+  searchRequestSent = false,
+  responseBytesRead = 0,
+  startedAtMs = 0,
+  nowMs = null,
+  groundingMetadata = null,
+  searchQueryCountOverflow = false,
+  value = null,
+  providerTokenUsage = null,
+} = {}) {
+  const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+    ? error.code
+    : null;
+  const httpStatus = Number.isInteger(error?.httpStatus) ? error.httpStatus : null;
+  const outcome = !error
+    ? "response"
+    : errorCode === "TASK_CANCELLED"
+      ? "cancelled"
+      : httpStatus === 504
+        ? "timeout"
+        : "upstream_error";
+  const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
+  const fallbackQueries = hasSearchQueryCount ? groundingMetadata.webSearchQueries : [];
+  const elapsed = Number.isFinite(nowMs) && Number.isFinite(startedAtMs)
+    ? Math.max(0, nowMs - startedAtMs)
+    : null;
+
+  return Object.freeze({
+    schemaVersion: 1,
+    transport: "websocket",
+    requestCount: !error || searchRequestSent ? 1 : 0,
+    outcome,
+    responseBodyBytesRead: Number.isSafeInteger(responseBytesRead) && responseBytesRead >= 0
+      ? responseBytesRead
+      : 0,
+    bytesSource: "websocket_message_utf8",
+    elapsedMs: elapsed,
+    elapsedBasis: elapsed === null ? "unavailable" : "io_inclusive_wall_elapsed_not_cpu",
+    errorCode,
+    httpStatus,
+    groundedResultCount: Array.isArray(value?.results) ? value.results.length : 0,
+    searchQueryCount: Math.min(100, fallbackQueries.length),
+    searchQueryCountKnown: hasSearchQueryCount && !searchQueryCountOverflow && fallbackQueries.length < 100,
+    ...(providerTokenUsage ? { providerTokenUsage } : {}),
+    receiptDegraded: true,
+  });
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -285,30 +334,21 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
         } catch (receiptError) {
           // A bookkeeping bug must never erase an upstream request that already
-          // happened. Emit a deliberately degraded, conservative receipt rather
-          // than silently recording zero provider usage.
+          // happened. Emit a deliberately degraded receipt with only evidence
+          // available at this point; unknown elapsed time remains null.
           try {
-            const fallbackQueries = Array.isArray(groundingMetadata?.webSearchQueries)
-              ? groundingMetadata.webSearchQueries
-              : [];
-            const fallbackReceipt = Object.freeze({
-              schemaVersion: 1,
-              transport: "websocket",
-              requestCount: searchRequestSent ? 1 : 0,
-              outcome: error ? "upstream_error" : "response",
-              responseBodyBytesRead: Number.isSafeInteger(responseBytesRead) && responseBytesRead >= 0
-                ? responseBytesRead
-                : 0,
-              bytesSource: "websocket_message_utf8",
-              elapsedMs: 0,
-              elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
-              errorCode: null,
-              httpStatus: null,
-              groundedResultCount: Array.isArray(value?.results) ? value.results.length : 0,
-              searchQueryCount: Math.min(100, fallbackQueries.length),
-              searchQueryCountKnown: fallbackQueries.length > 0 && fallbackQueries.length < 100,
-              ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
-              receiptDegraded: true,
+            let fallbackNowMs = null;
+            try { fallbackNowMs = monotonicNow(); } catch {}
+            const fallbackReceipt = buildDegradedSearchUsageReceipt({
+              error,
+              searchRequestSent,
+              responseBytesRead,
+              startedAtMs,
+              nowMs: fallbackNowMs,
+              groundingMetadata,
+              searchQueryCountOverflow,
+              value,
+              providerTokenUsage: liveUsageMetadata,
             });
             if (error) {
               Object.defineProperty(error, "usageReceipt", {
