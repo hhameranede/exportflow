@@ -87,7 +87,7 @@ jobs:
    - run: npm test
    - name: Syntax-check the one-request live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run one live Gemini general-web Search acceptance (validation PR only)
+   - name: Run bounded live Gemini general-web Search acceptance (up to two attempts)
      if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 278 }}
      env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
