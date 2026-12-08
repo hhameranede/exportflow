@@ -28,6 +28,10 @@ Use the guarded `deploy-production` job in `.github/workflows/ci.yml` on `main`.
 
 The release workflow runs its existing credential/OpenAlex preflight, then read-only Platform/MCP health and protocol checks. Its downstream Production Extract Acceptance remains part of the normal release sequence. Verify the deployed Worker versions and public health endpoints after the run.
 
+## Deployment verification
+
+After the guarded workflow completes, compare the active 100% version IDs for both official Workers against the workflow output and run read-only health checks for both public endpoints. Do not claim Search production acceptance solely from the local adapter smoke or a successful dry-run build.
+
 ## Explicit non-scope
 
 - No D1 migration or customer-data mutation is required for this Search adapter change.
