@@ -74,7 +74,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
 test("product, developer and demo pages reflect the Production task lifecycle without overstating browser or search scope", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
-  assert.match(web, /ExportFlow Search provides general public-web discovery/);
+  assert.match(web, /ExportFlow Search returns validated source URLs with source evidence/);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
@@ -107,7 +107,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
-  assert.match(api, /ExportFlow Search provides general public-web discovery/);
+  assert.match(api, /ExportFlow Search returns validated source URLs with source evidence/);
   assert.match(api, /32 KiB maximum/);
   assert.match(api, /3 redirects/);
 
