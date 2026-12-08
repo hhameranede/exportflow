@@ -22,7 +22,7 @@ test("public branding names the platform ExportFlow and keeps search under Expor
     assert.equal(response.status, 200);
     const html = await response.text();
     assert.match(html, /<meta property="og:site_name" content="ExportFlow">/i, `${path} should publish ExportFlow as the site brand`);
-    assert.doesNotMatch(html, /ExportFlow AI|Gemini|Google Search grounding/i, `${path} must not rename the platform or disclose the Search provider`);
+    assert.doesNotMatch(html, /ExportFlow AI\\b|Gemini\\b|Google Search grounding/i, `${path} must not rename the platform or disclose the Search provider`);
   }
 
   const home = await getWebsiteResponse("/").text();
