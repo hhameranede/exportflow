@@ -343,7 +343,7 @@ test("developer documentation matches the six-operation release and labels durab
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /six bounded REST\/MCP operations/);
-  assert.match(html, /web_search discovers grounded public-web sources/i);
+  assert.match(html, /web_search discovers grounded public-web sources through Gemini Native Audio/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
   assert.match(html, /tasks:read/);
