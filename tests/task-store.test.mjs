@@ -436,7 +436,6 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
     goal: "REST display goal",
     operation: "search",
     query: "  public web  ",
-    source: "wikipedia",
     limit: 5,
     cacheMode: "default",
   };
@@ -444,7 +443,6 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
     goal: "MCP display goal",
     operation: "search",
     query: "public web",
-    source: "wikipedia",
   };
   try {
     const first = await executeDurableTask({

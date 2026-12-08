@@ -36,16 +36,16 @@ export const CAPABILITIES = Object.freeze([
     index: "02",
     name: "Web Search & Research",
     adapterId: "web.search.v1 / web.research.v1",
-    maturity: "Limited Source Coverage",
+    maturity: "Gemini Grounded Search",
     maturityKey: "development",
     summary:
-      "Source-specific dataset lookup plus URL-first Research with bounded retrieval, extraction, and provenance.",
+      "General public-web Search through Gemini Native Audio Google Search grounding, plus URL-first Research with bounded retrieval, extraction, and provenance.",
     details:
-      "Search is not a general web index: Wikipedia is the independently verified source path, while OpenAlex/Crossref coverage has not reached the same acceptance depth. Research accepts 1–3 caller-supplied public HTTP(S) URLs and combines selected-source search with bounded Fetch and deterministic Extract.",
+      "web_search uses Gemini 2.5 Flash Native Audio Live API with Google Search grounding and returns only validated source URLs. Research remains URL-first: it accepts 1–3 caller-supplied public HTTP(S) URLs for bounded Fetch and deterministic Extract.",
     limits: [
-      "Source coverage is limited and provider-dependent",
-      "Research accepts 1–3 caller-supplied URLs; ExportFlow does not discover websites",
-      "No client-side page JavaScript execution or general web search",
+      "Search uses one automatic Gemini Native Audio engine; Google Search grounding quotas apply",
+      "Research accepts 1–3 caller-supplied URLs; use web_search to discover public sources",
+      "No client-side page JavaScript execution or general browser interaction",
     ],
   },
   {

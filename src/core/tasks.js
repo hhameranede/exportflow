@@ -71,7 +71,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   TASK_TIMEOUT: "Task exceeded its maximum execution time.",
   SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
   SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
-  SEARCH_UPSTREAM_FAILED: "The selected public search source could not complete the query.",
+  SEARCH_UPSTREAM_FAILED: "Gemini web search could not complete the query.",
   SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
@@ -202,7 +202,7 @@ export async function executeWebTask(input, options = {}) {
   const idFactory = options.idFactory || createId;
   const runAdapter = options.executeAdapter || executeAdapter;
   const startMs = Date.now();
-  const isGeminiLiveSearch = input?.operation === "search" && input?.source === "gemini_live";
+  const isGeminiLiveSearch = input?.operation === "search";
   const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
     ? options.taskTimeoutMs
     : isGeminiLiveSearch ? 45_000 : DEFAULT_TASK_TIMEOUT_MS;
@@ -287,9 +287,6 @@ export async function executeWebTask(input, options = {}) {
       execute: (searchInput) => runAdapter("web.search.v1", searchInput, {
         ...(searchInput.signal ? { signal: searchInput.signal } : {}),
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
-        ...(typeof options.openAlexApiKey === "string" && options.openAlexApiKey.trim()
-          ? { openAlexApiKey: options.openAlexApiKey }
-          : {}),
         ...(typeof options.geminiApiKey === "string" && options.geminiApiKey.trim()
           ? { geminiApiKey: options.geminiApiKey }
           : {}),
@@ -375,7 +372,7 @@ export async function executeWebTask(input, options = {}) {
         const result = normalizeResult({
           status: "failed",
           data: null,
-          warnings: ["The selected public search source is not configured; no request was made."],
+          warnings: ["The Gemini Search adapter is not configured; no request was made."],
         });
         events.push(event("task.unsupported", completedAt, { reason: "search_adapter_unavailable" }));
         return buildTask({
@@ -384,7 +381,7 @@ export async function executeWebTask(input, options = {}) {
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
-      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, source: input.source, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
       const completedAt = now();
       const state = result.status === "succeeded"
         ? "succeeded"

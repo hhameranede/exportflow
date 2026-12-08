@@ -27,7 +27,6 @@ const ALLOWED = Object.freeze({
     "FETCH_NOT_SUCCESSFUL",
     "FINAL_URL_NOT_ALLOWED",
   ]),
-  provider: new Set(["wikipedia", "openalex", "crossref"]),
   warning: new Map([
     ["Search returned no usable URLs; Fetch and Extract were not attempted.", "SEARCH_NO_USABLE_URLS"],
     ["No search result could be fetched and extracted successfully.", "NO_CANDIDATE_FETCHED"],

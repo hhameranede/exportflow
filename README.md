@@ -25,7 +25,7 @@ The authenticated REST Task API and MCP surface define six bounded operations:
 | Map | Same-origin discovery from robots.txt, sitemaps, and static page links | Bounded URL count; no JavaScript execution |
 | Crawl | Bounded same-origin static-page crawl | Public MCP contract: up to 3 pages and depth 1 |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | CSV: 256 KiB, 1,000 rows, 100 columns; PDF: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
-| Dataset Search | Explicitly selected public datasets | Wikipedia, OpenAlex, or Crossref records only; not website discovery or whole-web search |
+| Search | Gemini 2.5 Flash Native Audio Live API with Google Search grounding | General public-web search; no source selector; only validated grounded source URLs are returned |
 | Research | 1–3 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
@@ -34,16 +34,16 @@ A capability being present in Core or exposed through REST/MCP does not mean eve
 
 The primary integration pattern is:
 
-`AI Agent Search / Discovery → candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
+`AI Agent or ExportFlow web_search → grounded candidate public URLs → ExportFlow Fetch / Map / Crawl / Extract → evidence-backed results → AI Agent synthesis`
 
-The calling Agent or user is responsible for finding relevant websites and supplying the URL(s). ExportFlow does not search the public web, discover websites, or find URLs from a natural-language query. It validates supplied URLs under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. If no URL is available, the Agent must use its own search capability or ask the user for one. The Agent remains responsible for comparing sources and composing the final answer.
+The calling Agent or user can use web_search to discover relevant public-web sources through Gemini Native Audio with Google Search grounding. Search returns only URLs present in validated grounding metadata. The URL execution tools validate supplied URLs under the public-web egress policy, perform bounded HTTP work, and return normalized content, structured fields, provenance, and warnings. Research still requires 1–3 URLs supplied by the Agent/user; ExportFlow does not discover Research candidates automatically.
 
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
 - For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow fetches candidates in order, stops once the required fields are satisfied, and returns the strongest candidate with per-source attempts and evidence. It does not merge fields across separate URLs; use independent `web_extract` calls when every source must be retained.
-- `web_search` is a separate, explicit dataset lookup for Wikipedia, OpenAlex, or Crossref records. It does not discover websites or replace the Agent's web search.
-- `web_research` is URL-only: it requires 1–3 URLs supplied by the Agent/user plus an extraction schema. There is no query-based website discovery or Search fallback.
+- web_search performs general public-web search through Gemini Native Audio and Google Search grounding. It needs only a query; there is no provider selector. It returns grounded source URLs and the answer text.
+- web_research remains URL-only: it requires 1–3 URLs supplied by the Agent/user plus an extraction schema. Use web_search first when the Agent needs to discover sources.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 

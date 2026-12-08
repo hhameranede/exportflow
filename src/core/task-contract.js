@@ -203,13 +203,13 @@ export function validateTaskRequest(payload) {
     });
   } else if (queryOperation) {
     if (payload.url !== undefined || payload.urls !== undefined) {
-      throw new TaskContractError("INVALID_TASK", "Search is a selected-dataset lookup, not website discovery; it does not accept destination URLs.", 400);
+      throw new TaskContractError("INVALID_TASK", "Search discovers grounded public-web sources; it does not accept destination URLs.", 400);
     }
     if (typeof payload.query !== "string" || !payload.query.trim() || payload.query.length > 1024) {
       throw new TaskContractError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
     }
-    if (!["web", "wikipedia", "openalex", "crossref"].includes(payload.source)) {
-      throw new TaskContractError("INVALID_SEARCH_SOURCE", "Choose web, wikipedia, openalex, or crossref as the source.", 400);
+    if (payload.source !== undefined) {
+      throw new TaskContractError("INVALID_SEARCH_SOURCE", "web_search always uses Gemini Native Audio with Google Search grounding; source selection is not supported.", 400);
     }
   } else {
     try { url = validatePublicHttpUrl(payload.url).href; }
@@ -230,7 +230,7 @@ export function validateTaskRequest(payload) {
   const limit = bounded("limit", payload.limit, 1, 10) ?? 5;
   if (payload.maxUrls !== undefined && operation !== "map") throw new TaskContractError("INVALID_LIMIT", "maxUrls is only supported for map.", 400);
   if ((payload.maxPages !== undefined || payload.maxDepth !== undefined) && operation !== "crawl") throw new TaskContractError("INVALID_LIMIT", "maxPages and maxDepth are only supported for crawl.", 400);
-  if (payload.limit !== undefined && operation !== "search") throw new TaskContractError("INVALID_LIMIT", "limit is only supported for selected-dataset Search.", 400);
+  if (payload.limit !== undefined && operation !== "search") throw new TaskContractError("INVALID_LIMIT", "limit is only supported for Search.", 400);
   let schema;
   if (operation === "extract" || operation === "research") {
     try { validateExtractionSchema(payload.schema); schema = payload.schema; }
@@ -256,7 +256,7 @@ export function validateTaskRequest(payload) {
   }
   return {
     goal: payload.goal.trim(), operation, ...(url ? { url } : {}),
-    ...(queryOperation ? { query: payload.query.trim(), source: payload.source, limit } : {}),
+    ...(queryOperation ? { query: payload.query.trim(), limit } : {}),
     ...(researchOperation ? { urls, schema } : {}),
     ...(operation === "extract" ? { schema, ...(payload.includeArticle === true ? { includeArticle: true } : {}) } : {}),
     ...(maxUrls !== undefined ? { maxUrls } : {}),

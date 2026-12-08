@@ -2,27 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createResearchPipeline } from "../src/core/research.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { createSearchAdapter } from "../src/core/search.js";
 import { executeAdapter } from "../src/core/adapters.js";
 import { DEFAULT_EXPORTFLOW_USER_AGENT } from "../src/core/http-fetch.js";
 import { summarizeTaskFailure } from "../scripts/acceptance/task-failure-diagnostics.mjs";
-
-test("Wikipedia search results use canonical encoded article paths", async () => {
-  const search = createSearchAdapter({
-    fetchResource: async () => ({
-      ok: true,
-      status: 200,
-      body: JSON.stringify({
-        query: { search: [{ pageid: 123, title: "Alan Turing", snippet: "mathematician" }] },
-      }),
-      retrievedAt: "2026-11-29T00:00:00.000Z",
-    }),
-  });
-  const result = await search.execute({ query: "Alan Turing", source: "wikipedia", limit: 1 });
-  assert.equal(result.status, "succeeded");
-  assert.equal(result.data.results[0].url, "https://en.wikipedia.org/wiki/Alan_Turing");
-});
-
 
 test("HTTP Fetch adapter forwards the Research User-Agent to the upstream request", async () => {
   let observedUserAgent;
@@ -74,29 +56,6 @@ test("Research preserves a safe HTTP status from a thrown Fetch adapter error", 
 
 
 
-test("Search adapter forwards observed-byte receipts to its underlying HTTP Fetch", async () => {
-  let observedReceipt;
-  const search = createSearchAdapter({
-    fetchResource: async (_url, options) => {
-      options.onUsageReceipt?.({ responseBodyBytesRead: 123 });
-      return {
-        ok: true,
-        status: 200,
-        body: JSON.stringify({
-          query: { search: [{ pageid: 456, title: "Receipt fixture", snippet: "usage" }] },
-        }),
-        retrievedAt: "2026-11-29T00:00:00.000Z",
-      };
-    },
-  });
-  const result = await search.execute(
-    { query: "Receipt fixture", source: "wikipedia", limit: 1 },
-    { onUsageReceipt: (receipt) => { observedReceipt = receipt; } },
-  );
-  assert.equal(result.status, "succeeded");
-  assert.deepEqual(observedReceipt, { responseBodyBytesRead: 123 });
-});
-
 test("URL-first Research usage counts only supplied-page Fetch requests", async () => {
   const calls = [];
   const articleUrl = "https://example.org/research-usage-fixture";
@@ -141,25 +100,24 @@ test("URL-first Research usage counts only supplied-page Fetch requests", async 
   assert.ok(task.result.sources[0].evidence.some((item) => item.type === "agent_supplied_url"));
 });
 
-test("Search Tasks report observed response bytes and request counts", async () => {
+test("Gemini web Search Tasks report observed response bytes and request counts", async () => {
   const task = await executeWebTask({
-    goal: "Measure Search upstream bytes",
+    goal: "Measure Gemini Search upstream bytes",
     operation: "search",
     query: "search usage fixture",
-    source: "wikipedia",
-    limit: 1,
   }, {
     idFactory: () => "search-usage-0001",
-    executeAdapter: async (adapterId, _input, options) => {
+    executeAdapter: async (adapterId, input, options) => {
       assert.equal(adapterId, "web.search.v1");
+      assert.equal(input.source, undefined);
       assert.equal(typeof options.onUsageReceipt, "function");
       options.onUsageReceipt({ responseBodyBytesRead: 234 });
       return {
         status: "succeeded",
-        data: { provider: "wikipedia", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
+        data: { source: "web", engine: "gemini-native-audio-google-search", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
         sources: [{
           url: "https://example.org/search-usage",
-          evidence: [{ type: "public_search_result", provider: "wikipedia" }],
+          evidence: [{ type: "web_search_result", query: "search usage fixture" }],
         }],
         warnings: [],
       };
@@ -169,7 +127,7 @@ test("Search Tasks report observed response bytes and request counts", async () 
   assert.equal(task.usage.requestsAttempted, 1);
   assert.equal(task.usage.responseBytes, 234);
 });
-
+ 
 test("failed-task diagnostics retain only explicitly allow-listed HTTP status values", () => {
   const summary = summarizeTaskFailure({
     id: "task-safe-123",
