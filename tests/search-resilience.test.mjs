@@ -183,7 +183,7 @@ test("general web Search uses the server-side grounded adapter without exposing 
   assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.deepEqual(setup?.outputAudioTranscription, {});
-  assert.deepEqual(setup?.tools, [{ google_search: {} }]);
+  assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
   const promptMessage = socket.sentMessages.find((message) => message.clientContent);
   assert.equal(promptMessage?.clientContent?.turnComplete, true);
   assert.equal(promptMessage?.clientContent?.turns?.[0]?.role, "user");
