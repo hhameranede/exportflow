@@ -2,7 +2,7 @@ import { validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
-export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
+export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 30, maxResponseBytes: 1_048_576 });
 
 export class SearchAdapterError extends Error {
   constructor(code, message, httpStatus = 502) {
@@ -136,7 +136,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "Search online for this request before answering. Do not answer from memory or skip the search.",
     "Use only information found in the search results as the factual basis for your answer.",
-    "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    "Return ONLY the final answer in at most 120 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    `Find and cite up to ${limit} distinct, relevant sources. Aim to return as many verifiable sources as are available, up to the requested limit. Do not repeat sources or invent URLs, titles, or citations.`,
     "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
@@ -304,7 +305,7 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
   return Object.freeze({
     id: "web.search.v1", family: "web",
     capabilities: ["general-web-search", "google-search-grounding", "grounded-source-metadata"],
-    authMode: "none", limits: { maxQueryLength: 1024, maxResults: 10 },
+    authMode: "none", limits: { maxQueryLength: 1024, maxResults: 30 },
     restrictions: ["bounded-public-web-search", "gemini-native-audio-live-api", "google-search-grounding-required", "grounded-source-metadata-required", "server-side-provider-credentials-only", "untrusted-search-results"],
     async execute(input = {}, options = {}) {
       const signal = options.signal || input.signal;
@@ -315,7 +316,7 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
       }
       if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMITS.maxResults) {
-        throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
+        throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 30.", 400);
       }
       const live = await runGeminiLiveSearch(query, limit, options);
       return normalizeResult({
