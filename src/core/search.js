@@ -1,7 +1,7 @@
 import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref", "gemini_live"]);
+export const SEARCH_SOURCES = Object.freeze(["wikipedia", "openalex", "crossref", "web"]);
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 const OPENALEX_DEFAULT_RETRY_MS = 1_000;
@@ -88,7 +88,7 @@ function groundingRows(metadata, limit) {
       title: title || uri,
       url: uri,
       description: [...new Set(snippets)].join(" ").slice(0, 900),
-      source: "gemini_live",
+      source: "web",
       sourceId: uri,
     };
   }).filter(Boolean).slice(0, limit);
@@ -129,6 +129,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let socket;
     let settled = false;
     let setupSent = false;
+    let searchRequestSent = false;
+    let usageReceiptEmitted = false;
+    let responseBytesRead = 0;
     let answer = "";
     let groundingMetadata = null;
     const signal = options.signal;
@@ -144,6 +147,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
       try { if (socket && socket.readyState < 2) socket.close(); } catch {}
+      if (searchRequestSent && !usageReceiptEmitted) {
+        usageReceiptEmitted = true;
+        try { options.onUsageReceipt?.({ responseBodyBytesRead: responseBytesRead }); } catch {}
+      }
       if (error) reject(error);
       else resolve(value);
     }
@@ -180,7 +187,11 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
 
     socket.addEventListener("message", async (event) => {
       try {
-        const message = JSON.parse(await decodeWebSocketMessage(event.data));
+        const rawMessage = await decodeWebSocketMessage(event.data);
+        if (searchRequestSent) {
+          responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
+        }
+        const message = JSON.parse(rawMessage);
         if (message.error) {
           const status = String(message.error.status || "").toUpperCase();
           const code = Number(message.error.code);
@@ -202,6 +213,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               turnComplete: true,
             },
           }));
+          searchRequestSent = true;
         }
         const serverContent = message.serverContent;
         const transcript = serverContent?.outputTranscription?.text;
@@ -314,9 +326,9 @@ async function fetchOpenAlexWithRetry(run, signal, sleep) {
 export function createSearchAdapter({ fetchResource = fetchPublicResource, now = () => new Date().toISOString(), sleep = waitForRetry } = {}) {
   return Object.freeze({
     id: "web.search.v1", family: "web",
-    capabilities: ["source-search", "wikipedia-search", "openalex-works-search", "crossref-works-search"],
+    capabilities: ["source-search", "general-web-search", "wikipedia-search", "openalex-works-search", "crossref-works-search"],
     authMode: "none", limits: { maxQueryLength: 1024, maxResults: 10 },
-    restrictions: ["public-dataset-endpoints-only", "optional-openalex-api-key-secret-binding", "source-must-be-selected", "general-web-search-through-google-grounding", "live-api-websocket-per-search", "gemini-api-key-secret-binding-required", "grounding-metadata-required-for-success", "no-caller-supplied-credentials", "untrusted-search-results"],
+    restrictions: ["bounded-public-web-search", "public-dataset-endpoints-only", "optional-openalex-api-key-secret-binding", "source-must-be-selected", "grounded-source-metadata-required-for-web-search", "server-side-provider-credentials-only", "untrusted-search-results"],
     async execute(input = {}, options = {}) {
       const signal = options.signal || input.signal;
       if (signal?.aborted) throw new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499);
@@ -324,29 +336,27 @@ export function createSearchAdapter({ fetchResource = fetchPublicResource, now =
       const source = input.source;
       const limit = input.limit === undefined ? 5 : input.limit;
       if (!query || query.length > 1024) throw new SearchAdapterError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
-      if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose wikipedia, openalex, crossref, or gemini_live.", 400);
+      if (!SEARCH_SOURCES.includes(source)) throw new SearchAdapterError("INVALID_SEARCH_SOURCE", "Choose web, wikipedia, openalex, or crossref.", 400);
       if (!Number.isInteger(limit) || limit < 1 || limit > 10) throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
-      if (source === "gemini_live") {
+      if (source === "web") {
         const live = await runGeminiLiveSearch(query, limit, options);
         return normalizeResult({
           status: "succeeded",
           data: {
             query,
             source,
-            provider: "Google Search via Gemini Live API",
-            coverage: "Google Search grounded web results; source references are supplied by Google grounding metadata.",
+            coverage: "General public-web search with source references validated from grounded search metadata.",
             answer: live.answer,
             searchQueries: live.searchQueries,
             resultCount: live.results.length,
             results: live.results,
             cacheStatus: null,
-            searchEndpoint: "wss://generativelanguage.googleapis.com",
           },
           sources: live.results.map((result) => ({
             url: result.url,
             retrievedAt: now(),
             title: result.title,
-            evidence: [{ type: "google_search_grounding", provider: "gemini_live", query, rank: result.rank }],
+            evidence: [{ type: "web_search_result", query, rank: result.rank }],
           })),
           warnings: [],
         });
