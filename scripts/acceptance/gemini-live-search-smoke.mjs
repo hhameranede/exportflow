@@ -12,7 +12,7 @@ const receipts = [];
 const adapter = createSearchAdapter();
 const result = await adapter.execute(
   {
-    query: "What is the current stable Node.js release version? Give a concise answer supported by web sources.",
+    query: "Search the official Cloudflare changelog for the announcement Workers and Pages now keep versions for 30 days. Return the exact official source URL, exact publication date, and a concise summary. Do not answer from memory; invoke Google Search.",
     source: "web",
     limit: 3,
   },
