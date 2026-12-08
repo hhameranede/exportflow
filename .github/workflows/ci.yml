@@ -85,6 +85,13 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
+   - name: Syntax-check the one-request live Gemini Search acceptance
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one live Gemini general-web Search acceptance (validation PR only)
+     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 269 }}
+     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
