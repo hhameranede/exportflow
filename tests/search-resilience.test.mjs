@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createSearchAdapter, SearchAdapterError, GEMINI_LIVE_DEFAULT_MODEL } from "../src/core/search.js";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { validateTaskRequest } from "../src/core/task-contract.js";
+import { executeWebTask } from "../src/core/tasks.js";
 
 class FakeGeminiWebSocket {
   static instances = [];
@@ -89,6 +90,36 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(receipts.length, 1);
   assert.ok(receipts[0].responseBodyBytesRead > 0);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+test("Search task records one WebSocket request without exposing provider or query details", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const task = await executeWebTask(
+    {
+      goal: "Search the public web for a metering test",
+      operation: "search",
+      query: "public metering test query",
+      limit: 2,
+    },
+    {
+      idFactory: () => "search-meter-task-01",
+      geminiApiKey: "gemini-meter-test-secret",
+      WebSocketImpl: FakeGeminiWebSocket,
+    },
+  );
+
+  assert.equal(task.state, "succeeded");
+  assert.equal(task.usage.schemaVersion, 2);
+  assert.equal(task.usage.requestsAttempted, 1);
+  assert.ok(task.usage.responseBytes > 0);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 1);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].byTransport.websocket, 1);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].groundedResultCount, 1);
+  assert.equal(task.usage.cost, null);
+  const serialized = JSON.stringify(task.usage);
+  assert.equal(serialized.includes("gemini-meter-test-secret"), false);
+  assert.equal(serialized.includes("public metering test query"), false);
+  assert.equal(serialized.includes("googleapis.com"), false);
 });
 
 test("Gemini Live Search finds grounding metadata outside serverContent", async () => {
