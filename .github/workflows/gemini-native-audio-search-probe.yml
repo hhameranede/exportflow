@@ -261,3 +261,28 @@ jobs:
 
           if (report.inference !== "PASS" || report.googleSearchGrounding !== "PASS") process.exitCode = 1;
           NODE
+
+  realtime-input-grounding-comparison:
+    if: github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.head_ref == 'fix/provider-neutral-gemini-search-20261208'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify API key is present without exposing it
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY repository secret is missing or unavailable to this workflow."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is present (value not displayed)."
+      - name: Compare clientContent and realtimeInput Google grounding
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini-native-audio-realtime-grounding-probe.mjs
