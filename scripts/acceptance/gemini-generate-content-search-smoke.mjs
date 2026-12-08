@@ -11,7 +11,7 @@ const timeout = setTimeout(() => controller.abort(), 35_000);
 let response;
 let responseBytes;
 try {
-  response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+  response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.7-flash:generateContent", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -64,7 +64,7 @@ assert.ok(fetchedSource.finalUrl, "ExportFlow Fetch did not return the resolved 
 console.log(JSON.stringify({
   acceptance: "passed",
   api: "Gemini GenerateContent",
-  model: "gemini-2.5-flash",
+  model: "gemini-3.7-flash",
   publicSearchTool: "googleSearch",
   answerCharacters: answer.length,
   groundedResults: chunks.length,
