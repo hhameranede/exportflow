@@ -21,6 +21,8 @@ class FakeGeminiWebSocket {
     this.listeners.set(name, rows);
   }
   emit(name, event) {
+    this.emittedEvents = this.emittedEvents || [];
+    this.emittedEvents.push(name);
     for (const callback of this.listeners.get(name) || []) callback(event);
   }
   send(payload) {
@@ -138,6 +140,8 @@ test("Search task records one WebSocket request without exposing provider or que
     state: task.state,
     sockets: FakeGeminiWebSocket.instances.map((socket) => ({
       sentMessageKinds: socket.sentMessages.map((message) => Object.keys(message)),
+      emittedEvents: socket.emittedEvents || [],
+      listenerKinds: [...socket.listeners.keys()],
       readyState: socket.readyState,
     })),
     usage: task.usage,
