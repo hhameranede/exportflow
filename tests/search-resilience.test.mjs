@@ -55,7 +55,7 @@ test("web_search defaults to Gemini Native Audio with Google Search grounding", 
   );
   const receipts = [];
   const result = await adapter.execute(
-    { query: "latest Cloudflare Workers", source: "web", limit: 3 },
+    { query: "latest Cloudflare Workers", limit: 3 },
     {
       geminiApiKey: "gemini-test-secret-do-not-leak",
       WebSocketImpl: FakeGeminiWebSocket,
