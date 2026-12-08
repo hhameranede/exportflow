@@ -145,9 +145,9 @@ export function renderHomePage(requestUrl) {
   return renderDocument({
     path: "/",
     requestUrl,
-    title: "ExportFlow AI — Give AI the Power to Execute", 
+    title: "ExportFlow — Give AI the Power to Execute", 
     description:
-      "ExportFlow AI is the agent execution layer that coordinates bounded web tools and returns evidence-backed results.",
+      "ExportFlow is the agent execution layer that coordinates bounded web tools and returns evidence-backed results.",
     bodyHtml,
     ogEyebrow: "AGENT EXECUTION INFRASTRUCTURE",
     includeAlternates: false,
@@ -336,7 +336,7 @@ export function renderUseCasesPage(requestUrl) {
   return renderDocument({
     path: "/use-cases",
     requestUrl,
-    title: "Use Cases — ExportFlow AI",
+    title: "Use Cases — ExportFlow",
     description:
       "Explore AI agent execution workflows for multi-source research, website intelligence, structured data collection, and long-running tasks.",
     bodyHtml,
@@ -803,7 +803,7 @@ export function renderDemoPage(requestUrl) {
   return renderDocument({
     path: "/demo",
     requestUrl,
-    title: "Interactive Product Preview — ExportFlow AI",
+    title: "Interactive Product Preview — ExportFlow",
     description:
       "Explore ExportFlow's bounded execution stages, policy validation, routing, and normalized evidence JSON in an illustrative browser preview.",
     bodyHtml,
@@ -866,7 +866,7 @@ export function renderFaqPage(requestUrl) {
   return renderDocument({
     path: "/faq",
     requestUrl,
-    title: "FAQ — ExportFlow AI",
+    title: "FAQ — ExportFlow",
     description:
       "Answers about ExportFlow's agent execution infrastructure, adapters, source evidence, AI provider neutrality, MCP plans, and current availability.",
     bodyHtml,
