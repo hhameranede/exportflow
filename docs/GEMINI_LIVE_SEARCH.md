@@ -13,7 +13,7 @@ npx wrangler secret put GEMINI_API_KEY --name exportflow-mcp-preview
 
 Optional model override:
 
-- `GEMINI_LIVE_MODEL`: defaults to `gemini-2.5-flash-native-audio-preview-12-2025`.
+- `GEMINI_LIVE_MODEL`: defaults to `gemini-3.8-live`.
 
 The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in its own runtime, so both require the secret when Search is invoked over either transport.
 
@@ -21,7 +21,7 @@ The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in 
 
 - Cloudflare Workers Free hosts the gateway; Google hosts inference and Search grounding.
 - Each Search task opens one outbound WebSocket session and consumes a Cloudflare Worker request. No Docker, VM, container, paid cache, or R2 is required.
-- Google Gemini API free-tier quotas and model availability apply independently. Google's current pricing page lists 500 Google Search grounding requests per day on the Free tier (shared across Flash and Flash-Lite); a single customer Search request may trigger multiple underlying Google queries. Monitor Google AI Studio usage and quotas; this is not unlimited.
+- Google Search grounding availability is model- and tier-specific. Google's current pricing page lists Grounding with Google Search as supported on the Free tier for Gemini 3.8 Live; confirm the project's actual quota in Google AI Studio before relying on it. A single customer Search request may trigger multiple underlying Google queries. Monitor usage and quotas; this is not unlimited.
 - Do not assume an unlimited daily quota. Google can change per-project model and grounding limits.
 - The API key is never returned in task results. Search succeeds only when the Live API returns answer text and verifiable grounding source metadata.
 
