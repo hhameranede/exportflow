@@ -1511,6 +1511,7 @@ test("task executor dispatches query-only search operations to an injected Searc
   assert.equal(task.state, "succeeded");
   assert.equal(task.execution.adapterId, "web.search.v1");
   assert.equal(received.query, "Cloudflare Workers docs");
+  assert.equal(received.source, "web");
   assert.equal(received.limit, 4);
   assert.ok(received.signal instanceof AbortSignal);
 });
