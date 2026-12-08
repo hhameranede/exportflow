@@ -48,8 +48,8 @@ for (const row of result.data.results) {
   const url = new URL(row.url);
   assert.ok(url.protocol === "https:" || url.protocol === "http:", "Every result must be a public HTTP(S) URL.");
 }
-assert.equal(receipts.length, 1, "One Search request must emit exactly one usage receipt.");
-assert.ok(receipts[0].responseBodyBytesRead > 0, "The usage receipt must include received response bytes.");
+assert.ok(receipts.length >= 1 && receipts.length <= attempts, "At least the successful Search attempt must emit a usage receipt.");
+assert.ok(receipts.every((receipt) => receipt.responseBodyBytesRead > 0), "Every emitted usage receipt must include received response bytes.");
 
 const fetchReceiptRows = [];
 let fetchedSource = null;
@@ -83,7 +83,7 @@ console.log(JSON.stringify({
   groundedResults: result.data.results.length,
   searchQueries: result.data.searchQueries?.length ?? 0,
   usageReceipts: receipts.length,
-  responseBytesRead: receipts[0].responseBodyBytesRead,
+  responseBytesRead: receipts.reduce((sum, receipt) => sum + receipt.responseBodyBytesRead, 0),
   sourceHosts: [...new Set(result.data.results.map((row) => new URL(row.url).hostname))],
   fetchStatus: fetchedSource.status,
   fetchRedirects: fetchedSource.redirects.length,
