@@ -724,7 +724,9 @@ test("POST /api/v1/tasks handles upstream 404, 500, and network failures without
   assert.equal(errTask.state, "failed");
   assert.equal(errTask.errors[0].code, "UPSTREAM_FETCH_FAILED");
   assert.equal(JSON.stringify(errTask).includes("secret-123"), false);
-  assert.equal(errTask.usage.requestsAttempted, null);
+  assert.equal(errTask.usage.requestsAttempted, 1);
+  assert.equal(errTask.usage.receipts.byAdapter["http.fetch.v1"].requestsAttempted, 1);
+  assert.equal(errTask.usage.receipts.byAdapter["http.fetch.v1"].byOutcome.network_error, 1);
 });
 
 test("POST /api/v1/tasks rejects unknown runtime properties before outbound execution", async () => {
