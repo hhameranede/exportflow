@@ -68,7 +68,7 @@ function formatSeoDescription(rawDescription) {
   }
   if (clean.length >= 90) return clampText(clean, 160);
   return clampText(
-    `${clean} ExportFlow provides bounded execution, deterministic routing, and verifiable source evidence.`,
+    `${clean} ExportFlow AI provides bounded execution, deterministic routing, and verifiable source evidence.`,
     160,
   );
 }
