@@ -459,9 +459,9 @@ export const FAQ_ITEMS = Object.freeze([
   {
     id: "what-is-exportflow",
     category: "Overview",
-    question: "What is ExportFlow?",
+    question: "What is ExportFlow AI?", 
     answer:
-      "ExportFlow is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
+      "ExportFlow AI is Agent Execution Infrastructure—a unified execution layer for bounded public HTTP requests and structured web operations, returning normalized results with source evidence.",
   },
   {
     id: "diff-from-ai-model",
