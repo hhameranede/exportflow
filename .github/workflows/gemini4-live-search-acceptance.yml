@@ -182,3 +182,5 @@ jobs:
           }
           console.log("ACCEPTANCE: PASS — Gemini 4 Live searched with its built-in Google Search tool and returned verifiable source metadata.");
           NODE
+
+# Isolated probe only; never deploy or merge from this branch.
