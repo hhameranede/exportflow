@@ -431,7 +431,7 @@ export function createExportFlowPreviewWorker({
         discoveryPolicy: {
           generalWebSearch: false,
           websiteDiscovery: false,
-          callerMustSupplyUrl: true,
+          urlExecutionRequiresCallerSuppliedUrls: true,
           researchRequiresSuppliedUrls: true,
           searchScope: "General public web via Gemini Native Audio and Google Search grounding",
         },
