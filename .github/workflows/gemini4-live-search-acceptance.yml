@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - test/gemini4-live-search-20261208
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       confirm_test:
@@ -17,7 +20,7 @@ permissions:
 
 jobs:
   gemini-4-live-search:
-    if: github.ref == 'refs/heads/test/gemini4-live-search-20261208'
+    if: github.ref == 'refs/heads/test/gemini4-live-search-20261208' || github.head_ref == 'test/gemini4-live-search-20261208'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
