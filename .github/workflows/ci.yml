@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, feat/gemini-live-web-search-20261208, fix/provider-neutral-gemini-search-20261208]
  pull_request:
 
 jobs:
@@ -85,6 +85,13 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
+   - name: Syntax-check the one-request live Gemini Search acceptance
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one live Gemini general-web Search acceptance (validation PR only)
+     if: ${{ github.ref == 'refs/pull/269/merge' }}
+     env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
@@ -1169,3 +1176,69 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+
+ sync-gemini-secret-to-cloudflare:
+  needs: test
+  if: >-
+   ${{ needs.test.result == 'success' &&
+       github.event_name == 'push' &&
+       github.ref == 'refs/heads/feat/gemini-live-web-search-20261208' &&
+       startsWith(github.event.head_commit.message, 'ci: trigger Gemini secret sync') }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 5
+  permissions:
+   contents: read
+  env:
+   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - name: Verify credentials are present without displaying values
+     shell: bash
+     run: |
+      set -euo pipefail
+      set +x
+      [[ -n "$GEMINI_API_KEY" ]] || { echo "::error::GEMINI_API_KEY is missing or unavailable."; exit 1; }
+      [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "::error::CLOUDFLARE_API_TOKEN and CF_API_TOKEN are both unavailable."; exit 1; }
+      echo "Both required credentials are present; values will not be printed."
+   - name: Transfer Gemini key directly to both Cloudflare Worker secret bindings
+     shell: bash
+     run: |
+      set -euo pipefail
+      set +x
+      node --input-type=module <<'NODE'
+      const apiKey = process.env.GEMINI_API_KEY;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      if (!apiKey || !token || !account) throw new Error("Required credential is missing.");
+      const workers = ["exportflow-platform", "exportflow-mcp-preview"];
+      const base = "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers/scripts/";
+      const headers = { authorization: "Bearer " + token, "content-type": "application/json" };
+      for (const worker of workers) {
+        const response = await fetch(base + worker + "/secrets", {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ name: "GEMINI_API_KEY", text: apiKey, type: "secret_text" }),
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || payload.success !== true) {
+          const codes = (payload.errors ?? []).map((error) => error.code);
+          throw new Error(worker + " secret write failed (HTTP " + response.status + "; Cloudflare error codes: " + codes.join(",") + ").");
+        }
+        console.log(worker + ": Cloudflare accepted the GEMINI_API_KEY secret binding.");
+      }
+      for (const worker of workers) {
+        const response = await fetch(base + worker + "/secrets", {
+          headers: { authorization: "Bearer " + token, accept: "application/json" },
+          signal: AbortSignal.timeout(20000)
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || payload.success !== true ||
+            !(payload.result ?? []).some((secret) => secret.name === "GEMINI_API_KEY" && secret.type === "secret_text")) {
+          throw new Error(worker + " secret binding verification failed (HTTP " + response.status + ").");
+        }
+        console.log(worker + ": GEMINI_API_KEY verified by name and type only; value was not read.");
+      }
+      NODE
