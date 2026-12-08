@@ -277,6 +277,7 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
   assert.equal(modernToolsBody.result.tools.length, 10);
   const webSearch = modernToolsBody.result.tools.find((tool) => tool.name === "web_search");
   assert.equal(webSearch.inputSchema.properties.source, undefined);
+  assert.equal(webSearch.inputSchema.properties.limit.maximum, 30);
   assert.deepEqual(webSearch.inputSchema.required, ["query"]);
   assert.match(webSearch.description, /general public web/i);
   assert.match(webSearch.description, /Gemini.*Google Search grounding/i);
@@ -951,7 +952,7 @@ test("protected tool calls return an OAuth challenge scoped to the configured MC
 test("web_search automatically maps to Gemini Search execution with its own scope", async () => {
   const { worker, env, calls } = makeWorker({ taskResult: { id: "task_search_123", state: "succeeded" } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_search", arguments: { query: "public APIs", limit: 4, cacheMode: "bypass" },
+    name: "web_search", arguments: { query: "public APIs", limit: 30, cacheMode: "bypass" },
   }), { headers: { "cf-connecting-ip": "203.0.113.47", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -959,6 +960,7 @@ test("web_search automatically maps to Gemini Search execution with its own scop
   assert.equal(calls.tasks[0].input.operation, "search");
   assert.equal(calls.tasks[0].input.source, undefined);
   assert.equal(calls.tasks[0].input.query, "public APIs");
+  assert.equal(calls.tasks[0].input.limit, 30);
   assert.equal(calls.tasks[0].input.cacheMode, "bypass");
   assert.equal(calls.auth[0].requiredScope, "tasks:search");
   assert.deepEqual(calls.limits, [{ key: "203.0.113.47", delta: 2 }]);

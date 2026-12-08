@@ -150,7 +150,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
   { name: "web_search", title: "Search the public web",
     description: "Searches the general public web through Gemini 2.5 Flash Native Audio Live API with Google Search grounding. Returns an answer and only validated source URLs present in Google grounding metadata. The engine is automatic; no source/provider selector or client-supplied API key is accepted. Requires tasks:search.",
-    inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 10 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query"], additionalProperties: false } },
+    inputSchema: { type: "object", properties: { query: QUERY_SCHEMA, limit: { type: "integer", minimum: 1, maximum: 30 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["query"], additionalProperties: false } },
   { name: "web_research", title: "Research supplied public URLs",
     description: "Requires 1–3 public HTTP(S) URLs supplied by the caller or AI Agent. ExportFlow does not search the web, discover websites, or find URLs. It validates the supplied candidates, performs bounded Fetch and deterministic Extract, and returns source evidence. If no URL is available, use your own discovery capability first and ask the caller for a URL when needed. JavaScript rendering is not supported. Requires tasks:research.",
     inputSchema: {
@@ -322,7 +322,7 @@ function validateToolArguments(name, args) {
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
   if (name === "web_search") {
     if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 1024) return "query must contain 1 to 1024 characters.";
-    if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+    if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 30)) return "limit must be an integer from 1 to 30.";
   }
   if (name === "web_screenshot") {
     try { validateScreenshotRequest(args); } catch (error) {
@@ -438,7 +438,7 @@ export function createExportFlowPreviewWorker({
         unavailable: [],
         browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
+        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 30, maxResearchCandidates: 3 },
         limitScope: {
           adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
           publicTasks: "limits describes the exposed MCP task contract. web_crawl uses a Durable Object coordinator with separate public-task page and depth ceilings; these are not the low-level web.crawl.v1 adapter ceilings.",
