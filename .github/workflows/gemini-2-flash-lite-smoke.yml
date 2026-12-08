@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - test/gemini-2-flash-lite-smoke-20261208
+  pull_request:
+    branches:
+      - main
 
 permissions:
   contents: read
