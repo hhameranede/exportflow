@@ -280,6 +280,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           notifyDiagnostic({
             reason: "usage_receipt_creation_failed",
             errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
+            errorMessage: typeof receiptError?.message === "string" ? receiptError.message.slice(0, 120) : "unknown",
           });
         }
       }
