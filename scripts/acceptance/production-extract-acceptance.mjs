@@ -724,7 +724,7 @@ async function runUnifiedCapabilityAcceptance() {
     signal: AbortSignal.timeout(20_000),
   });
   const initialized = await readJson(initializeResponse, "MCP initialize");
-  assert.equal(initialized.result?.serverInfo?.name, "ExportFlow AI");
+  assert.equal(initialized.result?.serverInfo?.name, "ExportFlow");
   assert.equal(initialized.result?.protocolVersion, "2025-11-25");
 
   const listResponse = await fetch(mcpUrl, {
@@ -754,7 +754,7 @@ async function runUnifiedCapabilityAcceptance() {
   );
 
   const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
-  assert.equal(capabilities?.name, "ExportFlow AI", "MCP capabilities tool must identify ExportFlow AI.");
+  assert.equal(capabilities?.name, "ExportFlow", "MCP capabilities tool must identify ExportFlow AI.");
   assert.ok(Array.isArray(capabilities?.adapterCatalog) && capabilities.adapterCatalog.length > 0,
     "MCP capabilities must expose the live adapter catalog.");
   for (const name of expectedTools) {
