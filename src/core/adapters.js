@@ -208,4 +208,4 @@ registerAdapter({
     return extractAdapter.execute(input, { ...options, ...(fetchResource ? { fetchResource } : {}) });
   },
 });
-registerAdapter(createSearchAdapter({ fetchResource: fetchPublicResource }));
+registerAdapter(createSearchAdapter());
