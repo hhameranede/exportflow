@@ -322,7 +322,7 @@ function validateToolArguments(name, args) {
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
   if (name === "web_search") {
     if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 1024) return "query must contain 1 to 1024 characters.";
-    if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+    if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 30)) return "limit must be an integer from 1 to 30.";
   }
   if (name === "web_screenshot") {
     try { validateScreenshotRequest(args); } catch (error) {
