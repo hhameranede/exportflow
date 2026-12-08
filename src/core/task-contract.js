@@ -208,7 +208,7 @@ export function validateTaskRequest(payload) {
     if (typeof payload.query !== "string" || !payload.query.trim() || payload.query.length > 1024) {
       throw new TaskContractError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
     }
-    if (payload.source !== undefined && payload.source !== "web") {
+    if (payload.source !== undefined) {
       throw new TaskContractError("INVALID_SEARCH_SOURCE", "web_search always uses Gemini Native Audio with Google Search grounding; source selection is not supported.", 400);
     }
   } else {
