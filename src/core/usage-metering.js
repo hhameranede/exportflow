@@ -20,6 +20,84 @@ const OUTCOMES = new Set([
 const MAX_COUNTER_KEYS = 24;
 const MAX_SAFE_TOTAL = Number.MAX_SAFE_INTEGER;
 
+const PROVIDER_TOKEN_FIELDS = Object.freeze([
+  "promptTokenCount",
+  "cachedContentTokenCount",
+  "responseTokenCount",
+  "toolUsePromptTokenCount",
+  "thoughtsTokenCount",
+  "totalTokenCount",
+]);
+const PROVIDER_TOKEN_DETAIL_FIELDS = Object.freeze([
+  "promptTokensDetails",
+  "cacheTokensDetails",
+  "responseTokensDetails",
+  "toolUsePromptTokensDetails",
+]);
+const PROVIDER_TOKEN_MODALITIES = new Set(["TEXT", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT"]);
+const MAX_PROVIDER_TOKEN_COUNT = 10_000_000;
+
+function normalizeProviderTokenUsage(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const normalized = {};
+  for (const field of PROVIDER_TOKEN_FIELDS) {
+    const count = value[field];
+    if (Number.isSafeInteger(count) && count >= 0 && count <= MAX_PROVIDER_TOKEN_COUNT) {
+      normalized[field] = count;
+    }
+  }
+  for (const field of PROVIDER_TOKEN_DETAIL_FIELDS) {
+    if (!Array.isArray(value[field])) continue;
+    const counts = Object.create(null);
+    for (const item of value[field].slice(0, 16)) {
+      const modality = item?.modality;
+      const count = item?.tokenCount;
+      if (!PROVIDER_TOKEN_MODALITIES.has(modality) ||
+          !Number.isSafeInteger(count) || count < 0 || count > MAX_PROVIDER_TOKEN_COUNT) continue;
+      counts[modality] = Math.min(MAX_PROVIDER_TOKEN_COUNT, (counts[modality] || 0) + count);
+    }
+    normalized[field] = Object.entries(counts)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([modality, tokenCount]) => ({ modality, tokenCount }));
+  }
+  return Object.keys(normalized).length ? normalized : null;
+}
+
+function createProviderTokenAccumulator() {
+  return { counts: Object.create(null), details: Object.create(null) };
+}
+
+function recordProviderTokenUsage(target, rawUsage) {
+  const usage = normalizeProviderTokenUsage(rawUsage);
+  if (!usage) return;
+  for (const field of PROVIDER_TOKEN_FIELDS) {
+    if (Object.hasOwn(usage, field)) {
+      target.counts[field] = safeAdd(target.counts[field] || 0, usage[field]);
+    }
+  }
+  for (const field of PROVIDER_TOKEN_DETAIL_FIELDS) {
+    if (!Array.isArray(usage[field])) continue;
+    const fieldCounts = target.details[field] || (target.details[field] = Object.create(null));
+    for (const item of usage[field]) {
+      fieldCounts[item.modality] = safeAdd(fieldCounts[item.modality] || 0, item.tokenCount);
+    }
+  }
+}
+
+function snapshotProviderTokenUsage(target) {
+  if (!target) return null;
+  const snapshot = { ...target.counts };
+  for (const field of PROVIDER_TOKEN_DETAIL_FIELDS) {
+    const counts = target.details[field];
+    if (!counts) continue;
+    snapshot[field] = Object.entries(counts)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([modality, tokenCount]) => ({ modality, tokenCount }));
+  }
+  return Object.keys(snapshot).length ? snapshot : null;
+}
+
+
 function safeAdd(current, value) {
   const left = Number.isSafeInteger(current) && current >= 0 ? current : 0;
   const right = Number.isSafeInteger(value) && value >= 0 ? value : 0;
@@ -50,6 +128,7 @@ function createAdapterMeter() {
     byContentType: Object.create(null),
     byCacheStatus: Object.create(null),
     byErrorCode: Object.create(null),
+    providerTokenUsage: null,
   };
 }
 
@@ -136,6 +215,11 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
   item.groundedResultCount = safeAdd(item.groundedResultCount, groundedResults);
   item.searchQueryCount = safeAdd(item.searchQueryCount, searchQueries);
 
+  if (receipt.providerTokenUsage) {
+    if (!item.providerTokenUsage) item.providerTokenUsage = createProviderTokenAccumulator();
+    recordProviderTokenUsage(item.providerTokenUsage, receipt.providerTokenUsage);
+  }
+
   incrementCounter(item.byOutcome, outcome);
   incrementCounter(item.byTransport, transport);
   if (status) incrementCounter(item.byHttpStatusClass, status);
@@ -167,6 +251,12 @@ export function snapshotUsageMeter(meter) {
     };
   }
 
+  const providerTokenUsage = {};
+  for (const [adapterId, value] of Object.entries(source.byAdapter || {})) {
+    const tokenUsage = snapshotProviderTokenUsage(value.providerTokenUsage);
+    if (tokenUsage) providerTokenUsage[adapterId] = tokenUsage;
+  }
+
   return {
     schemaVersion: 1,
     billingStatus: "observational_not_billable",
@@ -177,13 +267,14 @@ export function snapshotUsageMeter(meter) {
     ioElapsedMs: source.ioElapsedMs,
     elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
     byAdapter,
+    providerTokenUsage: Object.keys(providerTokenUsage).length ? providerTokenUsage : null,
     notMeasured: [
       "worker_cpu_ms",
       "d1_rows_read",
       "d1_rows_written",
       "durable_object_requests",
       "durable_object_duration",
-      "provider_token_usage",
+      "provider_token_usage_for_adapters_without_usage_metadata",
       "provider_invoice_cost",
       "cloudflare_invoice_allocation",
     ],

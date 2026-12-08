@@ -126,6 +126,49 @@ function decodeWebSocketMessage(data) {
   return Promise.reject(new Error("Unsupported WebSocket message payload."));
 }
 
+const LIVE_TOKEN_COUNT_FIELDS = Object.freeze([
+  "promptTokenCount",
+  "cachedContentTokenCount",
+  "responseTokenCount",
+  "toolUsePromptTokenCount",
+  "thoughtsTokenCount",
+  "totalTokenCount",
+]);
+const LIVE_TOKEN_DETAIL_FIELDS = Object.freeze([
+  "promptTokensDetails",
+  "cacheTokensDetails",
+  "responseTokensDetails",
+  "toolUsePromptTokensDetails",
+]);
+const LIVE_MODALITIES = new Set(["TEXT", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT"]);
+const MAX_LIVE_TOKEN_COUNT = 10_000_000;
+
+function sanitizeLiveUsageMetadata(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const sanitized = {};
+  for (const field of LIVE_TOKEN_COUNT_FIELDS) {
+    const count = value[field];
+    if (Number.isSafeInteger(count) && count >= 0 && count <= MAX_LIVE_TOKEN_COUNT) {
+      sanitized[field] = count;
+    }
+  }
+  for (const field of LIVE_TOKEN_DETAIL_FIELDS) {
+    if (!Array.isArray(value[field])) continue;
+    const counts = Object.create(null);
+    for (const item of value[field].slice(0, 16)) {
+      const modality = item?.modality;
+      const count = item?.tokenCount;
+      if (!LIVE_MODALITIES.has(modality) ||
+          !Number.isSafeInteger(count) || count < 0 || count > MAX_LIVE_TOKEN_COUNT) continue;
+      counts[modality] = Math.min(MAX_LIVE_TOKEN_COUNT, (counts[modality] || 0) + count);
+    }
+    sanitized[field] = Object.entries(counts)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([modality, tokenCount]) => ({ modality, tokenCount }));
+  }
+  return Object.keys(sanitized).length ? sanitized : null;
+}
+
 async function runGeminiLiveSearch(query, limit, options = {}) {
   const apiKey = typeof options.geminiApiKey === "string" ? options.geminiApiKey.trim() : "";
   if (!apiKey || apiKey.length > 512) {
@@ -163,6 +206,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let groundingMetadataCount = 0;
     let observedGroundingChunkCount = 0;
     let observedSearchQueryCount = 0;
+    let liveUsageMetadata = null;
     let lastMessageKeys = [];
     let lastServerContentKeys = [];
     const metadataEvents = [];
@@ -206,6 +250,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
           groundedResultCount,
           searchQueryCount,
+          ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
         });
         if (error) {
           try {
@@ -260,6 +305,11 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         // setup/acknowledgement data; this is I/O traffic, not model-token usage.
         responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
         const message = JSON.parse(rawMessage);
+        // Live API usageMetadata is a top-level server-message field. Keep the
+        // latest sanitized snapshot for this turn rather than summing repeated
+        // cumulative metadata frames.
+        const observedUsage = sanitizeLiveUsageMetadata(message.usageMetadata);
+        if (observedUsage) liveUsageMetadata = { ...(liveUsageMetadata || {}), ...observedUsage };
         lastMessageKeys = Object.keys(message).slice(0, 16);
         if (message.serverContent && typeof message.serverContent === "object") {
           lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);

@@ -2,7 +2,45 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { executeWebTask } from "../src/core/tasks.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "../src/core/usage-metering.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
+
+test("provider token usage aggregates only bounded documented counters and modalities", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    providerTokenUsage: {
+      promptTokenCount: 100,
+      responseTokenCount: 25,
+      totalTokenCount: 125,
+      promptTokensDetails: [
+        { modality: "TEXT", tokenCount: 100 },
+        { modality: "PRIVATE", tokenCount: 500 },
+        { modality: "AUDIO", tokenCount: Number.MAX_SAFE_INTEGER },
+      ],
+      responseTokensDetails: [{ modality: "AUDIO", tokenCount: 25 }],
+      internalSecret: "must-not-be-retained",
+    },
+  }, "web.search.v1");
+  recordUsageReceipt(meter, {
+    providerTokenUsage: {
+      promptTokenCount: 10,
+      responseTokenCount: 5,
+      totalTokenCount: 15,
+      promptTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
+      responseTokensDetails: [{ modality: "AUDIO", tokenCount: 5 }],
+    },
+  }, "web.search.v1");
+
+  const snapshot = snapshotUsageMeter(meter);
+  const usage = snapshot.providerTokenUsage["web.search.v1"];
+  assert.equal(usage.promptTokenCount, 110);
+  assert.equal(usage.responseTokenCount, 30);
+  assert.equal(usage.totalTokenCount, 140);
+  assert.deepEqual(usage.promptTokensDetails, [{ modality: "TEXT", tokenCount: 110 }]);
+  assert.deepEqual(usage.responseTokensDetails, [{ modality: "AUDIO", tokenCount: 30 }]);
+  assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
+  assert.equal(JSON.stringify(snapshot).includes("must-not-be-retained"), false);
+});
 
 test("Fetch usage receipts are immutable, sanitized and observational", async () => {
   let receiptCalls = 0;

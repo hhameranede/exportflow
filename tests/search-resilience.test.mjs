@@ -32,6 +32,22 @@ class FakeGeminiWebSocket {
     }
     if (message.clientContent) {
       queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 120,
+          cachedContentTokenCount: 10,
+          responseTokenCount: 24,
+          toolUsePromptTokenCount: 8,
+          thoughtsTokenCount: 4,
+          totalTokenCount: 156,
+          promptTokensDetails: [
+            { modality: "TEXT", tokenCount: 120 },
+            { modality: "PRIVATE", tokenCount: 900 },
+          ],
+          cacheTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
+          responseTokensDetails: [{ modality: "AUDIO", tokenCount: 24 }],
+          toolUsePromptTokensDetails: [{ modality: "TEXT", tokenCount: 8 }],
+          debugPayload: "must-not-be-retained",
+        },
         serverContent: {
           outputTranscription: { text: "A current grounded answer." },
           groundingMetadata: {
@@ -89,6 +105,12 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(result.data.results[0].source, "web");
   assert.equal(receipts.length, 1);
   assert.ok(receipts[0].responseBodyBytesRead > 0);
+  assert.equal(receipts[0].providerTokenUsage.promptTokenCount, 120);
+  assert.equal(receipts[0].providerTokenUsage.cachedContentTokenCount, 10);
+  assert.equal(receipts[0].providerTokenUsage.responseTokenCount, 24);
+  assert.deepEqual(receipts[0].providerTokenUsage.promptTokensDetails, [{ modality: "TEXT", tokenCount: 120 }]);
+  assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
+  assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
 });
 
@@ -115,6 +137,12 @@ test("Search task records one WebSocket request without exposing provider or que
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 1);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].byTransport.websocket, 1);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].groundedResultCount, 1);
+  assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].promptTokenCount, 120);
+  assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].totalTokenCount, 156);
+  assert.deepEqual(
+    task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].responseTokensDetails,
+    [{ modality: "AUDIO", tokenCount: 24 }],
+  );
   assert.equal(task.usage.cost, null);
   const serialized = JSON.stringify(task.usage);
   assert.equal(serialized.includes("gemini-meter-test-secret"), false);

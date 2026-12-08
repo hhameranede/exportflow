@@ -226,27 +226,30 @@ export async function executeWebTask(input, options = {}) {
     }
   };
   const usageObserverFor = (adapterId) => (receipt) => observeUsageReceipt(receipt, adapterId);
-  const createUsageSnapshot = (durationMs, overrides = {}) => ({
-    schemaVersion: 2,
-    durationMs,
-    requestsAttempted: overrides.requestsAttempted === undefined
-      ? usageMeter.requestsAttempted
-      : overrides.requestsAttempted,
-    responseBytes: overrides.responseBytes === undefined
-      ? usageMeter.receiptCount > 0 ? observedResponseBytes : null
-      : overrides.responseBytes,
-    receipts: snapshotUsageMeter(usageMeter),
-    resourceMetrics: {
-      workerCpuMs: null,
-      d1RowsRead: null,
-      d1RowsWritten: null,
-      durableObjectRequests: null,
-      durableObjectDurationGbSeconds: null,
-      providerTokenUsage: null,
-      providerInvoiceCostUsd: null,
-    },
-    cost: null,
-  });
+  const createUsageSnapshot = (durationMs, overrides = {}) => {
+    const receipts = snapshotUsageMeter(usageMeter);
+    return {
+      schemaVersion: 2,
+      durationMs,
+      requestsAttempted: overrides.requestsAttempted === undefined
+        ? usageMeter.requestsAttempted
+        : overrides.requestsAttempted,
+      responseBytes: overrides.responseBytes === undefined
+        ? usageMeter.receiptCount > 0 ? observedResponseBytes : null
+        : overrides.responseBytes,
+      receipts,
+      resourceMetrics: {
+        workerCpuMs: null,
+        d1RowsRead: null,
+        d1RowsWritten: null,
+        durableObjectRequests: null,
+        durableObjectDurationGbSeconds: null,
+        providerTokenUsage: receipts.providerTokenUsage,
+        providerInvoiceCostUsd: null,
+      },
+      cost: null,
+    };
+  };
 
   try {
     if (!input || typeof input !== "object" || Array.isArray(input)) {
