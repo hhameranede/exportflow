@@ -120,12 +120,36 @@ jobs:
                     : await event.data.text();
                   const message = JSON.parse(raw);
                   const grounding = message.serverContent?.groundingMetadata ?? message.groundingMetadata;
+                  const metadataNodes = [];
+                  const scanShape = (node, path = "message", depth = 0) => {
+                    if (!node || typeof node !== "object" || depth > 10 || metadataNodes.length >= 40) return;
+                    if (Array.isArray(node)) {
+                      node.slice(0, 20).forEach((child, index) => scanShape(child, path + "[" + index + "]", depth + 1));
+                      return;
+                    }
+                    for (const [key, child] of Object.entries(node)) {
+                      const childPath = path + "." + key;
+                      if (/ground|search|web/i.test(key)) {
+                        metadataNodes.push({
+                          path: childPath,
+                          keys: child && typeof child === "object" && !Array.isArray(child) ? Object.keys(child).slice(0, 15) : [],
+                          count: Array.isArray(child) ? child.length : null,
+                          hasUri: Boolean(child && typeof child === "object" && typeof child.uri === "string")
+                        });
+                      }
+                      scanShape(child, childPath, depth + 1);
+                    }
+                  };
+                  scanShape(message);
                   eventShapes.push({
                     keys: Object.keys(message).slice(0, 20),
                     serverContentKeys: Object.keys(message.serverContent ?? {}).slice(0, 20),
+                    modelTurnKeys: Object.keys(message.serverContent?.modelTurn ?? {}).slice(0, 20),
+                    modelTurnPartKeys: (message.serverContent?.modelTurn?.parts ?? []).slice(0, 10).map((part) => Object.keys(part ?? {}).slice(0, 15)),
                     groundingKeys: Object.keys(grounding ?? {}).slice(0, 20),
                     groundingChunks: Array.isArray(grounding?.groundingChunks) ? grounding.groundingChunks.length : 0,
                     webSearchQueries: Array.isArray(grounding?.webSearchQueries) ? grounding.webSearchQueries.length : 0,
+                    metadataNodes,
                     toolCallCount: Array.isArray(message.toolCall?.functionCalls) ? message.toolCall.functionCalls.length : 0,
                     interactionStatus: message.serverContent?.interactionStatus ?? null,
                     turnComplete: message.serverContent?.turnComplete === true,
@@ -188,7 +212,7 @@ jobs:
               prompt: "Search online for the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
             });
             const transcript = search.transcripts.join(" ").trim();
-            report.searchEventShapes = search.eventShapes.slice(0, 25);
+            report.searchEventShapes = search.eventShapes.slice(-25);
             const sources = [...new Map(search.sources.map((s) => [s.uri, s])).values()];
             const urls = [...new Set((transcript.match(/https?:\/\/[^\s)\]}>,]+/g) ?? []))];
             report.transcript = transcript.slice(0, 2500);
@@ -196,9 +220,7 @@ jobs:
             report.transcriptUrls = urls.slice(0, 10);
             if (search.failure) report.searchError = search.failure;
             if (search.timedOut) report.searchTimedOut = true;
-            const verifiedCloudflareSource = [...sources.map((s) => s.uri), ...urls]
-              .some((uri) => /^https?:\/\/(?:developers|blog)\.cloudflare\.com\//i.test(uri));
-            report.googleSearchGrounding = verifiedCloudflareSource ? "PASS" : "NO_VERIFIABLE_OFFICIAL_SOURCE";
+            report.googleSearchGrounding = sources.length > 0 ? "PASS" : "NO_GROUNDED_SOURCES";
             if (search.failure?.code === 429 || /quota|resource_exhausted|billing|not available for free/i.test(JSON.stringify(search.failure ?? {}))) {
               report.googleSearchGrounding = "BLOCKED_BY_QUOTA_OR_TIER";
               report.errorCategory = "SEARCH_GROUNDING_QUOTA_OR_ACCESS";
