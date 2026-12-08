@@ -912,6 +912,7 @@ jobs:
       console.log("OpenAlex live smoke passed: authenticated Works search returned a valid result.");
       NODE
 
+ # Release marker and explicit owner approval are required before the official Workers deploy.
  deploy-production:
   needs: test
   if: >-
