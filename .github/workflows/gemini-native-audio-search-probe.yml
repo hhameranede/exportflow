@@ -92,13 +92,14 @@ jobs:
               let done = false;
               const transcripts = [];
               const sourceRows = [];
+              const eventShapes = [];
               let failure = null;
               const finish = (extra = {}) => {
                 if (done) return;
                 done = true;
                 clearTimeout(timer);
                 try { ws.close(); } catch {}
-                resolve({ transcripts, sources: sourceRows, failure, ...extra });
+                resolve({ transcripts, sources: sourceRows, eventShapes, failure, ...extra });
               };
               const timer = setTimeout(() => finish({ timedOut: true }), 90000);
 
@@ -118,6 +119,18 @@ jobs:
                     ? event.data
                     : await event.data.text();
                   const message = JSON.parse(raw);
+                  const grounding = message.serverContent?.groundingMetadata ?? message.groundingMetadata;
+                  eventShapes.push({
+                    keys: Object.keys(message).slice(0, 20),
+                    serverContentKeys: Object.keys(message.serverContent ?? {}).slice(0, 20),
+                    groundingKeys: Object.keys(grounding ?? {}).slice(0, 20),
+                    groundingChunks: Array.isArray(grounding?.groundingChunks) ? grounding.groundingChunks.length : 0,
+                    webSearchQueries: Array.isArray(grounding?.webSearchQueries) ? grounding.webSearchQueries.length : 0,
+                    toolCallCount: Array.isArray(message.toolCall?.functionCalls) ? message.toolCall.functionCalls.length : 0,
+                    interactionStatus: message.serverContent?.interactionStatus ?? null,
+                    turnComplete: message.serverContent?.turnComplete === true,
+                    setupComplete: Boolean(message.setupComplete)
+                  });
                   if (message.error) {
                     failure = message.error;
                     finish();
@@ -175,6 +188,7 @@ jobs:
               prompt: "Use Google Search to find the official Cloudflare Workers Versions and Deployments documentation. Give a final answer in no more than 60 words and include the official documentation URL. Do not narrate your search strategy."
             });
             const transcript = search.transcripts.join(" ").trim();
+            report.searchEventShapes = search.eventShapes.slice(0, 25);
             const sources = [...new Map(search.sources.map((s) => [s.uri, s])).values()];
             const urls = [...new Set((transcript.match(/https?:\/\/[^\s)\]}>,]+/g) ?? []))];
             report.transcript = transcript.slice(0, 2500);
@@ -207,7 +221,8 @@ jobs:
             "- Error category: " + (report.errorCategory ?? "none"),
             "- Grounding source count: " + report.sources.length,
             "- Transcript: " + (report.transcript || report.baselineTranscript || "(none)").replace(/\n/g, " ").slice(0, 1800),
-            "- Source URLs: " + [...report.sources.map((s) => s.uri), ...(report.transcriptUrls ?? [])].join(", ")
+            "- Source URLs: " + [...report.sources.map((s) => s.uri), ...(report.transcriptUrls ?? [])].join(", "),
+            "- Safe Live event shapes: " + JSON.stringify(report.searchEventShapes ?? [])
           ].join("\n");
           console.log(summary);
           if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
@@ -218,6 +233,7 @@ jobs:
             googleSearchGrounding: report.googleSearchGrounding,
             errorCategory: report.errorCategory,
             sourceCount: report.sources.length,
+            eventShapes: report.searchEventShapes ?? [],
             transcriptUrls: report.transcriptUrls ?? []
           }));
 
