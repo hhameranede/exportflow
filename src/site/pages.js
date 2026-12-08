@@ -145,9 +145,9 @@ export function renderHomePage(requestUrl) {
   return renderDocument({
     path: "/",
     requestUrl,
-    title: "ExportFlow — Give AI a way to execute",
+    title: "ExportFlow AI — Give AI the Power to Execute", 
     description:
-      "Agent execution infrastructure for AI. One execution layer coordinating multiple engines to deliver bounded, evidence-backed results.",
+      "ExportFlow AI is the agent execution layer that coordinates bounded web tools and returns evidence-backed results.",
     bodyHtml,
     ogEyebrow: "AGENT EXECUTION INFRASTRUCTURE",
     includeAlternates: false,
