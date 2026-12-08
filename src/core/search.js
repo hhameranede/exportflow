@@ -94,6 +94,28 @@ function groundingRows(metadata, limit) {
   }).filter(Boolean).slice(0, limit);
 }
 
+function findGroundingMetadata(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 12) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findGroundingMetadata(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (value.groundingMetadata && typeof value.groundingMetadata === "object") {
+    return value.groundingMetadata;
+  }
+  if (Array.isArray(value.groundingChunks) || Array.isArray(value.webSearchQueries)) {
+    return value;
+  }
+  for (const child of Object.values(value)) {
+    const found = findGroundingMetadata(child, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -119,9 +141,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   }
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
-    "Search the public web using the built-in Google Search tool for the query below.",
-    "Do not answer from memory. Base the answer only on information found during this search.",
-    "Give a concise factual answer. Do not invent citations or URLs.",
+    "You MUST invoke the configured Google Search tool for this request. Do not answer from memory and do not skip the tool call.",
+    "Search the public web for the exact user query below. Use the search results as the only factual basis for your answer.",
+    "Return a concise factual answer supported by at least one grounded web source. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
 
@@ -220,7 +242,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         if (typeof transcript === "string" && transcript.trim()) answer += transcript;
         const partText = serverContent?.modelTurn?.parts?.map((part) => part?.text || "").filter(Boolean).join(" ");
         if (partText) answer += partText;
-        if (serverContent?.groundingMetadata) groundingMetadata = serverContent.groundingMetadata;
+        const observedGrounding = findGroundingMetadata(message);
+        if (observedGrounding) groundingMetadata = observedGrounding;
         if (serverContent?.turnComplete) {
           const results = groundingRows(groundingMetadata, limit);
           if (!answer.trim() || !results.length) {
