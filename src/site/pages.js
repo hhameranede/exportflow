@@ -336,7 +336,7 @@ export function renderUseCasesPage(requestUrl) {
   return renderDocument({
     path: "/use-cases",
     requestUrl,
-    title: "Use Cases — ExportFlow",
+    title: "Use Cases — ExportFlow AI",
     description:
       "Explore AI agent execution workflows for multi-source research, website intelligence, structured data collection, and long-running tasks.",
     bodyHtml,
@@ -803,7 +803,7 @@ export function renderDemoPage(requestUrl) {
   return renderDocument({
     path: "/demo",
     requestUrl,
-    title: "Interactive Product Preview — ExportFlow",
+    title: "Interactive Product Preview — ExportFlow AI",
     description:
       "Explore ExportFlow's bounded execution stages, policy validation, routing, and normalized evidence JSON in an illustrative browser preview.",
     bodyHtml,
@@ -866,7 +866,7 @@ export function renderFaqPage(requestUrl) {
   return renderDocument({
     path: "/faq",
     requestUrl,
-    title: "FAQ — ExportFlow",
+    title: "FAQ — ExportFlow AI",
     description:
       "Answers about ExportFlow's agent execution infrastructure, adapters, source evidence, AI provider neutrality, MCP plans, and current availability.",
     bodyHtml,
