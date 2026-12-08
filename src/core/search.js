@@ -94,6 +94,28 @@ function groundingRows(metadata, limit) {
   }).filter(Boolean).slice(0, limit);
 }
 
+function findGroundingMetadata(value, depth = 0) {
+  if (!value || typeof value !== "object" || depth > 12) return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findGroundingMetadata(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (value.groundingMetadata && typeof value.groundingMetadata === "object") {
+    return value.groundingMetadata;
+  }
+  if (Array.isArray(value.groundingChunks) || Array.isArray(value.webSearchQueries)) {
+    return value;
+  }
+  for (const child of Object.values(value)) {
+    const found = findGroundingMetadata(child, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -119,9 +141,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   }
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
-    "Search the public web using the built-in Google Search tool for the query below.",
-    "Do not answer from memory. Base the answer only on information found during this search.",
-    "Give a concise factual answer. Do not invent citations or URLs.",
+    "Search online for this request before answering. Do not answer from memory or skip the search.",
+    "Use only information found in the search results as the factual basis for your answer.",
+    "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
 
@@ -134,8 +157,14 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let responseBytesRead = 0;
     let answer = "";
     let groundingMetadata = null;
+    let groundingMetadataCount = 0;
+    let observedGroundingChunkCount = 0;
+    let observedSearchQueryCount = 0;
+    let lastMessageKeys = [];
+    let lastServerContentKeys = [];
+    const metadataEvents = [];
     const signal = options.signal;
-    const timeoutMs = 35_000;
+    const timeoutMs = 90_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
       "SEARCH_UPSTREAM_FAILED", "Gemini Live Search timed out before completing.", 504,
     )), timeoutMs);
@@ -172,10 +201,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 2048 },
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512, temperature: 1.0 },
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
+            parts: [{ text: "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources." }],
           },
           tools: [{ googleSearch: {} }],
         };
@@ -192,6 +221,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
         }
         const message = JSON.parse(rawMessage);
+        lastMessageKeys = Object.keys(message).slice(0, 16);
+        if (message.serverContent && typeof message.serverContent === "object") {
+          lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);
+        }
         if (message.error) {
           const status = String(message.error.status || "").toUpperCase();
           const code = Number(message.error.code);
@@ -220,10 +253,24 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         if (typeof transcript === "string" && transcript.trim()) answer += transcript;
         const partText = serverContent?.modelTurn?.parts?.map((part) => part?.text || "").filter(Boolean).join(" ");
         if (partText) answer += partText;
-        if (serverContent?.groundingMetadata) groundingMetadata = serverContent.groundingMetadata;
+        const observedGrounding = findGroundingMetadata(message);
+        if (observedGrounding) {
+          groundingMetadata = observedGrounding;
+          groundingMetadataCount += 1;
+          const chunkCount = Array.isArray(observedGrounding.groundingChunks) ? observedGrounding.groundingChunks.length : 0;
+          const queryCount = Array.isArray(observedGrounding.webSearchQueries) ? observedGrounding.webSearchQueries.length : 0;
+          observedGroundingChunkCount += chunkCount;
+          observedSearchQueryCount += queryCount;
+          if (metadataEvents.length < 8) metadataEvents.push({ keys: Object.keys(observedGrounding).slice(0, 12), groundingChunkCount: chunkCount, searchQueryCount: queryCount });
+        }
         if (serverContent?.turnComplete) {
           const results = groundingRows(groundingMetadata, limit);
           if (!answer.trim() || !results.length) {
+            try { options.onDiagnostic?.({ reason: !answer.trim() ? "answer_missing" : "grounded_sources_missing", answerLength: answer.trim().length,
+              groundingMetadataCount, observedGroundingChunkCount, observedSearchQueryCount,
+              finalGroundingChunkCount: Array.isArray(groundingMetadata?.groundingChunks) ? groundingMetadata.groundingChunks.length : 0,
+              finalSearchQueryCount: Array.isArray(groundingMetadata?.webSearchQueries) ? groundingMetadata.webSearchQueries.length : 0,
+              validatedResultCount: results.length, lastMessageKeys, lastServerContentKeys, metadataEvents }); } catch {}
             finish(new SearchAdapterError(
               "SEARCH_UPSTREAM_INVALID_RESPONSE",
               "Gemini Live API completed without a verifiable Google Search answer and source references.",
