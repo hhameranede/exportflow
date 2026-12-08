@@ -143,7 +143,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "You MUST invoke the configured Google Search tool for this request. Do not answer from memory and do not skip the tool call.",
     "Search the public web for the exact user query below. Use the search results as the only factual basis for your answer.",
-    "Return a concise factual answer supported by at least one grounded web source. Do not invent citations or URLs.",
+    "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
 
@@ -157,7 +158,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let answer = "";
     let groundingMetadata = null;
     const signal = options.signal;
-    const timeoutMs = 35_000;
+    const timeoutMs = 90_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
       "SEARCH_UPSTREAM_FAILED", "Gemini Live Search timed out before completing.", 504,
     )), timeoutMs);
@@ -194,7 +195,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 2048 },
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512 },
           outputAudioTranscription: {},
           systemInstruction: {
             parts: [{ text: "You are a web search engine. Use Google Search grounding for every request. Return concise factual text supported by the search results." }],
