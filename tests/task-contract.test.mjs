@@ -147,7 +147,7 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
     { urls: ["http://127.0.0.1/admin"] },
     { urls: ["https://example.org/a", "https://example.org/a"] },
     { urls: ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"] },
-    { urls: ["https://example.org/a"], query: "mixed search mode", source: "wikipedia" },
+    { urls: ["https://example.org/a"], query: "mixed search mode", source: "web" },
     { urls: [] },
   ];
 
