@@ -227,6 +227,43 @@ test("failed Search receipts still count grounding queries when metadata is pres
   assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
 });
 
+test("Search grounding query counts are marked unknown when the 100-query metadata cap is exceeded", async () => {
+  class OverLimitQueryWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 20, responseTokenCount: 5, totalTokenCount: 25 },
+          serverContent: {
+            outputTranscription: { text: "A grounded answer." },
+            groundingMetadata: {
+              webSearchQueries: Array.from({ length: 101 }, (_, index) => "query-" + index),
+              groundingChunks: [{ web: { uri: "https://example.org/source", title: "Source" } }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Verify bounded grounding-query accounting", limit: 2 },
+    {
+      geminiApiKey: "gemini-test-secret",
+      WebSocketImpl: OverLimitQueryWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(receipts[0].searchQueryCount, 100);
+  assert.equal(receipts[0].searchQueryCountKnown, false);
+  assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
+});
+
 test("Gemini Live Search finds grounding metadata outside serverContent", async () => {
   class WrappedGroundingWebSocket extends FakeGeminiWebSocket {
     send(payload) {

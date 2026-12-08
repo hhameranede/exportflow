@@ -206,6 +206,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let groundingMetadataCount = 0;
     let observedGroundingChunkCount = 0;
     let observedSearchQueryCount = 0;
+    let searchQueryCountOverflow = false;
     let liveUsageMetadata = null;
     let lastMessageKeys = [];
     let lastServerContentKeys = [];
@@ -236,8 +237,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               ? "timeout"
               : "upstream_error";
         const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
-        const searchQueryCountKnown = Array.isArray(groundingMetadata?.webSearchQueries);
-        const searchQueryCount = searchQueryCountKnown
+        const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
+        const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
+          groundingMetadata.webSearchQueries.length < 100;
+        const searchQueryCount = hasSearchQueryCount
           ? Math.min(100, groundingMetadata.webSearchQueries.length)
           : 0;
         const usageReceipt = Object.freeze({
@@ -350,6 +353,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         if (partText) answer += partText;
         const observedGrounding = findGroundingMetadata(message);
         if (observedGrounding) {
+          const previousQueries = Array.isArray(groundingMetadata?.webSearchQueries)
+            ? groundingMetadata.webSearchQueries
+            : [];
+          const incomingQueries = Array.isArray(observedGrounding.webSearchQueries)
+            ? observedGrounding.webSearchQueries.filter((item) => typeof item === "string" && item.trim())
+            : [];
+          if (new Set([...previousQueries, ...incomingQueries]).size > 100) {
+            searchQueryCountOverflow = true;
+          }
           groundingMetadata = mergeGroundingMetadata(groundingMetadata, observedGrounding);
           groundingMetadataCount += 1;
           const chunkCount = Array.isArray(observedGrounding.groundingChunks) ? observedGrounding.groundingChunks.length : 0;

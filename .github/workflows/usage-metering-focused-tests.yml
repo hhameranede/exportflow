@@ -1,0 +1,46 @@
+name: Usage Metering Focused Tests
+
+on:
+  pull_request:
+    paths:
+      - "src/core/http-fetch.js"
+      - "src/core/search.js"
+      - "src/core/tasks.js"
+      - "src/core/usage-metering.js"
+      - "src/core/adapters.js"
+      - "src/core/map-crawl.js"
+      - "src/core/research.js"
+      - "tests/api.test.mjs"
+      - "tests/search-resilience.test.mjs"
+      - "tests/task-api.test.mjs"
+      - "tests/usage-receipts.test.mjs"
+      - ".github/workflows/usage-metering-focused-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    name: ${{ matrix.test_file }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        test_file:
+          - tests/api.test.mjs
+          - tests/search-resilience.test.mjs
+          - tests/task-api.test.mjs
+          - tests/usage-receipts.test.mjs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run focused test file
+        env:
+          TEST_FILE: ${{ matrix.test_file }}
+        run: node --test "$TEST_FILE"
