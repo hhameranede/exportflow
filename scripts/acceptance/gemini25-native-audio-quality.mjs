@@ -32,7 +32,7 @@ function decode(data) {
   return Promise.reject(new Error("Unsupported WebSocket message payload."));
 }
 
-async function directNativeSearch(query) {
+async function directNativeSearch(query, { temperature = 0.7, maxOutputTokens = 768, systemInstruction = "You are a factual web research assistant. Search with Google Search for each request, answer concisely, and cite grounded sources. Never invent citations." } = {}) {
   return await new Promise((resolve, reject) => {
     const socket = new WebSocket(
       "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" +
@@ -58,9 +58,9 @@ async function directNativeSearch(query) {
       socket.send(JSON.stringify({
         setup: {
           model: "models/" + GEMINI_LIVE_DEFAULT_MODEL,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 768, temperature: 0.7 },
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens, temperature },
           outputAudioTranscription: {},
-          systemInstruction: { parts: [{ text: "You are a factual web research assistant. Search with Google Search for each request, answer concisely, and cite grounded sources. Never invent citations." }] },
+          systemInstruction: { parts: [{ text: systemInstruction }] },
           tools: [{ googleSearch: {} }],
         },
       }));
@@ -113,6 +113,47 @@ async function directNativeSearch(query) {
   });
 }
 
+// Match the adapter's exact prompt and Live generation settings in a direct control call.
+// This separates model/API behavior from the adapter's event parsing and lifecycle handling.
+const adapterQuery = cases[0].query;
+const adapterPrompt = [
+  "Search online for this request before answering. Do not answer from memory or skip the search.",
+  "Use only information found in the search results as the factual basis for your answer.",
+  "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+  "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
+  "User search query: " + adapterQuery,
+].join("\\n");
+const adapterSystemInstruction = "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources.";
+let adapterControlReport;
+try {
+  const startedAt = Date.now();
+  const result = await directNativeSearch(adapterPrompt, {
+    temperature: 1.0, maxOutputTokens: 512, systemInstruction: adapterSystemInstruction,
+  });
+  adapterControlReport = { status: result.answer.length >= 40 && result.groundingChunkCount > 0 && result.searchQueries.length > 0 ? "passed" : "inconclusive_or_failed",
+    durationMs: Date.now() - startedAt, answerLength: result.answer.length,
+    groundingChunkCount: result.groundingChunkCount, searchQueryCount: result.searchQueries.length,
+    messageCount: result.messageCount, lastMessageKeys: result.lastMessageKeys };
+} catch (error) {
+  adapterControlReport = { status: "failed", error: String(error?.message || error).slice(0, 300) };
+}
+
+let adapterReport;
+try {
+  const startedAt = Date.now();
+  const adapter = createSearchAdapter();
+  const result = await adapter.execute(
+    { query: adapterQuery, source: "web", limit: 3 },
+    { geminiApiKey: apiKey, signal: AbortSignal.timeout(100_000) },
+  );
+  adapterReport = { status: "passed", durationMs: Date.now() - startedAt,
+    resultCount: result.data.results.length, answerLength: result.data.answer?.length || 0,
+    searchQueryCount: result.data.searchQueries?.length || 0 };
+} catch (error) {
+  adapterReport = { status: "failed", errorCode: error?.code || null,
+    error: String(error?.message || error).slice(0, 400) };
+}
+
 const reports = [];
 for (const test of cases) {
   let result = null;
@@ -138,26 +179,11 @@ for (const test of cases) {
 
 const directPassed = reports.filter((row) => row.status === "passed").length;
 
-// Run one adapter smoke test separately. Its outcome is reported independently and
-// cannot turn a successful direct-model test into a model failure.
-let adapterReport;
-try {
-  const adapter = createSearchAdapter();
-  const result = await adapter.execute(
-    { query: cases[0].query, source: "web", limit: 3 },
-    { geminiApiKey: apiKey, signal: AbortSignal.timeout(100_000) },
-  );
-  adapterReport = { status: "passed", resultCount: result.data.results.length,
-    answerLength: result.data.answer?.length || 0, searchQueryCount: result.data.searchQueries?.length || 0 };
-} catch (error) {
-  adapterReport = { status: "failed", errorCode: error?.code || null,
-    error: String(error?.message || error).slice(0, 400) };
-}
-
 console.log(JSON.stringify({
   model: GEMINI_LIVE_DEFAULT_MODEL,
-  directNativeSearch: { passedCases: directPassed, totalCases: cases.length, cases: reports },
+  adapterDirectControl: adapterControlReport,
   exportFlowAdapterSmoke: adapterReport,
+  directNativeSearch: { passedCases: directPassed, totalCases: cases.length, cases: reports },
   interpretation: directPassed > 0
     ? "Direct model capability and ExportFlow adapter are reported separately; adapter failure is not counted as model failure."
     : "No direct native Search acceptance in this run; inspect raw Live API events and retry before drawing a model conclusion.",
