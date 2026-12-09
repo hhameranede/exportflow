@@ -3,6 +3,7 @@ import { getAdapterCatalog } from "./core/adapters.js";
 import { createTenantTaskGateway } from "./core/tenant-task-gateway.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./core/task-contract.js";
 import { executeWebTask } from "./core/tasks.js";
+import { createSearchDiagnosticCallback } from "./core/search-diagnostics.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
@@ -681,6 +682,9 @@ export function createWorker(options = {}) {
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
+              ...(env?.EXPORTFLOW_SEARCH_DIAGNOSTICS === "true"
+                ? { onSearchDiagnostic: createSearchDiagnosticCallback(env) }
+                : {}),
             },
             ...(options.now ? { now: options.now } : {}),
             ...(options.idFactory ? { idFactory: options.idFactory } : {}),
