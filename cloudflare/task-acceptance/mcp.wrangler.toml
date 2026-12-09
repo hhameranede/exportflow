@@ -24,14 +24,17 @@ class_name = "TenantBurstRateLimiter"
 script_name = "exportflow-task-platform-acceptance-20261124"
 
 [observability]
-enabled = true
-head_sampling_rate = 1
+enabled = false
 redact_query_string = true
 
 [observability.logs]
-enabled = true
-invocation_logs = true
-head_sampling_rate = 1
+enabled = false
+invocation_logs = false
+persist = false
+
+[observability.traces]
+enabled = false
+persist = false
 
 [[rules]]
 type = "ESModule"
