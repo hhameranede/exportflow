@@ -454,6 +454,9 @@ jobs:
         inputs.run_cost_matrix == true &&
         inputs.acceptance_target_sha == github.sha &&
         github.ref == 'refs/heads/feat/crawl-per-task-resource-attribution-20261209') ||
+       (github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/crawl-per-task-resource-attribution-20261209' &&
+        startsWith(github.event.head_commit.message, 'acceptance: run isolated 15-task cost matrix for PR #294')) ||
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
@@ -503,6 +506,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "cost=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head isolated 15-sample Task Cost Matrix explicitly enabled."
+      elif [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated 15-task cost matrix for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "One-time isolated 15-task Cost Matrix explicitly enabled by the exact commit marker."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
