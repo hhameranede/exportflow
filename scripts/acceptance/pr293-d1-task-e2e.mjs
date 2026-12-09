@@ -69,6 +69,7 @@ async function assertCountZero(table, whereColumn, value) {
 
 async function cleanupD1() {
   const deletes = [
+    ["DELETE FROM task_events WHERE tenant_id = ?1", [TENANT_ID]],
     ["DELETE FROM tasks WHERE tenant_id = ?1", [TENANT_ID]],
     ["DELETE FROM tenant_request_usage WHERE tenant_id = ?1", [TENANT_ID]],
     ["DELETE FROM api_keys WHERE tenant_id = ?1", [TENANT_ID]],
@@ -76,6 +77,7 @@ async function cleanupD1() {
     ["DELETE FROM plan_policies WHERE plan_code = ?1", [PLAN_CODE]],
   ];
   for (const [sql, params] of deletes) await d1Query(sql, params);
+  await assertCountZero("task_events", "tenant_id", TENANT_ID);
   await assertCountZero("tasks", "tenant_id", TENANT_ID);
   await assertCountZero("tenant_request_usage", "tenant_id", TENANT_ID);
   await assertCountZero("api_keys", "tenant_id", TENANT_ID);
