@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createWorker } from "../src/index.js";
+import { createTenantTaskGateway } from "../src/core/tenant-task-gateway.js";
+import { generateTenantApiKey } from "../src/core/tenant-auth.js";
 import { createD1UsageScope } from "../src/core/d1-usage-metering.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 
@@ -141,33 +143,19 @@ test("D1 failed queries are retained as unmeasured attempts and rethrown", async
   assert.equal(snapshot.rowsWrittenUnknownQueryCount, 1);
 });
 
-const identity = Object.freeze({
-  tenantId: "tenant_alpha",
-  planCode: "developer",
-  policyVersion: "test-v1",
-  quotaPeriod: "daily",
-  requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read"],
-});
-
-function makeGateway() {
-  return {
-    async authenticate() {
-      return { ok: true, identity };
-    },
-    authorizeScope(value, scope) {
-      return value.scopes.includes(scope)
-        ? { ok: true, identity: value }
-        : { ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "scope denied" };
-    },
-  };
-}
-
 test("REST Task persists request-scoped D1 metadata with an explicit terminal-write boundary", async () => {
   const fixture = createDurableTaskD1();
   const html = "<html><head><title>D1 metering fixture</title></head><body><main>Metered</main></body></html>";
+  const apiKey = await generateTenantApiKey();
+  fixture.sqlite.prepare(
+    "INSERT INTO api_keys (key_id, tenant_id, key_hash, status, scopes_json, created_at) " +
+    "VALUES (?1, 'tenant_alpha', ?2, 'active', ?3, '2026-12-09T00:00:00.000Z')",
+  ).run(apiKey.keyId, apiKey.keyHash, JSON.stringify(["tasks:fetch", "tasks:read"]));
+
   const worker = createWorker({
-    tenantTaskGateway: makeGateway(),
+    tenantTaskGateway: createTenantTaskGateway({
+      tenantRateLimiter: { async check() { return { allowed: true }; } },
+    }),
     fetchImpl: async () => new Response(html, {
       status: 200,
       headers: { "content-type": "text/html; charset=utf-8" },
@@ -176,7 +164,7 @@ test("REST Task persists request-scoped D1 metadata with an explicit terminal-wr
   const request = new Request("https://exportflow.me/api/v1/tasks", {
     method: "POST",
     headers: {
-      authorization: "Bearer fixture",
+      authorization: "Bearer " + apiKey.token,
       "content-type": "application/json",
       "idempotency-key": "d1-request-scope-0001",
     },
@@ -196,7 +184,8 @@ test("REST Task persists request-scoped D1 metadata with an explicit terminal-wr
     const d1Request = task.usage.resourceMetrics.d1Request;
     assert.equal(d1Request.schemaVersion, 1);
     assert.equal(d1Request.billingStatus, "observational_not_billable");
-    assert.ok(d1Request.queryCount >= 4);
+    assert.ok(d1Request.queryCount >= 5);
+    assert.ok(d1Request.methodCalls.first >= 5, "The real API-key authentication query must be inside the D1 request scope.");
     assert.equal(d1Request.scope, "task_request_before_terminal_persistence");
     assert.equal(d1Request.taskLifecycleComplete, false);
     assert.equal(d1Request.excludedTerminalPersistenceQueryCount, 1);
