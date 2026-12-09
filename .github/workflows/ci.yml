@@ -33,6 +33,16 @@ on:
     type: boolean
     required: true
     default: false
+   run_gemini_live_acceptance:
+    description: "Run exactly one live Gemini Search request on the selected isolated feature branch"
+    type: boolean
+    required: true
+    default: false
+   verify_gemini_model_access:
+    description: "Run metadata-only Gemini model discovery on the selected isolated feature branch"
+    type: boolean
+    required: true
+    default: false
  push:
   branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
  pull_request:
