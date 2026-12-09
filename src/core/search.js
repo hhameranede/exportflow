@@ -505,7 +505,13 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             searchQueries,
           });
         }
-      } catch {
+      } catch (error) {
+        try {
+          options.onDiagnostic?.({
+            reason: "message_processing_failed",
+            errorName: ["Error", "TypeError", "SyntaxError", "RangeError"].includes(error?.name) ? error.name : "Error",
+          });
+        } catch {}
         finish(new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "ExportFlow Search returned an invalid response."));
       }
     });
