@@ -53,7 +53,7 @@ test("aggregates SQLite, CPU and GB-second metrics by the Task-owned Durable Obj
     }, "2026-12-09T08:08:07Z"),
   ]);
 
-  assert.equal(result.perTaskAllocationAvailable, true);
+  assert.equal(result.perTaskPeriodicMetricsAvailable, true);
   assert.equal(result.perObject.length, 2);
 
   const first = result.perObject.find(item => item.taskId === TASK_ONE);
@@ -79,7 +79,7 @@ test("does not claim per-Task allocation for names without a UUID Task suffix", 
     sum: { cpuTime: 1_000, rowsRead: 2, rowsWritten: 3 },
   }]);
 
-  assert.equal(result.perTaskAllocationAvailable, false);
+  assert.equal(result.perTaskPeriodicMetricsAvailable, false);
   assert.equal(result.perObject[0].taskId, null);
   assert.equal(result.perObject[0].cpuTimeMs, 1);
 });
@@ -90,7 +90,7 @@ test("preserves unavailable metrics as null instead of fabricating zero", () => 
     group("object-one", TASK_ONE, { rowsRead: 4, cpuTime: 5_000 }),
   ]);
 
-  assert.equal(result.perTaskAllocationAvailable, true);
+  assert.equal(result.perTaskPeriodicMetricsAvailable, true);
   assert.equal(result.perObject[0].sqliteRowsRead, 7);
   assert.equal(result.perObject[0].cpuTimeMicroseconds, null);
   assert.equal(result.perObject[0].cpuTimeMs, null);
@@ -122,13 +122,13 @@ test("does not claim allocation if a Task suffix is duplicated across distinct o
     group("object-two", TASK_ONE, { cpuTime: 2_000 }),
   ]);
 
-  assert.equal(result.perTaskAllocationAvailable, false);
+  assert.equal(result.perTaskPeriodicMetricsAvailable, false);
   assert.equal(result.perObject.every(item => item.objectNameValid === false), true);
 });
 
 test("empty analytics windows do not imply zero-cost Task samples", () => {
   const result = aggregateCrawlCoordinatorPeriodicGroups([]);
 
-  assert.equal(result.perTaskAllocationAvailable, false);
+  assert.equal(result.perTaskPeriodicMetricsAvailable, false);
   assert.deepEqual(result.perObject, []);
 });
