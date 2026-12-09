@@ -519,7 +519,7 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
       )
     `);
     storage.database.prepare(
-      "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,requests_attempted,response_bytes,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,max_page_bytes,max_total_bytes,requests_attempted,response_bytes,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
     ).run(
       "task_legacy_01",
       "tenant_alpha",
@@ -531,6 +531,8 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
       10,
       1,
       50,
+      CRAWL_COORDINATOR_LIMITS.maxPageBytes,
+      CRAWL_COORDINATOR_LIMITS.maxTotalBytes,
       7,
       4096,
       "2026-12-01T10:00:00.000Z",
