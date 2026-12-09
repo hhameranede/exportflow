@@ -86,3 +86,66 @@ test("Search message-processing failures are classified without retaining raw ex
   assert.ok(diagnostics.every((event) => !("prompt" in event) && !("responseBody" in event) && !("url" in event) && !("apiKey" in event)));
   assert.equal(JSON.stringify(diagnostics).includes("not-json"), false);
 });
+
+test("grounding rejection diagnostics distinguish URL shape from public-egress rejection without logging URLs", async () => {
+  class InvalidGroundingWebSocket {
+    constructor() {
+      this.listeners = new Map();
+      queueMicrotask(() => this.emit("open", {}));
+    }
+    addEventListener(name, callback) {
+      const rows = this.listeners.get(name) || [];
+      rows.push(callback);
+      this.listeners.set(name, rows);
+    }
+    emit(name, event) {
+      for (const callback of this.listeners.get(name) || []) callback(event);
+    }
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            modelTurn: { parts: [{ text: "A grounded answer." }] },
+            turnComplete: true,
+            groundingMetadata: {
+              groundingChunks: [
+                { web: { uri: "javascript:alert(1)" } },
+                { web: { uri: "https://127.0.0.1/private-path" } },
+              ],
+              webSearchQueries: ["safe query metadata"],
+            },
+          },
+        }) }));
+      }
+    }
+  }
+
+  const records = [];
+  const callback = createSearchDiagnosticCallback(
+    { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
+    { info: (line) => records.push(JSON.parse(line)) },
+  );
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "grounding rejection test" },
+      {
+        geminiApiKey: "test-key",
+        WebSocketImpl: InvalidGroundingWebSocket,
+        onDiagnostic: callback,
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  );
+
+  const record = records.find((item) => item.reason === "grounded_sources_missing");
+  assert.ok(record);
+  assert.equal(record.missingOrNonHttpUriCount, 1);
+  assert.equal(record.publicUrlValidationRejectedCount, 1);
+  const serialized = JSON.stringify(records);
+  assert.equal(serialized.includes("127.0.0.1"), false);
+  assert.equal(serialized.includes("private-path"), false);
+  assert.equal(serialized.includes("javascript:"), false);
+});
