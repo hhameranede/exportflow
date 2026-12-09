@@ -8,8 +8,12 @@ const configs = [
 ];
 
 function section(source, name) {
-  const escaped = name.replaceAll(".", "\\.");
-  return source.match(new RegExp("^\\[" + escaped + "\\]([\\s\\S]*?)(?=^\\[|\\Z)", "m"))?.[1] ?? "";
+  const lines = source.split(/\r?\n/);
+  const start = lines.indexOf("[" + name + "]");
+  if (start < 0) return "";
+  let end = start + 1;
+  while (end < lines.length && !/^\s*\[/.test(lines[end])) end += 1;
+  return lines.slice(start + 1, end).join("\n");
 }
 
 for (const [label, url] of configs) {
@@ -19,12 +23,12 @@ for (const [label, url] of configs) {
     const logs = section(source, "observability.logs");
     const traces = section(source, "observability.traces");
 
-    assert.match(observability, /^\\s*enabled\\s*=\\s*false\\s*$/m);
-    assert.match(observability, /^\\s*redact_query_string\\s*=\\s*true\\s*$/m);
-    assert.match(logs, /^\\s*enabled\\s*=\\s*false\\s*$/m);
-    assert.match(logs, /^\\s*invocation_logs\\s*=\\s*false\\s*$/m);
-    assert.match(logs, /^\\s*persist\\s*=\\s*false\\s*$/m);
-    assert.match(traces, /^\\s*enabled\\s*=\\s*false\\s*$/m);
-    assert.match(traces, /^\\s*persist\\s*=\\s*false\\s*$/m);
+    assert.match(observability, /^\s*enabled\s*=\s*false\s*$/m);
+    assert.match(observability, /^\s*redact_query_string\s*=\s*true\s*$/m);
+    assert.match(logs, /^\s*enabled\s*=\s*false\s*$/m);
+    assert.match(logs, /^\s*invocation_logs\s*=\s*false\s*$/m);
+    assert.match(logs, /^\s*persist\s*=\s*false\s*$/m);
+    assert.match(traces, /^\s*enabled\s*=\s*false\s*$/m);
+    assert.match(traces, /^\s*persist\s*=\s*false\s*$/m);
   });
 }
