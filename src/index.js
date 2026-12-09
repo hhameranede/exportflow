@@ -682,7 +682,9 @@ export function createWorker(options = {}) {
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
-              ...(createSearchDiagnosticCallback(env) ? { onSearchDiagnostic: createSearchDiagnosticCallback(env) } : {}),
+              ...(env?.EXPORTFLOW_SEARCH_DIAGNOSTICS === "true"
+                ? { onSearchDiagnostic: createSearchDiagnosticCallback(env) }
+                : {}),
             },
             ...(options.now ? { now: options.now } : {}),
             ...(options.idFactory ? { idFactory: options.idFactory } : {}),
