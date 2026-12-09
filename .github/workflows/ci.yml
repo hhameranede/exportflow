@@ -1089,7 +1089,12 @@ jobs:
 
  gemini-live-model-access-probe:
   needs: test
-  if: ${{ needs.test.result == 'success' && github.event_name == 'pull_request' && github.event.pull_request.number == 295 }}
+  if: >-
+   ${{ needs.test.result == 'success' &&
+       ((github.event_name == 'pull_request' && github.event.pull_request.number == 295) ||
+        (github.event_name == 'workflow_dispatch' &&
+         inputs.run_gemini_live_acceptance == true &&
+         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) }}
   runs-on: ubuntu-latest
   timeout-minutes: 2
   permissions:
@@ -1107,7 +1112,7 @@ jobs:
      run: node scripts/acceptance/gemini-live-model-access-probe.mjs
 
  gemini-live-search-acceptance:
-  needs: test
+  needs: [test, gemini-live-model-access-probe]
   if: >-
    ${{ needs.test.result == 'success' &&
        github.event_name == 'workflow_dispatch' &&
