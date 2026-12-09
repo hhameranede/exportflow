@@ -1,0 +1,118 @@
+name: Gemini Acceptance Key Provenance
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_project_number:
+        description: "Google Cloud project number of the dedicated Acceptance project"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: gemini-acceptance-key-provenance
+  cancel-in-progress: false
+
+jobs:
+  lookup:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required configuration without exposing secrets
+        shell: bash
+        env:
+          API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+          WIF_PROVIDER: ${{ vars.GOOGLE_WIF_PROVIDER }}
+          WIF_SERVICE_ACCOUNT: ${{ vars.GOOGLE_WIF_SERVICE_ACCOUNT }}
+          EXPECTED_PROJECT_NUMBER: ${{ inputs.expected_project_number }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$EXPECTED_PROJECT_NUMBER" =~ ^[0-9]{6,20}$ ]]; then
+            echo "::error::expected_project_number must be a numeric Google Cloud project number."
+            exit 1
+          fi
+          if [[ -z "$API_KEY" ]]; then
+            echo "::error::GEMINI_ACCEPTANCE_API_KEY is missing or unavailable to this workflow."
+            exit 1
+          fi
+          if [[ -z "$WIF_PROVIDER" || -z "$WIF_SERVICE_ACCOUNT" ]]; then
+            echo "::error::Set GOOGLE_WIF_PROVIDER and GOOGLE_WIF_SERVICE_ACCOUNT repository variables first."
+            exit 1
+          fi
+          echo "Required configuration is present; secret values were not displayed."
+
+      - name: Authenticate to Google Cloud using GitHub OIDC
+        id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_WIF_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_WIF_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform.read-only
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Look up the key's owning project (metadata only)
+        shell: bash
+        env:
+          GOOGLE_OAUTH_TOKEN: ${{ steps.auth.outputs.access_token }}
+          GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+          EXPECTED_PROJECT_NUMBER: ${{ inputs.expected_project_number }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const apiKey = process.env.GEMINI_ACCEPTANCE_API_KEY;
+          const token = process.env.GOOGLE_OAUTH_TOKEN;
+          const expected = process.env.EXPECTED_PROJECT_NUMBER;
+
+          if (!apiKey || !token || !/^[0-9]{6,20}$/.test(expected ?? "")) {
+            console.error("Required lookup inputs are unavailable.");
+            process.exit(1);
+          }
+
+          const endpoint = new URL("https://apikeys.googleapis.com/v2/keys:lookupKey");
+          endpoint.searchParams.set("keyString", apiKey);
+
+          let response;
+          try {
+            response = await fetch(endpoint, {
+              method: "GET",
+              headers: { Authorization: `Bearer ${token}` },
+              signal: AbortSignal.timeout(20000)
+            });
+          } catch {
+            console.error("Google API Keys LookupKey request could not be completed.");
+            process.exit(1);
+          }
+
+          if (!response.ok) {
+            console.error(
+              `LookupKey failed with HTTP ${response.status}. Check API Keys API availability and grant only apikeys.keys.lookup on the key owner's project.`
+            );
+            process.exit(1);
+          }
+
+          const body = await response.json().catch(() => ({}));
+          const match = /^projects\\/([0-9]+)\\/locations\\/global$/.exec(body.parent ?? "");
+          if (!match) {
+            console.error("LookupKey returned no usable owning-project number.");
+            process.exit(1);
+          }
+
+          const actual = match[1];
+          console.log(`Resolved API key owner project number: ${actual}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `project_number=${actual}\\n`);
+
+          if (actual !== expected) {
+            console.error("Credential provenance mismatch: this key is not from the expected Acceptance project.");
+            process.exit(1);
+          }
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, "provenance_verified=true\\n");
+          console.log("Credential provenance verified against the expected Acceptance project.");
+          NODE
