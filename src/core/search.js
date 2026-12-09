@@ -510,10 +510,28 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       }
     });
 
-    socket.addEventListener("error", () => {
+    socket.addEventListener("error", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_error",
+          eventType: typeof event?.type === "string" ? event.type : "error",
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
       finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
     });
     socket.addEventListener("close", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_closed",
+          closeCode: Number.isInteger(event?.code) ? event.code : null,
+          wasClean: typeof event?.wasClean === "boolean" ? event.wasClean : null,
+          closeReasonLength: typeof event?.reason === "string" ? event.reason.length : 0,
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(

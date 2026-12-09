@@ -33,6 +33,11 @@ on:
     type: boolean
     required: true
     default: false
+   run_gemini_live_acceptance:
+    description: "Run exactly one live Gemini Search request on the selected isolated feature branch"
+    type: boolean
+    required: true
+    default: false
  push:
   branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/gemini-4-live-search-20261209]
  pull_request:
@@ -1082,13 +1087,32 @@ jobs:
 
 
 
+ gemini-live-model-access-probe:
+  needs: test
+  if: ${{ needs.test.result == 'success' && github.event_name == 'pull_request' && github.event.pull_request.number == 295 }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 2
+  permissions:
+   contents: read
+  env:
+   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Syntax-check metadata-only Gemini model access probe
+     run: node --check scripts/acceptance/gemini-live-model-access-probe.mjs
+   - name: List Gemini Developer API models without generating content
+     run: node scripts/acceptance/gemini-live-model-access-probe.mjs
+
  gemini-live-search-acceptance:
   needs: test
   if: >-
    ${{ needs.test.result == 'success' &&
-       ((github.event_name == 'push' &&
-         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) ||
-        (github.event_name == 'pull_request' && github.event.pull_request.number == 295)) }}
+       github.event_name == 'workflow_dispatch' &&
+       inputs.run_gemini_live_acceptance == true &&
+       github.ref == 'refs/heads/feat/gemini-4-live-search-20261209' }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:

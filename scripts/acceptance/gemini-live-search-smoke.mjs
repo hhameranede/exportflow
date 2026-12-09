@@ -19,8 +19,24 @@ const searchOptions = {
   signal: AbortSignal.timeout(100_000),
   onUsageReceipt: (receipt) => receipts.push(receipt),
 };
+const diagnostics = [];
 const attempts = 1;
-const result = await adapter.execute(searchInput, searchOptions);
+let result;
+try {
+  result = await adapter.execute(searchInput, {
+    ...searchOptions,
+    onDiagnostic: (event) => diagnostics.push(event),
+  });
+} catch (error) {
+  console.error(JSON.stringify({
+    acceptance: "failed",
+    model: GEMINI_LIVE_DEFAULT_MODEL,
+    errorCode: typeof error?.code === "string" ? error.code : "UNKNOWN",
+    httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+    diagnostics,
+  }));
+  throw error;
+}
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.equal(result.data?.source, "web", "The unified Search result must identify the general web source.");
