@@ -70,6 +70,7 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
       const taskId = taskIdFromObjectName(name);
       item = {
         objectId,
+        _objectName: name,
         taskId,
         objectNameValid: taskId !== null,
         periodsObserved: 0,
@@ -95,7 +96,7 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
           taskIds.set(taskId, objectId);
         }
       }
-    } else if (item.taskId !== taskIdFromObjectName(name)) {
+    } else if (item._objectName !== name) {
       throw new Error("A Durable Object ID was associated with inconsistent Task names.");
     }
 
@@ -106,7 +107,7 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
   }
 
   const perObject = [...objects.values()]
-    .map(({ _metricSeen, ...item }) => ({
+    .map(({ _metricSeen, _objectName, ...item }) => ({
       ...item,
       cpuTimeMs: item.cpuTimeMicroseconds === null
         ? null
