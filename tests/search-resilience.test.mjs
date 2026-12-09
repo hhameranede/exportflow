@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createSearchAdapter, SearchAdapterError, GEMINI_LIVE_DEFAULT_MODEL } from "../src/core/search.js";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { validateTaskRequest } from "../src/core/task-contract.js";
+import { executeWebTask } from "../src/core/tasks.js";
 
 class FakeGeminiWebSocket {
   static instances = [];
@@ -20,7 +21,36 @@ class FakeGeminiWebSocket {
     this.listeners.set(name, rows);
   }
   emit(name, event) {
-    for (const callback of this.listeners.get(name) || []) callback(event);
+    this.emittedEvents = this.emittedEvents || [];
+    this.emittedEvents.push(name);
+    if (name === "message") {
+      this.messageSummaries = this.messageSummaries || [];
+      try {
+        const parsed = JSON.parse(event.data);
+        this.messageSummaries.push({
+          topLevelKeys: Object.keys(parsed),
+          setupComplete: Boolean(parsed.setupComplete),
+          serverContentKeys: Object.keys(parsed.serverContent || {}),
+          turnComplete: parsed.serverContent?.turnComplete === true,
+          hasTranscript: typeof parsed.serverContent?.outputTranscription?.text === "string",
+          groundingChunks: Array.isArray(parsed.serverContent?.groundingMetadata?.groundingChunks)
+            ? parsed.serverContent.groundingMetadata.groundingChunks.length
+            : null,
+        });
+      } catch {
+        this.messageSummaries.push({ invalidJson: true });
+      }
+    }
+    for (const callback of this.listeners.get(name) || []) {
+      const result = callback(event);
+      if (result && typeof result.then === "function") {
+        this.callbackResults = this.callbackResults || [];
+        result.then(
+          () => this.callbackResults.push(name + ":resolved"),
+          (error) => this.callbackResults.push(name + ":rejected:" + String(error?.message || error)),
+        );
+      }
+    }
   }
   send(payload) {
     const message = JSON.parse(payload);
@@ -31,6 +61,22 @@ class FakeGeminiWebSocket {
     }
     if (message.clientContent) {
       queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        usageMetadata: {
+          promptTokenCount: 120,
+          cachedContentTokenCount: 10,
+          responseTokenCount: 24,
+          toolUsePromptTokenCount: 8,
+          thoughtsTokenCount: 4,
+          totalTokenCount: 156,
+          promptTokensDetails: [
+            { modality: "TEXT", tokenCount: 120 },
+            { modality: "PRIVATE", tokenCount: 900 },
+          ],
+          cacheTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
+          responseTokensDetails: [{ modality: "AUDIO", tokenCount: 24 }],
+          toolUsePromptTokensDetails: [{ modality: "TEXT", tokenCount: 8 }],
+          debugPayload: "must-not-be-retained",
+        },
         serverContent: {
           outputTranscription: { text: "A current grounded answer." },
           groundingMetadata: {
@@ -88,7 +134,219 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(result.data.results[0].source, "web");
   assert.equal(receipts.length, 1);
   assert.ok(receipts[0].responseBodyBytesRead > 0);
+  assert.equal(receipts[0].providerTokenUsage.promptTokenCount, 120);
+  assert.equal(receipts[0].providerTokenUsage.cachedContentTokenCount, 10);
+  assert.equal(receipts[0].providerTokenUsage.responseTokenCount, 24);
+  assert.equal(receipts[0].searchQueryCount, 1);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
+  assert.deepEqual(receipts[0].providerTokenUsage.promptTokensDetails, [{ modality: "TEXT", tokenCount: 120 }]);
+  assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
+  assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+test("degraded Search fallback receipt is attached and delivered once when primary receipt construction fails", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const originalNow = globalThis.performance.now;
+  let clockCalls = 0;
+  const receipts = [];
+  const diagnostics = [];
+  globalThis.performance.now = function () {
+    clockCalls += 1;
+    if (clockCalls === 2) throw new Error("simulated primary receipt clock failure");
+    return 100;
+  };
+
+  try {
+    const result = await createSearchAdapter().execute(
+      { query: "Exercise the degraded receipt callback", limit: 2 },
+      {
+        geminiApiKey: "gemini-fallback-test-secret",
+        WebSocketImpl: FakeGeminiWebSocket,
+        onUsageReceipt: (receipt) => receipts.push(receipt),
+        onDiagnostic: (event) => diagnostics.push(event),
+      },
+    );
+
+    assert.equal(result.status, "succeeded");
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0].transport, "websocket");
+    assert.equal(receipts[0].requestCount, 1);
+    assert.equal(receipts[0].elapsedMs, null);
+    assert.equal(receipts[0].elapsedBasis, "unavailable");
+    assert.equal(receipts[0].searchQueryCount, 1);
+    assert.equal(receipts[0].searchQueryCountKnown, true);
+    assert.ok(diagnostics.some((event) => event.reason === "usage_receipt_fallback_created"));
+  } finally {
+    globalThis.performance.now = originalNow;
+  }
+});
+
+test("Search task records one WebSocket request without exposing provider or query details", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const searchDiagnostics = [];
+  const task = await executeWebTask(
+    {
+      goal: "Search the public web for a metering test",
+      operation: "search",
+      query: "public metering test query",
+      limit: 2,
+    },
+    {
+      idFactory: () => "search-meter-task-01",
+      geminiApiKey: "gemini-meter-test-secret",
+      WebSocketImpl: FakeGeminiWebSocket,
+      onSearchDiagnostic: (event) => searchDiagnostics.push(event),
+      taskTimeoutMs: 2_000,
+    },
+  );
+
+  assert.equal(task.state, "succeeded", JSON.stringify({
+    errors: task.errors,
+    state: task.state,
+    searchDiagnostics,
+    sockets: FakeGeminiWebSocket.instances.map((socket) => ({
+      sentMessageKinds: socket.sentMessages.map((message) => Object.keys(message)),
+      emittedEvents: socket.emittedEvents || [],
+      callbackResults: socket.callbackResults || [],
+      messageSummaries: socket.messageSummaries || [],
+      listenerKinds: [...socket.listeners.keys()],
+      readyState: socket.readyState,
+    })),
+    usage: task.usage,
+  }));
+  assert.equal(task.usage.schemaVersion, 2);
+  assert.equal(task.usage.requestsAttempted, 1, JSON.stringify({
+    searchDiagnostics,
+    usage: task.usage,
+  }));
+  assert.ok(task.usage.responseBytes > 0);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 1);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].byTransport.websocket, 1);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].groundedResultCount, 1);
+  assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].promptTokenCount, 120);
+  assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].totalTokenCount, 156);
+  assert.deepEqual(
+    task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].responseTokensDetails,
+    [{ modality: "AUDIO", tokenCount: 24 }],
+  );
+  assert.equal(task.usage.cost, null);
+  const serialized = JSON.stringify(task.usage);
+  assert.equal(serialized.includes("gemini-meter-test-secret"), false);
+  assert.equal(serialized.includes("public metering test query"), false);
+  assert.equal(serialized.includes("googleapis.com"), false);
+});
+
+test("Search metering counts all bounded grounding queries even when the public list is capped", async () => {
+  class ManyQueryWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 20, responseTokenCount: 5, totalTokenCount: 25 },
+          serverContent: {
+            outputTranscription: { text: "A grounded answer." },
+            groundingMetadata: {
+              webSearchQueries: Array.from({ length: 14 }, (_, index) => "query-" + index),
+              groundingChunks: [{ web: { uri: "https://example.org/source", title: "Source" } }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Count search grounding operations", limit: 2 },
+    {
+      geminiApiKey: "gemini-test-secret",
+      WebSocketImpl: ManyQueryWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(receipts[0].searchQueryCount, 14);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
+  assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
+});
+
+test("failed Search receipts still count grounding queries when metadata is present", async () => {
+  class GroundingFailureWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 30, responseTokenCount: 4, totalTokenCount: 34 },
+          serverContent: {
+            outputTranscription: { text: "No source result was returned." },
+            groundingMetadata: { webSearchQueries: ["failed-query-1", "failed-query-2"], groundingChunks: [] },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+
+  const receipts = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "A search that does not yield grounded sources" },
+      {
+        geminiApiKey: "gemini-test-secret",
+        WebSocketImpl: GroundingFailureWebSocket,
+        onUsageReceipt: (receipt) => receipts.push(receipt),
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  );
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].outcome, "upstream_error");
+  assert.equal(receipts[0].searchQueryCount, 2);
+  assert.equal(receipts[0].searchQueryCountKnown, true);
+  assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
+});
+
+test("Search grounding query counts are marked unknown when the 100-query metadata cap is exceeded", async () => {
+  class OverLimitQueryWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          usageMetadata: { promptTokenCount: 20, responseTokenCount: 5, totalTokenCount: 25 },
+          serverContent: {
+            outputTranscription: { text: "A grounded answer." },
+            groundingMetadata: {
+              webSearchQueries: Array.from({ length: 101 }, (_, index) => "query-" + index),
+              groundingChunks: [{ web: { uri: "https://example.org/source", title: "Source" } }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Verify bounded grounding-query accounting", limit: 2 },
+    {
+      geminiApiKey: "gemini-test-secret",
+      WebSocketImpl: OverLimitQueryWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(receipts[0].searchQueryCount, 100);
+  assert.equal(receipts[0].searchQueryCountKnown, false);
+  assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
 });
 
 test("Gemini Live Search finds grounding metadata outside serverContent", async () => {

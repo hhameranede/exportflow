@@ -383,6 +383,8 @@ export async function fetchPublicResource(input, options = {}) {
         receiptEmitted = true;
         reportUsageReceipt(onUsageReceipt, {
           schemaVersion: 1,
+          transport: "http",
+          requestCount: 1,
           attempt,
           outcome,
           httpStatus: response && Number.isInteger(response.status) ? response.status : null,

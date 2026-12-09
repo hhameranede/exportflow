@@ -1,0 +1,67 @@
+name: Usage Metering Focused Tests
+
+on:
+  pull_request:
+    paths:
+      - "src/core/http-fetch.js"
+      - "src/core/search.js"
+      - "src/core/tasks.js"
+      - "src/core/usage-metering.js"
+      - "src/core/adapters.js"
+      - "src/core/map-crawl.js"
+      - "src/core/research.js"
+      - "tests/api.test.mjs"
+      - "tests/search-resilience.test.mjs"
+      - "tests/task-api.test.mjs"
+      - "tests/usage-receipts.test.mjs"
+      - ".github/workflows/usage-metering-focused-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  focused:
+    name: ${{ matrix.test_file }} / ${{ matrix.test_pattern }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test_file: tests/api.test.mjs
+            test_pattern: "."
+          - test_file: tests/task-api.test.mjs
+            test_pattern: "."
+          - test_file: tests/usage-receipts.test.mjs
+            test_pattern: "."
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "web_search exposes ExportFlow Search"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Search task records one WebSocket request"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Search metering counts all bounded grounding queries"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "failed Search receipts still count grounding queries"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Search grounding query counts are marked unknown"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Gemini Live Search finds grounding metadata outside serverContent"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Gemini Live Search requires grounding source metadata"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "Gemini Live Search accumulates grounding chunks"
+          - test_file: tests/search-resilience.test.mjs
+            test_pattern: "task contract keeps ExportFlow Search provider-neutral"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run focused test pattern
+        env:
+          TEST_FILE: ${{ matrix.test_file }}
+          TEST_PATTERN: ${{ matrix.test_pattern }}
+        run: node --test --test-name-pattern "$TEST_PATTERN" "$TEST_FILE"

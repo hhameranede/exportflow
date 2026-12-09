@@ -3,6 +3,7 @@ import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
@@ -215,18 +216,39 @@ export async function executeWebTask(input, options = {}) {
   let goal = "";
   let requestedUrl = null;
   let execution = null;
+  const usageMeter = createUsageMeter();
   let observedResponseBytes = 0;
-  let usageReceiptCount = 0;
-
-  const observeUsageReceipt = (receipt) => {
-    usageReceiptCount += 1;
-    const responseBytes = receipt?.responseBodyBytesRead;
-    if (Number.isSafeInteger(responseBytes) && responseBytes >= 0) {
-      observedResponseBytes = Math.min(Number.MAX_SAFE_INTEGER, observedResponseBytes + responseBytes);
-    }
+  const observeUsageReceipt = (receipt, adapterId) => {
+    recordUsageReceipt(usageMeter, receipt, adapterId);
+    observedResponseBytes = usageMeter.responseBytes;
     if (typeof options.onUsageReceipt === "function") {
       try { options.onUsageReceipt(receipt); } catch {}
     }
+  };
+  const usageObserverFor = (adapterId) => (receipt) => observeUsageReceipt(receipt, adapterId);
+  const createUsageSnapshot = (durationMs, overrides = {}) => {
+    const receipts = snapshotUsageMeter(usageMeter);
+    return {
+      schemaVersion: 2,
+      durationMs,
+      requestsAttempted: overrides.requestsAttempted === undefined
+        ? usageMeter.requestsAttempted
+        : overrides.requestsAttempted,
+      responseBytes: overrides.responseBytes === undefined
+        ? usageMeter.receiptCount > 0 ? observedResponseBytes : null
+        : overrides.responseBytes,
+      receipts,
+      resourceMetrics: {
+        workerCpuMs: null,
+        d1RowsRead: null,
+        d1RowsWritten: null,
+        durableObjectRequests: null,
+        durableObjectDurationGbSeconds: null,
+        providerTokenUsage: receipts.providerTokenUsage,
+        providerInvoiceCostUsd: null,
+      },
+      cost: null,
+    };
   };
 
   try {
@@ -294,14 +316,15 @@ export async function executeWebTask(input, options = {}) {
           ? { geminiModel: options.geminiModel }
           : {}),
         ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
-        onUsageReceipt: observeUsageReceipt,
+        ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
+        onUsageReceipt: usageObserverFor("web.search.v1"),
       }),
     };
     const researchAdapterDefault = createResearchPipeline({
       runAdapter: (adapterId, adapterInput, adapterOptions = {}) => runAdapter(adapterId, adapterInput, {
         ...adapterOptions,
         ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
-        onUsageReceipt: observeUsageReceipt,
+        onUsageReceipt: usageObserverFor(adapterId),
       }),
     });
 
@@ -326,12 +349,10 @@ export async function executeWebTask(input, options = {}) {
           completedAt,
           events,
           errors: [{ code: "RESEARCH_UNAVAILABLE", message: safeErrorMessage("RESEARCH_UNAVAILABLE") }],
-          usage: {
-            durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-            requestsAttempted: 0,
-            responseBytes: 0,
-            cost: null,
-          },
+          usage: createUsageSnapshot(
+            computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+            { requestsAttempted: 0, responseBytes: 0 },
+          ),
           result,
         });
       }
@@ -356,12 +377,7 @@ export async function executeWebTask(input, options = {}) {
       else events.push(event("task.failed", completedAt, { reason: "research_failed" }));
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        usage: {
-          durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-          requestsAttempted: usageReceiptCount,
-          responseBytes: observedResponseBytes,
-          cost: null,
-        },
+        usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
         result,
       });
     }
@@ -377,7 +393,12 @@ export async function executeWebTask(input, options = {}) {
         events.push(event("task.unsupported", completedAt, { reason: "search_adapter_unavailable" }));
         return buildTask({
           id, goal, state: "unsupported", execution, createdAt, startedAt,
-          completedAt, events, result,
+          completedAt, events,
+          usage: createUsageSnapshot(
+            computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+            { requestsAttempted: 0, responseBytes: 0 },
+          ),
+          result,
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
@@ -393,12 +414,7 @@ export async function executeWebTask(input, options = {}) {
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        usage: {
-          durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-          requestsAttempted: usageReceiptCount,
-          responseBytes: observedResponseBytes,
-          cost: null,
-        },
+        usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
         result,
       });
     }
@@ -429,7 +445,7 @@ export async function executeWebTask(input, options = {}) {
     if (input.cacheMode !== undefined) adapterInput.cacheMode = input.cacheMode;
     const adapterOptions = {};
     if (typeof options.fetchImpl === "function") adapterOptions.fetchImpl = options.fetchImpl;
-    adapterOptions.onUsageReceipt = observeUsageReceipt;
+    adapterOptions.onUsageReceipt = usageObserverFor(adapterId);
     adapterOptions.signal = controls.signal;
     const result = Object.keys(adapterOptions).length
       ? await runWithTaskControls((signal) => runAdapter(adapterId, adapterInput, { ...adapterOptions, signal }), controls)
@@ -467,9 +483,11 @@ export async function executeWebTask(input, options = {}) {
       }
     }
     const redirectsCount = Array.isArray(result.data?.redirects) ? result.data.redirects.length : null;
-    const requestsAttempted = operation === "fetch" && redirectsCount !== null
-      ? 1 + redirectsCount
-      : null;
+    const requestsAttempted = usageMeter.receiptCount > 0
+      ? usageMeter.requestsAttempted
+      : operation === "fetch" && redirectsCount !== null
+        ? 1 + redirectsCount
+        : null;
     return buildTask({
       id,
       goal,
@@ -481,18 +499,19 @@ export async function executeWebTask(input, options = {}) {
       completedAt,
       events,
       errors,
-      usage: {
-        durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-        requestsAttempted,
-        responseBytes: usageReceiptCount > 0
-          ? observedResponseBytes
-          : Number.isInteger(result.data?.bytes)
-            ? result.data.bytes
-            : Number.isInteger(result.data?.inputBytes)
-              ? result.data.inputBytes
-              : null,
-        cost: null,
-      },
+      usage: createUsageSnapshot(
+        computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+        {
+          requestsAttempted,
+          responseBytes: usageMeter.receiptCount > 0
+            ? observedResponseBytes
+            : Number.isInteger(result.data?.bytes)
+              ? result.data.bytes
+              : Number.isInteger(result.data?.inputBytes)
+                ? result.data.inputBytes
+                : null,
+        },
+      ),
       result,
     });
   } catch (error) {
@@ -513,14 +532,17 @@ export async function executeWebTask(input, options = {}) {
       completedAt,
       events,
       errors: [{ code, message: safeErrorMessage(code) }],
-      usage: {
-        durationMs: computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-        requestsAttempted: startedAt ? null : 0,
-        responseBytes: usageReceiptCount > 0
-          ? observedResponseBytes
-          : Number.isInteger(error?.responseBytes) ? error.responseBytes : 0,
-        cost: null,
-      },
+      usage: createUsageSnapshot(
+        computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+        {
+          requestsAttempted: startedAt
+            ? usageMeter.receiptCount > 0 ? usageMeter.requestsAttempted : null
+            : 0,
+          responseBytes: usageMeter.receiptCount > 0
+            ? observedResponseBytes
+            : Number.isInteger(error?.responseBytes) ? error.responseBytes : 0,
+        },
+      ),
       result: failureResult(code, requestedUrl),
     });
   }

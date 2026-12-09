@@ -14,7 +14,7 @@ on:
     required: true
     default: false
    run_crawl_acceptance:
-    description: "Run isolated Durable Object Crawl Acceptance for the exact selected PR #201 head SHA"
+    description: "Run isolated Durable Object Crawl Acceptance for the exact selected branch head SHA"
     type: boolean
     required: true
     default: false
@@ -437,7 +437,9 @@ jobs:
         inputs.run_crawl_acceptance == true &&
         inputs.acceptance_target_sha == github.sha &&
         (github.ref == 'refs/heads/rebase/pr201-crawl-stack-on-main-20261202' ||
-         github.ref == 'refs/heads/test/p0-crawl-multialarm-acceptance-20261202')) ||
+         github.ref == 'refs/heads/test/p0-crawl-multialarm-acceptance-20261202' ||
+         github.ref == 'refs/heads/test/durable-crawl-meter-acceptance-20261209' ||
+         github.ref == 'refs/heads/fix/crawl-usage-meter-legacy-coverage-20261209')) ||
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
@@ -474,7 +476,7 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "html=true" >> "$GITHUB_OUTPUT"
        echo "One-time PR #253 HTML Extract Acceptance opted in on the isolated feature branch."
-      elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" ) ]]; then
+      elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_CRAWL_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && ( "$GITHUB_REF" == "refs/heads/rebase/pr201-crawl-stack-on-main-20261202" || "$GITHUB_REF" == "refs/heads/test/p0-crawl-multialarm-acceptance-20261202" || "$GITHUB_REF" == "refs/heads/test/durable-crawl-meter-acceptance-20261209" || "$GITHUB_REF" == "refs/heads/fix/crawl-usage-meter-legacy-coverage-20261209" ) ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head isolated Durable Object Crawl Acceptance explicitly enabled."

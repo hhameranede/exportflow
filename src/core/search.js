@@ -109,12 +109,113 @@ function mergeGroundingMetadata(current, incoming) {
   return { ...current, ...incoming, groundingChunks, groundingSupports, webSearchQueries };
 }
 
+function monotonicNow() {
+  const read = globalThis.performance?.now;
+  if (typeof read === "function") {
+    const value = read.call(globalThis.performance);
+    if (Number.isFinite(value)) return value;
+  }
+  return Date.now();
+}
+
+export function buildDegradedSearchUsageReceipt({
+  error = null,
+  searchRequestSent = false,
+  responseBytesRead = 0,
+  startedAtMs = 0,
+  nowMs = null,
+  groundingMetadata = null,
+  searchQueryCountOverflow = false,
+  value = null,
+  providerTokenUsage = null,
+} = {}) {
+  const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+    ? error.code
+    : null;
+  const httpStatus = Number.isInteger(error?.httpStatus) ? error.httpStatus : null;
+  const outcome = !error
+    ? "response"
+    : errorCode === "TASK_CANCELLED"
+      ? "cancelled"
+      : httpStatus === 504
+        ? "timeout"
+        : "upstream_error";
+  const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
+  const fallbackQueries = hasSearchQueryCount ? groundingMetadata.webSearchQueries : [];
+  const elapsed = Number.isFinite(nowMs) && Number.isFinite(startedAtMs)
+    ? Math.max(0, nowMs - startedAtMs)
+    : null;
+
+  return Object.freeze({
+    schemaVersion: 1,
+    transport: "websocket",
+    requestCount: !error || searchRequestSent ? 1 : 0,
+    outcome,
+    responseBodyBytesRead: Number.isSafeInteger(responseBytesRead) && responseBytesRead >= 0
+      ? responseBytesRead
+      : 0,
+    bytesSource: "websocket_message_utf8",
+    elapsedMs: elapsed,
+    elapsedBasis: elapsed === null ? "unavailable" : "io_inclusive_wall_elapsed_not_cpu",
+    errorCode,
+    httpStatus,
+    groundedResultCount: Array.isArray(value?.results) ? value.results.length : 0,
+    searchQueryCount: Math.min(100, fallbackQueries.length),
+    searchQueryCountKnown: hasSearchQueryCount && !searchQueryCountOverflow && fallbackQueries.length < 100,
+    ...(providerTokenUsage ? { providerTokenUsage } : {}),
+    receiptDegraded: true,
+  });
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
   if (ArrayBuffer.isView(data)) return Promise.resolve(new TextDecoder().decode(data));
   if (data && typeof data.text === "function") return data.text();
   return Promise.reject(new Error("Unsupported WebSocket message payload."));
+}
+
+const LIVE_TOKEN_COUNT_FIELDS = Object.freeze([
+  "promptTokenCount",
+  "cachedContentTokenCount",
+  "responseTokenCount",
+  "toolUsePromptTokenCount",
+  "thoughtsTokenCount",
+  "totalTokenCount",
+]);
+const LIVE_TOKEN_DETAIL_FIELDS = Object.freeze([
+  "promptTokensDetails",
+  "cacheTokensDetails",
+  "responseTokensDetails",
+  "toolUsePromptTokensDetails",
+]);
+const LIVE_MODALITIES = new Set(["TEXT", "IMAGE", "VIDEO", "AUDIO", "DOCUMENT"]);
+const MAX_LIVE_TOKEN_COUNT = 10_000_000;
+
+function sanitizeLiveUsageMetadata(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const sanitized = {};
+  for (const field of LIVE_TOKEN_COUNT_FIELDS) {
+    const count = value[field];
+    if (Number.isSafeInteger(count) && count >= 0 && count <= MAX_LIVE_TOKEN_COUNT) {
+      sanitized[field] = count;
+    }
+  }
+  for (const field of LIVE_TOKEN_DETAIL_FIELDS) {
+    if (!Array.isArray(value[field])) continue;
+    const counts = Object.create(null);
+    for (const item of value[field].slice(0, 16)) {
+      const modality = item?.modality;
+      const count = item?.tokenCount;
+      if (!LIVE_MODALITIES.has(modality) ||
+          !Number.isSafeInteger(count) || count < 0 || count > MAX_LIVE_TOKEN_COUNT) continue;
+      counts[modality] = Math.min(MAX_LIVE_TOKEN_COUNT, (counts[modality] || 0) + count);
+    }
+    sanitized[field] = Object.entries(counts)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([modality, tokenCount]) => ({ modality, tokenCount }));
+  }
+  return Object.keys(sanitized).length ? sanitized : null;
 }
 
 async function runGeminiLiveSearch(query, limit, options = {}) {
@@ -141,6 +242,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     "User search query: " + query,
   ].join("\n");
 
+  const startedAtMs = monotonicNow();
   return await new Promise((resolve, reject) => {
     let socket;
     let settled = false;
@@ -153,6 +255,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let groundingMetadataCount = 0;
     let observedGroundingChunkCount = 0;
     let observedSearchQueryCount = 0;
+    let searchQueryCountOverflow = false;
+    let liveUsageMetadata = null;
     let lastMessageKeys = [];
     let lastServerContentKeys = [];
     const metadataEvents = [];
@@ -167,12 +271,110 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
+      try { signal?.removeEventListener("abort", onAbort); } catch {}
       try { if (socket && socket.readyState < 2) socket.close(); } catch {}
-      if (searchRequestSent && !usageReceiptEmitted) {
+
+      const notifyDiagnostic = (event) => {
+        try { options.onDiagnostic?.(event); } catch {}
+      };
+      notifyDiagnostic({ reason: "finish_entered", hasError: Boolean(error), requestSent: searchRequestSent });
+
+      if ((!error || searchRequestSent) && !usageReceiptEmitted) {
         usageReceiptEmitted = true;
-        try { options.onUsageReceipt?.({ responseBodyBytesRead: responseBytesRead }); } catch {}
+        let receiptPhase = "start";
+        try {
+          receiptPhase = "error_code";
+          const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
+            ? error.code
+            : null;
+          receiptPhase = "outcome";
+          const outcome = !error
+            ? "response"
+            : errorCode === "TASK_CANCELLED"
+              ? "cancelled"
+              : error?.httpStatus === 504
+                ? "timeout"
+                : "upstream_error";
+          receiptPhase = "grounding_counts";
+          const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
+          const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
+          const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
+            groundingMetadata.webSearchQueries.length < 100;
+          const searchQueryCount = hasSearchQueryCount
+            ? Math.min(100, groundingMetadata.webSearchQueries.length)
+            : 0;
+          receiptPhase = "receipt_object";
+          const usageReceipt = Object.freeze({
+            schemaVersion: 1,
+            transport: "websocket",
+            requestCount: !error || searchRequestSent ? 1 : 0,
+            outcome,
+            responseBodyBytesRead,
+            bytesSource: "websocket_message_utf8",
+            elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
+            elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+            errorCode,
+            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+            groundedResultCount,
+            searchQueryCount,
+            searchQueryCountKnown,
+            ...(liveUsageMetadata ? { providerTokenUsage: liveUsageMetadata } : {}),
+          });
+          receiptPhase = "attach_receipt";
+          if (error) {
+            Object.defineProperty(error, "usageReceipt", {
+              value: usageReceipt,
+              configurable: true,
+              enumerable: false,
+            });
+          } else if (value && typeof value === "object") {
+            value.usageReceipt = usageReceipt;
+          }
+          receiptPhase = "diagnostic_notify";
+          notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
+        } catch (receiptError) {
+          // A bookkeeping bug must never erase an upstream request that already
+          // happened. Emit a deliberately degraded receipt with only evidence
+          // available at this point; unknown elapsed time remains null.
+          try {
+            let fallbackNowMs = null;
+            try { fallbackNowMs = monotonicNow(); } catch {}
+            const fallbackReceipt = buildDegradedSearchUsageReceipt({
+              error,
+              searchRequestSent,
+              responseBytesRead,
+              startedAtMs,
+              nowMs: fallbackNowMs,
+              groundingMetadata,
+              searchQueryCountOverflow,
+              value,
+              providerTokenUsage: liveUsageMetadata,
+            });
+            if (error) {
+              Object.defineProperty(error, "usageReceipt", {
+                value: fallbackReceipt,
+                configurable: true,
+                enumerable: false,
+              });
+            } else if (value && typeof value === "object") {
+              value.usageReceipt = fallbackReceipt;
+            }
+            notifyDiagnostic({
+              reason: "usage_receipt_fallback_created",
+              phase: receiptPhase,
+              errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
+            });
+          } catch (fallbackError) {
+            notifyDiagnostic({
+              reason: "usage_receipt_fallback_failed",
+              phase: receiptPhase,
+              errorName: typeof fallbackError?.name === "string" ? fallbackError.name.slice(0, 40) : "Error",
+              errorMessage: typeof fallbackError?.message === "string" ? fallbackError.message.slice(0, 120) : "unknown",
+            });
+          }
+        }
       }
+
       if (error) reject(error);
       else resolve(value);
     }
@@ -210,10 +412,23 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     socket.addEventListener("message", async (event) => {
       try {
         const rawMessage = await decodeWebSocketMessage(event.data);
-        if (searchRequestSent) {
-          responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
-        }
+        // Count inbound WebSocket frames for the search session, including
+        // setup/acknowledgement data; this is I/O traffic, not model-token usage.
+        responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
         const message = JSON.parse(rawMessage);
+        try {
+          options.onDiagnostic?.({
+            reason: "message_parsed",
+            hasSetupComplete: Boolean(message.setupComplete),
+            hasServerContent: Boolean(message.serverContent),
+            turnComplete: message.serverContent?.turnComplete === true,
+          });
+        } catch {}
+        // Live API usageMetadata is a top-level server-message field. Keep the
+        // latest sanitized snapshot for this turn rather than summing repeated
+        // cumulative metadata frames.
+        const observedUsage = sanitizeLiveUsageMetadata(message.usageMetadata);
+        if (observedUsage) liveUsageMetadata = { ...(liveUsageMetadata || {}), ...observedUsage };
         lastMessageKeys = Object.keys(message).slice(0, 16);
         if (message.serverContent && typeof message.serverContent === "object") {
           lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);
@@ -233,13 +448,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         }
         if (message.setupComplete && !setupSent) {
           setupSent = true;
+          // Mark the outbound request before send so a synchronous transport
+          // failure/close is still counted as an attempted Search operation.
+          searchRequestSent = true;
           socket.send(JSON.stringify({
             clientContent: {
               turns: [{ role: "user", parts: [{ text: prompt }] }],
               turnComplete: true,
             },
           }));
-          searchRequestSent = true;
         }
         const serverContent = message.serverContent;
         const transcript = serverContent?.outputTranscription?.text;
@@ -248,6 +465,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         if (partText) answer += partText;
         const observedGrounding = findGroundingMetadata(message);
         if (observedGrounding) {
+          const previousQueries = Array.isArray(groundingMetadata?.webSearchQueries)
+            ? groundingMetadata.webSearchQueries
+            : [];
+          const incomingQueries = Array.isArray(observedGrounding.webSearchQueries)
+            ? observedGrounding.webSearchQueries.filter((item) => typeof item === "string" && item.trim())
+            : [];
+          if (new Set([...previousQueries, ...incomingQueries]).size > 100) {
+            searchQueryCountOverflow = true;
+          }
           groundingMetadata = mergeGroundingMetadata(groundingMetadata, observedGrounding);
           groundingMetadataCount += 1;
           const chunkCount = Array.isArray(observedGrounding.groundingChunks) ? observedGrounding.groundingChunks.length : 0;
@@ -317,7 +543,18 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
       if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMITS.maxResults) {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
-      const live = await runGeminiLiveSearch(query, limit, options);
+      let live;
+      try {
+        live = await runGeminiLiveSearch(query, limit, options);
+      } catch (error) {
+        if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
+          try { options.onUsageReceipt(error.usageReceipt); } catch {}
+        }
+        throw error;
+      }
+      if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
+        try { options.onUsageReceipt(live.usageReceipt); } catch {}
+      }
       return normalizeResult({
         status: "succeeded",
         data: {

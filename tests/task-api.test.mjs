@@ -538,33 +538,36 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
   const url = "https://example.org/agent-discovered";
   const html = "<html><head><title>REST Agent URL fixture</title></head><body><main>Public data</main></body></html>";
   let fetchedUrl;
+  let fetchCalls = 0;
   const worker = createWorker({
     tenantTaskGateway: makeGateway(),
     fetchImpl: async (source) => {
+      fetchCalls += 1;
       fetchedUrl = source;
       return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
+  const request = () => new Request("https://exportflow.me/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer alpha",
+      "content-type": "application/json",
+      "idempotency-key": "rest-url-research-0001",
+    },
+    body: JSON.stringify({
+      goal: "Extract title from Agent-discovered pages",
+      operation: "research",
+      urls: [url],
+      schema: {
+        type: "object",
+        properties: { title: { type: "string", "x-source": "page:title" } },
+        required: ["title"],
+      },
+    }),
+  });
 
   try {
-    const response = await worker.fetch(new Request("https://exportflow.me/api/v1/tasks", {
-      method: "POST",
-      headers: {
-        authorization: "Bearer alpha",
-        "content-type": "application/json",
-        "idempotency-key": "rest-url-research-0001",
-      },
-      body: JSON.stringify({
-        goal: "Extract title from Agent-discovered pages",
-        operation: "research",
-        urls: [url],
-        schema: {
-          type: "object",
-          properties: { title: { type: "string", "x-source": "page:title" } },
-          required: ["title"],
-        },
-      }),
-    }), { EXPORTFLOW_AUTH_DB: fixture.db });
+    const response = await worker.fetch(request(), { EXPORTFLOW_AUTH_DB: fixture.db });
     const task = await response.json();
 
     assert.equal(response.status, 200);
@@ -575,7 +578,17 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
     assert.equal(task.result.data.provider, undefined);
     assert.equal(task.result.data.fields.title, "REST Agent URL fixture");
     assert.equal(task.usage.requestsAttempted, 1);
+    assert.equal(task.usage.schemaVersion, 2);
+    assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].requestsAttempted, 1);
+    assert.equal(task.usage.cost, null);
     assert.equal(task.result.sources[0].url, url);
+
+    const replayResponse = await worker.fetch(request(), { EXPORTFLOW_AUTH_DB: fixture.db });
+    const replayed = await replayResponse.json();
+    assert.equal(replayResponse.status, 200);
+    assert.equal(replayed.state, "succeeded");
+    assert.deepEqual(replayed.usage, task.usage);
+    assert.equal(fetchCalls, 1, "Idempotent replay must not repeat the underlying Fetch request.");
   } finally {
     fixture.close();
   }

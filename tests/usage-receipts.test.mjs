@@ -2,7 +2,59 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { executeWebTask } from "../src/core/tasks.js";
+import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "../src/core/usage-metering.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
+
+test("provider token usage aggregates only bounded documented counters and modalities", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    providerTokenUsage: {
+      promptTokenCount: 100,
+      responseTokenCount: 25,
+      totalTokenCount: 125,
+      promptTokensDetails: [
+        { modality: "TEXT", tokenCount: 100 },
+        { modality: "PRIVATE", tokenCount: 500 },
+        { modality: "AUDIO", tokenCount: Number.MAX_SAFE_INTEGER },
+      ],
+      responseTokensDetails: [{ modality: "AUDIO", tokenCount: 25 }],
+      internalSecret: "must-not-be-retained",
+    },
+  }, "web.search.v1");
+  recordUsageReceipt(meter, {
+    providerTokenUsage: {
+      promptTokenCount: 10,
+      responseTokenCount: 5,
+      totalTokenCount: 15,
+      promptTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
+      responseTokensDetails: [{ modality: "AUDIO", tokenCount: 5 }],
+    },
+  }, "web.search.v1");
+
+  const snapshot = snapshotUsageMeter(meter);
+  const usage = snapshot.providerTokenUsage["web.search.v1"];
+  assert.equal(usage.promptTokenCount, 110);
+  assert.equal(usage.responseTokenCount, 30);
+  assert.equal(usage.totalTokenCount, 140);
+  assert.deepEqual(usage.promptTokensDetails, [{ modality: "TEXT", tokenCount: 110 }]);
+  assert.deepEqual(usage.responseTokensDetails, [{ modality: "AUDIO", tokenCount: 30 }]);
+  assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
+  assert.equal(JSON.stringify(snapshot).includes("must-not-be-retained"), false);
+});
+
+test("rejected redirects retain their dedicated observational outcome", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    requestCount: 1,
+    outcome: "redirect_rejected",
+    errorCode: "REDIRECT_NOT_ALLOWED",
+    httpStatus: 302,
+  }, "http.fetch.v1");
+
+  const snapshot = snapshotUsageMeter(meter);
+  assert.equal(snapshot.byAdapter["http.fetch.v1"].byOutcome.redirect_rejected, 1);
+  assert.equal(snapshot.byAdapter["http.fetch.v1"].byOutcome.other, undefined);
+});
 
 test("Fetch usage receipts are immutable, sanitized and observational", async () => {
   let receiptCalls = 0;
@@ -180,7 +232,56 @@ test("executeWebTask forwards usage receipts through Extract, Map and Crawl", as
     }
     const observedBytes = receipts.reduce((total, receipt) => total + receipt.responseBodyBytesRead, 0);
     assert.equal(task.usage.responseBytes, observedBytes, operation);
+
+    const adapterId = operation === "extract"
+      ? "web.extract.v1"
+      : operation === "map" ? "web.map.v1" : "web.crawl.v1";
+    assert.equal(task.usage.schemaVersion, 2, operation);
+    assert.equal(task.usage.cost, null, operation);
+    assert.equal(task.usage.resourceMetrics.workerCpuMs, null, operation);
+    assert.equal(task.usage.receipts.billingStatus, "observational_not_billable", operation);
+    assert.equal(task.usage.receipts.receiptCount, receipts.length, operation);
+    assert.equal(task.usage.receipts.requestsAttempted, receipts.length, operation);
+    assert.equal(task.usage.receipts.responseBytes, observedBytes, operation);
+    assert.equal(task.usage.receipts.byAdapter[adapterId].requestsAttempted, receipts.length, operation);
+    assert.equal(task.usage.receipts.byAdapter[adapterId].byTransport.http, receipts.length, operation);
+    assert.equal(JSON.stringify(task.usage.receipts).includes("example.com"), false, operation);
+    assert.equal(JSON.stringify(task.usage.receipts).includes("Public page"), false, operation);
   }
+});
+
+test("Research forwards nested HTTP receipts into the task meter", async () => {
+  const receipts = [];
+  const html = "<html><head><title>Research Meter Fixture</title></head><body><main>Evidence</main></body></html>";
+  const task = await executeWebTask(
+    {
+      goal: "Measure the caller-supplied Research URL",
+      operation: "research",
+      urls: ["https://example.com/research-meter"],
+      schema: {
+        type: "object",
+        properties: { title: { type: "string", "x-source": "page:title" } },
+        required: ["title"],
+      },
+    },
+    {
+      idFactory: () => "research-meter-task-01",
+      fetchImpl: async () => new Response(html, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      }),
+      onUsageReceipt(receipt) { receipts.push(receipt); },
+    },
+  );
+
+  assert.equal(task.state, "succeeded");
+  assert.equal(receipts.length, 1);
+  assert.equal(task.usage.requestsAttempted, 1);
+  assert.equal(task.usage.receipts.receiptCount, 1);
+  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].requestsAttempted, 1);
+  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].responseBytes, new TextEncoder().encode(html).byteLength);
+  assert.equal(task.usage.receipts.byAdapter["web.research.v1"], undefined);
+  assert.equal(task.usage.cost, null);
 });
 
 test("executeWebTask forwards Fetch receipts through the internal observer only", async () => {
@@ -231,4 +332,115 @@ test("failed PDF Extract usage retains the original downloaded byte count", { sk
   assert.equal(task.state, "failed");
   assert.equal(task.errors[0].code, "PDF_NO_TEXT_LAYER");
   assert.equal(task.usage.responseBytes, pdfBytes.byteLength);
+});
+
+
+test("usage metering preserves unavailable elapsed samples instead of aggregating them as zero", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "response",
+    elapsedMs: null,
+    elapsedBasis: "unavailable",
+  }, "web.search.v1");
+
+  const unknownOnly = snapshotUsageMeter(meter);
+  assert.equal(unknownOnly.ioElapsedMs, null);
+  assert.equal(unknownOnly.ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.ioElapsedKnownReceiptCount, 0);
+  assert.equal(unknownOnly.ioElapsedUnknownReceiptCount, 1);
+  assert.equal(unknownOnly.ioElapsedCoverageComplete, false);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedMs, null);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.ok(unknownOnly.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
+
+  const mixed = createUsageMeter();
+  recordUsageReceipt(mixed, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "response",
+    elapsedMs: 42.5,
+  }, "web.search.v1");
+  recordUsageReceipt(mixed, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "upstream_error",
+    elapsedMs: null,
+    elapsedBasis: "unavailable",
+  }, "web.search.v1");
+
+  const mixedSnapshot = snapshotUsageMeter(mixed);
+  assert.equal(mixedSnapshot.ioElapsedMs, null);
+  assert.equal(mixedSnapshot.ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.ioElapsedUnknownReceiptCount, 1);
+  assert.equal(mixedSnapshot.ioElapsedCoverageComplete, false);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedMs, null);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+});
+
+
+test("persisted pre-coverage Crawl meters keep historical elapsed samples explicitly unknown", () => {
+  // This is the JSON shape written by Usage Metering v2 before elapsed-coverage
+  // counters were introduced by PR #290.
+  const legacyMeter = {
+    receiptCount: 2,
+    requestsAttempted: 2,
+    responseBytes: 2048,
+    declaredResponseBytes: 2048,
+    ioElapsedMs: 18,
+    byAdapter: {
+      "web.crawl.v1": {
+        receiptCount: 2,
+        requestsAttempted: 2,
+        responseBytes: 2048,
+        declaredResponseBytes: 2048,
+        ioElapsedMs: 18,
+        groundedResultCount: 0,
+        searchQueryCount: 0,
+        searchQueryCountKnown: null,
+        byOutcome: { response: 2 },
+        byTransport: { http: 2 },
+        byHttpStatusClass: { "2xx": 2 },
+        byContentType: { "text/html": 2 },
+        byCacheStatus: { MISS: 2 },
+        byErrorCode: {},
+        providerTokenUsage: null,
+      },
+    },
+  };
+
+  const normalized = normalizeUsageMeterElapsedCoverage(legacyMeter);
+  assert.equal(normalized.ioElapsedKnownReceiptCount, 0);
+  assert.equal(normalized.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(normalized.byAdapter["web.crawl.v1"].ioElapsedKnownReceiptCount, 0);
+  assert.equal(normalized.byAdapter["web.crawl.v1"].ioElapsedUnknownReceiptCount, 2);
+
+  const legacySnapshot = snapshotUsageMeter(normalized);
+  assert.equal(legacySnapshot.ioElapsedMs, null);
+  assert.equal(legacySnapshot.ioElapsedObservedMs, 18);
+  assert.equal(legacySnapshot.ioElapsedKnownReceiptCount, 0);
+  assert.equal(legacySnapshot.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(legacySnapshot.ioElapsedCoverageComplete, false);
+  assert.ok(legacySnapshot.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
+
+  recordUsageReceipt(normalized, {
+    requestCount: 1,
+    transport: "http",
+    outcome: "response",
+    elapsedMs: 25.5,
+  }, "web.crawl.v1");
+
+  const resumedSnapshot = snapshotUsageMeter(normalized);
+  assert.equal(resumedSnapshot.receiptCount, 3);
+  assert.equal(resumedSnapshot.ioElapsedMs, null);
+  assert.equal(resumedSnapshot.ioElapsedObservedMs, 43.5);
+  assert.equal(resumedSnapshot.ioElapsedKnownReceiptCount, 1);
+  assert.equal(resumedSnapshot.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(resumedSnapshot.ioElapsedCoverageComplete, false);
+  assert.equal(resumedSnapshot.byAdapter["web.crawl.v1"].ioElapsedUnknownReceiptCount, 2);
 });

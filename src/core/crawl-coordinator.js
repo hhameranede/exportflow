@@ -4,6 +4,7 @@ import {
   createCrawlCoordinatorSeed,
   fetchCrawlCoordinatorPage,
 } from "./map-crawl.js";
+import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
 
@@ -28,6 +29,15 @@ function rows(cursor) {
 function safeJson(value, fallback) {
   try { return typeof value === "string" ? JSON.parse(value) : fallback; }
   catch { return fallback; }
+}
+
+function readUsageMeter(value) {
+  const parsed = safeJson(value, null);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+      !parsed.byAdapter || typeof parsed.byAdapter !== "object" || Array.isArray(parsed.byAdapter)) {
+    return createUsageMeter();
+  }
+  return normalizeUsageMeterElapsedCoverage(parsed);
 }
 
 function validId(value) {
@@ -125,9 +135,14 @@ export class CrawlCoordinator {
         completed_at TEXT,
         expires_at TEXT NOT NULL,
         seed_attempts INTEGER NOT NULL DEFAULT 0,
-        seed_lease_until INTEGER NOT NULL DEFAULT 0
+        seed_lease_until INTEGER NOT NULL DEFAULT 0,
+        usage_meter_json TEXT NOT NULL DEFAULT '{}'
       )
     `);
+    const crawlStateColumns = rows(this.sql.exec("PRAGMA table_info(crawl_state)"));
+    if (!crawlStateColumns.some(column => column.name === "usage_meter_json")) {
+      this.sql.exec("ALTER TABLE crawl_state ADD COLUMN usage_meter_json TEXT NOT NULL DEFAULT '{}'");
+    }
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS crawl_urls (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -267,11 +282,22 @@ export class CrawlCoordinator {
       requests: Number(state.requests_attempted) || 0,
       bytes: Number(state.response_bytes) || 0,
     };
+    const usageMeter = readUsageMeter(state.usage_meter_json);
     const observe = receipt => {
       usage.requests += 1;
       if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
         usage.bytes += receipt.responseBodyBytesRead;
       }
+      recordUsageReceipt(usageMeter, receipt, "web.crawl.v1");
+      const snapshot = snapshotUsageMeter(usageMeter);
+      usage.requests = Math.max(usage.requests, snapshot.requestsAttempted);
+      usage.bytes = Math.max(usage.bytes, snapshot.responseBytes);
+      this.sql.exec(
+        "UPDATE crawl_state SET usage_meter_json=? WHERE task_id=? AND status='seeding' AND seed_lease_until=?",
+        JSON.stringify(usageMeter),
+        state.task_id,
+        leaseUntil,
+      );
     };
 
     try {
@@ -505,6 +531,7 @@ export class CrawlCoordinator {
     let requestsAttempted = Number(state.requests_attempted) || 0;
     let responseBytes = Number(state.response_bytes) || 0;
     let failedCount = Number(state.failed_count) || 0;
+    const usageMeter = readUsageMeter(state.usage_meter_json);
 
     const session = {
       origin: state.origin,
@@ -534,6 +561,15 @@ export class CrawlCoordinator {
             if (Number.isSafeInteger(receipt?.responseBodyBytesRead) && receipt.responseBodyBytesRead >= 0) {
               responseBytes += receipt.responseBodyBytesRead;
             }
+            recordUsageReceipt(usageMeter, receipt, "web.crawl.v1");
+            this.sql.exec(
+              "UPDATE crawl_state SET usage_meter_json=?,requests_attempted=?,response_bytes=?,updated_at=? WHERE task_id=?",
+              JSON.stringify(usageMeter),
+              requestsAttempted,
+              responseBytes,
+              new Date().toISOString(),
+              state.task_id,
+            );
           },
         });
 
@@ -748,10 +784,22 @@ export class CrawlCoordinator {
     const started = Date.parse(task.started_at || task.created_at);
     const ended = Date.parse(completedAt);
     const stateValue = state.status;
+    const receipts = snapshotUsageMeter(readUsageMeter(state.usage_meter_json));
     const usage = {
+      schemaVersion: 2,
       durationMs: Number.isFinite(started) && Number.isFinite(ended) ? Math.max(0, ended - started) : 0,
       requestsAttempted: Number(state.requests_attempted) || 0,
       responseBytes: Number(state.response_bytes) || 0,
+      receipts,
+      resourceMetrics: {
+        workerCpuMs: null,
+        d1RowsRead: null,
+        d1RowsWritten: null,
+        durableObjectRequests: null,
+        durableObjectDurationGbSeconds: null,
+        providerTokenUsage: receipts.providerTokenUsage,
+        providerInvoiceCostUsd: null,
+      },
       cost: null,
     };
     const result = {
