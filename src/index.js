@@ -690,6 +690,7 @@ export function createWorker(options = {}) {
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
+              ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
             },
             d1UsageScope,
             ...(options.now ? { now: options.now } : {}),
