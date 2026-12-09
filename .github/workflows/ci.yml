@@ -723,7 +723,7 @@ jobs:
       }
       console.log("Both isolated Acceptance Workers are serving only the candidate versions.");
       NODE
-   - name: Stage temporary Search credential on isolated Acceptance Platform only
+   - name: Stage temporary Search credential on both isolated Acceptance Workers
      id: gemini-acceptance-secret
      if: steps.acceptance-gate.outputs.cost == 'true'
      env:
@@ -735,37 +735,45 @@ jobs:
       const account = process.env.CLOUDFLARE_ACCOUNT_ID;
       const token = process.env.CLOUDFLARE_API_TOKEN;
       const value = process.env.GEMINI_ACCEPTANCE_API_KEY;
-      const worker = "exportflow-task-platform-acceptance-20261124";
+      const workers = [
+        "exportflow-task-platform-acceptance-20261124",
+        "exportflow-task-mcp-acceptance-20261124",
+      ];
       assert.ok(account && token && value, "Dedicated Acceptance credentials are required.");
-      const base = "https://api.cloudflare.com/client/v4/accounts/" + account +
-        "/workers/scripts/" + worker + "/secrets";
       const headers = { authorization: "Bearer " + token, accept: "application/json" };
-      async function listSecrets() {
-        const response = await fetch(base, { headers });
+      const baseFor = worker => "https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/" + worker + "/secrets";
+      async function listSecrets(worker) {
+        const response = await fetch(baseFor(worker), { headers });
         const body = await response.json().catch(() => ({}));
         assert.equal(response.ok && body.success === true, true,
-          "Could not inspect the isolated Acceptance Platform secret-binding names.");
+          "Could not inspect secret-binding names on " + worker + ".");
         return Array.isArray(body.result) ? body.result : [];
       }
-      const before = await listSecrets();
-      assert.equal(before.some(item => item?.name === "GEMINI_API_KEY"), false,
-        "Refusing to overwrite an existing Acceptance Platform GEMINI_API_KEY binding.");
-      // From this point onward, the always-run cleanup must remove this exact binding.
+      // Inspect both workers before writing either secret; never overwrite an existing binding.
+      for (const worker of workers) {
+        const before = await listSecrets(worker);
+        assert.equal(before.some(item => item?.name === "GEMINI_API_KEY"), false,
+          "Refusing to overwrite an existing GEMINI_API_KEY binding on " + worker + ".");
+      }
+      // From this point onward, the always-run cleanup must remove this exact binding from both Workers.
       appendFileSync(process.env.GITHUB_OUTPUT, "cleanup_required=true\n", "utf8");
-      const response = await fetch(base, {
-        method: "PUT",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ name: "GEMINI_API_KEY", type: "secret_text", text: value }),
-      });
-      const body = await response.json().catch(() => ({}));
-      assert.equal(response.ok && body.success === true, true,
-        "Cloudflare rejected temporary Acceptance-only Search secret staging.");
-      const after = await listSecrets();
-      const binding = after.find(item => item?.name === "GEMINI_API_KEY");
-      assert.equal(binding?.type, "secret_text",
-        "Temporary Acceptance Search secret binding was not visible after staging.");
+      for (const worker of workers) {
+        const response = await fetch(baseFor(worker), {
+          method: "PUT",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ name: "GEMINI_API_KEY", type: "secret_text", text: value }),
+        });
+        const body = await response.json().catch(() => ({}));
+        assert.equal(response.ok && body.success === true, true,
+          "Cloudflare rejected temporary Acceptance-only Search secret staging for " + worker + ".");
+        const after = await listSecrets(worker);
+        const binding = after.find(item => item?.name === "GEMINI_API_KEY");
+        assert.equal(binding?.type, "secret_text",
+          "Temporary Search secret binding was not visible on " + worker + ".");
+      }
       appendFileSync(process.env.GITHUB_OUTPUT, "staged=true\n", "utf8");
-      console.log("Temporary GEMINI_API_KEY secret binding staged on the isolated Platform Acceptance Worker; value not logged.");
+      console.log("Temporary GEMINI_API_KEY bindings staged on both isolated Acceptance Workers; value not logged.");
       NODE
    - name: Seed run-scoped synthetic Acceptance tenants and API keys
      id: seed-acceptance
@@ -823,7 +831,7 @@ jobs:
       path: ${{ runner.temp }}/exportflow-durable-object-crawl-usage.json
       if-no-files-found: ignore
       retention-days: 7
-   - name: Remove temporary Search credential from isolated Acceptance Platform
+   - name: Remove temporary Search credential from both isolated Acceptance Workers
      id: gemini-acceptance-secret-cleanup
      if: always() && steps.gemini-acceptance-secret.outputs.cleanup_required == 'true'
      run: |
@@ -831,29 +839,34 @@ jobs:
       import assert from "node:assert/strict";
       const account = process.env.CLOUDFLARE_ACCOUNT_ID;
       const token = process.env.CLOUDFLARE_API_TOKEN;
-      const worker = "exportflow-task-platform-acceptance-20261124";
+      const workers = [
+        "exportflow-task-platform-acceptance-20261124",
+        "exportflow-task-mcp-acceptance-20261124",
+      ];
       assert.ok(account && token, "Cloudflare Acceptance cleanup credentials are required.");
-      const base = "https://api.cloudflare.com/client/v4/accounts/" + account +
-        "/workers/scripts/" + worker + "/secrets";
       const headers = { authorization: "Bearer " + token, accept: "application/json" };
-      async function listSecrets() {
-        const response = await fetch(base, { headers });
+      const baseFor = worker => "https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/" + worker + "/secrets";
+      async function listSecrets(worker) {
+        const response = await fetch(baseFor(worker), { headers });
         const body = await response.json().catch(() => ({}));
         assert.equal(response.ok && body.success === true, true,
-          "Could not verify temporary Acceptance secret cleanup.");
+          "Could not verify temporary Acceptance secret cleanup on " + worker + ".");
         return Array.isArray(body.result) ? body.result : [];
       }
-      const before = await listSecrets();
-      if (before.some(item => item?.name === "GEMINI_API_KEY")) {
-        const response = await fetch(base + "/GEMINI_API_KEY", { method: "DELETE", headers });
-        const body = await response.json().catch(() => ({}));
-        assert.equal(response.ok && body.success === true, true,
-          "Cloudflare failed to delete the temporary Acceptance Search secret.");
+      for (const worker of workers) {
+        const before = await listSecrets(worker);
+        if (before.some(item => item?.name === "GEMINI_API_KEY")) {
+          const response = await fetch(baseFor(worker) + "/GEMINI_API_KEY", { method: "DELETE", headers });
+          const body = await response.json().catch(() => ({}));
+          assert.equal(response.ok && body.success === true, true,
+            "Cloudflare failed to delete the temporary Search secret from " + worker + ".");
+        }
+        const after = await listSecrets(worker);
+        assert.equal(after.some(item => item?.name === "GEMINI_API_KEY"), false,
+          "Temporary Acceptance GEMINI_API_KEY remains bound on " + worker + " after cleanup.");
       }
-      const after = await listSecrets();
-      assert.equal(after.some(item => item?.name === "GEMINI_API_KEY"), false,
-        "Temporary Acceptance GEMINI_API_KEY remains bound after cleanup.");
-      console.log("Temporary Acceptance GEMINI_API_KEY binding is absent; secret value was never read or logged.");
+      console.log("Temporary GEMINI_API_KEY bindings are absent from both Acceptance Workers; values were never read or logged.");
       NODE
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
