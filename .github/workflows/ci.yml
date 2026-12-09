@@ -448,7 +448,9 @@ jobs:
          github.event.pull_request.number == 195 ||
          github.event.pull_request.number == 201 ||
          github.event.pull_request.number == 217 ||
-         github.event.pull_request.number == 253)) }}
+         github.event.pull_request.number == 253 ||
+         (github.event.pull_request.number == 294 &&
+          github.event.pull_request.head.ref == 'feat/crawl-per-task-resource-attribution-20261209'))) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -466,6 +468,7 @@ jobs:
       RUN_CRAWL_ACCEPTANCE: ${{ inputs.run_crawl_acceptance }}
       ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
@@ -519,6 +522,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "One-time expanded multi-alarm Durable Object Crawl Acceptance approved for PR #204."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "294" && "$PR_HEAD_REF" == "feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated Durable Object Crawl acceptance for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time PR #294 Crawl Acceptance approved on the isolated Acceptance Workers and D1."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
