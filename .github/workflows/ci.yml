@@ -101,8 +101,11 @@ jobs:
      run: node --check scripts/benchmarks/csv-byte-span-overhead.mjs
    - name: Measure CSV parser byte-span CPU, heap and selected-output overhead (Node diagnostic only)
      run: node --expose-gc scripts/benchmarks/csv-byte-span-overhead.mjs
-   - name: Syntax-check the Cloudflare Durable Object usage receipt collector
-     run: node --check scripts/acceptance/durable-object-usage-receipts.mjs
+   - name: Syntax-check the Durable Object usage aggregation and receipt collectors
+     run: |
+      node --check scripts/acceptance/durable-object-usage-aggregate.mjs
+      node --check scripts/acceptance/durable-object-usage-receipts.mjs
+      node --check tests/durable-object-usage-aggregate.test.mjs
    - name: Syntax-check the Production REST and MCP Extract acceptance runner before any release
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Syntax-check the isolated Acceptance runtime runner
