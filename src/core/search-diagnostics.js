@@ -23,7 +23,8 @@ export function createSearchDiagnosticCallback(env, logger = console) {
   if (env?.EXPORTFLOW_SEARCH_DIAGNOSTICS !== "true") return undefined;
 
   return (event = {}) => {
-    const reason = ALLOWED_REASONS.has(event.reason) ? event.reason : "message_processing_failed";
+    if (!ALLOWED_REASONS.has(event.reason)) return;
+    const reason = event.reason;
     const record = {
       type: "exportflow.search.diagnostic",
       reason,
