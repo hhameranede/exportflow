@@ -519,7 +519,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           requestSent: searchRequestSent,
         });
       } catch {}
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
+      // A transport error is commonly followed by close. Let close record the
+      // provider close code before settling; the existing timeout is the fallback
+      // if the runtime never emits close after error.
     });
     socket.addEventListener("close", (event) => {
       try {
