@@ -1086,8 +1086,9 @@ jobs:
   needs: test
   if: >-
    ${{ needs.test.result == 'success' &&
-       github.event_name == 'push' &&
-       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') }}
+       ((github.event_name == 'push' &&
+         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) ||
+        (github.event_name == 'pull_request' && github.event.pull_request.number == 295)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
