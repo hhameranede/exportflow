@@ -28,6 +28,15 @@ new_sqlite_classes = [ "TenantBurstRateLimiter" ]
 enabled = false
 redact_query_string = true
 
+[observability.logs]
+enabled = false
+invocation_logs = false
+persist = false
+
+[observability.traces]
+enabled = false
+persist = false
+
 [[rules]]
 type = "ESModule"
 globs = [
