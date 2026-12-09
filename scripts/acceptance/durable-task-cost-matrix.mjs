@@ -190,6 +190,7 @@ async function main() {
           : await mcpCreate(token, mcpId++, definition.tool, definition.input, key);
         task = await waitForTask(token, created.id);
       } catch (error) {
+        // An explicit PR #294 Acceptance run records missing Search configuration as partial, never as a pass.
         if (definition.operation === "search" && error?.code === "SEARCH_UNAVAILABLE") {
           searchBlocked = {
             operation: "search",
