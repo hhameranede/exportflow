@@ -43,6 +43,7 @@ const OPERATIONS = Object.freeze([
     },
   },
 ]);
+// Exact PR #294 marker commit opts into one isolated Acceptance run; normal PR CI does not deploy.
 const TRANSPORTS = ["rest", "mcp", "rest"];
 
 async function readJson(response, label) {
