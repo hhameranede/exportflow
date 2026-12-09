@@ -59,19 +59,24 @@ test("D1 request scope preserves first() values and captures D1Result metadata",
 
   assert.deepEqual(first, { id: 1, value: "first" });
   assert.equal(selected, 1);
+  assert.equal(await scope.db.prepare("SELECT id FROM records WHERE id = 99 LIMIT 1").first(), null);
+  await assert.rejects(
+    scope.db.prepare("SELECT id FROM records LIMIT 1").first("missing_column"),
+    error => error.name === "D1_ERROR",
+  );
   assert.equal(all.results.length, 2);
   assert.equal(run.success, true);
 
   const snapshot = scope.snapshot();
   assert.equal(snapshot.billingStatus, "observational_not_billable");
-  assert.equal(snapshot.queryCount, 4);
-  assert.equal(snapshot.completedQueryCount, 4);
+  assert.equal(snapshot.queryCount, 6);
+  assert.equal(snapshot.completedQueryCount, 6);
   assert.equal(snapshot.failedQueryCount, 0);
-  assert.equal(snapshot.methodCalls.first, 2);
+  assert.equal(snapshot.methodCalls.first, 4);
   assert.equal(snapshot.methodCalls.all, 1);
   assert.equal(snapshot.methodCalls.run, 1);
-  assert.equal(snapshot.rowsRead, 11);
-  assert.equal(snapshot.rowsReadObserved, 11);
+  assert.equal(snapshot.rowsRead, 17);
+  assert.equal(snapshot.rowsReadObserved, 17);
   assert.equal(snapshot.rowsWritten, 4);
   assert.equal(snapshot.rowsWrittenObserved, 4);
   assert.equal(snapshot.rowsReadCoverageComplete, true);
