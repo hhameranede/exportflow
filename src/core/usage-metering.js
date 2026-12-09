@@ -163,6 +163,49 @@ export function createUsageMeter() {
 }
 
 /**
+ * Conservatively upgrades persisted meters created before elapsed-coverage
+ * counters existed. Historical elapsed totals may contain fabricated zeroes,
+ * so all historical receipts are classified as unknown while their observed
+ * subtotal is retained for diagnostics.
+ */
+function normalizeElapsedCoverage(target) {
+  const receiptCount = boundedInteger(target.receiptCount);
+  const known = target.ioElapsedKnownReceiptCount;
+  const unknown = target.ioElapsedUnknownReceiptCount;
+  const validCoverage = Number.isSafeInteger(known) && known >= 0 &&
+    Number.isSafeInteger(unknown) && unknown >= 0 &&
+    known <= receiptCount && unknown === receiptCount - known;
+
+  if (!validCoverage) {
+    target.ioElapsedKnownReceiptCount = 0;
+    target.ioElapsedUnknownReceiptCount = receiptCount;
+  }
+  if (typeof target.ioElapsedMs !== "number" ||
+      !Number.isFinite(target.ioElapsedMs) || target.ioElapsedMs < 0) {
+    target.ioElapsedMs = 0;
+  }
+}
+
+/**
+ * Makes an in-memory persisted meter compatible with the elapsed-coverage
+ * schema. Existing receipts without coverage evidence stay explicitly unknown.
+ */
+export function normalizeUsageMeterElapsedCoverage(meter) {
+  if (!meter || typeof meter !== "object" || Array.isArray(meter) ||
+      !meter.byAdapter || typeof meter.byAdapter !== "object" || Array.isArray(meter.byAdapter)) {
+    return meter;
+  }
+
+  normalizeElapsedCoverage(meter);
+  for (const adapterMeter of Object.values(meter.byAdapter)) {
+    if (adapterMeter && typeof adapterMeter === "object" && !Array.isArray(adapterMeter)) {
+      normalizeElapsedCoverage(adapterMeter);
+    }
+  }
+  return meter;
+}
+
+/**
  * Records only bounded, sanitized receipt fields. URLs, query text, headers,
  * response bodies, credentials, and provider request payloads are excluded.
  */
