@@ -1116,9 +1116,12 @@ jobs:
   needs: [test, gemini-live-model-access-probe]
   if: >-
    ${{ needs.test.result == 'success' &&
-       github.event_name == 'workflow_dispatch' &&
-       inputs.run_gemini_live_acceptance == true &&
-       github.ref == 'refs/heads/feat/gemini-4-live-search-20261209' }}
+       needs.gemini-live-model-access-probe.result == 'success' &&
+       ((github.event_name == 'push' &&
+         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') ||
+        (github.event_name == 'workflow_dispatch' &&
+         inputs.run_gemini_live_acceptance == true &&
+         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
