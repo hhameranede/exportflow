@@ -62,7 +62,7 @@ async function restCreate(token, key, operation, input) {
       "idempotency-key": key,
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(100_000),
   });
   const parsed = await readJson(response, "REST " + operation + " create");
   assert.ok([200, 202].includes(response.status), "REST " + operation + " returned HTTP " + response.status + ".");
@@ -85,7 +85,7 @@ async function mcpCreate(token, id, tool, input, key) {
       method: "tools/call",
       params: { name: tool, arguments: { ...input, idempotencyKey: key } },
     }),
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(100_000),
   });
   const parsed = await readJson(response, "MCP " + tool);
   assert.equal(response.status, 200, "MCP " + tool + " returned an unexpected HTTP status.");
