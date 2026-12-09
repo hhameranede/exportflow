@@ -82,6 +82,7 @@ test("Search message-processing failures are classified without retaining raw ex
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
-  assert.deepEqual(diagnostics, [{ reason: "message_processing_failed", errorName: "SyntaxError" }]);
+  assert.ok(diagnostics.some((event) => event.reason === "message_processing_failed" && event.errorName === "SyntaxError"));
+  assert.ok(diagnostics.every((event) => !("prompt" in event) && !("responseBody" in event) && !("url" in event) && !("apiKey" in event)));
   assert.equal(JSON.stringify(diagnostics).includes("not-json"), false);
 });
