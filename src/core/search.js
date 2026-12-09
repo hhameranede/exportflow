@@ -1,7 +1,7 @@
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-4-live";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 
 export class SearchAdapterError extends Error {
