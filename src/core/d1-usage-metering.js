@@ -138,7 +138,7 @@ export function createD1UsageScope(database) {
       wrapped.batch = async (statements) => {
         const list = Array.isArray(statements) ? statements : [];
         totals.methodCalls.batch += 1;
-        totals.queryCount += list.length || 1;
+        totals.queryCount += list.length;
         const nativeStatements = list.map((statement) =>
           unwrappedStatements.get(statement) || statement
         );
@@ -146,9 +146,8 @@ export function createD1UsageScope(database) {
         try {
           const results = await target.batch(nativeStatements);
           if (!Array.isArray(results)) {
-            const count = list.length || 1;
-            totals.completedQueryCount += count;
-            for (let index = 0; index < count; index += 1) recordUnknownMetadata();
+            totals.completedQueryCount += list.length;
+            for (let index = 0; index < list.length; index += 1) recordUnknownMetadata();
             return results;
           }
 
@@ -156,7 +155,7 @@ export function createD1UsageScope(database) {
             recordResult(results[index]);
           }
 
-          const missingResults = Math.max(0, (list.length || 1) - results.length);
+          const missingResults = Math.max(0, list.length - results.length);
           if (missingResults > 0) {
             for (let index = 0; index < missingResults; index += 1) {
               totals.completedQueryCount += 1;
@@ -165,8 +164,7 @@ export function createD1UsageScope(database) {
           }
           return results;
         } catch (error) {
-          const count = list.length || 1;
-          for (let index = 0; index < count; index += 1) recordFailure();
+          for (let index = 0; index < list.length; index += 1) recordFailure();
           throw error;
         }
       };
@@ -174,6 +172,11 @@ export function createD1UsageScope(database) {
 
     if (typeof target.withSession === "function") {
       wrapped.withSession = (...args) => wrapDatabase(target.withSession(...args));
+    }
+
+    // D1DatabaseSession exposes getBookmark(); preserve it when wrapping a session.
+    if (typeof target.getBookmark === "function") {
+      wrapped.getBookmark = (...args) => target.getBookmark(...args);
     }
 
     if (typeof target.exec === "function") {
