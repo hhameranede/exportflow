@@ -227,8 +227,10 @@ async function main() {
         sqliteRowsWritten: rowsWritten,
       },
       observations: {
-        invocationAndStorageMetricsAreNamespaceAggregates: true,
+        invocationMetricsAreNamespaceAggregates: true,
+        storageCapacityMetricsAreNamespaceAggregates: true,
         periodicMetricsArePerObject: observed.periodic.length > 0,
+        periodicStorageCountersArePerObject: observed.periodic.length > 0,
         perTaskPeriodicMetricsAvailable: perObjectUsage.perTaskPeriodicMetricsAvailable,
         perTaskPeriodicMetricsCompleteForExpectedTasks: perTaskCoverageComplete,
         perTaskDurableObjectRequestCountAvailable: false,
@@ -288,8 +290,10 @@ async function main() {
     },
     perObjectMetrics: perObjectUsage.perObject,
     observations: {
-      invocationAndStorageMetricsAreNamespaceAggregates: true,
+      invocationMetricsAreNamespaceAggregates: true,
+      storageCapacityMetricsAreNamespaceAggregates: true,
       periodicMetricsArePerObject: true,
+      periodicStorageCountersArePerObject: true,
       perTaskPeriodicMetricsAvailable: perObjectUsage.perTaskPeriodicMetricsAvailable,
       perTaskPeriodicMetricsCompleteForExpectedTasks: perTaskCoverageComplete,
       expectedCrawlTaskCount: expectedTaskIds.length,
