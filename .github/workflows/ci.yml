@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/gemini-4-live-search-20261209]
  pull_request:
 
 jobs:
@@ -1087,7 +1087,7 @@ jobs:
   if: >-
    ${{ needs.test.result == 'success' &&
        github.event_name == 'push' &&
-       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208') }}
+       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/provider-neutral-gemini-search-20261208' || github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
@@ -1103,5 +1103,5 @@ jobs:
      run: npm ci --no-audit --no-fund
    - name: Syntax-check the Native Audio Live Search acceptance runner
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run one live Gemini 2.5 Flash Native Audio Search and Fetch acceptance
+   - name: Run one live Gemini 4 Live Search and official Fetch acceptance
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
