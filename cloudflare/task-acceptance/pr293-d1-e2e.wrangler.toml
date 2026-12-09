@@ -1,0 +1,36 @@
+# Isolated E2E target: REST Task + synthetic Fetch fixture; no Durable Object or Production bindings.
+name = "exportflow-pr293-task-e2e-20261209"
+main = "platform-pr293.js"
+base_dir = "../.."
+find_additional_modules = true
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+keep_vars = false
+
+[vars]
+EXPORTFLOW_ACCEPTANCE_RUN = "pr293-d1-task-e2e"
+GEMINI_API_KEY = "synthetic-pr293-search-key"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-tenant-acceptance-20261122"
+database_id = "1f94eee0-219e-4a41-86ce-49c29067ef06"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+head_sampling_rate = 1
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "src/core/office-document-parser.js",
+  "node_modules/officeparser/dist/officeparser.browser.slim.mjs"
+]

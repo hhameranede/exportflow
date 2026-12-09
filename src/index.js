@@ -3,6 +3,7 @@ import { getAdapterCatalog } from "./core/adapters.js";
 import { createTenantTaskGateway } from "./core/tenant-task-gateway.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./core/task-contract.js";
 import { executeWebTask } from "./core/tasks.js";
+import { createD1UsageScope } from "./core/d1-usage-metering.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
@@ -443,6 +444,14 @@ export function createWorker(options = {}) {
     async fetch(request, env = {}) {
       try {
         const url = new URL(request.url);
+        const d1UsageScope = url.pathname === "/api/v1/tasks" &&
+            request.method === "POST" &&
+            typeof env?.EXPORTFLOW_AUTH_DB?.prepare === "function"
+          ? createD1UsageScope(env.EXPORTFLOW_AUTH_DB)
+          : null;
+        if (d1UsageScope) {
+          env = { ...env, EXPORTFLOW_AUTH_DB: d1UsageScope.db };
+        }
 
         const usesLocalizedOAuthBrowserPage =
           /^\/(?:en|ar|fr|es|de|pt|zh|ja)\/oauth\/(?:consent|select-tenant)$/.test(url.pathname);
@@ -681,7 +690,9 @@ export function createWorker(options = {}) {
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
+              ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
             },
+            d1UsageScope,
             ...(options.now ? { now: options.now } : {}),
             ...(options.idFactory ? { idFactory: options.idFactory } : {}),
             ...(options.taskTimeoutMs ? { taskTimeoutMs: options.taskTimeoutMs } : {}),

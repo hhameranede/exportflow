@@ -282,6 +282,7 @@ export async function executeDurableTask({
   taskTimeoutMs,
   resultMaxBytes = TASK_RESULT_MAX_BYTES,
   executeOptions = {},
+  d1UsageScope,
 } = {}) {
   try { db = requireDatabase(db); }
   catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
@@ -524,6 +525,25 @@ export async function executeDurableTask({
       events: [],
       errors: [{ code: "TASK_EXECUTION_FAILED", message: "Task execution failed." }],
       result: { status: "failed", data: { errorCode: "TASK_EXECUTION_FAILED" }, warnings: [] },
+    };
+  }
+
+  if (executed?.usage && typeof d1UsageScope?.snapshot === "function") {
+    executed = {
+      ...executed,
+      usage: {
+        ...executed.usage,
+        resourceMetrics: {
+          ...(executed.usage.resourceMetrics || {}),
+          d1Request: {
+            ...d1UsageScope.snapshot(),
+            scope: "task_request_before_terminal_persistence",
+            taskLifecycleComplete: false,
+            excludedTerminalPersistenceQueryCount: 1,
+            exclusionReason: "The final UPDATE of the tasks row stores this snapshot; its own D1 metadata cannot be included in the same write.",
+          },
+        },
+      },
     };
   }
 
