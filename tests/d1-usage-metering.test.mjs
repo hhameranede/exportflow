@@ -17,7 +17,7 @@ function makeD1({ metadata = true, failAll = false } = {}) {
           if (failAll) throw new Error("synthetic D1 read failure");
           return {
             success: true,
-            results: [{ id: 1, value: "first" }, { id: 2, value: "second" }],
+            results: query.includes("id = 99") ? [] : [{ id: 1, value: "first" }, { id: 2, value: "second" }],
             ...(metadata ? { meta: { rows_read: 3, rows_written: 0 } } : {}),
             query,
             params,
