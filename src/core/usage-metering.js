@@ -121,6 +121,8 @@ function createAdapterMeter() {
     responseBytes: 0,
     declaredResponseBytes: 0,
     ioElapsedMs: 0,
+    ioElapsedKnownReceiptCount: 0,
+    ioElapsedUnknownReceiptCount: 0,
     groundedResultCount: 0,
     searchQueryCount: 0,
     searchQueryCountKnown: null,
@@ -154,6 +156,8 @@ export function createUsageMeter() {
     responseBytes: 0,
     declaredResponseBytes: 0,
     ioElapsedMs: 0,
+    ioElapsedKnownReceiptCount: 0,
+    ioElapsedUnknownReceiptCount: 0,
     byAdapter: Object.create(null),
   };
 }
@@ -174,7 +178,7 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
   const elapsedMs = typeof receipt.elapsedMs === "number" &&
       Number.isFinite(receipt.elapsedMs) && receipt.elapsedMs >= 0 && receipt.elapsedMs <= 120_000
     ? receipt.elapsedMs
-    : 0;
+    : null;
   const outcome = OUTCOMES.has(receipt.outcome) ? receipt.outcome : "other";
   const transport = receipt.transport === "http" || receipt.transport === "websocket"
     ? receipt.transport
@@ -207,13 +211,20 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
   meter.requestsAttempted = safeAdd(meter.requestsAttempted, requests);
   meter.responseBytes = safeAdd(meter.responseBytes, responseBytes);
   meter.declaredResponseBytes = safeAdd(meter.declaredResponseBytes, declaredBytes);
-  meter.ioElapsedMs += elapsedMs;
+  if (elapsedMs === null) {
+    meter.ioElapsedUnknownReceiptCount = safeAdd(meter.ioElapsedUnknownReceiptCount, 1);
+    item.ioElapsedUnknownReceiptCount = safeAdd(item.ioElapsedUnknownReceiptCount, 1);
+  } else {
+    meter.ioElapsedKnownReceiptCount = safeAdd(meter.ioElapsedKnownReceiptCount, 1);
+    item.ioElapsedKnownReceiptCount = safeAdd(item.ioElapsedKnownReceiptCount, 1);
+    meter.ioElapsedMs += elapsedMs;
+    item.ioElapsedMs += elapsedMs;
+  }
 
   item.receiptCount = safeAdd(item.receiptCount, 1);
   item.requestsAttempted = safeAdd(item.requestsAttempted, requests);
   item.responseBytes = safeAdd(item.responseBytes, responseBytes);
   item.declaredResponseBytes = safeAdd(item.declaredResponseBytes, declaredBytes);
-  item.ioElapsedMs += elapsedMs;
   item.groundedResultCount = safeAdd(item.groundedResultCount, groundedResults);
   item.searchQueryCount = safeAdd(item.searchQueryCount, searchQueries);
   if (adapter === "web.search.v1") {
@@ -247,7 +258,14 @@ export function snapshotUsageMeter(meter) {
       requestsAttempted: value.requestsAttempted,
       responseBytes: value.responseBytes,
       declaredResponseBytes: value.declaredResponseBytes,
-      ioElapsedMs: value.ioElapsedMs,
+      ioElapsedMs: value.receiptCount > 0 && value.ioElapsedUnknownReceiptCount === 0 &&
+        value.ioElapsedKnownReceiptCount === value.receiptCount ? value.ioElapsedMs : null,
+      ioElapsedObservedMs: value.ioElapsedMs,
+      ioElapsedKnownReceiptCount: value.ioElapsedKnownReceiptCount,
+      ioElapsedUnknownReceiptCount: value.ioElapsedUnknownReceiptCount,
+      ioElapsedCoverageComplete: value.receiptCount > 0 &&
+        value.ioElapsedUnknownReceiptCount === 0 &&
+        value.ioElapsedKnownReceiptCount === value.receiptCount,
       groundedResultCount: value.groundedResultCount,
       searchQueryCount: value.searchQueryCount,
       searchQueryCountKnown: value.searchQueryCountKnown,
@@ -275,7 +293,14 @@ export function snapshotUsageMeter(meter) {
     requestsAttempted: source.requestsAttempted,
     responseBytes: source.responseBytes,
     declaredResponseBytes: source.declaredResponseBytes,
-    ioElapsedMs: source.ioElapsedMs,
+    ioElapsedMs: source.receiptCount > 0 && source.ioElapsedUnknownReceiptCount === 0 &&
+      source.ioElapsedKnownReceiptCount === source.receiptCount ? source.ioElapsedMs : null,
+    ioElapsedObservedMs: source.ioElapsedMs,
+    ioElapsedKnownReceiptCount: source.ioElapsedKnownReceiptCount,
+    ioElapsedUnknownReceiptCount: source.ioElapsedUnknownReceiptCount,
+    ioElapsedCoverageComplete: source.receiptCount > 0 &&
+      source.ioElapsedUnknownReceiptCount === 0 &&
+      source.ioElapsedKnownReceiptCount === source.receiptCount,
     elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
     byAdapter,
     providerTokenUsage: Object.keys(providerTokenUsage).length ? providerTokenUsage : null,
@@ -289,6 +314,9 @@ export function snapshotUsageMeter(meter) {
       "provider_invoice_cost",
       "cloudflare_invoice_allocation",
       ...(searchQueryCountUnknown ? ["search_grounding_query_count_when_provider_metadata_is_missing"] : []),
+      ...(source.ioElapsedUnknownReceiptCount > 0
+        ? ["io_elapsed_for_receipts_with_unavailable_elapsed_ms"]
+        : []),
     ],
   };
 }
