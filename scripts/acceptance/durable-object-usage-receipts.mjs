@@ -41,7 +41,7 @@ async function readJson(url, init, label) {
 
 async function listExpectedCrawlTaskIds() {
   const runId = process.env.GITHUB_RUN_ID || "";
-  assert.ok(/^\\d+$/.test(runId), "GITHUB_RUN_ID is required to identify run-scoped Crawl Tasks.");
+  assert.ok(/^\d+$/.test(runId), "GITHUB_RUN_ID is required to identify run-scoped Crawl Tasks.");
   const tenantId = "qa_task_crawl_" + runId;
   const url = "https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT_ID +
     "/d1/database/" + ACCEPTANCE_D1_DATABASE_ID + "/query";
