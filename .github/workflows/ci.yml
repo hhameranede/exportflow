@@ -38,6 +38,11 @@ on:
     type: boolean
     required: true
     default: false
+   verify_gemini_model_access:
+    description: "Run metadata-only Gemini model discovery on the selected isolated feature branch"
+    type: boolean
+    required: true
+    default: false
  push:
   branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/gemini-4-live-search-20261209]
  pull_request:
@@ -1095,7 +1100,8 @@ jobs:
         (github.event_name == 'push' &&
          github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') ||
         (github.event_name == 'workflow_dispatch' &&
-         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) }}
+         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209' &&
+         (inputs.verify_gemini_model_access == true || inputs.run_gemini_live_acceptance == true))) }}
   runs-on: ubuntu-latest
   timeout-minutes: 2
   permissions:
@@ -1117,17 +1123,15 @@ jobs:
   if: >-
    ${{ needs.test.result == 'success' &&
        needs.gemini-live-model-access-probe.result == 'success' &&
-       ((github.event_name == 'push' &&
-         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') ||
-        (github.event_name == 'workflow_dispatch' &&
-         inputs.run_gemini_live_acceptance == true &&
-         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) }}
+       github.event_name == 'workflow_dispatch' &&
+       inputs.run_gemini_live_acceptance == true &&
+       github.ref == 'refs/heads/feat/gemini-4-live-search-20261209' }}
   runs-on: ubuntu-latest
   timeout-minutes: 3
   permissions:
    contents: read
   env:
-   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+   GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
   steps:
    - uses: actions/checkout@v4
    - uses: actions/setup-node@v4

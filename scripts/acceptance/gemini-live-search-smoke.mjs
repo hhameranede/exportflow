@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createSearchAdapter, GEMINI_LIVE_DEFAULT_MODEL } from "../../src/core/search.js";
 import { fetchPublicResource } from "../../src/core/http-fetch.js";
 
-const apiKey = typeof process.env.GEMINI_API_KEY === "string"
-  ? process.env.GEMINI_API_KEY.trim()
+const apiKey = typeof process.env.GEMINI_ACCEPTANCE_API_KEY === "string"
+  ? process.env.GEMINI_ACCEPTANCE_API_KEY.trim()
   : "";
-assert.ok(apiKey, "GEMINI_API_KEY is required for the one-request live acceptance.");
+assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the one-request Acceptance live test.");
 assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-4-live", "Live acceptance must exercise the Gemini 4 Live candidate model.");
 
 const receipts = [];
