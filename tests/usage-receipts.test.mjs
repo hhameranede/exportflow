@@ -333,3 +333,52 @@ test("failed PDF Extract usage retains the original downloaded byte count", { sk
   assert.equal(task.errors[0].code, "PDF_NO_TEXT_LAYER");
   assert.equal(task.usage.responseBytes, pdfBytes.byteLength);
 });
+
+
+test("usage metering preserves unavailable elapsed samples instead of aggregating them as zero", () => {
+  const meter = createUsageMeter();
+  recordUsageReceipt(meter, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "response",
+    elapsedMs: null,
+    elapsedBasis: "unavailable",
+  }, "web.search.v1");
+
+  const unknownOnly = snapshotUsageMeter(meter);
+  assert.equal(unknownOnly.ioElapsedMs, null);
+  assert.equal(unknownOnly.ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.ioElapsedKnownReceiptCount, 0);
+  assert.equal(unknownOnly.ioElapsedUnknownReceiptCount, 1);
+  assert.equal(unknownOnly.ioElapsedCoverageComplete, false);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedMs, null);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.ok(unknownOnly.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
+
+  const mixed = createUsageMeter();
+  recordUsageReceipt(mixed, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "response",
+    elapsedMs: 42.5,
+  }, "web.search.v1");
+  recordUsageReceipt(mixed, {
+    requestCount: 1,
+    transport: "websocket",
+    outcome: "upstream_error",
+    elapsedMs: null,
+    elapsedBasis: "unavailable",
+  }, "web.search.v1");
+
+  const mixedSnapshot = snapshotUsageMeter(mixed);
+  assert.equal(mixedSnapshot.ioElapsedMs, null);
+  assert.equal(mixedSnapshot.ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.ioElapsedUnknownReceiptCount, 1);
+  assert.equal(mixedSnapshot.ioElapsedCoverageComplete, false);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedMs, null);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+});
