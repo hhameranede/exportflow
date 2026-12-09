@@ -48,6 +48,9 @@ function makeD1({ metadata = true, failAll = false } = {}) {
     withSession() {
       return this;
     },
+    getBookmark() {
+      return "synthetic-bookmark";
+    },
   };
   return database;
 }
@@ -95,11 +98,13 @@ test("D1 batch, withSession and metadata-free methods remain observable without 
     scope.db.prepare("UPDATE records SET value = 1"),
     scope.db.prepare("DELETE FROM records WHERE id = 1"),
   ]);
+  await scope.db.batch([]);
+  assert.equal(session.getBookmark(), "synthetic-bookmark");
   await scope.db.prepare("SELECT id FROM records").raw();
 
   const snapshot = scope.snapshot();
-  assert.equal(snapshot.queryCount, 4);
-  assert.equal(snapshot.methodCalls.batch, 1);
+  assert.equal(snapshot.queryCount, 4, "An empty D1 batch must not invent a query.");
+  assert.equal(snapshot.methodCalls.batch, 2);
   assert.equal(snapshot.methodCalls.raw, 1);
   assert.equal(snapshot.rowsRead, null);
   assert.equal(snapshot.rowsWritten, null);
