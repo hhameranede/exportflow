@@ -104,7 +104,7 @@ export function createD1UsageScope(database) {
         if (columnName === undefined || firstRow === null) return firstRow;
         if (!Object.prototype.hasOwnProperty.call(firstRow, columnName)) {
           const error = new Error("D1 first() column was not returned by the query.");
-          error.name = "D1Error";
+          error.name = "D1_ERROR";
           throw error;
         }
         return firstRow[columnName];
