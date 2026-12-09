@@ -25,14 +25,8 @@ tag = "v1"
 new_sqlite_classes = [ "TenantBurstRateLimiter" ]
 
 [observability]
-enabled = true
-head_sampling_rate = 1
+enabled = false
 redact_query_string = true
-
-[observability.logs]
-enabled = true
-invocation_logs = true
-head_sampling_rate = 1
 
 [[rules]]
 type = "ESModule"
