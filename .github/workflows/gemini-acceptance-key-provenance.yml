@@ -98,21 +98,24 @@ jobs:
           }
 
           const body = await response.json().catch(() => ({}));
-          const match = /^projects\\/([0-9]+)\\/locations\\/global$/.exec(body.parent ?? "");
-          if (!match) {
+          const parentParts = (body.parent ?? "").split("/");
+          if (parentParts.length !== 4 || parentParts[0] !== "projects" || !/^[0-9]+$/.test(parentParts[1]) || parentParts[2] !== "locations" || parentParts[3] !== "global") {
             console.error("LookupKey returned no usable owning-project number.");
             process.exit(1);
           }
 
-          const actual = match[1];
+          const actual = parentParts[1];
+            process.exit(1);
+          }
+
           console.log(`Resolved API key owner project number: ${actual}`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `project_number=${actual}\\n`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `project_number=${actual}\n`);
 
           if (actual !== expected) {
             console.error("Credential provenance mismatch: this key is not from the expected Acceptance project.");
             process.exit(1);
           }
 
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, "provenance_verified=true\\n");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, "provenance_verified=true\n");
           console.log("Credential provenance verified against the expected Acceptance project.");
           NODE
