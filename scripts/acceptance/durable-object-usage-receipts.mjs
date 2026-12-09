@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { aggregateCrawlCoordinatorPeriodicGroups } from "./durable-object-usage-aggregate.mjs";
+import { aggregateCrawlCoordinatorPeriodicGroups, hasCompleteCrawlTaskPeriodicMetrics } from "./durable-object-usage-aggregate.mjs";
 
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
 const STARTED_AT = process.env.CRAWL_ACCEPTANCE_STARTED_AT || "";
 const SCRIPT_NAME = "exportflow-task-platform-acceptance-20261124";
 const CLASS_NAME = "CrawlCoordinator";
+const ACCEPTANCE_D1_DATABASE_ID = "1f94eee0-219e-4a41-86ce-49c29067ef06";
 const OUTPUT = join(process.env.RUNNER_TEMP || process.cwd(), "exportflow-durable-object-crawl-usage.json");
 const MAX_ATTEMPTS = 81; // 20 minutes within the Acceptance job's 35-minute budget.
 const RETRY_DELAY_MS = 15_000;
@@ -36,6 +37,32 @@ async function readJson(url, init, label) {
     throw new Error(label + " failed with HTTP " + response.status + ": " + messages.join("; "));
   }
   return body;
+}
+
+async function listExpectedCrawlTaskIds() {
+  const runId = process.env.GITHUB_RUN_ID || "";
+  assert.ok(/^\\d+$/.test(runId), "GITHUB_RUN_ID is required to identify run-scoped Crawl Tasks.");
+  const tenantId = "qa_task_crawl_" + runId;
+  const url = "https://api.cloudflare.com/client/v4/accounts/" + ACCOUNT_ID +
+    "/d1/database/" + ACCEPTANCE_D1_DATABASE_ID + "/query";
+  const body = await readJson(url, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + API_TOKEN,
+      accept: "application/json",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      sql: "SELECT task_id FROM tasks WHERE tenant_id = ? AND operation = 'crawl' ORDER BY created_at",
+      params: [tenantId],
+    }),
+  }, "Cloudflare run-scoped Crawl Task inventory");
+  const rows = body.result?.[0]?.results;
+  assert.ok(Array.isArray(rows), "Cloudflare D1 did not return the run-scoped Crawl Task inventory.");
+  const taskIds = rows.map(row => row?.task_id).filter(value => typeof value === "string");
+  assert.equal(taskIds.length, 2,
+    "REST + MCP Crawl Acceptance must create exactly two run-scoped Crawl Tasks before resource collection.");
+  return taskIds;
 }
 
 async function listCrawlNamespace() {
@@ -125,7 +152,10 @@ async function main() {
   assert.ok(ACCOUNT_ID && /^[a-f0-9]{32}$/i.test(ACCOUNT_ID), "CLOUDFLARE_ACCOUNT_ID is required.");
   assert.ok(API_TOKEN, "CLOUDFLARE_API_TOKEN is required for real Cloudflare resource receipts.");
   const startedAt = validIso(STARTED_AT, "CRAWL_ACCEPTANCE_STARTED_AT");
-  const namespace = await listCrawlNamespace();
+  const [namespace, expectedTaskIds] = await Promise.all([
+    listCrawlNamespace(),
+    listExpectedCrawlTaskIds(),
+  ]);
 
   let analytics = null;
   let endedAt = new Date().toISOString();
@@ -136,10 +166,18 @@ async function main() {
       analytics = await fetchAnalytics(graphQuery(namespace.id, startedAt, endedAt));
       const requests = sumField(analytics.invocations, "requests");
       const rowsWritten = sumField(analytics.periodic, "rowsWritten");
-      if (analytics.periodic.length > 0 && analytics.invocations.length > 0 && requests > 0 && rowsWritten > 0) {
+      const candidateUsage = aggregateCrawlCoordinatorPeriodicGroups(analytics.periodic);
+      const completeTaskCoverage = hasCompleteCrawlTaskPeriodicMetrics(candidateUsage, expectedTaskIds);
+      if (analytics.periodic.length > 0 && analytics.invocations.length > 0 &&
+          requests > 0 && rowsWritten > 0 && completeTaskCoverage) {
         break;
       }
-      lastError = new Error("Cloudflare Analytics has not ingested CrawlCoordinator usage for the selected window yet.");
+      const observedIds = new Set(candidateUsage.perObject.map(item => item.taskId).filter(Boolean));
+      const missingIds = expectedTaskIds.filter(taskId => !observedIds.has(taskId));
+      lastError = new Error(
+        "Cloudflare Analytics has not ingested complete per-Task CrawlCoordinator metrics yet; " +
+        missingIds.length + " of " + expectedTaskIds.length + " expected Task IDs remain unseen.",
+      );
     } catch (error) {
       lastError = error;
       const message = String(error?.message || error);
@@ -160,9 +198,16 @@ async function main() {
   const rowsWritten = sumField(observed.periodic, "rowsWritten");
   const hasUsageReceipts = observed.periodic.length > 0 &&
     observed.invocations.length > 0 && requests > 0 && rowsWritten > 0;
-  if (!hasUsageReceipts) {
+  const perObjectUsage = aggregateCrawlCoordinatorPeriodicGroups(observed.periodic);
+  const perTaskCoverageComplete = hasCompleteCrawlTaskPeriodicMetrics(perObjectUsage, expectedTaskIds);
+  const observedTaskIds = new Set(perObjectUsage.perObject.map(item => item.taskId).filter(Boolean));
+  const missingTaskIds = expectedTaskIds.filter(taskId => !observedTaskIds.has(taskId));
+  if (!hasUsageReceipts || !perTaskCoverageComplete) {
     const diagnostic = {
-      status: "unavailable",
+      status: hasUsageReceipts ? "incomplete" : "unavailable",
+      expectedCrawlTaskCount: expectedTaskIds.length,
+      observedCrawlTaskCount: perObjectUsage.perObject.filter(item => item.taskId).length,
+      missingCrawlTaskIds: missingTaskIds,
       evidenceType: "cloudflare-account-analytics-real-durable-object-namespace",
       scriptName: SCRIPT_NAME,
       className: CLASS_NAME,
@@ -183,10 +228,11 @@ async function main() {
       },
       observations: {
         invocationAndStorageMetricsAreNamespaceAggregates: true,
-        periodicMetricsArePerObject: false,
-        perTaskPeriodicMetricsAvailable: false,
+        periodicMetricsArePerObject: observed.periodic.length > 0,
+        perTaskPeriodicMetricsAvailable: perObjectUsage.perTaskPeriodicMetricsAvailable,
+        perTaskPeriodicMetricsCompleteForExpectedTasks: perTaskCoverageComplete,
         perTaskDurableObjectRequestCountAvailable: false,
-        analyticsIngestionConfirmed: false,
+        analyticsIngestionConfirmed: observed.periodic.length > 0 && observed.invocations.length > 0,
       },
       lastError: String(lastError?.message || "Cloudflare returned no analytics rows").slice(0, 500),
     };
@@ -196,13 +242,12 @@ async function main() {
     });
     console.error("Durable Object Analytics receipt unavailable after the full poll window; diagnostic artifact saved: " + OUTPUT);
     throw new Error(
-      "Cloudflare did not provide non-zero CrawlCoordinator usage receipts after " +
-      diagnostic.pollWindowMinutes + " minutes: " + diagnostic.lastError,
+      "Cloudflare did not provide complete CrawlCoordinator per-Task usage receipts after " +
+      diagnostic.pollWindowMinutes + " minutes: " + diagnostic.lastError +
+      (missingTaskIds.length ? "; missing Task IDs=" + missingTaskIds.join(",") : ""),
     );
   }
   analytics = observed;
-
-  const perObjectUsage = aggregateCrawlCoordinatorPeriodicGroups(analytics.periodic);
   const cpuTimeMicroseconds = sumField(analytics.periodic, "cpuTime");
   const activeTimeMicroseconds = sumField(analytics.periodic, "activeTime");
 
@@ -246,7 +291,9 @@ async function main() {
       invocationAndStorageMetricsAreNamespaceAggregates: true,
       periodicMetricsArePerObject: true,
       perTaskPeriodicMetricsAvailable: perObjectUsage.perTaskPeriodicMetricsAvailable,
-      perTaskAttributionBasis: "CrawlCoordinator names use tenantId:taskId; Task UUID suffixes and one-to-one object IDs are validated.",
+      perTaskPeriodicMetricsCompleteForExpectedTasks: perTaskCoverageComplete,
+      expectedCrawlTaskCount: expectedTaskIds.length,
+      perTaskAttributionBasis: "CrawlCoordinator names use tenantId:taskId; Task UUID suffixes, one-to-one object IDs, and the complete REST+MCP Acceptance Task inventory are validated.",
       perTaskDurableObjectRequestCountAvailable: false,
       concurrentCrawlAcceptanceRunsSerializedByWorkflowConcurrency: true,
     },
