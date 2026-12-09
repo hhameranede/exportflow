@@ -420,6 +420,57 @@ jobs:
       console.log("Dedicated MCP Acceptance refresh verified at 100%; Production was not targeted.");
       NODE
 
+
+ acceptance-pr293-d1-task-e2e:
+  needs: test
+  if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 293 }}
+  concurrency:
+   group: exportflow-pr293-d1-task-e2e
+   cancel-in-progress: false
+  runs-on: ubuntu-latest
+  timeout-minutes: 20
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+   PR293_ACCEPTANCE_URL: https://exportflow-pr293-task-e2e-20261209.hhameranede.workers.dev
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.event.pull_request.head.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Gate one-time PR #293 D1 Task Acceptance
+     id: gate
+     run: |
+      set -euo pipefail
+      subject="$(git log -1 --format=%s)"
+      expected="acceptance: run isolated D1 task metering acceptance for PR #293"
+      if [[ "$subject" != "$expected" ]]; then
+        echo "run=false" >> "$GITHUB_OUTPUT"
+        echo "No one-time PR #293 acceptance marker; skipping temporary Worker deployment."
+        exit 0
+      fi
+      if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+        echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+        exit 1
+      fi
+      echo "run=true" >> "$GITHUB_OUTPUT"
+      echo "Exact PR #293 marker accepted; only the dedicated D1 Acceptance Worker may be deployed."
+   - name: Install locked project dependencies
+     if: steps.gate.outputs.run == 'true'
+     run: npm ci --no-audit --no-fund
+   - name: Deploy temporary PR #293 Task Acceptance Worker
+     if: steps.gate.outputs.run == 'true'
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/pr293-d1-e2e.wrangler.toml --message "PR #293 isolated D1 Task E2E"
+   - name: Run real REST Task + Cloudflare D1 acceptance
+     if: steps.gate.outputs.run == 'true'
+     run: node scripts/acceptance/pr293-d1-task-e2e.mjs
+   - name: Ensure synthetic D1 cleanup and remove temporary Worker
+     if: always() && steps.gate.outputs.run == 'true'
+     run: node scripts/acceptance/pr293-d1-task-e2e.mjs --cleanup-only
  deploy-acceptance:
   concurrency:
    group: exportflow-task-acceptance-shared-resources
