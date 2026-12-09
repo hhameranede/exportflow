@@ -105,8 +105,6 @@ jobs:
           }
 
           const actual = parentParts[1];
-            process.exit(1);
-          }
 
           console.log(`Resolved API key owner project number: ${actual}`);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `project_number=${actual}\n`);
