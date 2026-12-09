@@ -147,5 +147,6 @@ export function hasCompleteCrawlTaskPeriodicMetrics(perObjectUsage, expectedTask
   if (expected.size !== expectedTaskIds.length) return false;
 
   const observed = new Set(perObjectUsage.perObject.map(item => item?.taskId).filter(Boolean));
-  return [...expected].every(taskId => observed.has(taskId));
+  return observed.size === expected.size &&
+    [...expected].every(taskId => observed.has(taskId));
 }
