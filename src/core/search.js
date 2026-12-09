@@ -19,11 +19,23 @@ function clean(value, max = 500) {
 function groundingRows(metadata, limit) {
   const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
   const supports = Array.isArray(metadata?.groundingSupports) ? metadata.groundingSupports : [];
-  return chunks.map((chunk, index) => {
+  const rejectionCounts = {
+    missingOrNonHttpUriCount: 0,
+    publicUrlValidationRejectedCount: 0,
+  };
+  const rows = chunks.map((chunk, index) => {
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) return null;
-    try { validatePublicHttpUrl(uri); } catch { return null; }
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
+      rejectionCounts.missingOrNonHttpUriCount += 1;
+      return null;
+    }
+    try {
+      validatePublicHttpUrl(uri);
+    } catch {
+      rejectionCounts.publicUrlValidationRejectedCount += 1;
+      return null;
+    }
     const snippets = supports
       .filter((item) => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
       .map((item) => clean(item?.segment?.text, 700))
@@ -37,6 +49,7 @@ function groundingRows(metadata, limit) {
       sourceId: uri,
     };
   }).filter(Boolean).slice(0, limit);
+  return { rows, rejectionCounts };
 }
 
 function findGroundingMetadata(value, depth = 0) {
@@ -483,13 +496,13 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           if (metadataEvents.length < 8) metadataEvents.push({ keys: Object.keys(observedGrounding).slice(0, 12), groundingChunkCount: chunkCount, searchQueryCount: queryCount });
         }
         if (serverContent?.turnComplete) {
-          const results = groundingRows(groundingMetadata, limit);
+          const { rows: results, rejectionCounts } = groundingRows(groundingMetadata, limit);
           if (!answer.trim() || !results.length) {
             try { options.onDiagnostic?.({ reason: !answer.trim() ? "answer_missing" : "grounded_sources_missing", answerLength: answer.trim().length,
               groundingMetadataCount, observedGroundingChunkCount, observedSearchQueryCount,
               finalGroundingChunkCount: Array.isArray(groundingMetadata?.groundingChunks) ? groundingMetadata.groundingChunks.length : 0,
               finalSearchQueryCount: Array.isArray(groundingMetadata?.webSearchQueries) ? groundingMetadata.webSearchQueries.length : 0,
-              validatedResultCount: results.length, lastMessageKeys, lastServerContentKeys, metadataEvents }); } catch {}
+              validatedResultCount: results.length, ...rejectionCounts, lastMessageKeys, lastServerContentKeys, metadataEvents }); } catch {}
             finish(new SearchAdapterError(
               "SEARCH_UPSTREAM_INVALID_RESPONSE",
               "ExportFlow Search completed without verifiable source references.",
