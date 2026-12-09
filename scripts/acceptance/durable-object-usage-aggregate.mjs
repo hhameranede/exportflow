@@ -118,12 +118,12 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
     }))
     .sort((a, b) => (a.taskId || a.objectId).localeCompare(b.taskId || b.objectId));
 
-  const perTaskAllocationAvailable = perObject.length > 0 &&
+  const perTaskPeriodicMetricsAvailable = perObject.length > 0 &&
     perObject.every(item => item.objectNameValid && item.taskId !== null) &&
     new Set(perObject.map(item => item.taskId)).size === perObject.length;
 
   return {
     perObject,
-    perTaskAllocationAvailable,
+    perTaskPeriodicMetricsAvailable,
   };
 }
