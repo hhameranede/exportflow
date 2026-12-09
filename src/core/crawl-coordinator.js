@@ -4,7 +4,7 @@ import {
   createCrawlCoordinatorSeed,
   fetchCrawlCoordinatorPage,
 } from "./map-crawl.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
+import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
 
@@ -37,7 +37,7 @@ function readUsageMeter(value) {
       !parsed.byAdapter || typeof parsed.byAdapter !== "object" || Array.isArray(parsed.byAdapter)) {
     return createUsageMeter();
   }
-  return parsed;
+  return normalizeUsageMeterElapsedCoverage(parsed);
 }
 
 function validId(value) {
