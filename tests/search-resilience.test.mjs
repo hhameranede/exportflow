@@ -146,6 +146,46 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
 });
 
 
+test("Search records close metadata after a WebSocket transport error", async () => {
+  class CloseAfterTransportErrorWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("error", { type: "error" }));
+        queueMicrotask(() => {
+          this.readyState = 3;
+          this.emit("close", { code: 1006, wasClean: false, reason: "transport unavailable" });
+        });
+      }
+    }
+  }
+
+  FakeGeminiWebSocket.instances = [];
+  const diagnostics = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "Test WebSocket close diagnostics", limit: 1 },
+      {
+        geminiApiKey: "gemini-transport-error-test-secret",
+        WebSocketImpl: CloseAfterTransportErrorWebSocket,
+        onDiagnostic: (event) => diagnostics.push(event),
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
+  );
+
+  assert.ok(diagnostics.some((event) => event.reason === "websocket_error"));
+  const close = diagnostics.find((event) => event.reason === "websocket_closed");
+  assert.ok(close, "The close event must be captured before the acceptance failure is reported.");
+  assert.equal(close.closeCode, 1006);
+  assert.equal(close.wasClean, false);
+  assert.equal(close.closeReasonLength, "transport unavailable".length);
+  assert.equal(JSON.stringify(diagnostics).includes("transport unavailable"), false);
+});
+
 test("Search honors a configured Gemini Live model override", async () => {
   FakeGeminiWebSocket.instances = [];
   await createSearchAdapter().execute(
