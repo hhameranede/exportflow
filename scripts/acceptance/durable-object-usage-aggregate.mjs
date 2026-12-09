@@ -1,0 +1,128 @@
+const TASK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const METRICS = Object.freeze({
+  rowsRead: "sqliteRowsRead",
+  rowsWritten: "sqliteRowsWritten",
+  cpuTime: "cpuTimeMicroseconds",
+  activeTime: "activeTimeMicroseconds",
+  duration: "durationGBSeconds",
+  subrequests: "durableObjectSubrequests",
+  storageDeletes: "storageDeletes",
+  storageReadUnits: "storageReadUnits",
+  storageWriteUnits: "storageWriteUnits",
+});
+
+function taskIdFromObjectName(name) {
+  if (typeof name !== "string") return null;
+  const separator = name.lastIndexOf(":");
+  if (separator <= 0) return null;
+  const taskId = name.slice(separator + 1);
+  return TASK_ID_PATTERN.test(taskId) ? taskId : null;
+}
+
+function finiteNumber(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return value;
+}
+
+function addMetric(target, seen, key, value) {
+  const next = finiteNumber(value);
+  if (!seen.has(key)) {
+    target[key] = next;
+    seen.add(key);
+    return;
+  }
+  if (target[key] === null || next === null) {
+    target[key] = null;
+    return;
+  }
+  target[key] += next;
+}
+
+/**
+ * Collapse Cloudflare durableObjectsPeriodicGroups rows into per-object
+ * metrics. CrawlCoordinator objects are named tenantId:taskId, so a valid
+ * UUID suffix can be safely attributed to the Task that owns the object.
+ *
+ * Invocation counts are deliberately not inferred here: Cloudflare's
+ * durableObjectsInvocationsAdaptiveGroups data is namespace/time/type scoped,
+ * not object-scoped. Keep those totals separate.
+ */
+export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
+  if (!Array.isArray(groups)) {
+    throw new TypeError("Durable Object periodic groups must be an array.");
+  }
+
+  const objects = new Map();
+  const taskIds = new Map();
+
+  for (const group of groups) {
+    const dimensions = group?.dimensions || {};
+    const objectId = dimensions.objectId;
+    const name = dimensions.name;
+
+    if (typeof objectId !== "string" || objectId.length === 0) {
+      throw new TypeError("Durable Object periodic group is missing its object ID.");
+    }
+
+    let item = objects.get(objectId);
+    if (!item) {
+      const taskId = taskIdFromObjectName(name);
+      item = {
+        objectId,
+        taskId,
+        objectNameValid: taskId !== null,
+        periodsObserved: 0,
+        sqliteRowsRead: null,
+        sqliteRowsWritten: null,
+        cpuTimeMicroseconds: null,
+        activeTimeMicroseconds: null,
+        durationGBSeconds: null,
+        durableObjectSubrequests: null,
+        storageDeletes: null,
+        storageReadUnits: null,
+        storageWriteUnits: null,
+        _metricSeen: new Set(),
+      };
+      objects.set(objectId, item);
+      if (taskId) {
+        const previousObjectId = taskIds.get(taskId);
+        if (previousObjectId && previousObjectId !== objectId) {
+          item.objectNameValid = false;
+          const previous = objects.get(previousObjectId);
+          if (previous) previous.objectNameValid = false;
+        } else {
+          taskIds.set(taskId, objectId);
+        }
+      }
+    } else if (item.taskId !== taskIdFromObjectName(name)) {
+      throw new Error("A Durable Object ID was associated with inconsistent Task names.");
+    }
+
+    item.periodsObserved += 1;
+    for (const [sourceKey, targetKey] of Object.entries(METRICS)) {
+      addMetric(item, item._metricSeen, targetKey, group?.sum?.[sourceKey]);
+    }
+  }
+
+  const perObject = [...objects.values()]
+    .map(({ _metricSeen, ...item }) => ({
+      ...item,
+      cpuTimeMs: item.cpuTimeMicroseconds === null
+        ? null
+        : item.cpuTimeMicroseconds / 1_000,
+      activeTimeMs: item.activeTimeMicroseconds === null
+        ? null
+        : item.activeTimeMicroseconds / 1_000,
+    }))
+    .sort((a, b) => (a.taskId || a.objectId).localeCompare(b.taskId || b.objectId));
+
+  const perTaskAllocationAvailable = perObject.length > 0 &&
+    perObject.every(item => item.objectNameValid && item.taskId !== null) &&
+    new Set(perObject.map(item => item.taskId)).size === perObject.length;
+
+  return {
+    perObject,
+    perTaskAllocationAvailable,
+  };
+}
