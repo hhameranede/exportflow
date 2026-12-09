@@ -464,7 +464,7 @@ jobs:
      run: npm ci --no-audit --no-fund
    - name: Deploy temporary PR #293 Task Acceptance Worker
      if: steps.gate.outputs.run == 'true'
-     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/pr293-d1-e2e.wrangler.toml --message "PR #293 isolated D1 Task E2E"
+     run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/pr293-d1-e2e.wrangler.toml --message pr293-isolated-d1-task-e2e
    - name: Run real REST Task + Cloudflare D1 acceptance
      if: steps.gate.outputs.run == 'true'
      run: node scripts/acceptance/pr293-d1-task-e2e.mjs
