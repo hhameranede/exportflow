@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "../src/core/usage-metering.js";
+import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "../src/core/usage-metering.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 
 test("provider token usage aggregates only bounded documented counters and modalities", () => {
@@ -381,4 +381,66 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
   assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedObservedMs, 42.5);
   assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedKnownReceiptCount, 1);
   assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+});
+
+
+test("persisted pre-coverage Crawl meters keep historical elapsed samples explicitly unknown", () => {
+  // This is the JSON shape written by Usage Metering v2 before elapsed-coverage
+  // counters were introduced by PR #290.
+  const legacyMeter = {
+    receiptCount: 2,
+    requestsAttempted: 2,
+    responseBytes: 2048,
+    declaredResponseBytes: 2048,
+    ioElapsedMs: 18,
+    byAdapter: {
+      "web.crawl.v1": {
+        receiptCount: 2,
+        requestsAttempted: 2,
+        responseBytes: 2048,
+        declaredResponseBytes: 2048,
+        ioElapsedMs: 18,
+        groundedResultCount: 0,
+        searchQueryCount: 0,
+        searchQueryCountKnown: null,
+        byOutcome: { response: 2 },
+        byTransport: { http: 2 },
+        byHttpStatusClass: { "2xx": 2 },
+        byContentType: { "text/html": 2 },
+        byCacheStatus: { MISS: 2 },
+        byErrorCode: {},
+        providerTokenUsage: null,
+      },
+    },
+  };
+
+  const normalized = normalizeUsageMeterElapsedCoverage(legacyMeter);
+  assert.equal(normalized.ioElapsedKnownReceiptCount, 0);
+  assert.equal(normalized.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(normalized.byAdapter["web.crawl.v1"].ioElapsedKnownReceiptCount, 0);
+  assert.equal(normalized.byAdapter["web.crawl.v1"].ioElapsedUnknownReceiptCount, 2);
+
+  const legacySnapshot = snapshotUsageMeter(normalized);
+  assert.equal(legacySnapshot.ioElapsedMs, null);
+  assert.equal(legacySnapshot.ioElapsedObservedMs, 18);
+  assert.equal(legacySnapshot.ioElapsedKnownReceiptCount, 0);
+  assert.equal(legacySnapshot.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(legacySnapshot.ioElapsedCoverageComplete, false);
+  assert.ok(legacySnapshot.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
+
+  recordUsageReceipt(normalized, {
+    requestCount: 1,
+    transport: "http",
+    outcome: "response",
+    elapsedMs: 25.5,
+  }, "web.crawl.v1");
+
+  const resumedSnapshot = snapshotUsageMeter(normalized);
+  assert.equal(resumedSnapshot.receiptCount, 3);
+  assert.equal(resumedSnapshot.ioElapsedMs, null);
+  assert.equal(resumedSnapshot.ioElapsedObservedMs, 43.5);
+  assert.equal(resumedSnapshot.ioElapsedKnownReceiptCount, 1);
+  assert.equal(resumedSnapshot.ioElapsedUnknownReceiptCount, 2);
+  assert.equal(resumedSnapshot.ioElapsedCoverageComplete, false);
+  assert.equal(resumedSnapshot.byAdapter["web.crawl.v1"].ioElapsedUnknownReceiptCount, 2);
 });
