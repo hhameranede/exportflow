@@ -1299,6 +1299,58 @@ async function crawlSmoke() {
     assert.ok(Number.isSafeInteger(terminal.body.usage?.responseBytes) && terminal.body.usage.responseBytes > 0,
       label + " must expose observed response bytes.");
 
+    const usage = terminal.body.usage;
+    assert.equal(usage.schemaVersion, 2, label + " must persist Usage Metering v2.");
+    assert.equal(usage.cost, null, label + " Crawl usage must remain non-billable.");
+    assert.equal(usage.resourceMetrics?.workerCpuMs, null, label + " CPU must remain explicitly unmeasured.");
+    assert.equal(usage.resourceMetrics?.d1RowsRead, null, label + " D1 reads must remain explicitly unmeasured.");
+    assert.equal(usage.resourceMetrics?.d1RowsWritten, null, label + " D1 writes must remain explicitly unmeasured.");
+    assert.equal(usage.resourceMetrics?.durableObjectRequests, null, label + " Durable Object requests must remain explicitly unmeasured.");
+    assert.equal(usage.resourceMetrics?.durableObjectDurationGbSeconds, null,
+      label + " Durable Object duration must remain explicitly unmeasured.");
+    assert.equal(usage.resourceMetrics?.providerInvoiceCostUsd, null,
+      label + " provider invoice cost must remain explicitly unmeasured.");
+
+    const receipts = usage.receipts;
+    assert.equal(receipts?.schemaVersion, 1, label + " must expose the versioned receipt snapshot.");
+    assert.equal(receipts?.billingStatus, "observational_not_billable",
+      label + " receipts must be explicitly non-billable.");
+    assert.ok(Number.isSafeInteger(receipts?.receiptCount) && receipts.receiptCount > 0,
+      label + " must persist at least one sanitized receipt.");
+    const crawlUsage = receipts.byAdapter?.["web.crawl.v1"];
+    assert.ok(crawlUsage, label + " must persist the web.crawl.v1 adapter meter.");
+    assert.ok(Number.isSafeInteger(crawlUsage.receiptCount) && crawlUsage.receiptCount > 0,
+      label + " Crawl adapter receipt count must be positive.");
+    assert.ok(Number.isSafeInteger(crawlUsage.requestsAttempted) && crawlUsage.requestsAttempted > 0,
+      label + " Crawl adapter request count must be positive.");
+    assert.ok(Number.isSafeInteger(crawlUsage.responseBytes) && crawlUsage.responseBytes > 0,
+      label + " Crawl adapter response bytes must be positive.");
+    assert.equal(receipts.receiptCount, crawlUsage.receiptCount,
+      label + " receipt snapshot should contain only Crawl adapter receipts.");
+    assert.equal(receipts.requestsAttempted, crawlUsage.requestsAttempted,
+      label + " root and Crawl adapter request counts must reconcile.");
+    assert.equal(receipts.responseBytes, crawlUsage.responseBytes,
+      label + " root and Crawl adapter observed bytes must reconcile.");
+    assert.equal(usage.requestsAttempted, crawlUsage.requestsAttempted,
+      label + " legacy and v2 request counts must reconcile.");
+    assert.equal(usage.responseBytes, crawlUsage.responseBytes,
+      label + " legacy and v2 response-byte counts must reconcile.");
+    assert.equal(
+      receipts.ioElapsedKnownReceiptCount + receipts.ioElapsedUnknownReceiptCount,
+      receipts.receiptCount,
+      label + " elapsed-coverage counts must account for every receipt.",
+    );
+    assert.equal(
+      receipts.ioElapsedCoverageComplete,
+      receipts.ioElapsedUnknownReceiptCount === 0 && receipts.receiptCount > 0,
+      label + " elapsed coverage flag must match its measured/unknown receipt counts.",
+    );
+    assert.equal(
+      crawlUsage.ioElapsedCoverageComplete,
+      crawlUsage.ioElapsedUnknownReceiptCount === 0 && crawlUsage.receiptCount > 0,
+      label + " adapter elapsed coverage flag must match its measured/unknown receipt counts.",
+    );
+
     const first = await restGetPages(token, task.id, { limit: 1 });
     assert.equal(first.response.status, 200, label + " REST pages endpoint must return HTTP 200.");
     assert.ok(Array.isArray(first.body.pages) && first.body.pages.length >= 1, label + " REST pages must contain a stored page.");
@@ -1325,6 +1377,14 @@ async function crawlSmoke() {
       attempts: terminal.body.usage.requestsAttempted,
       responseBytes: terminal.body.usage.responseBytes,
       durationMs: terminal.body.usage.durationMs,
+      usageSchemaVersion: usage.schemaVersion,
+      receiptCount: receipts.receiptCount,
+      crawlReceiptCount: crawlUsage.receiptCount,
+      crawlRequestCount: crawlUsage.requestsAttempted,
+      crawlResponseBytes: crawlUsage.responseBytes,
+      elapsedMs: receipts.ioElapsedMs,
+      elapsedCoverageComplete: receipts.ioElapsedCoverageComplete,
+      usageReceipts: receipts,
       firstPageBodyBytes: new TextEncoder().encode(first.body.pages[0].body).byteLength,
       restCursorPaginationExercised: true,
     };
@@ -1346,6 +1406,15 @@ async function crawlSmoke() {
   assert.equal(replay.body.result?.isError || false, false, "MCP Crawl replay must not report a tool error.");
   const replayTask = replay.body.result?.structuredContent;
   assert.equal(replayTask?.id, restCreated.id, "REST and MCP must share the same Crawl Task ID.");
+  assert.equal(replayTask?.usage?.schemaVersion, 2, "MCP replay must retain Usage Metering v2.");
+  assert.equal(replayTask?.usage?.receipts?.billingStatus, "observational_not_billable",
+    "MCP replay must preserve the non-billable receipt marker.");
+  assert.deepEqual(replayTask?.usage?.receipts, restProof.usageReceipts,
+    "REST and MCP must expose the same persisted Crawl usage snapshot.");
+  const restAfterReplay = await restGet(token, restCreated.id);
+  assert.equal(restAfterReplay.response.status, 200, "REST must still read the task after MCP replay.");
+  assert.deepEqual(restAfterReplay.body.usage?.receipts, restProof.usageReceipts,
+    "The task usage snapshot must remain stable across REST/MCP replay.");
 
   const mcpPages = await mcpCall(token, 32, "web_crawl_pages", { taskId: restCreated.id, limit: 1 });
   assert.equal(mcpPages.response.status, 200, "MCP Crawl page retrieval must return HTTP 200.");
