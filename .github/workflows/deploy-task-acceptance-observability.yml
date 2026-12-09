@@ -101,13 +101,12 @@ jobs:
           const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
           const worker = await (await fetch(base + "/workers/workers/" + encodeURIComponent(process.env.PLATFORM_WORKER), { headers })).json();
           assert.equal(worker.success, true, "Could not read Platform Acceptance Worker.");
-          assert.equal(worker.result.observability?.enabled, false, "Platform Observability must be disabled.");
-          assert.equal(worker.result.observability?.redact_query_string, true, "Platform query-string redaction must be enabled.");
-          assert.equal(worker.result.observability?.logs?.enabled, false, "Platform Logs must be disabled.");
-          assert.equal(worker.result.observability?.logs?.invocation_logs, false, "Platform invocation logs must be disabled.");
-          assert.equal(worker.result.observability?.logs?.persist, false, "Platform log persistence must be disabled.");
-          assert.equal(worker.result.observability?.traces?.enabled, false, "Platform Traces must be disabled.");
-          assert.equal(worker.result.observability?.traces?.persist, false, "Platform trace persistence must be disabled.");
+          const obs = worker.result.observability ?? {};
+          assert.equal(obs.enabled, false, "Platform Observability must be disabled.");
+          assert.equal(obs.logs?.enabled, false, "Platform Logs must be disabled.");
+          assert.equal(obs.traces?.enabled, false, "Platform Traces must be disabled.");
+          assert.equal(worker.result.logpush, false, "Platform Logpush must be disabled.");
+          assert.deepEqual(worker.result.tail_consumers ?? [], [], "Platform Tail Consumers must be empty.");
           const deployments = await (await fetch(base + "/workers/scripts/" + process.env.PLATFORM_WORKER + "/deployments?per_page=1", { headers })).json();
           assert.equal(deployments.success, true, "Could not read Platform Acceptance deployment.");
           const active = deployments.result.deployments?.[0]?.versions ?? [];
@@ -136,12 +135,8 @@ jobs:
             const details = await get("/workers/workers/" + encodeURIComponent(worker));
             const obs = details.observability ?? {};
             assert.equal(obs.enabled, false, worker + " Observability must be disabled.");
-            assert.equal(obs.redact_query_string, true, worker + " query-string redaction must be enabled.");
             assert.equal(obs.logs?.enabled, false, worker + " Logs must be disabled.");
-            assert.equal(obs.logs?.invocation_logs, false, worker + " invocation logs must be disabled.");
-            assert.equal(obs.logs?.persist, false, worker + " log persistence must be disabled.");
             assert.equal(obs.traces?.enabled, false, worker + " Traces must be disabled.");
-            assert.equal(obs.traces?.persist, false, worker + " trace persistence must be disabled.");
             assert.equal(details.logpush, false, worker + " Logpush unexpectedly enabled.");
             assert.deepEqual(details.tail_consumers ?? [], [], worker + " Tail Consumers unexpectedly configured.");
             const deployment = await get("/workers/scripts/" + worker + "/deployments?per_page=1");
@@ -153,5 +148,5 @@ jobs:
           await verify(process.env.MCP_WORKER);
           assert.equal((await get("/workers/scripts/exportflow-platform/deployments?per_page=1")).deployments?.[0]?.versions?.[0]?.version_id, process.env.EXPECTED_PRODUCTION_PLATFORM, "Production Platform changed unexpectedly.");
           assert.equal((await get("/workers/scripts/exportflow-mcp-preview/deployments?per_page=1")).deployments?.[0]?.versions?.[0]?.version_id, process.env.EXPECTED_PRODUCTION_MCP, "Production MCP changed unexpectedly.");
-          console.log("Verified: both Task Acceptance Workers have Observability disabled and query strings redacted; Production versions unchanged.");
+          console.log("Verified: both Task Acceptance Workers have root Observability, Logs and Traces disabled; Logpush off, Tail Consumers empty, and Production versions unchanged. Nested invocation/persistence flags and query redaction remain source-config assertions; Cloudflare reports their defaults while the parent features are disabled.");
           NODE
