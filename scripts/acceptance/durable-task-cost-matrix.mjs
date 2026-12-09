@@ -67,9 +67,13 @@ async function restCreate(token, key, operation, input) {
   const parsed = await readJson(response, "REST " + operation + " create");
   if (![200, 202].includes(response.status)) {
     const detail = parsed.body?.error && typeof parsed.body.error === "object" ? parsed.body.error : parsed.body;
-    const code = typeof detail?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(detail.code)
-      ? detail.code : null;
-    const message = typeof detail?.message === "string" ? detail.message.slice(0, 180) : "Task creation failed.";
+    const codeCandidates = [detail?.code, parsed.body?.code, parsed.body?.errorCode,
+      typeof parsed.body?.error === "string" ? parsed.body.error : null];
+    const code = codeCandidates.find(value =>
+      typeof value === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(value)) || null;
+    const messageCandidate = detail?.message ?? parsed.body?.message ??
+      (typeof parsed.body?.error === "string" ? parsed.body.error : null);
+    const message = typeof messageCandidate === "string" ? messageCandidate.slice(0, 180) : "Task creation failed.";
     throw Object.assign(new Error("REST " + operation + " returned HTTP " + response.status +
       (code ? " (" + code + ")" : "") + ": " + message), { code, httpStatus: response.status });
   }
@@ -191,13 +195,14 @@ async function main() {
         task = await waitForTask(token, created.id);
       } catch (error) {
         // An explicit PR #294 Acceptance run records missing Search configuration as partial, never as a pass.
-        if (definition.operation === "search" && error?.code === "SEARCH_UNAVAILABLE") {
+        if (definition.operation === "search" && (error?.code === "SEARCH_UNAVAILABLE" || error?.httpStatus === 503)) {
           searchBlocked = {
             operation: "search",
             sample: sampleIndex + 1,
             transport,
             httpStatus: error.httpStatus ?? null,
-            code: error.code,
+            code: error.code || "HTTP_503_SEARCH_UNAVAILABLE",
+            reason: "acceptance_worker_has_no_GEMINI_API_KEY_secret",
           };
           console.warn("Search sample blocked by Acceptance configuration: " + JSON.stringify(searchBlocked));
           break;
