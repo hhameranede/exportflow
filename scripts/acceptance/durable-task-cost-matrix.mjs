@@ -119,6 +119,9 @@ function safeTaskReceipt(task) {
   const usage = task.usage;
   assert.equal(usage?.schemaVersion, 2, "Task must expose Usage Metering v2.");
   const receipts = usage.receipts || {};
+  assert.equal(receipts.billingStatus, "observational_not_billable",
+    "Cost matrix must preserve the non-billable observation marker.");
+  assert.equal(usage.cost, null, "Cost matrix must not invent a billable cost.");
   const byAdapter = receipts.byAdapter || {};
   return {
     schemaVersion: usage.schemaVersion,
@@ -126,6 +129,7 @@ function safeTaskReceipt(task) {
     requestsAttempted: usage.requestsAttempted ?? null,
     responseBytes: usage.responseBytes ?? null,
     receipts: {
+      billingStatus: receipts.billingStatus,
       receiptCount: receipts.receiptCount ?? null,
       requestsAttempted: receipts.requestsAttempted ?? null,
       responseBytes: receipts.responseBytes ?? null,
