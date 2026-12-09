@@ -110,8 +110,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   );
   const socket = FakeGeminiWebSocket.instances[0];
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
-  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
-  assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-4-live");
+  assert.equal(setup?.model, "models/gemini-4-live");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.deepEqual(setup?.outputAudioTranscription, {});
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
@@ -143,6 +143,64 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+
+test("Search records close metadata after a WebSocket transport error", async () => {
+  class CloseAfterTransportErrorWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("error", { type: "error" }));
+        queueMicrotask(() => {
+          this.readyState = 3;
+          this.emit("close", { code: 1006, wasClean: false, reason: "transport unavailable" });
+        });
+      }
+    }
+  }
+
+  FakeGeminiWebSocket.instances = [];
+  const diagnostics = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "Test WebSocket close diagnostics", limit: 1 },
+      {
+        geminiApiKey: "gemini-transport-error-test-secret",
+        WebSocketImpl: CloseAfterTransportErrorWebSocket,
+        onDiagnostic: (event) => diagnostics.push(event),
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
+  );
+
+  assert.ok(diagnostics.some((event) => event.reason === "websocket_error"));
+  const close = diagnostics.find((event) => event.reason === "websocket_closed");
+  assert.ok(close, "The close event must be captured before the acceptance failure is reported.");
+  assert.equal(close.closeCode, 1006);
+  assert.equal(close.wasClean, false);
+  assert.equal(close.closeReasonLength, "transport unavailable".length);
+  assert.equal(JSON.stringify(diagnostics).includes("transport unavailable"), false);
+});
+
+test("Search honors a configured Gemini Live model override", async () => {
+  FakeGeminiWebSocket.instances = [];
+  await createSearchAdapter().execute(
+    { query: "Verify configured Live model selection", limit: 1 },
+    {
+      geminiApiKey: "gemini-model-override-test-secret",
+      geminiModel: "gemini-live-model-override-test",
+      WebSocketImpl: FakeGeminiWebSocket,
+    },
+  );
+  const socket = FakeGeminiWebSocket.instances[0];
+  const setup = socket.sentMessages.find((message) => message.setup)?.setup;
+  assert.equal(setup?.model, "models/gemini-live-model-override-test");
+  assert.equal(setup?.generationConfig?.responseModalities?.[0], "AUDIO");
+  assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
 });
 
 test("degraded Search fallback receipt is attached and delivered once when primary receipt construction fails", async () => {

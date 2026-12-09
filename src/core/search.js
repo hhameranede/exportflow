@@ -1,7 +1,7 @@
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-4-live";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 
 export class SearchAdapterError extends Error {
@@ -510,10 +510,30 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       }
     });
 
-    socket.addEventListener("error", () => {
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
+    socket.addEventListener("error", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_error",
+          eventType: typeof event?.type === "string" ? event.type : "error",
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
+      // A transport error is commonly followed by close. Let close record the
+      // provider close code before settling; the existing timeout is the fallback
+      // if the runtime never emits close after error.
     });
     socket.addEventListener("close", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_closed",
+          closeCode: Number.isInteger(event?.code) ? event.code : null,
+          wasClean: typeof event?.wasClean === "boolean" ? event.wasClean : null,
+          closeReasonLength: typeof event?.reason === "string" ? event.reason.length : 0,
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(
