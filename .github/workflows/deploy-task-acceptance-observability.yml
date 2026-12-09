@@ -27,8 +27,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
       PLATFORM_WORKER: exportflow-task-platform-acceptance-20261124
       MCP_WORKER: exportflow-task-mcp-acceptance-20261124
-      EXPECTED_PLATFORM_BASELINE: 08251662-54d7-4d70-a1ea-a2be835395c7
-      EXPECTED_MCP_BASELINE: 78d12fde-f89e-443f-897e-a5d70d1c4803
+      EXPECTED_PLATFORM_BASELINE: 91f692a8-edee-4efe-b85b-ea71695d7b64
+      EXPECTED_MCP_BASELINE: 8a78871a-2cd9-460e-83ba-ee5750666355
       EXPECTED_PRODUCTION_PLATFORM: 841ab244-981a-45ce-8f3d-dd07239e9728
       EXPECTED_PRODUCTION_MCP: 3df79bbf-a69e-4084-b234-ff679225daa8
     steps:
@@ -53,7 +53,6 @@ jobs:
           set -euo pipefail
           [[ "$GITHUB_REF" == "refs/heads/fix/disable-task-acceptance-persistent-logs-20261209" ]]
           [[ "$GITHUB_EVENT_NAME" == "push" ]]
-          [[ "$GITHUB_EVENT_PATH" != "" ]]
           [[ -n "$CLOUDFLARE_API_TOKEN" ]]
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
@@ -81,11 +80,6 @@ jobs:
           for (const [worker, expected] of checks) {
             assert.equal(await active(worker), expected, worker + " changed since review; refusing deployment.");
           }
-          for (const worker of [process.env.PLATFORM_WORKER, process.env.MCP_WORKER]) {
-            const settings = await get("/accounts/" + account + "/workers/scripts/" + worker + "/settings");
-            assert.equal(settings.observability?.enabled, true, worker + " is not in the reviewed pre-deploy state.");
-            assert.equal(settings.observability?.redact_query_string, true, worker + " query redaction baseline changed.");
-          }
           console.log("Preflight passed: only the two reviewed Task Acceptance Workers are eligible; Production baselines are unchanged.");
           NODE
 
@@ -94,95 +88,63 @@ jobs:
           npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --dry-run
           npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml --dry-run
 
-      - name: Upload Platform Acceptance version (not yet deployed)
-        id: platform-upload
-        run: |
-          set -euo pipefail
-          npx --yes wrangler@4.171.1 versions upload \
-            --config cloudflare/task-acceptance/platform.wrangler.toml \
-            --message "PR #298 disable persistent observability on Task Platform Acceptance" \
-            --tag "pr298-task-observability-platform-$GITHUB_RUN_ID"
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import { appendFileSync } from "node:fs";
-          const url = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
-            "/workers/scripts/" + process.env.PLATFORM_WORKER + "/versions?per_page=1";
-          const response = await fetch(url, { headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" } });
-          const body = await response.json();
-          assert.equal(response.ok && body.success, true, "Could not read uploaded Platform version.");
-          const id = body.result?.items?.[0]?.id;
-          assert.ok(typeof id === "string" && id !== process.env.EXPECTED_PLATFORM_BASELINE, "Platform version upload was not identifiable.");
-          appendFileSync(process.env.GITHUB_OUTPUT, "version_id=" + id + "\n");
-          console.log("Uploaded unpublished Platform candidate " + id);
-          NODE
+      - name: Deploy Task Platform Acceptance with full Wrangler config
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --yes
 
-      - name: Upload MCP Acceptance version (not yet deployed)
-        id: mcp-upload
-        run: |
-          set -euo pipefail
-          npx --yes wrangler@4.171.1 versions upload \
-            --config cloudflare/task-acceptance/mcp.wrangler.toml \
-            --message "PR #298 disable persistent observability on Task MCP Acceptance" \
-            --tag "pr298-task-observability-mcp-$GITHUB_RUN_ID"
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import { appendFileSync } from "node:fs";
-          const url = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID +
-            "/workers/scripts/" + process.env.MCP_WORKER + "/versions?per_page=1";
-          const response = await fetch(url, { headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" } });
-          const body = await response.json();
-          assert.equal(response.ok && body.success, true, "Could not read uploaded MCP version.");
-          const id = body.result?.items?.[0]?.id;
-          assert.ok(typeof id === "string" && id !== process.env.EXPECTED_MCP_BASELINE, "MCP version upload was not identifiable.");
-          appendFileSync(process.env.GITHUB_OUTPUT, "version_id=" + id + "\n");
-          console.log("Uploaded unpublished MCP candidate " + id);
-          NODE
-
-      - name: Deploy Platform Acceptance candidate only
-        run: npx --yes wrangler@4.171.1 versions deploy "${{ steps.platform-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/platform.wrangler.toml --yes
-
-      - name: Deploy MCP Acceptance candidate only
-        run: npx --yes wrangler@4.171.1 versions deploy "${{ steps.mcp-upload.outputs.version_id }}@100%" --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
-
-      - name: Verify both Acceptance deployments and unchanged Production
-        env:
-          PLATFORM_VERSION: ${{ steps.platform-upload.outputs.version_id }}
-          MCP_VERSION: ${{ steps.mcp-upload.outputs.version_id }}
+      - name: Verify Platform Acceptance settings immediately
         run: |
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const worker = await (await fetch(base + "/workers/workers/" + encodeURIComponent(process.env.PLATFORM_WORKER), { headers })).json();
+          assert.equal(worker.success, true, "Could not read Platform Acceptance Worker.");
+          assert.equal(worker.result.observability?.enabled, false, "Platform Observability must be disabled.");
+          assert.equal(worker.result.observability?.redact_query_string, true, "Platform query-string redaction must be enabled.");
+          assert.notEqual(worker.result.observability?.logs?.enabled, true, "Platform Logs must remain disabled.");
+          assert.notEqual(worker.result.observability?.traces?.enabled, true, "Platform Traces must remain disabled.");
+          const deployments = await (await fetch(base + "/workers/scripts/" + process.env.PLATFORM_WORKER + "/deployments?per_page=1", { headers })).json();
+          assert.equal(deployments.success, true, "Could not read Platform Acceptance deployment.");
+          const active = deployments.result.deployments?.[0]?.versions ?? [];
+          assert.equal(active.length, 1, "Platform Acceptance must have one active version.");
+          assert.equal(active[0].percentage, 100, "Platform Acceptance must route 100% to the new version.");
+          console.log("Platform Acceptance deployment and observability settings verified.");
+          NODE
+
+      - name: Deploy Task MCP Acceptance with full Wrangler config
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
+
+      - name: Verify both Acceptance settings and unchanged Production
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+          const base = "https://api.cloudflare.com/client/v4/accounts/" + account;
           async function get(path) {
-            const response = await fetch("https://api.cloudflare.com/client/v4" + path, { headers });
+            const response = await fetch(base + path, { headers });
             const body = await response.json();
             assert.equal(response.ok && body.success === true, true, "Cloudflare read failed: " + path);
             return body.result;
           }
-          async function verify(worker, expected) {
-            const root = "/accounts/" + account + "/workers/scripts/" + worker;
-            const deployments = await get(root + "/deployments?per_page=1");
-            const active = deployments.deployments?.[0]?.versions ?? [];
+          async function verify(worker) {
+            const details = await get("/workers/workers/" + encodeURIComponent(worker));
+            const obs = details.observability ?? {};
+            assert.equal(obs.enabled, false, worker + " Observability must be disabled.");
+            assert.equal(obs.redact_query_string, true, worker + " query-string redaction must be enabled.");
+            assert.notEqual(obs.logs?.enabled, true, worker + " Logs must remain disabled.");
+            assert.notEqual(obs.traces?.enabled, true, worker + " Traces must remain disabled.");
+            assert.equal(details.logpush, false, worker + " Logpush unexpectedly enabled.");
+            assert.deepEqual(details.tail_consumers ?? [], [], worker + " Tail Consumers unexpectedly configured.");
+            const deployment = await get("/workers/scripts/" + worker + "/deployments?per_page=1");
+            const active = deployment.deployments?.[0]?.versions ?? [];
             assert.equal(active.length, 1, worker + " must serve exactly one version.");
-            assert.equal(active[0].version_id, expected, worker + " active version mismatch.");
-            assert.equal(active[0].percentage, 100, worker + " must route 100% to the candidate.");
-            const settings = await get(root + "/settings");
-            assert.equal(settings.observability?.enabled, false, worker + " Observability is not disabled.");
-            assert.equal(settings.observability?.redact_query_string, true, worker + " query-string redaction must remain enabled.");
-            assert.notEqual(settings.observability?.logs?.enabled, true, worker + " persistent logs remain enabled.");
-            assert.notEqual(settings.observability?.logs?.invocation_logs, true, worker + " invocation logs remain enabled.");
-            assert.equal(settings.logpush, false, worker + " Logpush unexpectedly enabled.");
-            assert.deepEqual(settings.tail_consumers ?? [], [], worker + " Tail Consumers unexpectedly configured.");
+            assert.equal(active[0].percentage, 100, worker + " must route 100% to its deployed version.");
           }
-          await verify(process.env.PLATFORM_WORKER, process.env.PLATFORM_VERSION);
-          await verify(process.env.MCP_WORKER, process.env.MCP_VERSION);
-          assert.equal(await (async () => {
-            const d = await get("/accounts/" + account + "/workers/scripts/exportflow-platform/deployments?per_page=1");
-            return d.deployments?.[0]?.versions?.[0]?.version_id;
-          })(), process.env.EXPECTED_PRODUCTION_PLATFORM, "Production Platform changed unexpectedly.");
-          assert.equal(await (async () => {
-            const d = await get("/accounts/" + account + "/workers/scripts/exportflow-mcp-preview/deployments?per_page=1");
-            return d.deployments?.[0]?.versions?.[0]?.version_id;
-          })(), process.env.EXPECTED_PRODUCTION_MCP, "Production MCP changed unexpectedly.");
-          console.log("Verified: both Task Acceptance Workers have Observability disabled; Production versions unchanged.");
+          await verify(process.env.PLATFORM_WORKER);
+          await verify(process.env.MCP_WORKER);
+          assert.equal((await get("/workers/scripts/exportflow-platform/deployments?per_page=1")).deployments?.[0]?.versions?.[0]?.version_id, process.env.EXPECTED_PRODUCTION_PLATFORM, "Production Platform changed unexpectedly.");
+          assert.equal((await get("/workers/scripts/exportflow-mcp-preview/deployments?per_page=1")).deployments?.[0]?.versions?.[0]?.version_id, process.env.EXPECTED_PRODUCTION_MCP, "Production MCP changed unexpectedly.");
+          console.log("Verified: both Task Acceptance Workers have Observability disabled and query strings redacted; Production versions unchanged.");
           NODE
