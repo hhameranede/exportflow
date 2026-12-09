@@ -510,6 +510,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "cost=true" >> "$GITHUB_OUTPUT"
        echo "One-time isolated 15-task Cost Matrix explicitly enabled by the exact commit marker."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "294" && "$PR_HEAD_REF" == "feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated 15-task cost matrix for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "One-time isolated 15-task Cost Matrix explicitly enabled by the exact PR commit marker."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
