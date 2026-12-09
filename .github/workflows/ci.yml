@@ -18,6 +18,11 @@ on:
     type: boolean
     required: true
     default: false
+   run_cost_matrix:
+    description: "Run 15 serial task-cost samples on dedicated Acceptance Workers only"
+    type: boolean
+    required: true
+    default: false
    acceptance_target_sha:
     description: "Must exactly equal the selected isolated Acceptance branch head SHA"
     type: string
@@ -110,6 +115,8 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Syntax-check the isolated Acceptance runtime runner
      run: node --check scripts/acceptance/durable-task-runtime.mjs
+   - name: Syntax-check the isolated Task Cost Measurement Matrix runner
+     run: node --check scripts/acceptance/durable-task-cost-matrix.mjs
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
      timeout-minutes: 3
      run: node scripts/run-pdf-parser-worker-smoke.mjs
@@ -443,6 +450,10 @@ jobs:
          github.ref == 'refs/heads/test/p0-crawl-multialarm-acceptance-20261202' ||
          github.ref == 'refs/heads/test/durable-crawl-meter-acceptance-20261209' ||
          github.ref == 'refs/heads/fix/crawl-usage-meter-legacy-coverage-20261209')) ||
+       (github.event_name == 'workflow_dispatch' &&
+        inputs.run_cost_matrix == true &&
+        inputs.acceptance_target_sha == github.sha &&
+        github.ref == 'refs/heads/feat/crawl-per-task-resource-attribution-20261209') ||
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
@@ -469,6 +480,7 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
       RUN_CRAWL_ACCEPTANCE: ${{ inputs.run_crawl_acceptance }}
+      RUN_COST_MATRIX: ${{ inputs.run_cost_matrix }}
       ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
@@ -476,6 +488,7 @@ jobs:
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
       echo "crawl=false" >> "$GITHUB_OUTPUT"
+      echo "cost=false" >> "$GITHUB_OUTPUT"
       echo "csv=false" >> "$GITHUB_OUTPUT"
       echo "html=false" >> "$GITHUB_OUTPUT"
       if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
@@ -486,6 +499,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head isolated Durable Object Crawl Acceptance explicitly enabled."
+      elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_COST_MATRIX" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/heads/feat/crawl-per-task-resource-attribution-20261209" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "Exact-head isolated 15-sample Task Cost Matrix explicitly enabled."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
@@ -689,7 +706,7 @@ jobs:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
-     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.cost != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
@@ -699,6 +716,24 @@ jobs:
    - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.csv == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs csv-smoke
+   - name: Syntax-check and run isolated Task Cost Measurement Matrix
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     run: node --check scripts/acceptance/durable-task-cost-matrix.mjs
+   - name: Mark isolated Task Cost Matrix window
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     run: echo "COST_MATRIX_STARTED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+   - name: Run serial Fetch/Map/Extract/Research/Search cost matrix (Acceptance only)
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     timeout-minutes: 20
+     run: node scripts/acceptance/durable-task-cost-matrix.mjs
+   - name: Upload Task Cost Measurement Matrix
+     if: always() && steps.acceptance-gate.outputs.cost == 'true'
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-task-cost-matrix-${{ github.run_id }}
+      path: ${{ runner.temp }}/exportflow-task-cost-matrix.json
+      if-no-files-found: ignore
+      retention-days: 7
    - name: Mark isolated Crawl resource-measurement window
      id: crawl-measurement-window
      if: steps.acceptance-gate.outputs.crawl == 'true'
