@@ -40,6 +40,8 @@ export function createSearchDiagnosticCallback(env, logger = console) {
         "finalGroundingChunkCount",
         "finalSearchQueryCount",
         "validatedResultCount",
+        "missingOrNonHttpUriCount",
+        "publicUrlValidationRejectedCount",
         "answerLength",
       ].reduce((out, key) => {
         const value = boundedCount(event[key]);
