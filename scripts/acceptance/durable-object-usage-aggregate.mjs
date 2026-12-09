@@ -127,3 +127,25 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
     perTaskPeriodicMetricsAvailable,
   };
 }
+
+
+/**
+ * Verify that every expected Crawl Task has at least one ingested periodic
+ * Durable Object metrics group. A single valid object is not evidence that
+ * analytics has finished ingesting all Tasks in the acceptance run.
+ */
+export function hasCompleteCrawlTaskPeriodicMetrics(perObjectUsage, expectedTaskIds) {
+  if (!Array.isArray(expectedTaskIds) || expectedTaskIds.length === 0) return false;
+  if (!perObjectUsage || perObjectUsage.perTaskPeriodicMetricsAvailable !== true ||
+      !Array.isArray(perObjectUsage.perObject)) return false;
+
+  const expected = new Set();
+  for (const taskId of expectedTaskIds) {
+    if (typeof taskId !== "string" || !TASK_ID_PATTERN.test(taskId)) return false;
+    expected.add(taskId);
+  }
+  if (expected.size !== expectedTaskIds.length) return false;
+
+  const observed = new Set(perObjectUsage.perObject.map(item => item?.taskId).filter(Boolean));
+  return [...expected].every(taskId => observed.has(taskId));
+}
