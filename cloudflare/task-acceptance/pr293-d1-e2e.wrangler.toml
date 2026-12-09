@@ -1,3 +1,4 @@
+# Isolated E2E target: REST Task + synthetic Fetch fixture; no Durable Object or Production bindings.
 name = "exportflow-pr293-task-e2e-20261209"
 main = "platform-pr293.js"
 base_dir = "../.."
