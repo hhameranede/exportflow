@@ -184,7 +184,7 @@ async function main() {
       observations: {
         invocationAndStorageMetricsAreNamespaceAggregates: true,
         periodicMetricsArePerObject: false,
-        perTaskAllocationAvailable: false,
+        perTaskPeriodicMetricsAvailable: false,
         perTaskDurableObjectRequestCountAvailable: false,
         analyticsIngestionConfirmed: false,
       },
@@ -245,7 +245,7 @@ async function main() {
     observations: {
       invocationAndStorageMetricsAreNamespaceAggregates: true,
       periodicMetricsArePerObject: true,
-      perTaskAllocationAvailable: perObjectUsage.perTaskAllocationAvailable,
+      perTaskPeriodicMetricsAvailable: perObjectUsage.perTaskPeriodicMetricsAvailable,
       perTaskAttributionBasis: "CrawlCoordinator names use tenantId:taskId; Task UUID suffixes and one-to-one object IDs are validated.",
       perTaskDurableObjectRequestCountAvailable: false,
       concurrentCrawlAcceptanceRunsSerializedByWorkflowConcurrency: true,
