@@ -465,7 +465,7 @@ jobs:
    - name: Deploy temporary PR #293 Task Acceptance Worker
      if: steps.gate.outputs.run == 'true'
      run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/pr293-d1-e2e.wrangler.toml --message pr293-isolated-d1-task-e2e
-   - name: Run real REST Task + Cloudflare D1 acceptance
+   - name: Run real REST Task + Cloudflare D1 acceptance for five synchronous operations
      if: steps.gate.outputs.run == 'true'
      run: node scripts/acceptance/pr293-d1-task-e2e.mjs
    - name: Ensure synthetic D1 cleanup and remove temporary Worker
