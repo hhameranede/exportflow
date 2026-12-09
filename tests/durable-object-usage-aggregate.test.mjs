@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateCrawlCoordinatorPeriodicGroups } from "../scripts/acceptance/durable-object-usage-aggregate.mjs";
+import { aggregateCrawlCoordinatorPeriodicGroups, hasCompleteCrawlTaskPeriodicMetrics } from "../scripts/acceptance/durable-object-usage-aggregate.mjs";
 
 const TASK_ONE = "65557b4c-cbc9-4bf0-b013-61d493a91384";
 const TASK_TWO = "1ecc25f4-cb75-4cb9-8641-3593df744c29";
@@ -114,6 +114,30 @@ test("rejects a Task-owned object whose tenant-qualified name changes", () => {
       sum: { cpuTime: 2_000 },
     },
   ]), /inconsistent Task names/);
+});
+
+test("waits until every expected Crawl Task has an ingested periodic metrics group", () => {
+  const firstOnly = aggregateCrawlCoordinatorPeriodicGroups([
+    group("object-one", TASK_ONE, { rowsRead: 3, rowsWritten: 2, cpuTime: 5_000 }),
+  ]);
+  assert.equal(firstOnly.perTaskPeriodicMetricsAvailable, true);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(firstOnly, [TASK_ONE, TASK_TWO]), false);
+
+  const bothTasks = aggregateCrawlCoordinatorPeriodicGroups([
+    group("object-one", TASK_ONE, { rowsRead: 3, rowsWritten: 2, cpuTime: 5_000 }),
+    group("object-two", TASK_TWO, { rowsRead: 4, rowsWritten: 3, cpuTime: 7_000 }),
+  ]);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(bothTasks, [TASK_ONE, TASK_TWO]), true);
+});
+
+test("rejects incomplete or invalid expected Crawl Task inventories", () => {
+  const usage = aggregateCrawlCoordinatorPeriodicGroups([
+    group("object-one", TASK_ONE, { rowsRead: 3, rowsWritten: 2, cpuTime: 5_000 }),
+  ]);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, []), false);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, [TASK_ONE, TASK_ONE]), false);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, ["not-a-task-id"]), false);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, [TASK_ONE, TASK_TWO]), false);
 });
 
 test("does not claim allocation if a Task suffix is duplicated across distinct objects", () => {
