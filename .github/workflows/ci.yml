@@ -1,4 +1,5 @@
 name: Worker CI
+# PR #294 cost matrix is explicitly opt-in via one exact commit subject; ordinary PR CI skips all Acceptance deployment steps.
 
 # Keep one full QA run per PR; never cancel a main release workflow.
 concurrency:
