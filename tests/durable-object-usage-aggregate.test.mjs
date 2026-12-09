@@ -103,6 +103,19 @@ test("rejects one Durable Object ID associated with inconsistent Task names", ()
   ]), /inconsistent Task names/);
 });
 
+test("rejects a Task-owned object whose tenant-qualified name changes", () => {
+  assert.throws(() => aggregateCrawlCoordinatorPeriodicGroups([
+    {
+      dimensions: { name: "tenant_one:" + TASK_ONE, objectId: "same-object" },
+      sum: { cpuTime: 1_000 },
+    },
+    {
+      dimensions: { name: "tenant_two:" + TASK_ONE, objectId: "same-object" },
+      sum: { cpuTime: 2_000 },
+    },
+  ]), /inconsistent Task names/);
+});
+
 test("does not claim allocation if a Task suffix is duplicated across distinct objects", () => {
   const result = aggregateCrawlCoordinatorPeriodicGroups([
     group("object-one", TASK_ONE, { cpuTime: 1_000 }),
