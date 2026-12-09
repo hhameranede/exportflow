@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { aggregateCrawlCoordinatorPeriodicGroups } from "./durable-object-usage-aggregate.mjs";
 
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || "";
@@ -181,8 +182,10 @@ async function main() {
         sqliteRowsWritten: rowsWritten,
       },
       observations: {
-        metricsAreNamespaceAggregates: true,
+        invocationAndStorageMetricsAreNamespaceAggregates: true,
+        periodicMetricsArePerObject: false,
         perTaskAllocationAvailable: false,
+        perTaskDurableObjectRequestCountAvailable: false,
         analyticsIngestionConfirmed: false,
       },
       lastError: String(lastError?.message || "Cloudflare returned no analytics rows").slice(0, 500),
@@ -199,9 +202,13 @@ async function main() {
   }
   analytics = observed;
 
+  const perObjectUsage = aggregateCrawlCoordinatorPeriodicGroups(analytics.periodic);
+  const cpuTimeMicroseconds = sumField(analytics.periodic, "cpuTime");
+  const activeTimeMicroseconds = sumField(analytics.periodic, "activeTime");
+
   const report = {
     evidenceType: "cloudflare-account-analytics-real-durable-object-namespace",
-    scope: "namespace-level metrics in the isolated Acceptance window; not a per-task allocation",
+    scope: "isolated Acceptance; periodic resources are grouped per Durable Object, while invocation request totals remain namespace-scoped",
     scriptName: SCRIPT_NAME,
     className: CLASS_NAME,
     namespaceId: namespace.id,
@@ -210,6 +217,7 @@ async function main() {
     endedAt,
     groups: {
       periodic: analytics.periodic.length,
+      perObject: perObjectUsage.perObject.length,
       invocations: analytics.invocations.length,
       subrequests: analytics.subrequests.length,
       storage: analytics.storage.length,
@@ -224,17 +232,23 @@ async function main() {
       sqliteStorageReadUnits: sumField(analytics.periodic, "storageReadUnits"),
       sqliteStorageWriteUnits: sumField(analytics.periodic, "storageWriteUnits"),
       sqliteStorageDeletes: sumField(analytics.periodic, "storageDeletes"),
-      activeTimeMs: sumField(analytics.periodic, "activeTime"),
-      cpuTimeMs: sumField(analytics.periodic, "cpuTime"),
-      durationMs: sumField(analytics.periodic, "duration"),
+      activeTimeMicroseconds,
+      activeTimeMs: activeTimeMicroseconds / 1_000,
+      cpuTimeMicroseconds,
+      cpuTimeMs: cpuTimeMicroseconds / 1_000,
+      durationGBSeconds: sumField(analytics.periodic, "duration"),
       durableObjectSubrequests: sumField(analytics.periodic, "subrequests"),
       uncachedSubrequestRequestBodyBytes: sumField(analytics.subrequests, "requestBodySizeUncached"),
       maxStoredBytes: maxField(analytics.storage, "storedBytes"),
     },
+    perObjectMetrics: perObjectUsage.perObject,
     observations: {
-      metricsAreNamespaceAggregates: true,
+      invocationAndStorageMetricsAreNamespaceAggregates: true,
+      periodicMetricsArePerObject: true,
+      perTaskAllocationAvailable: perObjectUsage.perTaskAllocationAvailable,
+      perTaskAttributionBasis: "CrawlCoordinator names use tenantId:taskId; Task UUID suffixes and one-to-one object IDs are validated.",
+      perTaskDurableObjectRequestCountAvailable: false,
       concurrentCrawlAcceptanceRunsSerializedByWorkflowConcurrency: true,
-      perTaskAllocationAvailable: false,
     },
   };
 
