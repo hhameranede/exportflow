@@ -9,9 +9,10 @@ const target = "models/gemini-4-live";
 const seen = new Set();
 const matched = [];
 let pageToken = "";
-let pageCount = 0;
+let pagesRead = 0;
 
-for (; pageCount < 5; pageCount += 1) {
+while (pagesRead < 5) {
+  pagesRead += 1;
   const url = new URL("https://generativelanguage.googleapis.com/v1beta/models");
   url.searchParams.set("pageSize", "100");
   url.searchParams.set("key", apiKey);
@@ -53,10 +54,11 @@ for (; pageCount < 5; pageCount += 1) {
 
 console.log(JSON.stringify({
   probe: "models_list_completed",
-  pagesRead: pageCount + (pageToken ? 1 : 0),
+  pagesRead,
   modelsListed: seen.size,
   targetModel: target,
   targetFound: matched.length > 0,
   target: matched[0] ?? null,
   note: "Metadata-only Models.list request; no model generation or Live WebSocket session was opened.",
 }));
+assert.ok(matched.length > 0, "gemini-4-live is not listed for this Gemini API key.");
