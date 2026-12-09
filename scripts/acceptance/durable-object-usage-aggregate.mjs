@@ -12,12 +12,13 @@ const METRICS = Object.freeze({
   storageWriteUnits: "storageWriteUnits",
 });
 
-function taskIdFromObjectName(name) {
-  if (typeof name !== "string") return null;
-  const separator = name.lastIndexOf(":");
-  if (separator <= 0) return null;
-  const taskId = name.slice(separator + 1);
-  return TASK_ID_PATTERN.test(taskId) ? taskId : null;
+function taskIdFromObjectName(name, expectedTenantId) {
+  if (typeof name !== "string" || typeof expectedTenantId !== "string" ||
+      expectedTenantId.length === 0) return null;
+  const expectedPrefix = expectedTenantId + ":";
+  if (!name.startsWith(expectedPrefix)) return null;
+  const taskId = name.slice(expectedPrefix.length);
+  return taskId.includes(":") || !TASK_ID_PATTERN.test(taskId) ? null : taskId;
 }
 
 function finiteNumber(value) {
@@ -42,15 +43,18 @@ function addMetric(target, seen, key, value) {
 /**
  * Collapse Cloudflare durableObjectsPeriodicGroups rows into per-object
  * metrics. CrawlCoordinator objects are named tenantId:taskId, so a valid
- * UUID suffix can be safely attributed to the Task that owns the object.
+ * UUID under the exact expected tenant prefix can be safely attributed to the Task that owns the object.
  *
  * Invocation counts are deliberately not inferred here: Cloudflare's
  * durableObjectsInvocationsAdaptiveGroups data is namespace/time/type scoped,
  * not object-scoped. Keep those totals separate.
  */
-export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
+export function aggregateCrawlCoordinatorPeriodicGroups(groups, expectedTenantId) {
   if (!Array.isArray(groups)) {
     throw new TypeError("Durable Object periodic groups must be an array.");
+  }
+  if (typeof expectedTenantId !== "string" || expectedTenantId.length === 0) {
+    throw new TypeError("Expected Acceptance tenant ID is required for Task attribution.");
   }
 
   const objects = new Map();
@@ -67,7 +71,7 @@ export function aggregateCrawlCoordinatorPeriodicGroups(groups) {
 
     let item = objects.get(objectId);
     if (!item) {
-      const taskId = taskIdFromObjectName(name);
+      const taskId = taskIdFromObjectName(name, expectedTenantId);
       item = {
         objectId,
         _objectName: name,
