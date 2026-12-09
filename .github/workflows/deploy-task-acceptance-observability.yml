@@ -90,7 +90,7 @@ jobs:
           npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml --dry-run
 
       - name: Deploy Task Platform Acceptance with full Wrangler config
-        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/platform.wrangler.toml 
 
       - name: Verify Platform Acceptance settings immediately
         run: |
@@ -117,7 +117,7 @@ jobs:
           NODE
 
       - name: Deploy Task MCP Acceptance with full Wrangler config
-        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml --yes
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/task-acceptance/mcp.wrangler.toml 
 
       - name: Verify both Acceptance settings and unchanged Production
         run: |
