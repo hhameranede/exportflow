@@ -1139,7 +1139,7 @@ jobs:
       node-version: 24
    - name: Install dependencies from the committed lockfile
      run: npm ci --no-audit --no-fund
-   - name: Syntax-check the Native Audio Live Search acceptance runner
+   - name: Syntax-check the Gemini 4 Live Search acceptance runner
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
    - name: Run one live Gemini 4 Live Search and official Fetch acceptance
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
