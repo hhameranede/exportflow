@@ -291,7 +291,7 @@ async function main() {
   assert.equal(report.coverage.observedSamples, searchBlocked ? 12 : report.coverage.expectedSamples);
   assert.equal(report.coverage.allTaskIdsUnique, true);
   writeFileSync(OUTPUT, JSON.stringify(report, null, 2) + "\n", "utf8");
-  console.log("Isolated Task Cost Measurement Matrix passed: " + JSON.stringify({
+  console.log("Isolated Task Cost Measurement Matrix completed: " + JSON.stringify({
     output: OUTPUT,
     status: report.status,
     operations: report.operationSummary,
