@@ -1092,6 +1092,8 @@ jobs:
   if: >-
    ${{ needs.test.result == 'success' &&
        ((github.event_name == 'pull_request' && github.event.pull_request.number == 295) ||
+        (github.event_name == 'push' &&
+         github.ref == 'refs/heads/feat/gemini-4-live-search-20261209') ||
         (github.event_name == 'workflow_dispatch' &&
          github.ref == 'refs/heads/feat/gemini-4-live-search-20261209')) }}
   runs-on: ubuntu-latest
