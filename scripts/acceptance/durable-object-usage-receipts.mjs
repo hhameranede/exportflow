@@ -135,17 +135,29 @@ async function fetchAnalytics(query) {
 }
 
 function sumField(groups, key) {
-  return groups.reduce((total, group) => {
-    const value = Number(group?.sum?.[key] ?? 0);
-    return total + (Number.isFinite(value) ? value : 0);
-  }, 0);
+  if (!Array.isArray(groups) || groups.length === 0) return null;
+  let total = 0;
+  for (const group of groups) {
+    const raw = group?.sum?.[key];
+    if (raw === null || raw === undefined || raw === "") return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return null;
+    total += value;
+  }
+  return total;
 }
 
 function maxField(groups, key) {
-  return groups.reduce((maximum, group) => {
-    const value = Number(group?.max?.[key] ?? 0);
-    return Number.isFinite(value) ? Math.max(maximum, value) : maximum;
-  }, 0);
+  if (!Array.isArray(groups) || groups.length === 0) return null;
+  let maximum = -Infinity;
+  for (const group of groups) {
+    const raw = group?.max?.[key];
+    if (raw === null || raw === undefined || raw === "") return null;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) return null;
+    maximum = Math.max(maximum, value);
+  }
+  return maximum;
 }
 
 async function main() {
@@ -166,7 +178,7 @@ async function main() {
       analytics = await fetchAnalytics(graphQuery(namespace.id, startedAt, endedAt));
       const requests = sumField(analytics.invocations, "requests");
       const rowsWritten = sumField(analytics.periodic, "rowsWritten");
-      const candidateUsage = aggregateCrawlCoordinatorPeriodicGroups(analytics.periodic);
+      const candidateUsage = aggregateCrawlCoordinatorPeriodicGroups(analytics.periodic, tenantId);
       const completeTaskCoverage = hasCompleteCrawlTaskPeriodicMetrics(candidateUsage, expectedTaskIds);
       if (analytics.periodic.length > 0 && analytics.invocations.length > 0 &&
           requests > 0 && rowsWritten > 0 && completeTaskCoverage) {
@@ -198,7 +210,7 @@ async function main() {
   const rowsWritten = sumField(observed.periodic, "rowsWritten");
   const hasUsageReceipts = observed.periodic.length > 0 &&
     observed.invocations.length > 0 && requests > 0 && rowsWritten > 0;
-  const perObjectUsage = aggregateCrawlCoordinatorPeriodicGroups(observed.periodic);
+  const perObjectUsage = aggregateCrawlCoordinatorPeriodicGroups(observed.periodic, tenantId);
   const perTaskCoverageComplete = hasCompleteCrawlTaskPeriodicMetrics(perObjectUsage, expectedTaskIds);
   const observedTaskIds = new Set(perObjectUsage.perObject.map(item => item.taskId).filter(Boolean));
   const missingTaskIds = expectedTaskIds.filter(taskId => !observedTaskIds.has(taskId));
@@ -280,9 +292,9 @@ async function main() {
       sqliteStorageWriteUnits: sumField(analytics.periodic, "storageWriteUnits"),
       sqliteStorageDeletes: sumField(analytics.periodic, "storageDeletes"),
       activeTimeMicroseconds,
-      activeTimeMs: activeTimeMicroseconds / 1_000,
+      activeTimeMs: activeTimeMicroseconds === null ? null : activeTimeMicroseconds / 1_000,
       cpuTimeMicroseconds,
-      cpuTimeMs: cpuTimeMicroseconds / 1_000,
+      cpuTimeMs: cpuTimeMicroseconds === null ? null : cpuTimeMicroseconds / 1_000,
       durationGBSeconds: sumField(analytics.periodic, "duration"),
       durableObjectSubrequests: sumField(analytics.periodic, "subrequests"),
       uncachedSubrequestRequestBodyBytes: sumField(analytics.subrequests, "requestBodySizeUncached"),
