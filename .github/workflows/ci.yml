@@ -34,7 +34,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, acceptance/pr293-d1-e2e-20261209]
  pull_request:
 
 jobs:
@@ -423,7 +423,7 @@ jobs:
 
  acceptance-pr293-d1-task-e2e:
   needs: test
-  if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 293 }}
+  if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/acceptance/pr293-d1-e2e-20261209' }}
   concurrency:
    group: exportflow-pr293-d1-task-e2e
    cancel-in-progress: false
