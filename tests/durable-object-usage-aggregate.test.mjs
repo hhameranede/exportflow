@@ -138,6 +138,13 @@ test("rejects incomplete or invalid expected Crawl Task inventories", () => {
   assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, [TASK_ONE, TASK_ONE]), false);
   assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, ["not-a-task-id"]), false);
   assert.equal(hasCompleteCrawlTaskPeriodicMetrics(usage, [TASK_ONE, TASK_TWO]), false);
+
+  const withUnexpectedTask = aggregateCrawlCoordinatorPeriodicGroups([
+    group("object-one", TASK_ONE, { rowsRead: 3, rowsWritten: 2, cpuTime: 5_000 }),
+    group("object-two", TASK_TWO, { rowsRead: 4, rowsWritten: 3, cpuTime: 7_000 }),
+    group("object-extra", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", { rowsRead: 1, rowsWritten: 1, cpuTime: 1_000 }),
+  ]);
+  assert.equal(hasCompleteCrawlTaskPeriodicMetrics(withUnexpectedTask, [TASK_ONE, TASK_TWO]), false);
 });
 
 test("does not claim allocation if a Task suffix is duplicated across distinct objects", () => {
