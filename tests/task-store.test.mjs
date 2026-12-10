@@ -540,3 +540,66 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
     fixture.close();
   }
 });
+
+
+test("durable output receipt and terminal Task commit roll back atomically on receipt failure", async () => {
+  const fixture = createDurableTaskD1();
+  const sourceDigest = "a".repeat(64);
+  const executeTask = async (_input, options) => ({
+    id: options.idFactory(),
+    state: "succeeded",
+    execution: { path: "request", operation: "fetch", adapterId: "http.fetch.v1" },
+    timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+    usage: {
+      durationMs: 5,
+      requestsAttempted: 1,
+      responseBytes: 2,
+      cost: null,
+      billableOutput: {
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "NO_APPROVED_RATE_POLICY",
+        operation: "fetch",
+        unitCode: "successful_resource",
+        successfulUnits: 1,
+        sourceReceiptIds: ["temporary-candidate"],
+      },
+    },
+    events: [],
+    errors: [],
+    result: {
+      status: "succeeded",
+      data: { httpStatus: 200, body: "ok", bytes: 2 },
+      sources: [{
+        url: "https://example.com/",
+        retrievedAt: FIXED_TIME,
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          bytes: 2,
+          responseSha256: sourceDigest,
+        }],
+      }],
+      warnings: [],
+    },
+  });
+  try {
+    fixture.sqlite.exec(
+      "CREATE TRIGGER reject_output_receipt BEFORE INSERT ON task_output_receipts " +
+      "BEGIN SELECT RAISE(ABORT, 'INJECTED_RECEIPT_WRITE_FAILURE'); END;",
+    );
+    const result = await executeDurableTask(runOptions(fixture, { executeTask }));
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "TASK_COMPLETION_PERSIST_FAILED");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT state FROM tasks WHERE tenant_id='tenant_alpha' AND task_id='task_alpha_0001'",
+    ).get().state, "running");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts").get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM tasks WHERE state IN ('succeeded','partial','failed')",
+    ).get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
