@@ -9,7 +9,7 @@ function createDb({ policyEffectiveAt, activatePolicy = true } = {}) {
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
   const timestamp = "2026-12-10T10:00:00.000Z";
-  const effectiveAt = policyEffectiveAt ?? timestamp;
+  const effectiveAt = policyEffectiveAt === undefined ? timestamp : policyEffectiveAt;
   sqlite.prepare(
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
     "VALUES ('developer', 'monthly', 100, 'quota-v1', 'active', ?1, ?1)",
@@ -146,30 +146,35 @@ test("new pricing policies must start as draft before activation", () => {
 test("pricing policies require a canonical UTC effective timestamp before activation", () => {
   const invalidValues = [null, "not-a-time", "2026-12-10T11:00:00+01:00", "2026-12-10"];
   for (let index = 0; index < invalidValues.length; index += 1) {
-    const fixture = createDb({ activatePolicy: false });
+    const fixture = createDb({
+      policyEffectiveAt: invalidValues[index],
+      activatePolicy: false,
+    });
     try {
-      fixture.sqlite.prepare(
-        "UPDATE credit_rate_policies SET effective_at=?1 WHERE policy_version='credits-v1'",
-      ).run(invalidValues[index]);
       assert.throws(() => fixture.sqlite.prepare(
         "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
       ).run(), /CREDIT_POLICY_EFFECTIVE_AT_INVALID/);
       assert.equal(fixture.sqlite.prepare(
         "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
       ).get().status, "draft");
-
-      fixture.sqlite.prepare(
-        "UPDATE credit_rate_policies SET effective_at='2026-12-10T10:00:00.000Z' WHERE policy_version='credits-v1'",
-      ).run();
-      fixture.sqlite.prepare(
-        "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
-      ).run();
-      assert.equal(fixture.sqlite.prepare(
-        "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
-      ).get().status, "active");
     } finally {
       fixture.close();
     }
+  }
+
+  const validFixture = createDb({
+    policyEffectiveAt: "2026-12-10T10:00:00.000Z",
+    activatePolicy: false,
+  });
+  try {
+    validFixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+    ).run();
+    assert.equal(validFixture.sqlite.prepare(
+      "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
+    ).get().status, "active");
+  } finally {
+    validFixture.close();
   }
 });
 
