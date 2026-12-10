@@ -154,3 +154,42 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_RATE_RULE_IMMUTABLE'); END;
 -- Existing tenants receive zero-balance accounts only; no EF credits are granted.
 INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, updated_at)
 SELECT tenant_id, created_at FROM tenants;
+
+-- New tenants receive an empty EF account; this never grants credits.
+CREATE TRIGGER IF NOT EXISTS create_credit_account_for_new_tenant
+AFTER INSERT ON tenants
+BEGIN
+  INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, updated_at)
+  VALUES (NEW.tenant_id, NEW.created_at);
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_credit_ledger_metadata_allowlist
+BEFORE INSERT ON credit_ledger_entries
+WHEN EXISTS (
+  SELECT 1 FROM json_each(NEW.metadata_json)
+  WHERE key NOT IN ('unitCode', 'successfulUnits', 'sourceReceiptIds')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_LEDGER_METADATA_FIELD_NOT_ALLOWED');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_credit_plan_grant_immutable
+BEFORE UPDATE ON credit_plan_grants
+WHEN OLD.status IN ('active', 'retired')
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_PLAN_GRANT_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_credit_plan_grant_delete
+BEFORE DELETE ON credit_plan_grants
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_PLAN_GRANT_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_credit_reservation_identity_immutable
+BEFORE UPDATE OF reservation_id, tenant_id, task_id, operation, reserved_amount,
+  pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at
+ON credit_reservations
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_RESERVATION_IDENTITY_IMMUTABLE');
+END;
