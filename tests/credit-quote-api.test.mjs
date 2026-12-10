@@ -92,6 +92,29 @@ test("REST Credit Quote uses authenticated tenant identity and leaves EF balance
   } finally { fixture.close(); }
 });
 
+test("REST Credit Quote maps unexpected D1 read failures to 503, not 422", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const failingDb = {
+      prepare(sql) {
+        if (sql.includes("SELECT task_id,tenant_id,operation,state,usage_json FROM tasks")) {
+          throw new Error("injected D1 read failure");
+        }
+        return fixture.db.prepare(sql);
+      },
+      batch: statements => fixture.db.batch(statements),
+    };
+    const worker = createWorker({ tenantTaskGateway: makeGateway(), now: () => NOW });
+    const response = await worker.fetch(new Request(
+      "https://exportflow.me/api/v1/tasks/" + TASK_ID + "/credit-quote",
+      { headers: { authorization: "Bearer test" } },
+    ), { EXPORTFLOW_AUTH_DB: failingDb });
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error.code, "CREDIT_QUOTE_UNAVAILABLE");
+  } finally { fixture.close(); }
+});
+
 test("REST Credit Quote is tenant-scoped and hides another tenant's Task", async () => {
   const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   try {
