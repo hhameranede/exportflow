@@ -452,6 +452,7 @@ test("REST Map persists one durable successful-site receipt and replay does not 
     assert.equal(receipt.response_bytes, mapEvidence.bytes);
     assert.equal(receipt.billing_status, "candidate_not_billable");
 
+    const callsAfterFirstExecution = fetchCalls;
     const replayResponse = await worker.fetch(postMapTask("rest-map-task-0001"), {
       EXPORTFLOW_AUTH_DB: fixture.db,
     });
@@ -459,7 +460,7 @@ test("REST Map persists one durable successful-site receipt and replay does not 
     assert.equal(replayResponse.status, 200);
     assert.equal(replayResponse.headers.get("idempotency-replayed"), "true");
     assert.equal(replay.id, task.id);
-    assert.equal(fetchCalls, 2, "Map replay must not repeat robots or homepage requests.");
+    assert.equal(fetchCalls, callsAfterFirstExecution, "Map replay must not repeat robots, sitemap, or homepage requests.");
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM task_output_receipts WHERE tenant_id='tenant_alpha' AND task_id=?1",
     ).get(task.id).count, 1);
