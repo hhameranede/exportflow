@@ -232,7 +232,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       statements.push(stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'settle', ?3, 0, ?4, ?3, ?5, ?6, ?7, ?8, ?9, 'TASK_SETTLEMENT', 'system', ?10, ?11 WHERE changes() = 1",
+        "SELECT ?1, ?2, 'settle', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, 0, ?4, ?3, ?5, ?6, ?7, ?8, ?9, 'TASK_SETTLEMENT', 'system', ?10, ?11",
         [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
           reservation.pricing_policy_version, timestamp, meta]));
     }
@@ -240,7 +240,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       statements.push(stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'release', ?3, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, 'system', ?11, ?12 WHERE changes() = 1",
+        "SELECT ?1, ?2, 'release', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, 'system', ?11, ?12",
         [idFactory(), tenantId, released, -released, reservation.task_id, reservationId,
           amount === 0 ? idempotencyKey : "release:" + idempotencyKey, hash, reservation.pricing_policy_version,
           amount === 0 ? "ZERO_OUTPUT_RELEASE" : "UNUSED_RESERVATION_RELEASE", timestamp, meta]));
@@ -281,7 +281,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'release', ?3, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1",
+        "SELECT ?1, ?2, 'release', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13",
         [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
           reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]),
     ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["release"] });
@@ -319,7 +319,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'refund', ?3, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1",
+        "SELECT ?1, ?2, 'refund', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13",
         [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
           reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]),
     ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["refund"] });
