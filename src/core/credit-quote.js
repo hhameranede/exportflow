@@ -125,13 +125,22 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
   const pricing = await resolveCreditPricingRule({
     db, operation: task.operation, unitCode, now,
   });
-  const credits = calculateCredits({
-    units: candidate.successfulUnits,
-    creditsPerUnit: pricing.rule.creditsPerUnit,
-    roundingMode: pricing.rule.roundingMode,
-    minCharge: pricing.rule.minCharge,
-    maxUnits: pricing.rule.maxUnits,
-  });
+  let credits;
+  try {
+    credits = calculateCredits({
+      units: candidate.successfulUnits,
+      creditsPerUnit: pricing.rule.creditsPerUnit,
+      roundingMode: pricing.rule.roundingMode,
+      minCharge: pricing.rule.minCharge,
+      maxUnits: pricing.rule.maxUnits,
+    });
+  } catch (error) {
+    if (error instanceof RangeError && /maximum/.test(error.message)) {
+      throw quoteError("CREDIT_QUOTE_UNITS_EXCEED_MAXIMUM");
+    }
+    if (error instanceof RangeError) throw quoteError("CREDIT_QUOTE_CALCULATION_OVERFLOW");
+    throw error;
+  }
 
   const account = await db.prepare(
     "SELECT available_balance,reserved_balance,consumed_lifetime,account_status " +

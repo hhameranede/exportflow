@@ -17,13 +17,13 @@ function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resou
   ).run(operation, unitCode, creditsPerUnit, minCharge, maxUnits);
 }
 
-function seedTask(sqlite, { taskId, operation = "fetch", usage }) {
+function seedTask(sqlite, { taskId, operation = "fetch", state = "succeeded", usage }) {
   sqlite.prepare(
     "INSERT INTO tasks (task_id,tenant_id,idempotency_key_hash,request_hash,operation,state,quota_period," +
     "quota_window_id,plan_code,policy_version,quota_limit,quota_used,quota_remaining,quota_reset_at," +
     "created_at,updated_at,completed_at,expires_at,usage_json) " +
-    "VALUES (?1,?2,?3,?4,?5,'succeeded','daily','2026-12-10','developer','test-v1',100,1,99,?6,?6,?6,?6,?7,?8)",
-  ).run(taskId, TENANT, "a".repeat(64), "b".repeat(64), operation, NOW, "2026-12-11T10:00:00.000Z", JSON.stringify(usage));
+    "VALUES (?1,?2,?3,?4,?5,?6,'daily','2026-12-10','developer','test-v1',100,1,99,?7,?7,?7,?7,?8,?9)",
+  ).run(taskId, TENANT, "a".repeat(64), "b".repeat(64), operation, state, NOW, "2026-12-11T10:00:00.000Z", JSON.stringify(usage));
 }
 
 function candidate({ taskId, operation = "fetch", unitCode = "successful_resource", ids }) {
@@ -139,8 +139,7 @@ test("quote rejects non-successful and non-billable tasks", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPricing(fixture.sqlite);
-    seedTask(fixture.sqlite, { taskId: "task_quote_006", usage: {} });
-    fixture.sqlite.prepare("UPDATE tasks SET state='failed' WHERE task_id='task_quote_006'").run();
+    seedTask(fixture.sqlite, { taskId: "task_quote_006", state: "failed", usage: {} });
     await assert.rejects(
       quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_006", now: NOW }),
       (error) => error.code === "CREDIT_QUOTE_TASK_NOT_SUCCESSFUL",
