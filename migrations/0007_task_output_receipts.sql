@@ -28,8 +28,14 @@ BEGIN
   SELECT RAISE(ABORT, 'TASK_OUTPUT_RECEIPTS_APPEND_ONLY');
 END;
 
+-- Prevent direct receipt deletion, but allow ON DELETE CASCADE when the
+-- owning Task is explicitly removed through the established task-retention path.
 CREATE TRIGGER IF NOT EXISTS guard_task_output_receipts_delete
 BEFORE DELETE ON task_output_receipts
+WHEN EXISTS (
+  SELECT 1 FROM tasks
+  WHERE task_id = OLD.task_id AND tenant_id = OLD.tenant_id
+)
 BEGIN
   SELECT RAISE(ABORT, 'TASK_OUTPUT_RECEIPTS_APPEND_ONLY');
 END;
