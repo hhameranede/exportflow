@@ -239,28 +239,23 @@ const LIVE_PROVIDER_ERROR_STATUSES = new Set([
 
 function classifyLiveProviderError(input) {
   let value = input;
-  let message = "";
   if (typeof value === "string") {
     try { value = JSON.parse(value); }
-    catch { message = value.slice(0, 512); value = null; }
+    catch {
+      // WebSocket close reasons are often plain transport text, not provider
+      // error payloads. Never infer quota/auth/model failures from that text.
+      return { providerErrorCode: null, providerErrorStatus: null, providerErrorClass: "unclassified" };
+    }
   }
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    const detail = value.error && typeof value.error === "object" ? value.error : value;
-    message = typeof detail.message === "string" ? detail.message.slice(0, 512) : message;
-    const rawCode = detail.code;
-    const code = Number.isInteger(rawCode) && rawCode >= 100 && rawCode <= 599 ? rawCode : null;
-    const rawStatus = typeof detail.status === "string" ? detail.status.toUpperCase() : "";
-    const status = LIVE_PROVIDER_ERROR_STATUSES.has(rawStatus) ? rawStatus : null;
-    const normalized = message.toLowerCase();
-    let errorClass = "unclassified";
-    if (/api.?key|unauthenticated|invalid credential|authentication/.test(normalized)) errorClass = "authentication";
-    else if (/permission|forbidden|access denied/.test(normalized)) errorClass = "permission";
-    else if (/model.{0,40}(not found|unsupported)|not found/.test(normalized)) errorClass = "model_or_resource";
-    else if (/invalid argument|unsupported.{0,30}(config|field|modality)|unknown field|response.?modalit/.test(normalized)) errorClass = "invalid_setup";
-    else if (/quota|resource exhausted|rate.?limit/.test(normalized)) errorClass = "quota";
-    else if (/internal|server error|temporarily unavailable/.test(normalized)) errorClass = "upstream_internal";
-    return { providerErrorCode: code, providerErrorStatus: status, providerErrorClass: errorClass };
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { providerErrorCode: null, providerErrorStatus: null, providerErrorClass: "unclassified" };
   }
+  const detail = value.error && typeof value.error === "object" ? value.error : value;
+  const message = typeof detail.message === "string" ? detail.message.slice(0, 512) : "";
+  const rawCode = detail.code;
+  const code = Number.isInteger(rawCode) && rawCode >= 100 && rawCode <= 599 ? rawCode : null;
+  const rawStatus = typeof detail.status === "string" ? detail.status.toUpperCase() : "";
+  const status = LIVE_PROVIDER_ERROR_STATUSES.has(rawStatus) ? rawStatus : null;
   const normalized = message.toLowerCase();
   let errorClass = "unclassified";
   if (/api.?key|unauthenticated|invalid credential|authentication/.test(normalized)) errorClass = "authentication";
@@ -269,7 +264,7 @@ function classifyLiveProviderError(input) {
   else if (/invalid argument|unsupported.{0,30}(config|field|modality)|unknown field|response.?modalit/.test(normalized)) errorClass = "invalid_setup";
   else if (/quota|resource exhausted|rate.?limit/.test(normalized)) errorClass = "quota";
   else if (/internal|server error|temporarily unavailable/.test(normalized)) errorClass = "upstream_internal";
-  return { providerErrorCode: null, providerErrorStatus: null, providerErrorClass: errorClass };
+  return { providerErrorCode: code, providerErrorStatus: status, providerErrorClass: errorClass };
 }
 
 async function runGeminiLiveSearch(query, limit, options = {}) {
