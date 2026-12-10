@@ -411,7 +411,7 @@ test("REST Map persists one durable successful-site receipt and replay does not 
       fetchCalls += 1;
       const pathname = new URL(source).pathname;
       if (pathname === "/robots.txt") {
-        return new Response("User-agent: *\\nAllow: /", {
+        return new Response("User-agent: *\nAllow: /", {
           status: 200, headers: { "content-type": "text/plain; charset=utf-8" },
         });
       }
