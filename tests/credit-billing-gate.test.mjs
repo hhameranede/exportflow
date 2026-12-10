@@ -109,6 +109,7 @@ test("enabled gate accepts only the operation-specific durable receipt unit", as
   const cases = [
     { operation: "fetch", unitCode: "successful_resource" },
     { operation: "extract", unitCode: "successful_document" },
+    { operation: "map", unitCode: "successful_map" },
     { operation: "crawl", unitCode: "successful_crawl_page" },
   ];
   for (const item of cases) {
