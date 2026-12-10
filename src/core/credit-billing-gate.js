@@ -23,7 +23,8 @@ export async function resolveCreditBillingGate({ env = {}, db, operation, unitCo
   if (!db || typeof db.prepare !== "function") {
     throw billingError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
   }
-  if (typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
+  if (!["fetch", "map", "crawl", "extract", "search"].includes(operation) ||
+      typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
     throw billingError("CREDIT_BILLING_REQUEST_INVALID");
   }
   const supportedUnits = BILLABLE_UNITS_BY_OPERATION.get(operation);
