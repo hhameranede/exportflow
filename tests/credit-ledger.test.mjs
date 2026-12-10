@@ -18,6 +18,7 @@ function createDb({ policyEffectiveAt, activatePolicy = true } = {}) {
     "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES ('tenant_test', 'developer', 'active', ?1, ?1)",
   ).run(timestamp);
   sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0009_credit_policy_immutability_guards.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'draft', ?1, ?2)",
   ).run(effectiveAt, timestamp);
