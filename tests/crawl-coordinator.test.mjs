@@ -609,3 +609,95 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
     storage.close();
   }
 });
+
+test("Crawl page receipt outbox resumes across a committed chunk boundary without duplicate debits", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+  });
+  const taskId = "task_crawl_outbox_01";
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input: {
+        goal: "Exercise large Crawl receipt outbox",
+        operation: "crawl",
+        url: "https://example.com/",
+        maxPages: 10,
+        maxDepth: 1,
+      },
+      idempotencyKey: "crawl-outbox-chunk-0001",
+      now: () => FIXED_TIME,
+      idFactory: () => taskId,
+      executeTask: async () => { throw new Error("Crawl must use its Durable Object."); },
+      startCrawl: async () => ({ accepted: true, replayed: false }),
+    });
+    assert.equal(accepted.ok, true);
+
+    storage.database.exec("BEGIN");
+    try {
+      for (let seq = 1; seq <= 101; seq += 1) {
+        const digest = createHash("sha256").update("crawl-page-" + seq).digest("hex");
+        storage.database.prepare(
+          "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body,response_sha256) " +
+          "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          "https://example.com/page-" + seq,
+          200,
+          "text/html",
+          seq,
+          "miss",
+          1,
+          "https://example.com/",
+          FIXED_TIME,
+          "page body " + seq,
+          digest,
+        );
+      }
+      storage.database.exec("COMMIT");
+    } catch (error) {
+      storage.database.exec("ROLLBACK");
+      throw error;
+    }
+
+    let batches = 0;
+    const flakyDb = {
+      prepare: query => fixture.db.prepare(query),
+      batch: async statements => {
+        batches += 1;
+        if (batches === 2) throw new Error("simulated failure after one committed outbox chunk");
+        return fixture.db.batch(statements);
+      },
+    };
+    const state = {
+      tenant_id: identity.tenantId,
+      completed_at: FIXED_TIME,
+      updated_at: FIXED_TIME,
+    };
+    await assert.rejects(
+      coordinator.persistPageOutputReceipts(taskId, state, flakyDb),
+      /simulated failure after one committed outbox chunk/,
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      100,
+    );
+
+    const recovered = await coordinator.persistPageOutputReceipts(taskId, state, fixture.db);
+    assert.equal(recovered.length, 101);
+    assert.equal(new Set(recovered).size, 101);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      101,
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(DISTINCT receipt_id) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      101,
+    );
+  } finally {
+    fixture.close();
+    storage.close();
+  }
+});
