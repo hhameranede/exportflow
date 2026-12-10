@@ -1,0 +1,223 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
+
+function createDb({ balance = 0 } = {}) {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON");
+  sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
+  const timestamp = "2026-12-10T10:00:00.000Z";
+  sqlite.prepare(
+    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+    "VALUES ('developer', 'monthly', 100, 'quota-v1', 'active', ?1, ?1)",
+  ).run(timestamp);
+  sqlite.prepare(
+    "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES ('tenant_test', 'developer', 'active', ?1, ?1)",
+  ).run(timestamp);
+  sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'active', ?1, ?1)",
+  ).run(timestamp);
+  sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status) " +
+    "VALUES ('credits-v1', 'fetch', 'page', 10, 'exact', 0, 100, 'active')",
+  ).run();
+  if (balance > 0) sqlite.prepare(
+    "UPDATE tenant_credit_accounts SET available_balance = ?1 WHERE tenant_id = 'tenant_test'",
+  ).run(balance);
+
+  const db = {
+    prepare(sql) {
+      const make = (params = []) => ({
+        sql,
+        params,
+        bind(...values) { return make(values); },
+        async first() { return sqlite.prepare(sql).get(...params) ?? null; },
+        async all() { return { results: sqlite.prepare(sql).all(...params) }; },
+        async run() {
+          const result = sqlite.prepare(sql).run(...params);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        },
+      });
+      return make();
+    },
+    async batch(statements) {
+      sqlite.exec("BEGIN IMMEDIATE");
+      try {
+        const results = statements.map((item) => {
+          const result = sqlite.prepare(item.sql).run(...item.params);
+          return { success: true, meta: { changes: Number(result.changes) } };
+        });
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+  return { db, sqlite, close: () => sqlite.close() };
+}
+
+function makeLedger(fixture) {
+  let id = 0;
+  return createCreditLedger({
+    db: fixture.db,
+    now: () => "2026-12-10T10:01:00.000Z",
+    idFactory: () => "credit-id-" + (++id),
+  });
+}
+
+test("EF calculations reject invalid, excessive and overflowing units", () => {
+  assert.equal(calculateCredits({ units: 3, creditsPerUnit: 7 }), 21);
+  assert.equal(calculateCredits({ units: 0, creditsPerUnit: 7 }), 0);
+  assert.equal(calculateCredits({ units: 1, creditsPerUnit: 7, minCharge: 12 }), 12);
+  assert.throws(() => calculateCredits({ units: -1, creditsPerUnit: 1 }), /units/);
+  assert.throws(() => calculateCredits({ units: 101, creditsPerUnit: 1, maxUnits: 100 }), /maximum/);
+  assert.throws(() => calculateCredits({ units: Number.MAX_SAFE_INTEGER, creditsPerUnit: 2 }), /overflow/);
+});
+
+test("grant, reserve, settle and release reconcile exactly; replays are idempotent", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 100, idempotencyKey: "grant-initial-01",
+      reasonCode: "OWNER_INITIAL_GRANT", actorType: "owner",
+    });
+    const replayedGrant = await ledger.grant({
+      tenantId: "tenant_test", amount: 100, idempotencyKey: "grant-initial-01",
+      reasonCode: "OWNER_INITIAL_GRANT", actorType: "owner",
+    });
+    assert.equal(replayedGrant.replayed, true);
+
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", taskId: "task-credit-01", operation: "fetch", units: 2,
+      unitCode: "page", policyVersion: "credits-v1", idempotencyKey: "reserve-task-01",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    assert.equal(reservation.reservedAmount, 20);
+    const replayedReservation = await ledger.reserve({
+      tenantId: "tenant_test", taskId: "task-credit-01", operation: "fetch", units: 2,
+      unitCode: "page", policyVersion: "credits-v1", idempotencyKey: "reserve-task-01",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    assert.equal(replayedReservation.replayed, true);
+
+    const settled = await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10,
+      idempotencyKey: "settle-task-01",
+      metadata: { unitCode: "page", successfulUnits: 1, sourceReceiptIds: ["receipt-01"] },
+    });
+    assert.equal(settled.settledAmount, 10);
+    assert.equal(settled.releasedAmount, 10);
+    assert.equal((await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10,
+      idempotencyKey: "settle-task-01",
+      metadata: { unitCode: "page", successfulUnits: 1, sourceReceiptIds: ["receipt-01"] },
+    })).replayed, true);
+
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 90);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("insufficient balance and concurrent final-credit reservations never overdraw", async () => {
+  const fixture = createDb({ balance: 10 });
+  try {
+    const ledger = makeLedger(fixture);
+    await assert.rejects(ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-too-many",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    }), /INSUFFICIENT_BALANCE/);
+    assert.equal((await ledger.getAccount("tenant_test")).available_balance, 10);
+
+    const attempts = await Promise.allSettled([
+      ledger.reserve({
+        tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+        policyVersion: "credits-v1", idempotencyKey: "reserve-race-a",
+        expiresAt: "2026-12-10T11:00:00.000Z",
+      }),
+      ledger.reserve({
+        tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+        policyVersion: "credits-v1", idempotencyKey: "reserve-race-b",
+        expiresAt: "2026-12-10T11:00:00.000Z",
+      }),
+    ]);
+    assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
+    assert.equal(attempts.filter((item) => item.status === "rejected").length, 1);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.reserved_balance, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("zero-output settlement releases all reserved credits without consuming", async () => {
+  const fixture = createDb({ balance: 20 });
+  try {
+    const ledger = makeLedger(fixture);
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-zero-output",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    const result = await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 0, idempotencyKey: "settle-zero-output",
+    });
+    assert.equal(result.status, "released");
+    assert.equal(result.releasedAmount, 20);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 20);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("refunds are compensating entries and ledger rows cannot be changed or deleted", async () => {
+  const fixture = createDb({ balance: 50 });
+  try {
+    const ledger = makeLedger(fixture);
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-refund",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 15, idempotencyKey: "settle-refund",
+    });
+    await ledger.refund({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 5, idempotencyKey: "refund-five",
+    });
+    await assert.rejects(ledger.refund({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 11, idempotencyKey: "refund-too-much",
+    }), /EXCEEDS_SETTLED_AMOUNT/);
+
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 40);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.throws(() => fixture.sqlite.exec("UPDATE credit_ledger_entries SET amount = 1"));
+    assert.throws(() => fixture.sqlite.exec("DELETE FROM credit_ledger_entries"));
+  } finally {
+    fixture.close();
+  }
+});
