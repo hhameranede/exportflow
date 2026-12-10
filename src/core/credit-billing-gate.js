@@ -2,6 +2,7 @@ const BILLABLE_UNITS_BY_OPERATION = new Map([
   ["fetch", new Set(["successful_resource"])],
   ["crawl", new Set(["successful_crawl_page"])],
   ["extract", new Set(["successful_document"])],
+  ["map", new Set(["successful_map"])],
 ]);
 const UNIT_CODE = /^[a-z][a-z0-9_:-]{0,47}$/;
 
