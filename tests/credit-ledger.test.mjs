@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
 
-function createDb({ policyEffectiveAt } = {}) {
+function createDb({ policyEffectiveAt, activatePolicy = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
@@ -19,12 +19,15 @@ function createDb({ policyEffectiveAt } = {}) {
   ).run(timestamp);
   sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
   sqlite.prepare(
-    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'active', ?1, ?2)",
+    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'draft', ?1, ?2)",
   ).run(effectiveAt, timestamp);
   sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status) " +
     "VALUES ('credits-v1', 'fetch', 'page', 10, 'exact', 0, 100, 'active')",
   ).run();
+  if (activatePolicy) {
+    sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'").run();
+  }
   const db = {
     prepare(sql) {
       const make = (params = []) => ({
@@ -119,6 +122,45 @@ test("reserve fails closed if its pricing policy is retired before the D1 batch"
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_reservations").get().count, 0);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 1);
     assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("active pricing policies reject new rate rules and plan grants", () => {
+  const fixture = createDb();
+  try {
+    assert.throws(() => fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('credits-v1','map','successful_map',5,'exact',0,10,'active')",
+    ).run(), /CREDIT_RATE_RULE_INSERT_REQUIRES_DRAFT_POLICY/);
+
+    assert.throws(() => fixture.sqlite.prepare(
+      "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
+      "VALUES ('developer','credits-v1',100,'2026-12-10T10:00:00.000Z','draft')",
+    ).run(), /CREDIT_PLAN_GRANT_INSERT_REQUIRES_DRAFT_POLICY/);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("draft plan grants cannot be edited after their pricing policy is activated", () => {
+  const fixture = createDb({ activatePolicy: false });
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
+      "VALUES ('developer','credits-v1',100,'2026-12-10T10:00:00.000Z','draft')",
+    ).run();
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+    ).run();
+
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_plan_grants SET monthly_allowance=200 WHERE plan_code='developer' AND policy_version='credits-v1'",
+    ).run(), /CREDIT_PLAN_GRANT_IMMUTABLE/);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT monthly_allowance,status FROM credit_plan_grants WHERE plan_code='developer' AND policy_version='credits-v1'",
+    ).get().monthly_allowance, 100);
   } finally {
     fixture.close();
   }
