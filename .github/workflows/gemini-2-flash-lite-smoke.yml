@@ -1,0 +1,109 @@
+name: Gemini 3.8 Live model availability smoke test
+
+on:
+  push:
+    branches:
+      - test/gemini-2-flash-lite-smoke-20261208
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  live-model-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: One minimal Gemini 3.8 Live API text turn (without Search grounding)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          const apiKey = process.env.GEMINI_API_KEY;
+          if (!apiKey) {
+            console.log("RESULT=BLOCKED; reason=GEMINI_API_KEY secret unavailable");
+            process.exit(2);
+          }
+
+          const model = "gemini-3.8-live";
+          const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
+          const ws = new WebSocket(endpoint);
+          let setupComplete = false;
+          let turnComplete = false;
+          let reply = "";
+          let failure = null;
+          let settled = false;
+
+          const timeout = setTimeout(() => finish({ timeout: true }), 45000);
+          function finish(extra = {}) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            try { ws.close(); } catch {}
+            console.log("MODEL=" + model);
+            console.log("LIVE_API=v1beta BidiGenerateContent");
+            console.log("SEARCH_GROUNDING=disabled for this model-only control");
+            console.log("SETUP_COMPLETE=" + setupComplete);
+            console.log("TURN_COMPLETE=" + turnComplete);
+            console.log("MODEL_REPLY=" + reply.slice(0, 300));
+            console.log("ERROR=" + (failure ? JSON.stringify(failure).slice(0, 600) : "none"));
+            const passed = !extra.timeout && !failure && setupComplete && turnComplete && reply.includes("EXPORTFLOW_LIVE_OK");
+            console.log("RESULT=" + (passed ? "SUCCESS" : "FAILED"));
+            if (!passed) process.exitCode = 1;
+          }
+
+          ws.addEventListener("open", () => {
+            ws.send(JSON.stringify({
+              setup: {
+                model: "models/" + model,
+                generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 64 },
+                outputAudioTranscription: {}
+              }
+            }));
+          });
+
+          ws.addEventListener("message", async (event) => {
+            try {
+              const raw = typeof event.data === "string" ? event.data : await event.data.text();
+              const message = JSON.parse(raw);
+              if (message.error) {
+                failure = {
+                  code: message.error.code ?? null,
+                  status: message.error.status ?? null,
+                  message: String(message.error.message ?? "").slice(0, 400)
+                };
+                finish();
+                return;
+              }
+              if (message.setupComplete && !setupComplete) {
+                setupComplete = true;
+                ws.send(JSON.stringify({ realtimeInput: { text: "Reply with exactly: EXPORTFLOW_LIVE_OK" } }));
+              }
+              const transcript = message.serverContent?.outputTranscription?.text;
+              if (typeof transcript === "string" && transcript.trim()) reply += transcript;
+              for (const part of (message.serverContent?.modelTurn?.parts ?? [])) {
+                if (typeof part.text === "string" && part.text.trim()) reply += part.text;
+              }
+              if (message.serverContent?.turnComplete) {
+                turnComplete = true;
+                finish();
+              }
+            } catch (error) {
+              failure = { message: String(error).slice(0, 300) };
+              finish();
+            }
+          });
+
+          ws.addEventListener("error", () => {
+            failure = { message: "WebSocket transport error" };
+            finish();
+          });
+          ws.addEventListener("close", (event) => {
+            if (!settled) {
+              failure = { code: event.code, reason: String(event.reason ?? "").slice(0, 300) };
+              finish();
+            }
+          });
+          NODE
