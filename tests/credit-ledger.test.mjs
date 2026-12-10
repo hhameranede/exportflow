@@ -31,10 +31,33 @@ BEGIN
 END;
 
 `;
-    if (!ledgerMigration.includes(activationGuard)) {
-      throw new Error("The base credit migration no longer contains the expected activation guard.");
+    const currentPolicyGuard = `CREATE TRIGGER IF NOT EXISTS guard_credit_policy_immutable
+BEFORE UPDATE ON credit_rate_policies
+WHEN OLD.status = 'retired'
+  OR NEW.policy_version <> OLD.policy_version
+  OR NEW.created_at <> OLD.created_at
+  OR (OLD.status <> 'draft' AND NEW.effective_at IS NOT OLD.effective_at)
+  OR (OLD.status = 'active' AND NEW.status <> 'retired')
+  OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
+BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
+`;
+    const legacyPolicyGuard = `CREATE TRIGGER IF NOT EXISTS guard_credit_policy_immutable
+BEFORE UPDATE ON credit_rate_policies
+WHEN OLD.status = 'retired'
+  OR NEW.policy_version <> OLD.policy_version
+  OR NEW.created_at <> OLD.created_at
+  OR NEW.effective_at IS NOT OLD.effective_at
+  OR (OLD.status = 'active' AND NEW.status <> 'retired')
+  OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
+BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
+
+`;
+    if (!ledgerMigration.includes(activationGuard) || !ledgerMigration.includes(currentPolicyGuard)) {
+      throw new Error("The base credit migration no longer contains the expected policy guards.");
     }
-    ledgerMigration = ledgerMigration.replace(activationGuard, "");
+    ledgerMigration = ledgerMigration
+      .replace(activationGuard, "")
+      .replace(currentPolicyGuard, legacyPolicyGuard);
   }
   sqlite.exec(ledgerMigration);
   sqlite.exec(readFileSync(new URL("../migrations/0009_credit_policy_immutability_guards.sql", import.meta.url), "utf8"));
@@ -162,13 +185,10 @@ test("new pricing policies must start as draft before activation", () => {
   }
 });
 
-test("pricing policies require a canonical UTC effective timestamp before activation", () => {
+test("pricing policies reject invalid activation timestamps but allow draft correction", () => {
   const invalidValues = [null, "not-a-time", "2026-12-10T11:00:00+01:00", "2026-12-10"];
-  for (let index = 0; index < invalidValues.length; index += 1) {
-    const fixture = createDb({
-      policyEffectiveAt: invalidValues[index],
-      activatePolicy: false,
-    });
+  for (const policyEffectiveAt of invalidValues) {
+    const fixture = createDb({ policyEffectiveAt, activatePolicy: false });
     try {
       assert.throws(() => fixture.sqlite.prepare(
         "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
@@ -176,28 +196,23 @@ test("pricing policies require a canonical UTC effective timestamp before activa
       assert.equal(fixture.sqlite.prepare(
         "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
       ).get().status, "draft");
+
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET effective_at='2026-12-10T10:00:00.000Z' WHERE policy_version='credits-v1'",
+      ).run();
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+      ).run();
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
+      ).get().status, "active");
     } finally {
       fixture.close();
     }
   }
-
-  const validFixture = createDb({
-    policyEffectiveAt: "2026-12-10T10:00:00.000Z",
-    activatePolicy: false,
-  });
-  try {
-    validFixture.sqlite.prepare(
-      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
-    ).run();
-    assert.equal(validFixture.sqlite.prepare(
-      "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
-    ).get().status, "active");
-  } finally {
-    validFixture.close();
-  }
 });
 
-test("migration 0009 installs the activation timestamp guard for existing credit ledgers", () => {
+test("migration 0009 upgrades existing policy guards and permits only pre-activation timestamp correction", () => {
   const invalidValues = [null, "not-a-time", "2026-12-10T11:00:00+01:00", "2026-12-10"];
   for (const policyEffectiveAt of invalidValues) {
     const fixture = createDb({
@@ -209,9 +224,15 @@ test("migration 0009 installs the activation timestamp guard for existing credit
       assert.throws(() => fixture.sqlite.prepare(
         "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
       ).run(), /CREDIT_POLICY_EFFECTIVE_AT_INVALID/);
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET effective_at='2026-12-10T10:00:00.000Z' WHERE policy_version='credits-v1'",
+      ).run();
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+      ).run();
       assert.equal(fixture.sqlite.prepare(
         "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
-      ).get().status, "draft");
+      ).get().status, "active");
     } finally {
       fixture.close();
     }
