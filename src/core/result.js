@@ -301,6 +301,23 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
       });
     }
 
+    // Readability metadata is also page-derived text, not trusted application
+    // instructions. Keep it separate from the main article body so each value
+    // retains an explicit path and source link.
+    if (!traversalStopped && isRecord(data.article)) {
+      for (const property of ["excerpt", "byline", "siteName"]) {
+        const value = data.article[property];
+        if (typeof value !== "string" || value.length === 0) continue;
+        if (!add({
+          valuePath: "$.data.article." + property,
+          value,
+          url: data.url ?? null,
+          mediaType: "text/plain",
+          extractionMethod: data.article.method ?? "article_metadata",
+        })) break;
+      }
+    }
+
     if (!traversalStopped && Array.isArray(data.pages)) {
       for (let index = 0; index < data.pages.length; index += 1) {
         if (!visitCandidate()) break;
