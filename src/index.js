@@ -552,7 +552,7 @@ export function createWorker(options = {}) {
           try {
             const quote = await quoteCreditTask({
               env, db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId,
-              taskId: creditQuoteMatch[1], ...(options.now ? { now: options.now } : {}),
+              taskId: creditQuoteMatch[1], ...(options.now ? { now: typeof options.now === "function" ? options.now() : options.now } : {}),
             });
             return json(quote, 200, { "cache-control": "no-store" });
           } catch (error) {
