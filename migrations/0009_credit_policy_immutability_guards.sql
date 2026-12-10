@@ -1,6 +1,13 @@
 -- Close policy-content insertion paths that could mutate an already activated pricing version.
 -- Existing versions are retained; this migration changes only the guard triggers.
 
+CREATE TRIGGER IF NOT EXISTS guard_credit_policy_insert_requires_draft
+BEFORE INSERT ON credit_rate_policies
+WHEN NEW.status <> 'draft'
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_POLICY_INSERT_REQUIRES_DRAFT');
+END;
+
 CREATE TRIGGER IF NOT EXISTS guard_credit_rule_insert_requires_draft_policy
 BEFORE INSERT ON credit_rate_rules
 WHEN COALESCE((
