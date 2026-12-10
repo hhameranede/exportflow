@@ -121,16 +121,27 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { replayed: false, amount };
   }
 
-  async function reserve({ tenantId, taskId = null, operation, amount, policyVersion, idempotencyKey, expiresAt, metadata = {} } = {}) {
+  async function reserve({ tenantId, taskId = null, operation, units, unitCode, policyVersion, idempotencyKey, expiresAt, metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     if (taskId !== null) textValue(taskId, "taskId", 8, 128);
     if (!OPERATIONS.has(operation)) throw new TypeError("Unsupported credit operation.");
-    positiveInteger(amount, "amount");
+    positiveInteger(units, "units");
+    textValue(unitCode, "unitCode", 1, 48);
     textValue(policyVersion, "policyVersion", 1, 64);
     textValue(idempotencyKey, "idempotencyKey", 8, 128);
     textValue(expiresAt, "expiresAt", 20, 40);
-    const meta = metadataJson(metadata);
-    const hash = await fingerprint(JSON.stringify({ type: "reserve", taskId, operation, amount, policyVersion, expiresAt, meta }));
+    const rule = await db.prepare(
+      "SELECT credits_per_unit, rounding_mode, min_charge, max_units FROM credit_rate_rules " +
+      "WHERE policy_version = ?1 AND operation = ?2 AND unit_code = ?3 AND status = 'active' LIMIT 1",
+    ).bind(policyVersion, operation, unitCode).first();
+    if (!rule) throw new Error("CREDIT_RATE_RULE_NOT_ACTIVE");
+    const amount = calculateCredits({
+      units, creditsPerUnit: rule.credits_per_unit, roundingMode: rule.rounding_mode,
+      minCharge: rule.min_charge, maxUnits: rule.max_units,
+    });
+    if (amount < 1) throw new Error("CREDIT_RESERVATION_AMOUNT_INVALID");
+    const meta = metadataJson({ ...metadata, unitCode, successfulUnits: units });
+    const hash = await fingerprint(JSON.stringify({ type: "reserve", taskId, operation, units, unitCode, amount, policyVersion, expiresAt, meta }));
     const prior = await replay(tenantId, idempotencyKey, hash, "reserve");
     if (prior) return prior;
     const policy = await db.prepare(
