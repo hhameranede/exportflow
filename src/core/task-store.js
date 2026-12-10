@@ -271,8 +271,10 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     source = mapSources[0];
     evidence = source.evidence.find((item) => item?.type === "map_start_page");
     if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
-        Number(evidence?.status) !== homepage.status ||
-        Number(evidence?.bytes) !== Number(homepage.bytes)) return null;
+        !Number.isSafeInteger(homepage.bytes) || homepage.bytes < 0 ||
+        evidence?.status !== homepage.status ||
+        !Number.isSafeInteger(evidence?.bytes) || evidence.bytes < 0 ||
+        evidence.bytes !== homepage.bytes) return null;
   } else {
     source = result.sources[0];
     evidence = Array.isArray(source?.evidence)
