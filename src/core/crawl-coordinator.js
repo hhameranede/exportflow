@@ -811,11 +811,13 @@ export class CrawlCoordinator {
     for (let offset = 0; offset < statements.length; offset += batchSize) {
       const receiptChunk = receipts.slice(offset, offset + batchSize);
       await db.batch(statements.slice(offset, offset + batchSize));
-      const placeholders = receiptChunk.map(() => "?").join(",");
+      // Keep readback within D1's 100-bound-parameter limit: tenant plus
+      // the receipt ID list are passed as two parameters via json_each().
       const stored = await db.prepare(
         "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
-        "FROM task_output_receipts WHERE tenant_id=? AND receipt_id IN (" + placeholders + ")",
-      ).bind(state.tenant_id, ...receiptChunk.map(receipt => receipt.receiptId)).all();
+        "FROM task_output_receipts WHERE tenant_id=?1 " +
+        "AND receipt_id IN (SELECT value FROM json_each(?2))",
+      ).bind(state.tenant_id, JSON.stringify(receiptChunk.map(receipt => receipt.receiptId))).all();
       const byId = new Map((stored?.results || []).map(row => [row.receipt_id, row]));
       for (const receipt of receiptChunk) {
         const persisted = byId.get(receipt.receiptId);
