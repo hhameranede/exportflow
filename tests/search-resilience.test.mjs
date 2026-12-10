@@ -498,6 +498,38 @@ test("Gemini Live setup errors expose only sanitized provider classifications", 
   assert.equal(serialized.includes("gemini-provider-setup-secret"), false);
 });
 
+test("Gemini Live plain-text close reasons stay unclassified", async () => {
+  class PlainTextCloseReasonWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) queueMicrotask(() => {
+        this.readyState = 3;
+        this.emit("close", {
+          code: 1011,
+          wasClean: true,
+          reason: "quota exceeded; check your billing details",
+        });
+      });
+    }
+  }
+  const diagnostics = [];
+  await assert.rejects(createSearchAdapter().execute(
+    { query: "Classify an unstructured provider close", limit: 1 },
+    { geminiApiKey: "gemini-unstructured-close-secret", WebSocketImpl: PlainTextCloseReasonWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event) },
+  ), (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED");
+  const close = diagnostics.find((event) => event.reason === "websocket_closed");
+  assert.ok(close);
+  assert.equal(close.closeCode, 1011);
+  assert.equal(close.providerErrorCode, null);
+  assert.equal(close.providerErrorStatus, null);
+  assert.equal(close.providerErrorClass, "unclassified");
+  const serialized = JSON.stringify(diagnostics);
+  assert.equal(serialized.includes("quota exceeded"), false);
+  assert.equal(serialized.includes("gemini-unstructured-close-secret"), false);
+});
+
 test("Gemini Live close reasons are classified without retaining provider text", async () => {
   class StructuredCloseReasonWebSocket extends FakeGeminiWebSocket {
     send(payload) {
