@@ -36,6 +36,12 @@ export async function resolveCreditBillingGate({ env = {}, db, operation, unitCo
   ).bind(policy.policy_version, operation, unitCode).first();
 
   if (!rule) throw billingError("CREDIT_RATE_RULE_NOT_ACTIVE");
+  if (!Number.isSafeInteger(rule.credits_per_unit) || rule.credits_per_unit <= 0 ||
+      !["ceil", "exact"].includes(rule.rounding_mode) ||
+      !Number.isSafeInteger(rule.min_charge) || rule.min_charge < 0 ||
+      !Number.isSafeInteger(rule.max_units) || rule.max_units <= 0) {
+    throw billingError("CREDIT_RATE_RULE_INVALID");
+  }
 
   return {
     enabled: true,
