@@ -161,6 +161,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     const prior = await replay(tenantId, idempotencyKey, hash, "reserve");
     if (prior) return prior;
     const timestamp = now();
+    const expiresAtMs = Date.parse(expiresAt);
+    const timestampMs = Date.parse(timestamp);
+    if (!Number.isFinite(expiresAtMs) || !Number.isFinite(timestampMs) || expiresAtMs <= timestampMs) {
+      throw new Error("CREDIT_RESERVATION_EXPIRY_INVALID");
+    }
     const policy = await db.prepare(
       "SELECT status FROM credit_rate_policies " +
       "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
