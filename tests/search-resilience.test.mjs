@@ -110,7 +110,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   );
   const socket = FakeGeminiWebSocket.instances[0];
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
-  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-4-live");
   assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.deepEqual(setup?.outputAudioTranscription, {});
@@ -468,4 +468,52 @@ test("task contract keeps ExportFlow Search provider-neutral and rejects source 
       (error) => error?.code === "INVALID_SEARCH_SOURCE",
     );
   }
+});
+
+
+test("Gemini Live provider errors and close reasons are classified without retaining provider text", async () => {
+  class StructuredCloseReasonWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) {
+        queueMicrotask(() => {
+          this.readyState = 3;
+          this.emit("close", {
+            code: 1011,
+            wasClean: true,
+            reason: JSON.stringify({
+              error: {
+                code: 403,
+                status: "PERMISSION_DENIED",
+                message: "Permission denied; sensitive provider detail",
+              },
+            }),
+          });
+        });
+      }
+    }
+  }
+  const diagnostics = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "Classify a provider close", limit: 1 },
+      {
+        geminiApiKey: "gemini-private-test-secret",
+        WebSocketImpl: StructuredCloseReasonWebSocket,
+        onDiagnostic: (event) => diagnostics.push(event),
+      },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
+  );
+  const close = diagnostics.find((event) => event.reason === "websocket_closed");
+  assert.ok(close);
+  assert.equal(close.closeCode, 1011);
+  assert.equal(close.providerErrorCode, 403);
+  assert.equal(close.providerErrorStatus, "PERMISSION_DENIED");
+  assert.equal(close.providerErrorClass, "permission");
+  const serialized = JSON.stringify(diagnostics);
+  assert.equal(serialized.includes("Permission denied"), false);
+  assert.equal(serialized.includes("sensitive provider detail"), false);
+  assert.equal(serialized.includes("gemini-private-test-secret"), false);
 });
