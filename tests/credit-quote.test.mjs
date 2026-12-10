@@ -9,12 +9,13 @@ const TENANT = "tenant_alpha";
 
 function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 100, minCharge = 0 } = {}) {
   sqlite.prepare(
-    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('quote-v1','active',?1,?1)",
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('quote-v1','draft',?1,?1)",
   ).run(NOW);
   sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('quote-v1',?1,?2,?3,'exact',?4,?5,'active')",
   ).run(operation, unitCode, creditsPerUnit, minCharge, maxUnits);
+  sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='quote-v1'").run();
 }
 
 function seedTask(sqlite, { taskId, operation = "fetch", state = "succeeded", usage }) {
