@@ -96,6 +96,23 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { replayed: true, entry: existing };
   }
 
+  async function executeIdempotentBatch(statements, { tenantId, key, hash, expectedTypes }) {
+    try {
+      const results = await db.batch(statements);
+      if (results.some((result) => changed(result) !== 1)) throw new Error("CREDIT_BATCH_CONFLICT");
+      return { replayed: false, results };
+    } catch (error) {
+      const existing = await findEntry(tenantId, key);
+      if (existing) {
+        if (existing.operation_fingerprint !== hash || !expectedTypes.includes(existing.entry_type)) {
+          throw new Error("CREDIT_IDEMPOTENCY_KEY_REUSED");
+        }
+        return { replayed: true, entry: existing };
+      }
+      throw error;
+    }
+  }
+
   async function grant({ tenantId, amount, idempotencyKey, reasonCode, actorType, metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     positiveInteger(amount, "amount");
@@ -106,7 +123,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     const prior = await replay(tenantId, idempotencyKey, hash, "grant");
     if (prior) return prior;
     const timestamp = now();
-    const results = await db.batch([
+    const result = await executeIdempotentBatch([
       stmt(db,
         "UPDATE tenant_credit_accounts SET available_balance = available_balance + ?1, version = version + 1, updated_at = ?2 " +
         "WHERE tenant_id = ?3 AND account_status = 'active' AND available_balance <= ?4",
@@ -116,8 +133,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
         "SELECT ?1, ?2, 'grant', ?3, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9 WHERE changes() = 1",
         [idFactory(), tenantId, amount, idempotencyKey, hash, reasonCode, actorType, timestamp, meta]),
-    ]);
-    if (changed(results[0]) !== 1 || changed(results[1]) !== 1) throw new Error("CREDIT_ACCOUNT_UNAVAILABLE_OR_OVERFLOW");
+    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["grant"] });
+    if (result.replayed) return result;
     return { replayed: false, amount };
   }
 
@@ -150,7 +167,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!policy || policy.status !== "active") throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
     const timestamp = now();
     const reservationId = idFactory();
-    const results = await db.batch([
+    const result = await executeIdempotentBatch([
       stmt(db,
         "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, reserved_balance = reserved_balance + ?1, " +
         "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
@@ -166,10 +183,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
         "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
         [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]),
-    ]);
-    if (results.some((result) => changed(result) !== 1)) {
-      throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
-    }
+    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
+    if (result.replayed) return result;
     return { replayed: false, reservationId, reservedAmount: amount, status: "reserved" };
   }
 
