@@ -138,9 +138,16 @@ WHEN NEW.available_balance < 0 OR NEW.reserved_balance < 0 OR NEW.consumed_lifet
   OR NEW.consumed_lifetime > 9007199254740991
 BEGIN SELECT RAISE(ABORT, 'CREDIT_BALANCE_OUT_OF_RANGE'); END;
 
+-- Policy contents are immutable after activation. Permit only the one-way
+-- active -> retired transition so a later version can become active.
 CREATE TRIGGER IF NOT EXISTS guard_credit_policy_immutable
 BEFORE UPDATE ON credit_rate_policies
-WHEN OLD.status IN ('active', 'retired')
+WHEN OLD.status = 'retired'
+  OR NEW.policy_version <> OLD.policy_version
+  OR NEW.created_at <> OLD.created_at
+  OR NEW.effective_at IS NOT OLD.effective_at
+  OR (OLD.status = 'active' AND NEW.status <> 'retired')
+  OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
 BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS guard_credit_rule_immutable
