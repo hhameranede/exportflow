@@ -166,6 +166,39 @@ test("draft plan grants cannot be edited after their pricing policy is activated
   }
 });
 
+test("reserve rejects invalid or elapsed expiration times without moving credits", async () => {
+  for (const [index, expiresAt] of [
+    [1, "2026-12-10T10:01:00.000Z"],
+    [2, "not-a-valid-expiry-time"],
+  ]) {
+    const fixture = createDb();
+    try {
+      const ledger = makeLedger(fixture);
+      await ledger.grant({
+        tenantId: "tenant_test", amount: 20,
+        idempotencyKey: "grant-expiry-test-" + index,
+        reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+      });
+
+      await assert.rejects(ledger.reserve({
+        tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+        policyVersion: "credits-v1", idempotencyKey: "reserve-invalid-expiry-" + index,
+        expiresAt,
+      }), /CREDIT_RESERVATION_EXPIRY_INVALID/);
+
+      const account = await ledger.getAccount("tenant_test");
+      assert.equal(account.available_balance, 20);
+      assert.equal(account.reserved_balance, 0);
+      assert.equal(account.consumed_lifetime, 0);
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_reservations").get().count, 0);
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 1);
+      assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    } finally {
+      fixture.close();
+    }
+  }
+});
+
 test("EF calculations reject invalid, excessive and overflowing units", () => {
   assert.equal(calculateCredits({ units: 3, creditsPerUnit: 7 }), 21);
   assert.equal(calculateCredits({ units: 0, creditsPerUnit: 7 }), 0);
