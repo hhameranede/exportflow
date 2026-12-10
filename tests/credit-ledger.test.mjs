@@ -250,3 +250,30 @@ test("new tenants receive empty EF accounts and ledger metadata is allow-listed"
     fixture.close();
   }
 });
+
+test("active rate policies can retire once so a new immutable version can activate", () => {
+  const fixture = createDb();
+  try {
+    const timestamp = "2026-12-10T10:03:00.000Z";
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET effective_at=? WHERE policy_version='credits-v1'",
+    ).run(timestamp), /CREDIT_POLICY_IMMUTABLE/);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='credits-v1'",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('credits-v2','active',?,?)",
+    ).run(timestamp, timestamp);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_rate_policies WHERE status='active'",
+    ).get().count, 1);
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+    ).run(), /CREDIT_POLICY_IMMUTABLE/);
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET effective_at=? WHERE policy_version='credits-v2'",
+    ).run(timestamp), /CREDIT_POLICY_IMMUTABLE/);
+  } finally {
+    fixture.close();
+  }
+});
