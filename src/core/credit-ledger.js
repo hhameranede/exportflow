@@ -163,7 +163,9 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     const timestamp = now();
     const expiresAtMs = Date.parse(expiresAt);
     const timestampMs = Date.parse(timestamp);
-    if (!Number.isFinite(expiresAtMs) || !Number.isFinite(timestampMs) || expiresAtMs <= timestampMs) {
+    if (!Number.isFinite(expiresAtMs) || !Number.isFinite(timestampMs) ||
+        new Date(timestampMs).toISOString() !== timestamp ||
+        expiresAtMs <= timestampMs || new Date(expiresAtMs).toISOString() !== expiresAt) {
       throw new Error("CREDIT_RESERVATION_EXPIRY_INVALID");
     }
     const policy = await db.prepare(
@@ -171,6 +173,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
     ).bind(policyVersion, timestamp).first();
     if (!policy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
+    // Release any stale holds for this tenant before creating a new reservation.
+    await expire({ tenantId, limit: 100 });
     const reservationId = idFactory();
     let result;
     try {
@@ -308,7 +312,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new TypeError("expiry limit must be an integer from 1 to 100.");
     }
     const timestamp = now();
-    if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
+    const timestampMs = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+    if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
       throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
     }
     const result = await db.prepare(
@@ -337,33 +342,52 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         continue;
       }
 
-      const batch = await executeIdempotentBatch([
-        stmt(db,
-          "UPDATE credit_reservations SET released_amount=reserved_amount,status='expired' " +
-          "WHERE tenant_id=?1 AND reservation_id=?2 AND status='reserved' AND expires_at<=?3",
-          [tenantId, reservationId, timestamp]),
-        stmt(db,
-          "UPDATE tenant_credit_accounts SET reserved_balance=reserved_balance-?1, " +
-          "available_balance=available_balance+?1, version=version+1, updated_at=?2 " +
-          "WHERE tenant_id=?3 AND reserved_balance>=?1 AND available_balance<=?4 AND changes()=1",
-          [amount, timestamp, tenantId, MAX - amount]),
-        stmt(db,
-          "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta, " +
-          "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
-          "SELECT ?1,?2,'expiry',?3,?3,?4,0,?5,?6,?7,?8,?9,'RESERVATION_EXPIRED','system',?10,'{}' WHERE changes()=1",
-          [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
-            reservation.pricing_policy_version, timestamp]),
-      ], {
-        tenantId,
-        key: idempotencyKey,
-        hash,
-        expectedTypes: ["expiry"],
-      });
-      if (batch.replayed) {
-        replayed += 1;
-      } else {
-        expired += 1;
-        releasedAmount += amount;
+      try {
+        const batch = await executeIdempotentBatch([
+          stmt(db,
+            "UPDATE credit_reservations SET released_amount=reserved_amount,status='expired' " +
+            "WHERE tenant_id=?1 AND reservation_id=?2 AND status='reserved' AND expires_at<=?3",
+            [tenantId, reservationId, timestamp]),
+          stmt(db,
+            "UPDATE tenant_credit_accounts SET reserved_balance=reserved_balance-?1, " +
+            "available_balance=available_balance+?1, version=version+1, updated_at=?2 " +
+            "WHERE tenant_id=?3 AND reserved_balance>=?1 AND available_balance<=?4 AND changes()=1",
+            [amount, timestamp, tenantId, MAX - amount]),
+          // If either conditional UPDATE changes zero rows, the zero ledger amount violates
+          // the table CHECK constraint and aborts the entire D1 batch, including the reservation update.
+          stmt(db,
+            "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta, " +
+            "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
+            "SELECT ?1,?2,'expiry',CASE WHEN changes()=1 THEN ?3 ELSE 0 END, " +
+            "CASE WHEN changes()=1 THEN ?3 ELSE 0 END,CASE WHEN changes()=1 THEN -?3 ELSE 0 END,0, " +
+            "?4,?5,?6,?7,?8,'RESERVATION_EXPIRED','system',?9,'{}'",
+            [idFactory(), tenantId, amount, reservation.task_id, reservationId, idempotencyKey, hash,
+              reservation.pricing_policy_version, timestamp]),
+        ], {
+          tenantId,
+          key: idempotencyKey,
+          hash,
+          expectedTypes: ["expiry"],
+        });
+        if (batch.replayed) {
+          replayed += 1;
+        } else {
+          expired += 1;
+          releasedAmount += amount;
+        }
+      } catch (error) {
+        // A second sweeper may have completed the same expiry after our replay read.
+        const concurrentExpiry = await replay(tenantId, idempotencyKey, hash, "expiry");
+        if (concurrentExpiry) {
+          replayed += 1;
+          continue;
+        }
+        // Settlement or manual release may win instead; do not fail the remaining sweep.
+        const current = await db.prepare(
+          "SELECT status FROM credit_reservations WHERE tenant_id=?1 AND reservation_id=?2 LIMIT 1",
+        ).bind(tenantId, reservationId).first();
+        if (current && ["released", "settled"].includes(current.status)) continue;
+        throw error;
       }
     }
 
