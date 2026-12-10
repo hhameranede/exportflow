@@ -130,6 +130,9 @@ test("reserve fails closed if its pricing policy is retired before the D1 batch"
 test("new pricing policies must start as draft before activation", () => {
   const fixture = createDb();
   try {
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='credits-v1'",
+    ).run();
     assert.throws(() => fixture.sqlite.prepare(
       "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) " +
       "VALUES ('credits-direct-active','active','2026-12-10T10:00:00.000Z','2026-12-10T10:00:00.000Z')",
