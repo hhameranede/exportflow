@@ -83,3 +83,23 @@ test("enabled gate rejects invalid operation and unit before database access", a
     (error) => error.code === "CREDIT_BILLING_REQUEST_INVALID",
   );
 });
+
+test("enabled gate rejects malformed active pricing rules", async () => {
+  const malformedRules = [
+    { credits_per_unit: 0, rounding_mode: "exact", min_charge: 0, max_units: 10 },
+    { credits_per_unit: 5, rounding_mode: "random", min_charge: 0, max_units: 10 },
+    { credits_per_unit: 5, rounding_mode: "ceil", min_charge: -1, max_units: 10 },
+    { credits_per_unit: 5, rounding_mode: "ceil", min_charge: 0, max_units: 0 },
+    { credits_per_unit: 5.5, rounding_mode: "exact", min_charge: 0, max_units: 10 },
+  ];
+  for (const rule of malformedRules) {
+    await assert.rejects(
+      resolveCreditBillingGate({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" },
+        db: fakeDb({ policy: { policy_version: "credits-v1" }, rule }),
+        operation: "fetch", unitCode: "page",
+      }),
+      (error) => error.code === "CREDIT_RATE_RULE_INVALID",
+    );
+  }
+});
