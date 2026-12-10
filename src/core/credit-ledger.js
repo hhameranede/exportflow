@@ -302,6 +302,74 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { replayed: false, reservationId, releasedAmount: amount, status: "released" };
   }
 
+  async function expire({ tenantId, limit = 100 } = {}) {
+    textValue(tenantId, "tenantId", 1, 128);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new TypeError("expiry limit must be an integer from 1 to 100.");
+    }
+    const timestamp = now();
+    if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
+      throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
+    }
+    const result = await db.prepare(
+      "SELECT reservation_id,task_id,reserved_amount,pricing_policy_version FROM credit_reservations " +
+      "WHERE tenant_id=?1 AND status='reserved' AND expires_at<=?2 " +
+      "ORDER BY expires_at ASC,reservation_id ASC LIMIT ?3",
+    ).bind(tenantId, timestamp, limit).all();
+    const reservations = result?.results || [];
+    let expired = 0;
+    let replayed = 0;
+    let releasedAmount = 0;
+
+    for (const reservation of reservations) {
+      const reservationId = textValue(reservation.reservation_id, "reservationId", 1, 128);
+      const amount = positiveInteger(Number(reservation.reserved_amount), "reserved amount");
+      const idempotencyKey = "expiry:" + reservationId;
+      const hash = await fingerprint(JSON.stringify({
+        type: "expiry",
+        reservationId,
+        amount,
+        policyVersion: reservation.pricing_policy_version,
+      }));
+      const prior = await replay(tenantId, idempotencyKey, hash, "expiry");
+      if (prior) {
+        replayed += 1;
+        continue;
+      }
+
+      const batch = await executeIdempotentBatch([
+        stmt(db,
+          "UPDATE credit_reservations SET released_amount=reserved_amount,status='expired' " +
+          "WHERE tenant_id=?1 AND reservation_id=?2 AND status='reserved' AND expires_at<=?3",
+          [tenantId, reservationId, timestamp]),
+        stmt(db,
+          "UPDATE tenant_credit_accounts SET reserved_balance=reserved_balance-?1, " +
+          "available_balance=available_balance+?1, version=version+1, updated_at=?2 " +
+          "WHERE tenant_id=?3 AND reserved_balance>=?1 AND available_balance<=?4 AND changes()=1",
+          [amount, timestamp, tenantId, MAX - amount]),
+        stmt(db,
+          "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta, " +
+          "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
+          "SELECT ?1,?2,'expiry',?3,?3,?4,0,?5,?6,?7,?8,?9,'RESERVATION_EXPIRED','system',?10,'{}' WHERE changes()=1",
+          [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
+            reservation.pricing_policy_version, timestamp]),
+      ], {
+        tenantId,
+        key: idempotencyKey,
+        hash,
+        expectedTypes: ["expiry"],
+      });
+      if (batch.replayed) {
+        replayed += 1;
+      } else {
+        expired += 1;
+        releasedAmount += amount;
+      }
+    }
+
+    return { examined: reservations.length, expired, replayed, releasedAmount, limit };
+  }
+
   async function refund({ tenantId, reservationId, amount, idempotencyKey, reasonCode = "OWNER_REFUND", actorType = "owner", metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     textValue(reservationId, "reservationId", 1, 128);
@@ -362,5 +430,5 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     };
   }
 
-  return Object.freeze({ grant, reserve, settle, release, refund, getAccount, reconcile });
+  return Object.freeze({ grant, reserve, settle, release, expire, refund, getAccount, reconcile });
 }
