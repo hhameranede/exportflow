@@ -256,8 +256,8 @@ test("localized Workspace route keeps its shared stylesheet and intrinsic menu i
 
 test("Site UI Chromium QA uses a supported runner and watches its own workflow changes", async () => {
   const workflow = await readFile(new URL("../.github/workflows/site-ui-qa.yml", import.meta.url), "utf8");
-  assert.match(workflow, /^\s*runs-on:\s*ubuntu-24\\.04\s*$/m,
+  assert.match(workflow, /^\s*runs-on:\s*ubuntu-24\.04\s*$/m,
     "Playwright system dependencies must install on the supported Ubuntu 24.04 image");
-  assert.equal((workflow.match(/^\s*- "\\.github\\/workflows\\/site-ui-qa\\.yml"\s*$/gm) || []).length, 2,
+  assert.equal(workflow.split('- ".github/workflows/site-ui-qa.yml"').length - 1, 2,
     "workflow-only changes must trigger Site UI QA for pull requests and main pushes");
 });
