@@ -247,25 +247,39 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
-  if (!["fetch", "extract"].includes(operation) || state !== "succeeded" ||
-      result?.status !== "succeeded" || !Array.isArray(result.sources) ||
-      result.sources.length !== 1) return null;
+  if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
+      result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
 
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
     if (!Number.isInteger(status) || status < 200 || status >= 300 ||
-        typeof result.data?.body !== "string") return null;
-  } else if (!result.data?.fields || typeof result.data.fields !== "object" ||
-      Array.isArray(result.data.fields) ||
-      !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
-      result.data.truncated === true) {
-    return null;
+        typeof result.data?.body !== "string" || result.sources.length !== 1) return null;
+  } else if (operation === "extract") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+        result.data.truncated === true || result.sources.length !== 1) return null;
   }
 
-  const source = result.sources[0];
-  const evidence = Array.isArray(source?.evidence)
-    ? source.evidence.find((item) => item?.type === "http_response")
-    : null;
+  let source;
+  let evidence;
+  if (operation === "map") {
+    const homepage = result.data?.homepage;
+    const mapSources = result.sources.filter((item) => Array.isArray(item?.evidence) &&
+      item.evidence.some((entry) => entry?.type === "map_start_page"));
+    if (mapSources.length !== 1) return null;
+    source = mapSources[0];
+    evidence = source.evidence.find((item) => item?.type === "map_start_page");
+    if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
+        Number(evidence?.status) !== homepage.status ||
+        Number(evidence?.bytes) !== Number(homepage.bytes)) return null;
+  } else {
+    source = result.sources[0];
+    evidence = Array.isArray(source?.evidence)
+      ? source.evidence.find((item) => item?.type === "http_response")
+      : null;
+  }
+
   const status = Number(evidence?.status);
   const responseBytes = Number(evidence?.bytes);
   const digest = evidence?.responseSha256;
@@ -273,7 +287,9 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
       !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
       typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
 
-  const unitCode = operation === "fetch" ? "successful_resource" : "successful_document";
+  const unitCode = operation === "fetch"
+    ? "successful_resource"
+    : operation === "extract" ? "successful_document" : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
     tenantId,
