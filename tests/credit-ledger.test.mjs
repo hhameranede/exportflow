@@ -277,3 +277,112 @@ test("active rate policies can retire once so a new immutable version can activa
     fixture.close();
   }
 });
+
+
+test("release is idempotent and rejects reuse of its key with different provenance", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 30, idempotencyKey: "grant-release-safe", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-release-safe",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    const first = await ledger.release({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      idempotencyKey: "release-task-failed",
+    });
+    assert.equal(first.releasedAmount, 20);
+    assert.equal((await ledger.release({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      idempotencyKey: "release-task-failed",
+    })).replayed, true);
+    await assert.rejects(ledger.release({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      idempotencyKey: "release-task-failed", metadata: { unitCode: "page" },
+    }), /CREDIT_IDEMPOTENCY_KEY_REUSED/);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 30);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("failed settlement batch rolls back reservation and balances; retry can settle safely", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 40, idempotencyKey: "grant-settle-rollback", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-settle-rollback",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    fixture.sqlite.exec(
+      "CREATE TRIGGER fail_credit_settlement BEFORE INSERT ON credit_ledger_entries " +
+      "WHEN NEW.entry_type = 'settle' BEGIN SELECT RAISE(ABORT, 'injected settlement failure'); END",
+    );
+    await assert.rejects(ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "settle-rollback-retry",
+    }), /injected settlement failure/);
+    let account = await ledger.getAccount("tenant_test");
+    let stored = fixture.sqlite.prepare(
+      "SELECT status, settled_amount, released_amount FROM credit_reservations WHERE reservation_id = ?1",
+    ).get(reservation.reservationId);
+    assert.equal(stored.status, "reserved");
+    assert.equal(stored.settled_amount, 0);
+    assert.equal(stored.released_amount, 0);
+    assert.equal(account.available_balance, 20);
+    assert.equal(account.reserved_balance, 20);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+
+    fixture.sqlite.exec("DROP TRIGGER fail_credit_settlement");
+    const retried = await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "settle-rollback-retry",
+    });
+    assert.equal(retried.settledAmount, 10);
+    assert.equal(retried.releasedAmount, 10);
+    account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 30);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("concurrent settlement attempts cannot settle or release the same reservation twice", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-settle-race", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-settle-race",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    const attempts = await Promise.allSettled([
+      ledger.settle({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10, idempotencyKey: "settle-race-a" }),
+      ledger.settle({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 20, idempotencyKey: "settle-race-b" }),
+    ]);
+    assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
+    assert.equal(attempts.filter((item) => item.status === "rejected").length, 1);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.available_balance + account.consumed_lifetime, 20);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type IN ('settle','release')",
+    ).get().count >= 1, true);
+  } finally {
+    fixture.close();
+  }
+});
