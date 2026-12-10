@@ -407,6 +407,28 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
     );
     assert.ok(storage.alarms.length >= 10);
 
+    // A successful D1 request with zero changed rows is not successful reconciliation.
+    const noOpUpdateDb = {
+      prepare(query) {
+        if (query.startsWith("UPDATE tasks SET state=?1,completed_at=?2")) {
+          return {
+            bind() {
+              return { async run() { return { success: true, meta: { changes: 0 } }; } };
+            },
+          };
+        }
+        return fixture.db.prepare(query);
+      },
+    };
+    coordinator.env.EXPORTFLOW_AUTH_DB = noOpUpdateDb;
+    await coordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+      "a no-op terminal UPDATE must not be reported as reconciled",
+    );
+    assert.ok(storage.alarms.length >= 11);
+
     // Even after local retention expires, do not delete the terminal result while D1 is down.
     storage.database.prepare(
       "UPDATE crawl_state SET expires_at=? WHERE task_id=?",
