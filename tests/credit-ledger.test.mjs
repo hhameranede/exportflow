@@ -894,11 +894,12 @@ test("expired reservations return all held credits and write one idempotent expi
       replayed: false, reservationId: reservation.reservationId, expiredAmount: 20, status: "expired",
     });
     const stored = fixture.sqlite.prepare(
-      "SELECT status,settled_amount,released_amount FROM credit_reservations WHERE reservation_id=?1",
+      "SELECT status,settled_amount,released_amount,settled_at FROM credit_reservations WHERE reservation_id=?1",
     ).get(reservation.reservationId);
     assert.equal(stored.status, "expired");
     assert.equal(stored.settled_amount, 0);
     assert.equal(stored.released_amount, 20);
+    assert.equal(stored.settled_at, null, "expiry is not a settlement");
 
     const account = await ledger.getAccount("tenant_test");
     assert.equal(account.available_balance, 40);
