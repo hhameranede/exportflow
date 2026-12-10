@@ -1,4 +1,5 @@
 name: Worker CI
+# PR #294 cost matrix is explicitly opt-in via one exact commit subject; ordinary PR CI skips all Acceptance deployment steps.
 
 # Keep one full QA run per PR; never cancel a main release workflow.
 concurrency:
@@ -15,6 +16,11 @@ on:
     default: false
    run_crawl_acceptance:
     description: "Run isolated Durable Object Crawl Acceptance for the exact selected branch head SHA"
+    type: boolean
+    required: true
+    default: false
+   run_cost_matrix:
+    description: "Run 15 serial task-cost samples on dedicated Acceptance Workers only"
     type: boolean
     required: true
     default: false
@@ -111,12 +117,17 @@ jobs:
      run: node --check scripts/benchmarks/csv-byte-span-overhead.mjs
    - name: Measure CSV parser byte-span CPU, heap and selected-output overhead (Node diagnostic only)
      run: node --expose-gc scripts/benchmarks/csv-byte-span-overhead.mjs
-   - name: Syntax-check the Cloudflare Durable Object usage receipt collector
-     run: node --check scripts/acceptance/durable-object-usage-receipts.mjs
+   - name: Syntax-check the Durable Object usage aggregation and receipt collectors
+     run: |
+      node --check scripts/acceptance/durable-object-usage-aggregate.mjs
+      node --check scripts/acceptance/durable-object-usage-receipts.mjs
+      node --check tests/durable-object-usage-aggregate.test.mjs
    - name: Syntax-check the Production REST and MCP Extract acceptance runner before any release
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Syntax-check the isolated Acceptance runtime runner
      run: node --check scripts/acceptance/durable-task-runtime.mjs
+   - name: Syntax-check the isolated Task Cost Measurement Matrix runner
+     run: node --check scripts/acceptance/durable-task-cost-matrix.mjs
    - name: Run isolated local Workerd PDF parser smoke (no network, D1, or secrets)
      timeout-minutes: 3
      run: node scripts/run-pdf-parser-worker-smoke.mjs
@@ -450,6 +461,13 @@ jobs:
          github.ref == 'refs/heads/test/p0-crawl-multialarm-acceptance-20261202' ||
          github.ref == 'refs/heads/test/durable-crawl-meter-acceptance-20261209' ||
          github.ref == 'refs/heads/fix/crawl-usage-meter-legacy-coverage-20261209')) ||
+       (github.event_name == 'workflow_dispatch' &&
+        inputs.run_cost_matrix == true &&
+        inputs.acceptance_target_sha == github.sha &&
+        github.ref == 'refs/heads/feat/crawl-per-task-resource-attribution-20261209') ||
+       (github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/crawl-per-task-resource-attribution-20261209' &&
+        startsWith(github.event.head_commit.message, 'acceptance: run isolated 15-task cost matrix for PR #294')) ||
        (github.event_name == 'pull_request' &&
         (github.event.pull_request.number == 142 ||
          github.event.pull_request.number == 162 ||
@@ -458,7 +476,9 @@ jobs:
          github.event.pull_request.number == 195 ||
          github.event.pull_request.number == 201 ||
          github.event.pull_request.number == 217 ||
-         github.event.pull_request.number == 253)) }}
+         github.event.pull_request.number == 253 ||
+         (github.event.pull_request.number == 294 &&
+          github.event.pull_request.head.ref == 'feat/crawl-per-task-resource-attribution-20261209'))) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -474,12 +494,15 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       RUN_ACCEPTANCE: ${{ inputs.run_acceptance }}
       RUN_CRAWL_ACCEPTANCE: ${{ inputs.run_crawl_acceptance }}
+      RUN_COST_MATRIX: ${{ inputs.run_cost_matrix }}
       ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
      run: |
       set -euo pipefail
       subject="$(git log -1 --format=%s)"
       echo "crawl=false" >> "$GITHUB_OUTPUT"
+      echo "cost=false" >> "$GITHUB_OUTPUT"
       echo "csv=false" >> "$GITHUB_OUTPUT"
       echo "html=false" >> "$GITHUB_OUTPUT"
       if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
@@ -490,6 +513,18 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head isolated Durable Object Crawl Acceptance explicitly enabled."
+      elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_COST_MATRIX" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/heads/feat/crawl-per-task-resource-attribution-20261209" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "Exact-head isolated 15-sample Task Cost Matrix explicitly enabled."
+      elif [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated 15-task cost matrix for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "One-time isolated 15-task Cost Matrix explicitly enabled by the exact commit marker."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "294" && "$PR_HEAD_REF" == "feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated 15-task cost matrix for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "cost=true" >> "$GITHUB_OUTPUT"
+       echo "One-time isolated 15-task Cost Matrix explicitly enabled by the exact PR commit marker."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
@@ -529,10 +564,26 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "One-time expanded multi-alarm Durable Object Crawl Acceptance approved for PR #204."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "294" && "$PR_HEAD_REF" == "feat/crawl-per-task-resource-attribution-20261209" && "$subject" == "acceptance: run isolated Durable Object Crawl acceptance for PR #294" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "crawl=true" >> "$GITHUB_OUTPUT"
+       echo "One-time PR #294 Crawl Acceptance approved on the isolated Acceptance Workers and D1."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
       fi
+   - name: Verify dedicated Acceptance Gemini credential before any resource changes
+     id: gemini-credential-preflight
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: |
+      set -euo pipefail
+      if [ -z "$GEMINI_ACCEPTANCE_API_KEY" ]; then
+       echo "::error::Missing GEMINI_ACCEPTANCE_API_KEY; no Acceptance resources have been changed."
+       exit 1
+      fi
+      echo "Dedicated Acceptance Gemini credential is available; value not displayed."
    - uses: actions/setup-node@v4
      if: steps.acceptance-gate.outputs.run == 'true'
      with:
@@ -682,6 +733,58 @@ jobs:
       }
       console.log("Both isolated Acceptance Workers are serving only the candidate versions.");
       NODE
+   - name: Stage temporary Search credential on both isolated Acceptance Workers
+     id: gemini-acceptance-secret
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { appendFileSync } from "node:fs";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const value = process.env.GEMINI_ACCEPTANCE_API_KEY;
+      const workers = [
+        "exportflow-task-platform-acceptance-20261124",
+        "exportflow-task-mcp-acceptance-20261124",
+      ];
+      assert.ok(account && token && value, "Dedicated Acceptance credentials are required.");
+      const headers = { authorization: "Bearer " + token, accept: "application/json" };
+      const baseFor = worker => "https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/" + worker + "/secrets";
+      async function listSecrets(worker) {
+        const response = await fetch(baseFor(worker), { headers });
+        const body = await response.json().catch(() => ({}));
+        assert.equal(response.ok && body.success === true, true,
+          "Could not inspect secret-binding names on " + worker + ".");
+        return Array.isArray(body.result) ? body.result : [];
+      }
+      // Inspect both workers before writing either secret; never overwrite an existing binding.
+      for (const worker of workers) {
+        const before = await listSecrets(worker);
+        assert.equal(before.some(item => item?.name === "GEMINI_API_KEY"), false,
+          "Refusing to overwrite an existing GEMINI_API_KEY binding on " + worker + ".");
+      }
+      // From this point onward, the always-run cleanup must remove this exact binding from both Workers.
+      appendFileSync(process.env.GITHUB_OUTPUT, "cleanup_required=true\n", "utf8");
+      for (const worker of workers) {
+        const response = await fetch(baseFor(worker), {
+          method: "PUT",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ name: "GEMINI_API_KEY", type: "secret_text", text: value }),
+        });
+        const body = await response.json().catch(() => ({}));
+        assert.equal(response.ok && body.success === true, true,
+          "Cloudflare rejected temporary Acceptance-only Search secret staging for " + worker + ".");
+        const after = await listSecrets(worker);
+        const binding = after.find(item => item?.name === "GEMINI_API_KEY");
+        assert.equal(binding?.type, "secret_text",
+          "Temporary Search secret binding was not visible on " + worker + ".");
+      }
+      appendFileSync(process.env.GITHUB_OUTPUT, "staged=true\n", "utf8");
+      console.log("Temporary GEMINI_API_KEY bindings staged on both isolated Acceptance Workers; value not logged.");
+      NODE
    - name: Seed run-scoped synthetic Acceptance tenants and API keys
      id: seed-acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
@@ -689,7 +792,7 @@ jobs:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
-     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
+     if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.cost != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
@@ -699,6 +802,24 @@ jobs:
    - name: Run real Cloudflare REST and MCP CSV byte-span + MCP annotation Acceptance
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.csv == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs csv-smoke
+   - name: Syntax-check and run isolated Task Cost Measurement Matrix
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     run: node --check scripts/acceptance/durable-task-cost-matrix.mjs
+   - name: Mark isolated Task Cost Matrix window
+     if: steps.acceptance-gate.outputs.cost == 'true'
+     run: echo "COST_MATRIX_STARTED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_ENV"
+   - name: Run serial Fetch/Map/Extract/Research/Search cost matrix (Acceptance only)
+     if: steps.acceptance-gate.outputs.cost == 'true' && steps.gemini-acceptance-secret.outputs.staged == 'true'
+     timeout-minutes: 20
+     run: node scripts/acceptance/durable-task-cost-matrix.mjs
+   - name: Upload Task Cost Measurement Matrix
+     if: always() && steps.acceptance-gate.outputs.cost == 'true'
+     uses: actions/upload-artifact@v4
+     with:
+      name: exportflow-task-cost-matrix-${{ github.run_id }}
+      path: ${{ runner.temp }}/exportflow-task-cost-matrix.json
+      if-no-files-found: ignore
+      retention-days: 7
    - name: Mark isolated Crawl resource-measurement window
      id: crawl-measurement-window
      if: steps.acceptance-gate.outputs.crawl == 'true'
@@ -720,6 +841,43 @@ jobs:
       path: ${{ runner.temp }}/exportflow-durable-object-crawl-usage.json
       if-no-files-found: ignore
       retention-days: 7
+   - name: Remove temporary Search credential from both isolated Acceptance Workers
+     id: gemini-acceptance-secret-cleanup
+     if: always() && steps.gemini-acceptance-secret.outputs.cleanup_required == 'true'
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const workers = [
+        "exportflow-task-platform-acceptance-20261124",
+        "exportflow-task-mcp-acceptance-20261124",
+      ];
+      assert.ok(account && token, "Cloudflare Acceptance cleanup credentials are required.");
+      const headers = { authorization: "Bearer " + token, accept: "application/json" };
+      const baseFor = worker => "https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/" + worker + "/secrets";
+      async function listSecrets(worker) {
+        const response = await fetch(baseFor(worker), { headers });
+        const body = await response.json().catch(() => ({}));
+        assert.equal(response.ok && body.success === true, true,
+          "Could not verify temporary Acceptance secret cleanup on " + worker + ".");
+        return Array.isArray(body.result) ? body.result : [];
+      }
+      for (const worker of workers) {
+        const before = await listSecrets(worker);
+        if (before.some(item => item?.name === "GEMINI_API_KEY")) {
+          const response = await fetch(baseFor(worker) + "/GEMINI_API_KEY", { method: "DELETE", headers });
+          const body = await response.json().catch(() => ({}));
+          assert.equal(response.ok && body.success === true, true,
+            "Cloudflare failed to delete the temporary Search secret from " + worker + ".");
+        }
+        const after = await listSecrets(worker);
+        assert.equal(after.some(item => item?.name === "GEMINI_API_KEY"), false,
+          "Temporary Acceptance GEMINI_API_KEY remains bound on " + worker + " after cleanup.");
+      }
+      console.log("Temporary GEMINI_API_KEY bindings are absent from both Acceptance Workers; values were never read or logged.");
+      NODE
    - name: Clean up run-scoped Acceptance data
      if: always() && steps.acceptance-gate.outputs.run == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs cleanup
