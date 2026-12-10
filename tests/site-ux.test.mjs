@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { handleWebsiteRequest } from "../src/site/router.js";
 import { MARKETING_PATHS } from "../src/site/marketing.js";
 import { MARKETING_JS } from "../src/site/marketing-client.js";
@@ -250,4 +251,13 @@ test("localized Workspace route keeps its shared stylesheet and intrinsic menu i
   assert.match(MARKETING_CSS,
     /@media \(min-width: 960px\)\s*\{[\s\S]*?\.ef-menu-toggle\s*\{\s*display:\s*none !important;\s*\}/u,
     "the desktop breakpoint must hide the mobile menu toggle");
+});
+
+
+test("Site UI Chromium QA uses a supported runner and watches its own workflow changes", async () => {
+  const workflow = await readFile(new URL("../.github/workflows/site-ui-qa.yml", import.meta.url), "utf8");
+  assert.match(workflow, /^\s*runs-on:\s*ubuntu-24\\.04\s*$/m,
+    "Playwright system dependencies must install on the supported Ubuntu 24.04 image");
+  assert.equal((workflow.match(/^\s*- "\\.github\\/workflows\\/site-ui-qa\\.yml"\s*$/gm) || []).length, 2,
+    "workflow-only changes must trigger Site UI QA for pull requests and main pushes");
 });
