@@ -96,7 +96,9 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
     "WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
   ).bind(tenantId, taskId).first();
   if (!task) throw quoteError("CREDIT_QUOTE_TASK_NOT_FOUND");
-  if (task.state !== "succeeded") throw quoteError("CREDIT_QUOTE_TASK_NOT_SUCCESSFUL");
+  const quoteableState = task.state === "succeeded" ||
+    (task.operation === "crawl" && task.state === "partial");
+  if (!quoteableState) throw quoteError("CREDIT_QUOTE_TASK_NOT_SUCCESSFUL");
 
   const unitCode = UNIT_BY_OPERATION[task.operation];
   if (!unitCode) throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
