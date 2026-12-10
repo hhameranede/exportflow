@@ -557,10 +557,28 @@ export function createWorker(options = {}) {
             return json(quote, 200, { "cache-control": "no-store" });
           } catch (error) {
             const code = typeof error?.code === "string" ? error.code : "CREDIT_QUOTE_UNAVAILABLE";
+            const conflictCodes = new Set([
+              "CREDIT_PRICING_POLICY_NOT_ACTIVE",
+              "CREDIT_RATE_RULE_NOT_ACTIVE",
+              "CREDIT_ACCOUNT_NOT_FOUND",
+            ]);
+            const unprocessableCodes = new Set([
+              "CREDIT_QUOTE_REQUEST_INVALID",
+              "CREDIT_QUOTE_TASK_NOT_SUCCESSFUL",
+              "CREDIT_QUOTE_OUTPUT_NOT_BILLABLE",
+              "CREDIT_QUOTE_RECEIPT_INVALID",
+              "CREDIT_QUOTE_RECEIPT_MISMATCH",
+              "CREDIT_QUOTE_UNITS_EXCEED_MAXIMUM",
+              "CREDIT_QUOTE_CALCULATION_OVERFLOW",
+              "CREDIT_ACCOUNT_INVALID",
+              "CREDIT_BILLING_REQUEST_INVALID",
+              "CREDIT_BILLING_OUTPUT_NOT_SUPPORTED",
+              "CREDIT_RATE_RULE_INVALID",
+            ]);
             const status = code === "CREDIT_QUOTE_TASK_NOT_FOUND" ? 404
-              : code === "CREDIT_BILLING_DATABASE_UNAVAILABLE" ? 503
-              : ["CREDIT_PRICING_POLICY_NOT_ACTIVE", "CREDIT_RATE_RULE_NOT_ACTIVE", "CREDIT_ACCOUNT_NOT_FOUND"].includes(code) ? 409
-              : 422;
+              : conflictCodes.has(code) ? 409
+              : unprocessableCodes.has(code) ? 422
+              : 503;
             return json({ error: { code, message: "A read-only credit quote is unavailable for this Task." } }, status, { "cache-control": "no-store" });
           }
         }
