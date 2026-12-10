@@ -89,6 +89,41 @@ test("reserve rejects an active pricing policy before its effective time", async
   }
 });
 
+test("reserve fails closed if its pricing policy is retired before the D1 batch", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-policy-race",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+
+    const originalBatch = fixture.db.batch;
+    fixture.db.batch = async (statements) => {
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='credits-v1'",
+      ).run();
+      return originalBatch(statements);
+    };
+
+    await assert.rejects(ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-policy-race",
+      expiresAt: "2026-12-10T13:00:00.000Z",
+    }), /CREDIT_PRICING_POLICY_NOT_ACTIVE/);
+
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 20);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_reservations").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 1);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("EF calculations reject invalid, excessive and overflowing units", () => {
   assert.equal(calculateCredits({ units: 3, creditsPerUnit: 7 }), 21);
   assert.equal(calculateCredits({ units: 0, creditsPerUnit: 7 }), 0);
