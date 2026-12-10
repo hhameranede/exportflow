@@ -53,6 +53,18 @@ function postTask(idempotencyKey, url = "https://example.com/") {
   });
 }
 
+function postMapTask(idempotencyKey, url = "https://example.com/") {
+  return new Request("https://exportflow.me/api/v1/tasks", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer alpha",
+      "content-type": "application/json",
+      "idempotency-key": idempotencyKey,
+    },
+    body: JSON.stringify({ goal: "Map a public website", operation: "map", url, maxUrls: 2 }),
+  });
+}
+
 function postExtractTask(
   idempotencyKey,
   url = "https://example.com/report.pdf",
@@ -370,6 +382,87 @@ test("REST task execution is persisted and an idempotent retry returns the origi
       "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
     ).get();
     assert.equal(quota.requests_used, 1);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("REST Map persists one durable successful-site receipt and replay does not duplicate it", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
+  const mapIdentity = Object.freeze({
+    ...identityA,
+    scopes: Object.freeze([...identityA.scopes, "tasks:map"]),
+  });
+  const baseGateway = makeGateway();
+  const gateway = {
+    async authenticate(_request, _env, { requiredScope } = {}) {
+      if (requiredScope && !mapIdentity.scopes.includes(requiredScope)) {
+        return { ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "scope denied" };
+      }
+      return { ok: true, identity: mapIdentity };
+    },
+    authorizeScope: baseGateway.authorizeScope,
+    reserve: baseGateway.reserve,
+  };
+  let fetchCalls = 0;
+  const worker = createWorker({
+    tenantTaskGateway: gateway,
+    fetchImpl: async (source) => {
+      fetchCalls += 1;
+      const pathname = new URL(source).pathname;
+      if (pathname === "/robots.txt") {
+        return new Response("User-agent: *\\nAllow: /", {
+          status: 200, headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+      return new Response(
+        '<html><body><a href="/about">About</a><a href="/pricing">Pricing</a></body></html>',
+        { status: 200, headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    },
+  });
+  try {
+    const response = await worker.fetch(postMapTask("rest-map-task-0001"), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const task = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(task.state, "succeeded");
+    assert.equal(task.execution.adapterId, "web.map.v1");
+    assert.equal(task.result.data.urls.length, 2);
+    assert.equal(task.usage.billableOutput.billingStatus, "candidate_not_billable");
+    assert.equal(task.usage.billableOutput.operation, "map");
+    assert.equal(task.usage.billableOutput.unitCode, "successful_map");
+    assert.equal(task.usage.billableOutput.successfulUnits, 1);
+    assert.deepEqual(task.usage.billableOutput.sourceReceiptIds, [task.id + ":map:source:1"]);
+
+    const mapEvidence = task.result.sources.find((item) =>
+      item.evidence?.some((entry) => entry.type === "map_start_page")
+    ).evidence.find((entry) => entry.type === "map_start_page");
+    const receipt = fixture.sqlite.prepare(
+      "SELECT receipt_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+      "FROM task_output_receipts WHERE tenant_id='tenant_alpha' AND task_id=?1",
+    ).get(task.id);
+    assert.equal(receipt.receipt_id, task.id + ":map:source:1");
+    assert.equal(receipt.operation, "map");
+    assert.equal(receipt.unit_code, "successful_map");
+    assert.equal(receipt.successful_units, 1);
+    assert.equal(receipt.source_digest, mapEvidence.responseSha256);
+    assert.equal(receipt.source_status, 200);
+    assert.equal(receipt.response_bytes, mapEvidence.bytes);
+    assert.equal(receipt.billing_status, "candidate_not_billable");
+
+    const replayResponse = await worker.fetch(postMapTask("rest-map-task-0001"), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const replay = await replayResponse.json();
+    assert.equal(replayResponse.status, 200);
+    assert.equal(replayResponse.headers.get("idempotency-replayed"), "true");
+    assert.equal(replay.id, task.id);
+    assert.equal(fetchCalls, 2, "Map replay must not repeat robots or homepage requests.");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_output_receipts WHERE tenant_id='tenant_alpha' AND task_id=?1",
+    ).get(task.id).count, 1);
   } finally {
     fixture.close();
   }
