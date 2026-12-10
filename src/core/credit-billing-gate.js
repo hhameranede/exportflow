@@ -1,4 +1,8 @@
-const OPERATIONS = new Set(["fetch", "map", "crawl", "extract", "search"]);
+const BILLABLE_UNITS_BY_OPERATION = new Map([
+  ["fetch", new Set(["successful_resource"])],
+  ["crawl", new Set(["successful_crawl_page"])],
+  ["extract", new Set(["successful_document"])],
+]);
 const UNIT_CODE = /^[a-z][a-z0-9_:-]{0,47}$/;
 
 function billingError(code) {
@@ -19,8 +23,12 @@ export async function resolveCreditBillingGate({ env = {}, db, operation, unitCo
   if (!db || typeof db.prepare !== "function") {
     throw billingError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
   }
-  if (!OPERATIONS.has(operation) || typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
+  if (typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
     throw billingError("CREDIT_BILLING_REQUEST_INVALID");
+  }
+  const supportedUnits = BILLABLE_UNITS_BY_OPERATION.get(operation);
+  if (!supportedUnits || !supportedUnits.has(unitCode)) {
+    throw billingError("CREDIT_BILLING_OUTPUT_NOT_SUPPORTED");
   }
 
   const policy = await db.prepare(
