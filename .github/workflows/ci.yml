@@ -97,6 +97,8 @@ jobs:
    - run: npm test
    - name: Syntax-check the one-request live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Syntax-check the isolated Gemini 4 Live acceptance
+     run: node --check scripts/acceptance/gemini-4-live-search-acceptance.mjs
    - name: Run bounded live Gemini general-web Search acceptance (up to two attempts)
      if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 278 }}
      env:
@@ -1089,3 +1091,33 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ gemini-4-live-search-acceptance:
+  needs: test
+  if: >-
+   ${{ github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/reconcile/gemini-4-live-on-current-main-20261210' &&
+       inputs.run_gemini_live_acceptance == true &&
+       inputs.acceptance_target_sha == github.sha &&
+       inputs.run_acceptance == false &&
+       inputs.run_crawl_acceptance == false &&
+       inputs.release_production == false &&
+       inputs.production_acceptance_only == false &&
+       inputs.verify_gemini_model_access == false }}
+  timeout-minutes: 8
+  runs-on: ubuntu-latest
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Run exactly one isolated Gemini 4 Live Search request and bounded Fetch verification
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: node scripts/acceptance/gemini-4-live-search-acceptance.mjs
