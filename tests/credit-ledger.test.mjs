@@ -143,6 +143,36 @@ test("new pricing policies must start as draft before activation", () => {
   }
 });
 
+test("pricing policies require a canonical UTC effective timestamp before activation", () => {
+  const invalidValues = [null, "not-a-time", "2026-12-10T11:00:00+01:00", "2026-12-10"];
+  for (let index = 0; index < invalidValues.length; index += 1) {
+    const fixture = createDb({ activatePolicy: false });
+    try {
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET effective_at=?1 WHERE policy_version='credits-v1'",
+      ).run(invalidValues[index]);
+      assert.throws(() => fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+      ).run(), /CREDIT_POLICY_EFFECTIVE_AT_INVALID/);
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
+      ).get().status, "draft");
+
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET effective_at='2026-12-10T10:00:00.000Z' WHERE policy_version='credits-v1'",
+      ).run();
+      fixture.sqlite.prepare(
+        "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v1'",
+      ).run();
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT status FROM credit_rate_policies WHERE policy_version='credits-v1'",
+      ).get().status, "active");
+    } finally {
+      fixture.close();
+    }
+  }
+});
+
 test("active pricing policies reject new rate rules and plan grants", () => {
   const fixture = createDb();
   try {
