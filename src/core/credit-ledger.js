@@ -341,9 +341,9 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     try {
       const result = await executeIdempotentBatch([
         stmt(db,
-          "UPDATE credit_reservations SET released_amount = reserved_amount, status = 'expired', settled_at = ?1 " +
-          "WHERE tenant_id = ?2 AND reservation_id = ?3 AND status = 'reserved' AND expires_at <= ?1",
-          [timestamp, tenantId, reservationId]),
+          "UPDATE credit_reservations SET released_amount = reserved_amount, status = 'expired' " +
+          "WHERE tenant_id = ?1 AND reservation_id = ?2 AND status = 'reserved' AND expires_at <= ?3",
+          [tenantId, reservationId, timestamp]),
         stmt(db,
           "UPDATE tenant_credit_accounts SET reserved_balance = reserved_balance - ?1, available_balance = available_balance + ?1, " +
           "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND reserved_balance >= ?1 " +
