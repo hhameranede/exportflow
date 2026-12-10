@@ -165,7 +165,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
         "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
-        [idFactory(), tenantId, amount, -amount, taskId, reservationId, "reserve:" + idempotencyKey, hash, policyVersion, timestamp, meta]),
+        [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]),
     ]);
     if (results.some((result) => changed(result) !== 1)) {
       throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
