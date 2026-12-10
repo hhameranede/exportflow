@@ -1089,3 +1089,52 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ gemini-live-model-access-probe:
+  needs: test
+  if: >-
+   ${{ needs.test.result == 'success' &&
+       github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/reconcile/gemini-4-live-mainline-20261210' &&
+       (inputs.verify_gemini_model_access == true || inputs.run_gemini_live_acceptance == true) }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 2
+  permissions:
+   contents: read
+  env:
+   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Syntax-check metadata-only Gemini model access probe
+     run: node --check scripts/acceptance/gemini-live-model-access-probe.mjs
+   - name: List Gemini Developer API models without generating content
+     run: node scripts/acceptance/gemini-live-model-access-probe.mjs
+
+ gemini-live-search-acceptance:
+  needs: [test, gemini-live-model-access-probe]
+  if: >-
+   ${{ needs.test.result == 'success' &&
+       needs.gemini-live-model-access-probe.result == 'success' &&
+       github.event_name == 'workflow_dispatch' &&
+       inputs.run_gemini_live_acceptance == true &&
+       github.ref == 'refs/heads/reconcile/gemini-4-live-mainline-20261210' }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 3
+  permissions:
+   contents: read
+  env:
+   GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Syntax-check the Gemini 4 Live Search acceptance runner
+     run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+   - name: Run one Gemini 4 Live Search and official Fetch acceptance
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
