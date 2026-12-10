@@ -177,6 +177,20 @@ function billableOutputCandidate({ id, operation, state, result }) {
         Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
     unitCode = "successful_document";
+  } else if (operation === "map") {
+    const homepage = result.data?.homepage;
+    const mapSources = Array.isArray(result.sources)
+      ? result.sources.filter((source) => Array.isArray(source?.evidence) &&
+          source.evidence.some((item) => item?.type === "map_start_page"))
+      : [];
+    const evidence = mapSources.length === 1
+      ? mapSources[0].evidence.find((item) => item?.type === "map_start_page")
+      : null;
+    if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
+        !evidence || Number(evidence.status) !== homepage.status ||
+        !Number.isSafeInteger(Number(evidence.bytes)) || Number(evidence.bytes) < 0 ||
+        typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
+    unitCode = "successful_map";
   } else {
     return null;
   }
