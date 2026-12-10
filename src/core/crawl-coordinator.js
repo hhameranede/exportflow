@@ -774,7 +774,8 @@ export class CrawlCoordinator {
     const pages = rows(this.sql.exec(
       "SELECT seq,status,bytes,retrieved_at,response_sha256 FROM crawl_pages ORDER BY seq",
     ));
-    const sourceReceiptIds = [];
+    const receipts = [];
+    const statements = [];
     for (const page of pages) {
       const status = Number(page.status);
       const responseBytes = Number(page.bytes);
@@ -783,7 +784,13 @@ export class CrawlCoordinator {
           !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
           typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) continue;
       const receiptId = taskId + ":crawl:page:" + Number(page.seq);
-      await db.prepare(
+      receipts.push({
+        receiptId,
+        digest,
+        status,
+        responseBytes,
+      });
+      statements.push(db.prepare(
         "INSERT OR IGNORE INTO task_output_receipts " +
         "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
         "VALUES (?1,?2,?3,'crawl','successful_crawl_page',1,?4,?5,?6,'candidate_not_billable',?7)",
@@ -795,21 +802,27 @@ export class CrawlCoordinator {
         status,
         responseBytes,
         page.retrieved_at || state.completed_at || state.updated_at,
-      ).run();
-      const persisted = await db.prepare(
-        "SELECT task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
-        "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
-      ).bind(state.tenant_id, receiptId).first();
+      ));
+    }
+    if (statements.length > 0) await db.batch(statements);
+    const stored = statements.length > 0
+      ? await db.prepare(
+        "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+        "FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='crawl'",
+      ).bind(state.tenant_id, taskId).all()
+      : { results: [] };
+    const byId = new Map((stored?.results || []).map(row => [row.receipt_id, row]));
+    for (const receipt of receipts) {
+      const persisted = byId.get(receipt.receiptId);
       if (!persisted || persisted.task_id !== taskId || persisted.operation !== "crawl" ||
           persisted.unit_code !== "successful_crawl_page" || Number(persisted.successful_units) !== 1 ||
-          persisted.source_digest !== digest || Number(persisted.source_status) !== status ||
-          Number(persisted.response_bytes) !== responseBytes ||
+          persisted.source_digest !== receipt.digest || Number(persisted.source_status) !== receipt.status ||
+          Number(persisted.response_bytes) !== receipt.responseBytes ||
           persisted.billing_status !== "candidate_not_billable") {
         throw new Error("CRAWL_OUTPUT_RECEIPT_RECONCILIATION_CONFLICT");
       }
-      sourceReceiptIds.push(receiptId);
     }
-    return sourceReceiptIds;
+    return receipts.map(receipt => receipt.receiptId);
   }
 
   async persistTerminal(taskId, state) {
