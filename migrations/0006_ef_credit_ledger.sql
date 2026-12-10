@@ -163,7 +163,7 @@ BEFORE UPDATE ON credit_rate_policies
 WHEN OLD.status = 'retired'
   OR NEW.policy_version <> OLD.policy_version
   OR NEW.created_at <> OLD.created_at
-  OR NEW.effective_at IS NOT OLD.effective_at
+  OR (OLD.status <> 'draft' AND NEW.effective_at IS NOT OLD.effective_at)
   OR (OLD.status = 'active' AND NEW.status <> 'retired')
   OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
 BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
