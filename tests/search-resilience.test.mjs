@@ -110,8 +110,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   );
   const socket = FakeGeminiWebSocket.instances[0];
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
-  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
-  assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-4-live");
+  assert.equal(setup?.model, "models/gemini-4-live");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.deepEqual(setup?.outputAudioTranscription, {});
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
@@ -468,4 +468,76 @@ test("task contract keeps ExportFlow Search provider-neutral and rejects source 
       (error) => error?.code === "INVALID_SEARCH_SOURCE",
     );
   }
+});
+
+
+test("Gemini Live setup errors expose only sanitized provider classifications", async () => {
+  class ProviderSetupRejectWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        error: { code: 400, status: "INVALID_ARGUMENT", message: "Unsupported response modality AUDIO; private detail must not be logged" },
+      }) }));
+    }
+  }
+  const diagnostics = [];
+  await assert.rejects(createSearchAdapter().execute(
+    { query: "Classify a provider setup rejection", limit: 1 },
+    { geminiApiKey: "gemini-provider-setup-secret", WebSocketImpl: ProviderSetupRejectWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event) },
+  ), (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED");
+  const providerError = diagnostics.find((event) => event.reason === "provider_error_message");
+  assert.ok(providerError);
+  assert.equal(providerError.providerErrorCode, 400);
+  assert.equal(providerError.providerErrorStatus, "INVALID_ARGUMENT");
+  assert.equal(providerError.providerErrorClass, "invalid_setup");
+  const serialized = JSON.stringify(diagnostics);
+  assert.equal(serialized.includes("Unsupported response modality"), false);
+  assert.equal(serialized.includes("private detail"), false);
+  assert.equal(serialized.includes("gemini-provider-setup-secret"), false);
+});
+
+test("Gemini Live close reasons are classified without retaining provider text", async () => {
+  class StructuredCloseReasonWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      this.sentMessages.push(message);
+      if (message.setup) queueMicrotask(() => {
+        this.readyState = 3;
+        this.emit("close", { code: 1011, wasClean: true, reason: JSON.stringify({
+          error: { code: 403, status: "PERMISSION_DENIED", message: "Permission denied for the requested model" },
+        }) });
+      });
+    }
+  }
+  const diagnostics = [];
+  await assert.rejects(createSearchAdapter().execute(
+    { query: "Classify a structured provider close", limit: 1 },
+    { geminiApiKey: "gemini-provider-close-secret", WebSocketImpl: StructuredCloseReasonWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event) },
+  ), (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED");
+  const close = diagnostics.find((event) => event.reason === "websocket_closed");
+  assert.ok(close);
+  assert.equal(close.closeCode, 1011);
+  assert.equal(close.providerErrorCode, 403);
+  assert.equal(close.providerErrorStatus, "PERMISSION_DENIED");
+  assert.equal(close.providerErrorClass, "permission");
+  const serialized = JSON.stringify(diagnostics);
+  assert.equal(serialized.includes("Permission denied for the requested model"), false);
+  assert.equal(serialized.includes("gemini-provider-close-secret"), false);
+});
+
+test("Search honors a configured Gemini Live model override", async () => {
+  FakeGeminiWebSocket.instances = [];
+  await createSearchAdapter().execute(
+    { query: "Verify configured Live model selection", limit: 1 },
+    { geminiApiKey: "gemini-model-override-test-secret", geminiModel: "gemini-live-model-override-test",
+      WebSocketImpl: FakeGeminiWebSocket },
+  );
+  const socket = FakeGeminiWebSocket.instances[0];
+  const setup = socket.sentMessages.find((message) => message.setup)?.setup;
+  assert.equal(setup?.model, "models/gemini-live-model-override-test");
+  assert.equal(setup?.generationConfig?.responseModalities?.[0], "AUDIO");
+  assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
 });
