@@ -1,7 +1,7 @@
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-4-live";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 
 export class SearchAdapterError extends Error {
@@ -231,6 +231,47 @@ function sanitizeLiveUsageMetadata(value) {
   return Object.keys(sanitized).length ? sanitized : null;
 }
 
+
+const LIVE_PROVIDER_ERROR_STATUSES = new Set([
+  "INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED", "NOT_FOUND",
+  "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "INTERNAL", "UNAVAILABLE",
+]);
+
+function classifyLiveProviderError(input) {
+  let value = input;
+  let message = "";
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); }
+    catch { message = value.slice(0, 512); value = null; }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const detail = value.error && typeof value.error === "object" ? value.error : value;
+    message = typeof detail.message === "string" ? detail.message.slice(0, 512) : message;
+    const rawCode = detail.code;
+    const code = Number.isInteger(rawCode) && rawCode >= 100 && rawCode <= 599 ? rawCode : null;
+    const rawStatus = typeof detail.status === "string" ? detail.status.toUpperCase() : "";
+    const status = LIVE_PROVIDER_ERROR_STATUSES.has(rawStatus) ? rawStatus : null;
+    const normalized = message.toLowerCase();
+    let errorClass = "unclassified";
+    if (/api.?key|unauthenticated|invalid credential|authentication/.test(normalized)) errorClass = "authentication";
+    else if (/permission|forbidden|access denied/.test(normalized)) errorClass = "permission";
+    else if (/model.{0,40}(not found|unsupported)|not found/.test(normalized)) errorClass = "model_or_resource";
+    else if (/invalid argument|unsupported.{0,30}(config|field|modality)|unknown field|response.?modalit/.test(normalized)) errorClass = "invalid_setup";
+    else if (/quota|resource exhausted|rate.?limit/.test(normalized)) errorClass = "quota";
+    else if (/internal|server error|temporarily unavailable/.test(normalized)) errorClass = "upstream_internal";
+    return { providerErrorCode: code, providerErrorStatus: status, providerErrorClass: errorClass };
+  }
+  const normalized = message.toLowerCase();
+  let errorClass = "unclassified";
+  if (/api.?key|unauthenticated|invalid credential|authentication/.test(normalized)) errorClass = "authentication";
+  else if (/permission|forbidden|access denied/.test(normalized)) errorClass = "permission";
+  else if (/model.{0,40}(not found|unsupported)|not found/.test(normalized)) errorClass = "model_or_resource";
+  else if (/invalid argument|unsupported.{0,30}(config|field|modality)|unknown field|response.?modalit/.test(normalized)) errorClass = "invalid_setup";
+  else if (/quota|resource exhausted|rate.?limit/.test(normalized)) errorClass = "quota";
+  else if (/internal|server error|temporarily unavailable/.test(normalized)) errorClass = "upstream_internal";
+  return { providerErrorCode: null, providerErrorStatus: null, providerErrorClass: errorClass };
+}
+
 async function runGeminiLiveSearch(query, limit, options = {}) {
   const apiKey = typeof options.geminiApiKey === "string" ? options.geminiApiKey.trim() : "";
   if (!apiKey || apiKey.length > 512) {
@@ -447,6 +488,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);
         }
         if (message.error) {
+          const providerError = classifyLiveProviderError(message.error);
+          try { options.onDiagnostic?.({ reason: "provider_error_message", ...providerError }); } catch {}
           const status = String(message.error.status || "").toUpperCase();
           const code = Number(message.error.code);
           const rateLimited = code === 429 || status === "RESOURCE_EXHAUSTED";
@@ -529,10 +572,29 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       }
     });
 
-    socket.addEventListener("error", () => {
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
+    socket.addEventListener("error", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_error",
+          eventType: typeof event?.type === "string" ? event.type : "error",
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
+      // The close event carries the provider close code; timeout is the fallback.
     });
     socket.addEventListener("close", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_closed",
+          closeCode: Number.isInteger(event?.code) ? event.code : null,
+          wasClean: typeof event?.wasClean === "boolean" ? event.wasClean : null,
+          closeReasonLength: typeof event?.reason === "string" ? event.reason.length : 0,
+          ...classifyLiveProviderError(event?.reason),
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(
