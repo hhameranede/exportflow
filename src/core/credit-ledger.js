@@ -167,23 +167,31 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!policy || policy.status !== "active") throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
     const timestamp = now();
     const reservationId = idFactory();
-    const result = await executeIdempotentBatch([
-      stmt(db,
-        "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, reserved_balance = reserved_balance + ?1, " +
-        "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
-        "AND available_balance >= ?1 AND reserved_balance <= ?4",
-        [amount, timestamp, tenantId, MAX - amount]),
-      stmt(db,
-        "INSERT INTO credit_reservations (reservation_id, tenant_id, task_id, operation, reserved_amount, status, " +
-        "pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
-        [reservationId, tenantId, taskId, operation, amount, policyVersion, idempotencyKey, hash, timestamp, expiresAt]),
-      stmt(db,
-        "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
-        "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
-        [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]),
-    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
+    let result;
+    try {
+      result = await executeIdempotentBatch([
+        stmt(db,
+          "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, reserved_balance = reserved_balance + ?1, " +
+          "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
+          "AND available_balance >= ?1 AND reserved_balance <= ?4",
+          [amount, timestamp, tenantId, MAX - amount]),
+        stmt(db,
+          "INSERT INTO credit_reservations (reservation_id, tenant_id, task_id, operation, reserved_amount, status, " +
+          "pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at) " +
+          "SELECT ?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
+          [reservationId, tenantId, taskId, operation, amount, policyVersion, idempotencyKey, hash, timestamp, expiresAt]),
+        stmt(db,
+          "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
+          "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
+          "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
+          [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]),
+      ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
+    } catch (error) {
+      if (error?.message === "CREDIT_BATCH_CONFLICT") {
+        throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
+      }
+      throw error;
+    }
     if (result.replayed) return result;
     return { replayed: false, reservationId, reservedAmount: amount, status: "reserved" };
   }
