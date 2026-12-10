@@ -160,11 +160,12 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     const hash = await fingerprint(JSON.stringify({ type: "reserve", taskId, operation, units, unitCode, amount, policyVersion, expiresAt, meta }));
     const prior = await replay(tenantId, idempotencyKey, hash, "reserve");
     if (prior) return prior;
-    const policy = await db.prepare(
-      "SELECT status FROM credit_rate_policies WHERE policy_version = ?1 LIMIT 1",
-    ).bind(policyVersion).first();
-    if (!policy || policy.status !== "active") throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
     const timestamp = now();
+    const policy = await db.prepare(
+      "SELECT status FROM credit_rate_policies " +
+      "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
+    ).bind(policyVersion, timestamp).first();
+    if (!policy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
     const reservationId = idFactory();
     let result;
     try {
