@@ -1,5 +1,5 @@
--- Close policy-content insertion paths that could mutate an already activated pricing version.
--- Existing versions are retained; this migration changes only the guard triggers.
+-- Close policy-content insertion paths and make draft effective times correctable before activation.
+-- Existing versions are retained; active/retired policy effective times remain immutable.
 
 CREATE TRIGGER IF NOT EXISTS guard_credit_policy_insert_requires_draft
 BEFORE INSERT ON credit_rate_policies
@@ -7,6 +7,18 @@ WHEN NEW.status <> 'draft'
 BEGIN
   SELECT RAISE(ABORT, 'CREDIT_POLICY_INSERT_REQUIRES_DRAFT');
 END;
+
+-- Draft policies remain editable until activation; effective timestamps freeze afterward.
+DROP TRIGGER IF EXISTS guard_credit_policy_immutable;
+CREATE TRIGGER IF NOT EXISTS guard_credit_policy_immutable
+BEFORE UPDATE ON credit_rate_policies
+WHEN OLD.status = 'retired'
+  OR NEW.policy_version <> OLD.policy_version
+  OR NEW.created_at <> OLD.created_at
+  OR (OLD.status <> 'draft' AND NEW.effective_at IS NOT OLD.effective_at)
+  OR (OLD.status = 'active' AND NEW.status <> 'retired')
+  OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
+BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
 
 CREATE TRIGGER IF NOT EXISTS guard_credit_policy_activation_requires_effective_at
 BEFORE UPDATE OF status ON credit_rate_policies
