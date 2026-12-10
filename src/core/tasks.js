@@ -187,8 +187,10 @@ function billableOutputCandidate({ id, operation, state, result }) {
       ? mapSources[0].evidence.find((item) => item?.type === "map_start_page")
       : null;
     if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
-        !evidence || Number(evidence.status) !== homepage.status ||
-        !Number.isSafeInteger(Number(evidence.bytes)) || Number(evidence.bytes) < 0 ||
+        !Number.isSafeInteger(homepage.bytes) || homepage.bytes < 0 ||
+        !evidence || evidence.status !== homepage.status ||
+        !Number.isSafeInteger(evidence.bytes) || evidence.bytes < 0 ||
+        evidence.bytes !== homepage.bytes ||
         typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
     unitCode = "successful_map";
   } else {
