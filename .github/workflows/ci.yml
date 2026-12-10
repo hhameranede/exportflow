@@ -44,15 +44,16 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, acceptance/gemini4-live-once-20261210]
  pull_request:
 
 jobs:
  test:
   # Stage 1 has its own isolated job; avoid running the full suite alongside its explicit dispatch.
-  if: ${{ !(github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204' &&
-        (github.event_name == 'push' ||
-         (github.event_name == 'workflow_dispatch' && inputs.run_acceptance == true))) }}
+  if: ${{ github.ref != 'refs/heads/acceptance/gemini4-live-once-20261210' &&
+        !(github.ref == 'refs/heads/feat/p0-stage1-fetch-corpus-refresh-20261204' &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' && inputs.run_acceptance == true))) }}
   timeout-minutes: 15
   runs-on: ubuntu-latest
   steps:
@@ -1089,3 +1090,33 @@ jobs:
      run: node --check scripts/acceptance/production-extract-acceptance.mjs
    - name: Run one unified synthetic REST and MCP acceptance across all Production capabilities and four document formats
      run: node scripts/acceptance/production-extract-acceptance.mjs
+
+ gemini4-live-acceptance:
+  if: >-
+   ${{ github.event_name == 'push' &&
+       github.ref == 'refs/heads/acceptance/gemini4-live-once-20261210' }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 7
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install locked dependencies
+     run: npm ci --no-audit --no-fund
+   - name: Verify dedicated test credential is present without displaying it
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: |
+      set -euo pipefail
+      if [[ -z "$GEMINI_ACCEPTANCE_API_KEY" ]]; then
+       echo "::error::Dedicated GEMINI_ACCEPTANCE_API_KEY is unavailable; no provider request was made."
+       exit 1
+      fi
+      echo "Dedicated acceptance credential is present; value not displayed."
+   - name: Run exactly one Gemini 4 Live Search and bounded official Fetch
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: node scripts/acceptance/gemini4-live-search-once.mjs
