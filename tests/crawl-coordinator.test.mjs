@@ -701,3 +701,47 @@ test("Crawl page receipt outbox resumes across a committed chunk boundary withou
     storage.close();
   }
 });
+
+test("task output receipts reject direct deletion but follow explicit Task retention cascade", async () => {
+  const fixture = createDurableTaskD1();
+  const taskId = "task_receipt_retention_01";
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input: {
+        goal: "Exercise receipt retention semantics",
+        operation: "fetch",
+        url: "https://example.com/",
+      },
+      idempotencyKey: "receipt-retention-test-0001",
+      now: () => FIXED_TIME,
+      idFactory: () => taskId,
+      executeTask: async () => { throw new Error("Task execution is not part of this retention test."); },
+    });
+    assert.equal(accepted.ok, true);
+    fixture.sqlite.prepare(
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?,?,?,?,?,1,?,200,12,'candidate_not_billable',?)",
+    ).run(
+      taskId + ":fetch:success:1",
+      identity.tenantId,
+      taskId,
+      "fetch",
+      "successful_resource",
+      "a".repeat(64),
+      FIXED_TIME,
+    );
+    assert.throws(() => fixture.sqlite.prepare(
+      "DELETE FROM task_output_receipts WHERE task_id=?",
+    ).run(taskId), /TASK_OUTPUT_RECEIPTS_APPEND_ONLY/);
+    fixture.sqlite.prepare(
+      "DELETE FROM tasks WHERE task_id=? AND tenant_id=?",
+    ).run(taskId, identity.tenantId);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?",
+    ).get(taskId).count, 0);
+  } finally {
+    fixture.close();
+  }
+});
