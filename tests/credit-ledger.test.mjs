@@ -313,7 +313,7 @@ test("reserve rejects invalid or elapsed expiration times without moving credits
 
 test("bounded expiry releases only due reservations and reconciles balances", async () => {
   const fixture = createDb();
-  let currentTime = "2026-12-10T10:01:00.000Z";
+  let currentTime = "2026-12-10T10:00:00.000Z";
   let nextId = 0;
   const ledger = createCreditLedger({
     db: fixture.db,
@@ -335,6 +335,7 @@ test("bounded expiry releases only due reservations and reconciles balances", as
       policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-future",
       expiresAt: "2026-12-10T10:02:00.000Z",
     });
+    currentTime = "2026-12-10T10:01:00.000Z";
 
     const first = await ledger.expire({ tenantId: "tenant_test", limit: 1 });
     assert.deepEqual(first, { examined: 1, expired: 1, replayed: 0, releasedAmount: 10, limit: 1 });
@@ -382,8 +383,14 @@ test("bounded expiry releases only due reservations and reconciles balances", as
 
 test("failed expiry batch rolls back reservation and balance changes; retry is safe", async () => {
   const fixture = createDb();
+  let currentTime = "2026-12-10T10:00:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({
+    db: fixture.db,
+    now: () => currentTime,
+    idFactory: () => "expiry-rollback-id-" + (++nextId),
+  });
   try {
-    const ledger = makeLedger(fixture);
     await ledger.grant({
       tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-expiry-rollback",
       reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
@@ -393,6 +400,7 @@ test("failed expiry batch rolls back reservation and balance changes; retry is s
       policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-rollback",
       expiresAt: "2026-12-10T10:00:30.000Z",
     });
+    currentTime = "2026-12-10T10:01:00.000Z";
     fixture.sqlite.exec(
       "CREATE TRIGGER fail_credit_expiry BEFORE INSERT ON credit_ledger_entries " +
       "WHEN NEW.entry_type='expiry' BEGIN SELECT RAISE(ABORT, 'injected expiry failure'); END",
@@ -431,8 +439,14 @@ test("failed expiry batch rolls back reservation and balance changes; retry is s
 
 test("concurrent expiry sweeps release one reservation only once and enforce a bounded limit", async () => {
   const fixture = createDb();
+  let currentTime = "2026-12-10T10:00:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({
+    db: fixture.db,
+    now: () => currentTime,
+    idFactory: () => "expiry-race-id-" + (++nextId),
+  });
   try {
-    const ledger = makeLedger(fixture);
     await ledger.grant({
       tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-expiry-race",
       reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
@@ -442,6 +456,7 @@ test("concurrent expiry sweeps release one reservation only once and enforce a b
       policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-race",
       expiresAt: "2026-12-10T10:00:30.000Z",
     });
+    currentTime = "2026-12-10T10:01:00.000Z";
     await assert.rejects(ledger.expire({ tenantId: "tenant_test", limit: 0 }), /expiry limit/);
     await assert.rejects(ledger.expire({ tenantId: "tenant_test", limit: 101 }), /expiry limit/);
 
