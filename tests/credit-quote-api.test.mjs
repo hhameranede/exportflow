@@ -13,12 +13,13 @@ const DIRECT_KEY = "Bearer ef_live_abcdefghijklmnop_" + "a".repeat(43);
 
 function seedQuoteFixture(sqlite) {
   sqlite.prepare(
-    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('api-v1','active',?1,?1)",
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('api-v1','draft',?1,?1)",
   ).run(NOW);
   sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('api-v1','fetch','successful_resource',3,'exact',0,100,'active')",
   ).run();
+  sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='api-v1'").run();
   const usage = {
     billableOutput: {
       schemaVersion: 1,
