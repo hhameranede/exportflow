@@ -147,6 +147,17 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_BALANCE_OUT_OF_RANGE'); END;
 
 -- Policy contents are immutable after activation. Permit only the one-way
 -- active -> retired transition so a later version can become active.
+CREATE TRIGGER IF NOT EXISTS guard_credit_policy_activation_requires_effective_at
+BEFORE UPDATE OF status ON credit_rate_policies
+WHEN NEW.status = 'active'
+  AND (
+    NEW.effective_at IS NULL
+    OR strftime('%Y-%m-%dT%H:%M:%fZ', NEW.effective_at) IS NOT NEW.effective_at
+  )
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_POLICY_EFFECTIVE_AT_INVALID');
+END;
+
 CREATE TRIGGER IF NOT EXISTS guard_credit_policy_immutable
 BEFORE UPDATE ON credit_rate_policies
 WHEN OLD.status = 'retired'
