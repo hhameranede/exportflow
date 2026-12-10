@@ -150,6 +150,15 @@ WHEN OLD.status = 'retired'
   OR (OLD.status = 'draft' AND NEW.status NOT IN ('draft', 'active', 'retired'))
 BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
 
+CREATE TRIGGER IF NOT EXISTS guard_credit_rule_insert_requires_draft_policy
+BEFORE INSERT ON credit_rate_rules
+WHEN COALESCE((
+  SELECT status FROM credit_rate_policies WHERE policy_version = NEW.policy_version
+), 'missing') <> 'draft'
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_RATE_RULE_INSERT_REQUIRES_DRAFT_POLICY');
+END;
+
 CREATE TRIGGER IF NOT EXISTS guard_credit_rule_immutable
 BEFORE UPDATE ON credit_rate_rules
 BEGIN SELECT RAISE(ABORT, 'CREDIT_RATE_RULE_IMMUTABLE'); END;
@@ -157,6 +166,16 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_RATE_RULE_IMMUTABLE'); END;
 CREATE TRIGGER IF NOT EXISTS guard_credit_rule_delete
 BEFORE DELETE ON credit_rate_rules
 BEGIN SELECT RAISE(ABORT, 'CREDIT_RATE_RULE_IMMUTABLE'); END;
+
+CREATE TRIGGER IF NOT EXISTS guard_credit_plan_grant_insert_requires_draft_policy
+BEFORE INSERT ON credit_plan_grants
+WHEN NEW.status <> 'draft'
+  OR COALESCE((
+    SELECT status FROM credit_rate_policies WHERE policy_version = NEW.policy_version
+  ), 'missing') <> 'draft'
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_PLAN_GRANT_INSERT_REQUIRES_DRAFT_POLICY');
+END;
 
 -- Existing tenants receive zero-balance accounts only; no EF credits are granted.
 INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, updated_at)
@@ -183,6 +202,12 @@ END;
 CREATE TRIGGER IF NOT EXISTS guard_credit_plan_grant_immutable
 BEFORE UPDATE ON credit_plan_grants
 WHEN OLD.status IN ('active', 'retired')
+  OR COALESCE((
+    SELECT status FROM credit_rate_policies WHERE policy_version = OLD.policy_version
+  ), 'missing') <> 'draft'
+  OR COALESCE((
+    SELECT status FROM credit_rate_policies WHERE policy_version = NEW.policy_version
+  ), 'missing') <> 'draft'
 BEGIN
   SELECT RAISE(ABORT, 'CREDIT_PLAN_GRANT_IMMUTABLE');
 END;
