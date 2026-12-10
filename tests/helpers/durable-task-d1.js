@@ -10,6 +10,8 @@ const MIGRATIONS = [
   "0003_tenant_admin_audit_log.sql",
   "0004_tenant_oauth_memberships.sql",
   "0005_durable_task_lifecycle.sql",
+  "0006_ef_credit_ledger.sql",
+  "0007_task_output_receipts.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
