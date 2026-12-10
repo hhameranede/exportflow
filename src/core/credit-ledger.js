@@ -245,8 +245,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           amount === 0 ? idempotencyKey : "release:" + idempotencyKey, hash, reservation.pricing_policy_version,
           amount === 0 ? "ZERO_OUTPUT_RELEASE" : "UNUSED_RESERVATION_RELEASE", timestamp, meta]));
     }
-    const results = await db.batch(statements);
-    if (results.some((result) => changed(result) !== 1)) throw new Error("CREDIT_SETTLEMENT_CONFLICT");
+    const result = await executeIdempotentBatch(statements, {
+      tenantId, key: idempotencyKey, hash,
+      expectedTypes: amount === 0 ? ["release"] : ["settle"],
+    });
+    if (result.replayed) return result;
     return { replayed: false, reservationId, settledAmount: amount, releasedAmount: released, status: amount === 0 ? "released" : "settled" };
   }
 
@@ -265,7 +268,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!reservation || reservation.status !== "reserved") throw new Error("CREDIT_RESERVATION_NOT_RELEASABLE");
     const amount = reservation.reserved_amount;
     const timestamp = now();
-    const results = await db.batch([
+    const result = await executeIdempotentBatch([
       stmt(db,
         "UPDATE credit_reservations SET released_amount = reserved_amount, status = 'released' " +
         "WHERE tenant_id = ?1 AND reservation_id = ?2 AND status = 'reserved'",
@@ -281,8 +284,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "SELECT ?1, ?2, 'release', ?3, ?3, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1",
         [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
           reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]),
-    ]);
-    if (results.some((result) => changed(result) !== 1)) throw new Error("CREDIT_RELEASE_CONFLICT");
+    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["release"] });
+    if (result.replayed) return result;
     return { replayed: false, reservationId, releasedAmount: amount, status: "released" };
   }
 
@@ -303,7 +306,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new Error("CREDIT_REFUND_EXCEEDS_SETTLED_AMOUNT");
     }
     const timestamp = now();
-    const results = await db.batch([
+    const result = await executeIdempotentBatch([
       stmt(db,
         "UPDATE credit_reservations SET refunded_amount = refunded_amount + ?1 " +
         "WHERE tenant_id = ?2 AND reservation_id = ?3 AND status = 'settled' AND settled_amount - refunded_amount >= ?1",
@@ -319,8 +322,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "SELECT ?1, ?2, 'refund', ?3, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1",
         [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
           reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]),
-    ]);
-    if (results.some((result) => changed(result) !== 1)) throw new Error("CREDIT_REFUND_CONFLICT");
+    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["refund"] });
+    if (result.replayed) return result;
     return { replayed: false, reservationId, refundedAmount: amount };
   }
 
