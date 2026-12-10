@@ -127,6 +127,18 @@ test("reserve fails closed if its pricing policy is retired before the D1 batch"
   }
 });
 
+test("new pricing policies must start as draft before activation", () => {
+  const fixture = createDb();
+  try {
+    assert.throws(() => fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) " +
+      "VALUES ('credits-direct-active','active','2026-12-10T10:00:00.000Z','2026-12-10T10:00:00.000Z')",
+    ).run(), /CREDIT_POLICY_INSERT_REQUIRES_DRAFT/);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("active pricing policies reject new rate rules and plan grants", () => {
   const fixture = createDb();
   try {
