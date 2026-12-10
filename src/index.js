@@ -5,6 +5,7 @@ import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./c
 import { executeWebTask } from "./core/tasks.js";
 import { createSearchDiagnosticCallback } from "./core/search-diagnostics.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
+import { quoteCreditTask } from "./core/credit-quote.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
@@ -536,6 +537,31 @@ export function createWorker(options = {}) {
             return json(result, 200, { "cache-control": "no-store" });
           } catch {
             return json({ error: { code: "CRAWL_PAGES_UNAVAILABLE", message: "Crawl pages are temporarily unavailable." } }, 503);
+          }
+        }
+
+        const creditQuoteMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/credit-quote$/.exec(url.pathname);
+        if (creditQuoteMatch) {
+          if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
+          if (!auth.ok) {
+            return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
+              ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
+            });
+          }
+          try {
+            const quote = await quoteCreditTask({
+              env, db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId,
+              taskId: creditQuoteMatch[1], ...(options.now ? { now: options.now } : {}),
+            });
+            return json(quote, 200, { "cache-control": "no-store" });
+          } catch (error) {
+            const code = typeof error?.code === "string" ? error.code : "CREDIT_QUOTE_UNAVAILABLE";
+            const status = code === "CREDIT_QUOTE_TASK_NOT_FOUND" ? 404
+              : code === "CREDIT_BILLING_DATABASE_UNAVAILABLE" ? 503
+              : ["CREDIT_PRICING_POLICY_NOT_ACTIVE", "CREDIT_RATE_RULE_NOT_ACTIVE", "CREDIT_ACCOUNT_NOT_FOUND"].includes(code) ? 409
+              : 422;
+            return json({ error: { code, message: "A read-only credit quote is unavailable for this Task." } }, status, { "cache-control": "no-store" });
           }
         }
 
