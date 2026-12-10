@@ -163,6 +163,35 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
+function billableOutputCandidate({ id, operation, state, result }) {
+  if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
+
+  let unitCode;
+  if (operation === "fetch") {
+    const status = result.data?.httpStatus ?? result.data?.status;
+    if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+        !Array.isArray(result.sources) || result.sources.length < 1) return null;
+    unitCode = "successful_resource";
+  } else if (operation === "extract") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
+    unitCode = "successful_document";
+  } else {
+    return null;
+  }
+
+  return Object.freeze({
+    schemaVersion: 1,
+    billingStatus: "candidate_not_billable",
+    reasonCode: "NO_APPROVED_RATE_POLICY",
+    operation,
+    unitCode,
+    successfulUnits: 1,
+    sourceReceiptIds: [id + ":" + operation + ":success:1"],
+  });
+}
+
 function buildTask({
   id,
   goal,
@@ -488,31 +517,24 @@ export async function executeWebTask(input, options = {}) {
       : operation === "fetch" && redirectsCount !== null
         ? 1 + redirectsCount
         : null;
+    const usage = createUsageSnapshot(
+      computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+      {
+        requestsAttempted,
+        responseBytes: usageMeter.receiptCount > 0
+          ? observedResponseBytes
+          : Number.isInteger(result.data?.bytes)
+            ? result.data.bytes
+            : Number.isInteger(result.data?.inputBytes)
+              ? result.data.inputBytes
+              : null,
+      },
+    );
+    const outputCandidate = billableOutputCandidate({ id, operation, state, result });
+    if (outputCandidate) usage.billableOutput = outputCandidate;
     return buildTask({
-      id,
-      goal,
-      requestedUrl,
-      state,
-      execution,
-      createdAt,
-      startedAt,
-      completedAt,
-      events,
-      errors,
-      usage: createUsageSnapshot(
-        computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-        {
-          requestsAttempted,
-          responseBytes: usageMeter.receiptCount > 0
-            ? observedResponseBytes
-            : Number.isInteger(result.data?.bytes)
-              ? result.data.bytes
-              : Number.isInteger(result.data?.inputBytes)
-                ? result.data.inputBytes
-                : null,
-        },
-      ),
-      result,
+      id, goal, requestedUrl, state, execution, createdAt, startedAt, completedAt,
+      events, errors, usage, result,
     });
   } catch (error) {
     const completedAt = now();
