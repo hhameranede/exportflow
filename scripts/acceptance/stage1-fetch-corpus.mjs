@@ -248,6 +248,9 @@ function cleanup() {
     "DELETE FROM tasks WHERE tenant_id = " + sql(TENANT_ID) + ";",
     "DELETE FROM tenant_request_usage WHERE tenant_id = " + sql(TENANT_ID) + ";",
     "DELETE FROM api_keys WHERE key_id = " + sql(KEY_ID) + ";",
+    "DELETE FROM tenant_credit_accounts WHERE tenant_id = " + sql(TENANT_ID) +
+      " AND NOT EXISTS (SELECT 1 FROM credit_reservations WHERE tenant_id = " + sql(TENANT_ID) + ")" +
+      " AND NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE tenant_id = " + sql(TENANT_ID) + ");",
     "DELETE FROM tenants WHERE tenant_id = " + sql(TENANT_ID) + ";",
     "DELETE FROM plan_policies WHERE plan_code = " + sql(PLAN_CODE) + ";",
   ];
