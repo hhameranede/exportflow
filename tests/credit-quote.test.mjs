@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { quoteCreditTask } from "../src/core/credit-quote.js";
@@ -19,12 +20,13 @@ function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resou
 }
 
 function seedTask(sqlite, { taskId, operation = "fetch", state = "succeeded", usage }) {
+  const idempotencyKeyHash = createHash("sha256").update("credit-quote-test:" + taskId).digest("hex");
   sqlite.prepare(
     "INSERT INTO tasks (task_id,tenant_id,idempotency_key_hash,request_hash,operation,state,quota_period," +
     "quota_window_id,plan_code,policy_version,quota_limit,quota_used,quota_remaining,quota_reset_at," +
     "created_at,updated_at,completed_at,expires_at,usage_json) " +
     "VALUES (?1,?2,?3,?4,?5,?6,'daily','2026-12-10','developer','test-v1',100,1,99,?7,?7,?7,?7,?8,?9)",
-  ).run(taskId, TENANT, "a".repeat(64), "b".repeat(64), operation, state, NOW, "2026-12-11T10:00:00.000Z", JSON.stringify(usage));
+  ).run(taskId, TENANT, idempotencyKeyHash, "b".repeat(64), operation, state, NOW, "2026-12-11T10:00:00.000Z", JSON.stringify(usage));
 }
 
 function candidate({ taskId, operation = "fetch", unitCode = "successful_resource", ids }) {
