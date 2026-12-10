@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS credit_rate_policies (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_one_active_policy
   ON credit_rate_policies(status) WHERE status = 'active';
 
+CREATE TRIGGER IF NOT EXISTS guard_credit_policy_insert_requires_draft
+BEFORE INSERT ON credit_rate_policies
+WHEN NEW.status <> 'draft'
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_POLICY_INSERT_REQUIRES_DRAFT');
+END;
+
 CREATE TABLE IF NOT EXISTS credit_rate_rules (
   policy_version TEXT NOT NULL,
   operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search')),
