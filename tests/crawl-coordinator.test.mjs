@@ -172,34 +172,23 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 
     // A fresh class instance simulates isolate eviction/recreation; SQLite survives.
     const resumedCoordinator = new CrawlCoordinator({ storage: storage.storage }, env);
-    let receiptInsertAttempts = 0;
+    let receiptBatchAttempts = 0;
     const flakyReceiptDb = {
-      prepare(query) {
-        const statement = fixture.db.prepare(query);
-        return {
-          bind(...params) {
-            const bound = statement.bind(...params);
-            return {
-              first: () => bound.first(),
-              all: () => bound.all(),
-              run: async () => {
-                if (query.startsWith("INSERT OR IGNORE INTO task_output_receipts") &&
-                    ++receiptInsertAttempts === 3) {
-                  throw new Error("simulated transient D1 receipt write outage");
-                }
-                return bound.run();
-              },
-            };
-          },
-        };
+      prepare: query => fixture.db.prepare(query),
+      batch: async statements => {
+        receiptBatchAttempts += 1;
+        if (receiptBatchAttempts === 1) {
+          throw new Error("simulated transient atomic D1 receipt batch outage");
+        }
+        return fixture.db.batch(statements);
       },
     };
     env.EXPORTFLOW_AUTH_DB = flakyReceiptDb;
     await resumedCoordinator.alarm();
     assert.equal(
       fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts").get().count,
-      2,
-      "the first two durable page receipts should survive a later receipt write failure",
+      0,
+      "an atomic D1 batch failure must not leave a partial page receipt set",
     );
     env.EXPORTFLOW_AUTH_DB = fixture.db;
     await resumedCoordinator.alarm();
