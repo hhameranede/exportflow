@@ -6,7 +6,7 @@ import {
 } from "../../src/core/open-source-parsers.js";
 import { extractStructuredData } from "../../src/core/extract.js";
 import { fetchPublicResource } from "../../src/core/http-fetch.js";
-import { normalizeResult } from "../../src/core/result.js";
+import { buildUntrustedContentEnvelope, normalizeResult } from "../../src/core/result.js";
 import { syntheticDocx, syntheticXlsx } from "../../tests/fixtures/synthetic-office-documents.mjs";
 import { visualContextFixtures } from "../../tests/fixtures/visual-context-pages.mjs";
 
@@ -58,6 +58,112 @@ function inspectDefuddleFeatures(html) {
     svgCount: root.querySelectorAll("svg").length,
     codeBlockCount: root.querySelectorAll("pre,code").length,
   };
+}
+
+const CONTENT_TRUST_PROFILE_FIXTURES = Object.freeze({
+  typical: (() => {
+    const url = "https://example.com/article";
+    return {
+      data: {
+        url,
+        body: "A representative public article body. ".repeat(190),
+        contentType: "text/html",
+        fields: {
+          title: "Representative article title",
+          description: "A short source-backed description.",
+          author: "Example author",
+        },
+        fieldEvidence: [
+          { field: "title", sourceType: "meta", path: "og:title", url, contentType: "text/html" },
+          { field: "description", sourceType: "meta", path: "description", url, contentType: "text/html" },
+          { field: "author", sourceType: "jsonld", path: "author.name", url, contentType: "text/html" },
+        ],
+        article: {
+          method: "mozilla-readability",
+          textContent: "Readable article text. ".repeat(170),
+        },
+      },
+      sources: [{
+        sourceId: "source-1",
+        url,
+        retrievedAt: "2026-12-03T10:00:00.000Z",
+        title: null,
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          contentType: "text/html",
+          bytes: 262_144,
+          responseSha256: "a".repeat(64),
+        }],
+      }],
+    };
+  })(),
+  bounded: (() => {
+    const fields = {};
+    const fieldEvidence = [];
+    const url = "https://example.com/bounded-corpus";
+    for (let index = 0; index < 64; index += 1) {
+      const name = "field_" + String(index + 1).padStart(2, "0");
+      fields[name] = ("bounded public content sample " + index + " ").repeat(48);
+      fieldEvidence.push({
+        field: name,
+        sourceType: "json",
+        path: "records[" + index + "].text",
+        url,
+        contentType: "application/json",
+      });
+    }
+    return {
+      data: { url, fields, fieldEvidence },
+      sources: [{
+        sourceId: "source-1",
+        url,
+        retrievedAt: "2026-12-03T10:00:00.000Z",
+        title: null,
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          contentType: "application/json",
+          bytes: 262_144,
+          responseSha256: "a".repeat(64),
+        }],
+      }],
+    };
+  })(),
+});
+
+function runContentTrustProfileFixture(fixtureName) {
+  const fixture = CONTENT_TRUST_PROFILE_FIXTURES[fixtureName];
+  if (!fixture) return Response.json({ error: "invalid_content_trust_profile_case" }, { status: 400 });
+  const startedAt = performance.now();
+  const envelope = buildUntrustedContentEnvelope(fixture.data, fixture.sources);
+  const buildWallTimeMs = performance.now() - startedAt;
+  const baseResult = {
+    status: "succeeded",
+    data: fixture.data,
+    sources: fixture.sources,
+    warnings: [],
+  };
+  const resultWithEnvelope = {
+    ...baseResult,
+    contentBoundary: envelope.contentBoundary,
+    untrustedContent: envelope,
+  };
+  const encoder = new TextEncoder();
+  const serializedResponseBytesWithoutEnvelope = encoder.encode(JSON.stringify(baseResult)).byteLength;
+  const serializedResponseBytesWithEnvelope = encoder.encode(JSON.stringify(resultWithEnvelope)).byteLength;
+  return Response.json({
+    status: "ok",
+    fixture: fixtureName,
+    fragments: envelope.fragments.length,
+    inspectedCharacters: envelope.coverage.inspectedCharacters,
+    coverage: envelope.coverage.status,
+    buildWallTimeMs: Number(buildWallTimeMs.toFixed(4)),
+    serializedEnvelopeBytes: encoder.encode(JSON.stringify(envelope)).byteLength,
+    serializedResponseBytesWithoutEnvelope,
+    serializedResponseBytesWithEnvelope,
+    serializedEnvelopeOverheadBytes: serializedResponseBytesWithEnvelope - serializedResponseBytesWithoutEnvelope,
+  });
 }
 
 const officeMimeTypes = {
@@ -309,6 +415,13 @@ export default {
     // Keep runtime readiness independent from parsers with request-scoped timers.
     if (pathname === "/health") {
       return Response.json({ status: "ok" });
+    }
+    if (pathname === "/content-trust-profile") {
+      const url = new URL(request.url);
+      if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        return new Response("Not found", { status: 404 });
+      }
+      return runContentTrustProfileFixture(url.searchParams.get("fixture"));
     }
     if (pathname === "/csv-profile") {
       const url = new URL(request.url);

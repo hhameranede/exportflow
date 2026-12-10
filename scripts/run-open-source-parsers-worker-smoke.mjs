@@ -38,6 +38,8 @@ function diagnosticDetails() {
 
 const CSV_PROFILE_REQUESTS = 25;
 const CSV_PROFILE_WARMUP_REQUESTS = 3;
+const CONTENT_TRUST_PROFILE_REQUESTS = 25;
+const CONTENT_TRUST_PROFILE_WARMUP_REQUESTS = 3;
 
 async function waitForInspectorTarget() {
   let lastError;
@@ -595,6 +597,101 @@ async function runWorkerdCsvRuntimeMetrics() {
   }
 }
 
+async function fetchContentTrustProfileCase(fixture, stage) {
+  const requestUrl = origin + "/content-trust-profile?fixture=" + encodeURIComponent(fixture);
+  let response;
+  try {
+    response = await fetch(requestUrl, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    throw new Error(
+      "Content-trust profile request failed: fixture=" + fixture +
+      ", stage=" + stage +
+      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)) +
+      "\\n" + diagnosticDetails(),
+      { cause: error },
+    );
+  }
+  assert.equal(response.status, 200, fixture + "/" + stage + " Workerd content-trust profile endpoint.");
+  const result = await response.json();
+  assert.equal(result.status, "ok");
+  assert.equal(result.fixture, fixture);
+  assert.ok(Number.isSafeInteger(result.fragments) && result.fragments > 0);
+  assert.ok(Number.isSafeInteger(result.inspectedCharacters) && result.inspectedCharacters > 0);
+  assert.equal(result.coverage, "complete");
+  assert.ok(Number.isFinite(result.buildWallTimeMs) && result.buildWallTimeMs >= 0);
+  assert.ok(Number.isSafeInteger(result.serializedEnvelopeBytes) && result.serializedEnvelopeBytes > 0);
+  assert.ok(Number.isSafeInteger(result.serializedEnvelopeOverheadBytes) && result.serializedEnvelopeOverheadBytes > 0);
+  if (fixture === "typical") assert.equal(result.fragments, 5);
+  if (fixture === "bounded") assert.equal(result.fragments, 64);
+  return result;
+}
+
+async function measureContentTrustCase(cdp, fixture) {
+  console.log("[parser-smoke] content-trust runtime metrics start fixture=" + fixture +
+    " warmupRequests=" + CONTENT_TRUST_PROFILE_WARMUP_REQUESTS +
+    " measuredRequests=" + CONTENT_TRUST_PROFILE_REQUESTS);
+  for (let index = 0; index < CONTENT_TRUST_PROFILE_WARMUP_REQUESTS; index += 1) {
+    await fetchContentTrustProfileCase(fixture, "warmup-" + (index + 1));
+  }
+
+  const heapBefore = await cdp.send("Runtime.getHeapUsage");
+  const buildSamples = [];
+  let responseSummary = null;
+  for (let index = 0; index < CONTENT_TRUST_PROFILE_REQUESTS; index += 1) {
+    const result = await fetchContentTrustProfileCase(fixture, "sample-" + (index + 1));
+    buildSamples.push(result.buildWallTimeMs);
+    if (index === 0) {
+      responseSummary = {
+        fragments: result.fragments,
+        inspectedCharacters: result.inspectedCharacters,
+        coverage: result.coverage,
+        serializedEnvelopeBytes: result.serializedEnvelopeBytes,
+        serializedResponseBytesWithoutEnvelope: result.serializedResponseBytesWithoutEnvelope,
+        serializedResponseBytesWithEnvelope: result.serializedResponseBytesWithEnvelope,
+        serializedEnvelopeOverheadBytes: result.serializedEnvelopeOverheadBytes,
+      };
+    }
+  }
+  const heapAfter = await cdp.send("Runtime.getHeapUsage");
+  return {
+    fixture,
+    requestCount: CONTENT_TRUST_PROFILE_REQUESTS,
+    response: responseSummary,
+    envelopeBuildWallTime: summarizeTimingSamples(buildSamples),
+    heap: summarizeHeapUsage(heapBefore, heapAfter, CONTENT_TRUST_PROFILE_REQUESTS),
+  };
+}
+
+async function runWorkerdContentTrustRuntimeMetrics() {
+  const cdp = await connectCdpClient();
+  try {
+    const cases = [
+      await measureContentTrustCase(cdp, "typical"),
+      await measureContentTrustCase(cdp, "bounded"),
+    ];
+    return {
+      runtime: "Cloudflare Workerd local via Wrangler dev inspector",
+      benchmark: "bounded untrusted-content envelope build (provenance + advisory inspection)",
+      warmupRequestsPerCase: CONTENT_TRUST_PROFILE_WARMUP_REQUESTS,
+      measuredRequestsPerCase: CONTENT_TRUST_PROFILE_REQUESTS,
+      timingMetric: "performance.now() around synchronous buildUntrustedContentEnvelope()",
+      heapMetric: "Runtime.getHeapUsage before/after serial request batch",
+      cases,
+      interpretation: [
+        "Timings are local Workerd wall-clock measurements of synchronous envelope construction, not Cloudflare-hosted CPU telemetry.",
+        "Heap values are net isolate usage deltas across serial requests, not allocation counts or hosted per-invocation memory.",
+        "Serialized response overhead compares the same fixture payload with and without the trust envelope; it excludes transport compression.",
+        "The bounded fixture reaches the 64-fragment cap while remaining within the configured total inspection-character budget.",
+      ],
+    };
+  } finally {
+    await cdp.close();
+  }
+}
+
 const child = spawn(executable, [
   "--yes",
   "wrangler@4",
@@ -702,6 +799,9 @@ try {
 
   const workerdCsvMetrics = await runWorkerdCsvRuntimeMetrics();
   console.log("workerd-csv-runtime-metrics: " + JSON.stringify(workerdCsvMetrics));
+
+  const workerdContentTrustMetrics = await runWorkerdContentTrustRuntimeMetrics();
+  console.log("workerd-content-trust-runtime-metrics: " + JSON.stringify(workerdContentTrustMetrics));
 
   let parseResponse;
   try {
