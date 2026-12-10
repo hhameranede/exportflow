@@ -804,22 +804,28 @@ export class CrawlCoordinator {
         page.retrieved_at || state.completed_at || state.updated_at,
       ));
     }
-    if (statements.length > 0) await db.batch(statements);
-    const stored = statements.length > 0
-      ? await db.prepare(
+    // D1 batches are chunked so large Crawls stay below per-batch statement
+    // and binding limits. A failed later chunk is safe: earlier chunks replay
+    // through the same immutable receipt IDs on the next Durable Object alarm.
+    const batchSize = 100;
+    for (let offset = 0; offset < statements.length; offset += batchSize) {
+      const receiptChunk = receipts.slice(offset, offset + batchSize);
+      await db.batch(statements.slice(offset, offset + batchSize));
+      const placeholders = receiptChunk.map(() => "?").join(",");
+      const stored = await db.prepare(
         "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
-        "FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='crawl'",
-      ).bind(state.tenant_id, taskId).all()
-      : { results: [] };
-    const byId = new Map((stored?.results || []).map(row => [row.receipt_id, row]));
-    for (const receipt of receipts) {
-      const persisted = byId.get(receipt.receiptId);
-      if (!persisted || persisted.task_id !== taskId || persisted.operation !== "crawl" ||
-          persisted.unit_code !== "successful_crawl_page" || Number(persisted.successful_units) !== 1 ||
-          persisted.source_digest !== receipt.digest || Number(persisted.source_status) !== receipt.status ||
-          Number(persisted.response_bytes) !== receipt.responseBytes ||
-          persisted.billing_status !== "candidate_not_billable") {
-        throw new Error("CRAWL_OUTPUT_RECEIPT_RECONCILIATION_CONFLICT");
+        "FROM task_output_receipts WHERE tenant_id=? AND receipt_id IN (" + placeholders + ")",
+      ).bind(state.tenant_id, ...receiptChunk.map(receipt => receipt.receiptId)).all();
+      const byId = new Map((stored?.results || []).map(row => [row.receipt_id, row]));
+      for (const receipt of receiptChunk) {
+        const persisted = byId.get(receipt.receiptId);
+        if (!persisted || persisted.task_id !== taskId || persisted.operation !== "crawl" ||
+            persisted.unit_code !== "successful_crawl_page" || Number(persisted.successful_units) !== 1 ||
+            persisted.source_digest !== receipt.digest || Number(persisted.source_status) !== receipt.status ||
+            Number(persisted.response_bytes) !== receipt.responseBytes ||
+            persisted.billing_status !== "candidate_not_billable") {
+          throw new Error("CRAWL_OUTPUT_RECEIPT_RECONCILIATION_CONFLICT");
+        }
       }
     }
     return receipts.map(receipt => receipt.receiptId);
