@@ -82,13 +82,13 @@ test("quotes Search using its distinct WebSocket receipt contract", async () => 
   } finally { fixture.close(); }
 });
 
-test("Crawl quote counts persisted page receipts, not a task-level page claim", async () => {
+test("partial Crawl quote counts only persisted successful page receipts", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPricing(fixture.sqlite, { operation: "crawl", unitCode: "successful_crawl_page", creditsPerUnit: 4 });
     const ids = ["task_quote_003:crawl:page:1", "task_quote_003:crawl:page:2"];
     seedTask(fixture.sqlite, {
-      taskId: "task_quote_003", operation: "crawl",
+      taskId: "task_quote_003", operation: "crawl", state: "partial",
       usage: { billableOutput: candidate({ taskId: "task_quote_003", operation: "crawl", unitCode: "successful_crawl_page", ids }) },
     });
     for (const id of ids) fixture.sqlite.prepare(
@@ -141,9 +141,12 @@ test("quote rejects non-successful and non-billable tasks", async () => {
   try {
     seedPricing(fixture.sqlite);
     seedTask(fixture.sqlite, { taskId: "task_quote_006", state: "failed", usage: {} });
-    await assert.rejects(
-      quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_006", now: NOW }),
-      (error) => error.code === "CREDIT_QUOTE_TASK_NOT_SUCCESSFUL",
-    );
+    seedTask(fixture.sqlite, { taskId: "task_quote_007", state: "partial", operation: "fetch", usage: {} });
+    for (const taskId of ["task_quote_006", "task_quote_007"]) {
+      await assert.rejects(
+        quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId, now: NOW }),
+        (error) => error.code === "CREDIT_QUOTE_TASK_NOT_SUCCESSFUL",
+      );
+    }
   } finally { fixture.close(); }
 });
