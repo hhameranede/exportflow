@@ -172,6 +172,36 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 
     // A fresh class instance simulates isolate eviction/recreation; SQLite survives.
     const resumedCoordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+    let receiptInsertAttempts = 0;
+    const flakyReceiptDb = {
+      prepare(query) {
+        const statement = fixture.db.prepare(query);
+        return {
+          bind(...params) {
+            const bound = statement.bind(...params);
+            return {
+              first: () => bound.first(),
+              all: () => bound.all(),
+              run: async () => {
+                if (query.startsWith("INSERT OR IGNORE INTO task_output_receipts") &&
+                    ++receiptInsertAttempts === 3) {
+                  throw new Error("simulated transient D1 receipt write outage");
+                }
+                return bound.run();
+              },
+            };
+          },
+        };
+      },
+    };
+    env.EXPORTFLOW_AUTH_DB = flakyReceiptDb;
+    await resumedCoordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts").get().count,
+      2,
+      "the first two durable page receipts should survive a later receipt write failure",
+    );
+    env.EXPORTFLOW_AUTH_DB = fixture.db;
     await resumedCoordinator.alarm();
     progress = await (await resumedCoordinator.fetch(doRequest("/status", {
       taskId: accepted.task.id,
@@ -254,6 +284,28 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(terminal.usage.receipts.billingStatus, "observational_not_billable");
     assert.equal(terminal.usage.receipts.byAdapter["web.crawl.v1"].requestsAttempted, fetcher.calls.length);
     assert.equal(terminal.usage.receipts.receiptCount, fetcher.calls.length);
+    assert.equal(terminal.usage.billableOutput.billingStatus, "candidate_not_billable");
+    assert.equal(terminal.usage.billableOutput.operation, "crawl");
+    assert.equal(terminal.usage.billableOutput.unitCode, "successful_crawl_page");
+    assert.equal(terminal.usage.billableOutput.successfulUnits, 10);
+    assert.equal(terminal.usage.billableOutput.sourceReceiptIds.length, 10);
+    assert.equal(new Set(terminal.usage.billableOutput.sourceReceiptIds).size, 10);
+    const persistedReceipts = fixture.sqlite.prepare(
+      "SELECT receipt_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+      "FROM task_output_receipts WHERE task_id=? ORDER BY receipt_id",
+    ).all(accepted.task.id);
+    assert.equal(persistedReceipts.length, 10);
+    assert.ok(persistedReceipts.every(receipt =>
+      receipt.operation === "crawl" &&
+      receipt.unit_code === "successful_crawl_page" &&
+      receipt.successful_units === 1 &&
+      /^[a-f0-9]{64}$/.test(receipt.source_digest) &&
+      receipt.source_status === 200 &&
+      receipt.response_bytes >= 0 &&
+      receipt.billing_status === "candidate_not_billable" &&
+      !Object.hasOwn(receipt, "url") &&
+      !Object.hasOwn(receipt, "body")
+    ));
     assert.equal(terminal.usage.resourceMetrics.workerCpuMs, null);
     assert.equal(terminal.usage.resourceMetrics.durableObjectDurationGbSeconds, null);
     assert.equal(terminal.result.contentBoundary.handling, "data_only");
