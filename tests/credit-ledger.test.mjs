@@ -220,3 +220,31 @@ test("refunds are compensating entries and ledger rows cannot be changed or dele
     fixture.close();
   }
 });
+
+test("new tenants receive empty EF accounts and ledger metadata is allow-listed", async () => {
+  const fixture = createDb();
+  try {
+    const timestamp = "2026-12-10T10:02:00.000Z";
+    fixture.sqlite.prepare(
+      "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES ('tenant_new', 'developer', 'active', ?1, ?1)",
+    ).run(timestamp);
+    const account = fixture.sqlite.prepare(
+      "SELECT available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = 'tenant_new'",
+    ).get();
+    assert.deepEqual(account, { available_balance: 0, reserved_balance: 0, consumed_lifetime: 0 });
+
+    const ledger = makeLedger(fixture);
+    await assert.rejects(ledger.grant({
+      tenantId: "tenant_test", amount: 1, idempotencyKey: "grant-invalid-meta",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner", metadata: { note: "raw data must not enter billing" },
+    }), /Unsupported ledger metadata field/);
+
+    assert.throws(() => fixture.sqlite.prepare(
+      "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
+      "idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
+      "VALUES ('bad-meta-entry', 'tenant_test', 'grant', 1, 1, 0, 0, 'bad-metadata-key', ?1, 'OWNER_TEST_GRANT', 'owner', ?2, '{\"raw\":\"must-not-be-stored\"}')",
+    ).run("a".repeat(64), timestamp));
+  } finally {
+    fixture.close();
+  }
+});
