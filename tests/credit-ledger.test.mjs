@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
 
-function createDb({ balance = 0 } = {}) {
+function createDb() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
@@ -24,10 +24,6 @@ function createDb({ balance = 0 } = {}) {
     "INSERT INTO credit_rate_rules (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status) " +
     "VALUES ('credits-v1', 'fetch', 'page', 10, 'exact', 0, 100, 'active')",
   ).run();
-  if (balance > 0) sqlite.prepare(
-    "UPDATE tenant_credit_accounts SET available_balance = ?1 WHERE tenant_id = 'tenant_test'",
-  ).run(balance);
-
   const db = {
     prepare(sql) {
       const make = (params = []) => ({
@@ -130,9 +126,10 @@ test("grant, reserve, settle and release reconcile exactly; replays are idempote
 });
 
 test("insufficient balance and concurrent final-credit reservations never overdraw", async () => {
-  const fixture = createDb({ balance: 10 });
+  const fixture = createDb();
   try {
     const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 10, idempotencyKey: "grant-race-test", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
     await assert.rejects(ledger.reserve({
       tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
       policyVersion: "credits-v1", idempotencyKey: "reserve-too-many",
@@ -164,9 +161,10 @@ test("insufficient balance and concurrent final-credit reservations never overdr
 });
 
 test("zero-output settlement releases all reserved credits without consuming", async () => {
-  const fixture = createDb({ balance: 20 });
+  const fixture = createDb();
   try {
     const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-zero-output", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
     const reservation = await ledger.reserve({
       tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
       policyVersion: "credits-v1", idempotencyKey: "reserve-zero-output",
@@ -189,9 +187,10 @@ test("zero-output settlement releases all reserved credits without consuming", a
 });
 
 test("refunds are compensating entries and ledger rows cannot be changed or deleted", async () => {
-  const fixture = createDb({ balance: 50 });
+  const fixture = createDb();
   try {
     const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-refund-test", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
     const reservation = await ledger.reserve({
       tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
       policyVersion: "credits-v1", idempotencyKey: "reserve-refund",
