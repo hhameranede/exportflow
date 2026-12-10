@@ -926,7 +926,7 @@ export class CrawlCoordinator {
         retentionHours: 24,
       },
     };
-    await db.prepare(
+    const completion = await db.prepare(
       "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=1,error_code=?4,usage_json=?5,execution_json=?6,revision=revision+1 WHERE tenant_id=?7 AND task_id=?8 AND state='running'",
     ).bind(
       stateValue,
@@ -938,5 +938,19 @@ export class CrawlCoordinator {
       state.tenant_id,
       taskId,
     ).run();
+    if (Number(completion?.meta?.changes) !== 1) {
+      throw new Error("CRAWL_TERMINAL_TASK_UPDATE_NOT_APPLIED");
+    }
+    const persistedTask = await db.prepare(
+      "SELECT state,response_json,usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
+    ).bind(state.tenant_id, taskId).first();
+    const persistedResponse = safeJson(persistedTask?.response_json);
+    const persistedUsage = safeJson(persistedTask?.usage_json);
+    if (!persistedTask || persistedTask.state !== stateValue ||
+        persistedResponse?.state !== stateValue ||
+        JSON.stringify(persistedUsage?.billableOutput?.sourceReceiptIds || []) !== JSON.stringify(sourceReceiptIds) ||
+        JSON.stringify(persistedResponse?.usage?.billableOutput?.sourceReceiptIds || []) !== JSON.stringify(sourceReceiptIds)) {
+      throw new Error("CRAWL_TERMINAL_TASK_RECEIPT_READBACK_CONFLICT");
+    }
   }
 }
