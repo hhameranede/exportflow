@@ -223,6 +223,7 @@ test("Search task records one WebSocket request without exposing provider or que
   assert.ok(task.usage.responseBytes > 0);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 1);
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].byTransport.websocket, 1);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].bytesSource, "websocket_message_utf8");
   assert.equal(task.usage.receipts.byAdapter["web.search.v1"].groundedResultCount, 1);
   assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].promptTokenCount, 120);
   assert.equal(task.usage.resourceMetrics.providerTokenUsage["web.search.v1"].totalTokenCount, 156);

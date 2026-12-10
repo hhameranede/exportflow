@@ -163,7 +163,7 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
-function billableOutputCandidate({ id, operation, state, result }) {
+function billableOutputCandidate({ id, operation, state, result, usage }) {
   if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
 
   let unitCode;
@@ -193,9 +193,33 @@ function billableOutputCandidate({ id, operation, state, result }) {
         evidence.bytes !== homepage.bytes ||
         typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
     unitCode = "successful_map";
+  } else if (operation === "search") {
+    const results = Array.isArray(result.data?.results) ? result.data.results : [];
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
+    if (typeof result.data?.answer !== "string" || !result.data.answer.trim() ||
+        !Array.isArray(result.data?.searchQueries) ||
+        !Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
+        results.length !== result.data.resultCount || sources.length !== results.length ||
+        !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
+        !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
+        meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
+        meter.bytesSource !== "websocket_message_utf8" ||
+        meter.groundedResultCount !== results.length ||
+        typeof meter.searchQueryCountKnown !== "boolean" ||
+        (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+    for (let index = 0; index < results.length; index += 1) {
+      const resultItem = results[index];
+      const source = sources[index];
+      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
+          !Array.isArray(source.evidence) ||
+          !source.evidence.some((item) => item?.type === "web_search_result" &&
+            item.query === result.data.query && item.rank === resultItem.rank)) return null;
+    }
+    unitCode = "successful_search_request";
   } else {
     return null;
-  }
+ }
 
   return Object.freeze({
     schemaVersion: 1,
@@ -457,9 +481,12 @@ export async function executeWebTask(input, options = {}) {
       if (state === "succeeded") events.push(event("task.succeeded", completedAt));
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
+      const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
+      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
+        usage,
         result,
       });
     }
@@ -546,7 +573,7 @@ export async function executeWebTask(input, options = {}) {
               : null,
       },
     );
-    const outputCandidate = billableOutputCandidate({ id, operation, state, result });
+    const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
     if (outputCandidate) usage.billableOutput = outputCandidate;
     return buildTask({
       id, goal, requestedUrl, state, execution, createdAt, startedAt, completedAt,

@@ -133,6 +133,7 @@ function createAdapterMeter() {
     byCacheStatus: Object.create(null),
     byErrorCode: Object.create(null),
     providerTokenUsage: null,
+    bytesSource: null,
   };
 }
 
@@ -277,6 +278,10 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
       : item.searchQueryCountKnown && known;
   }
 
+  if (adapter === "web.search.v1" && receipt.bytesSource === "websocket_message_utf8") {
+    item.bytesSource = "websocket_message_utf8";
+  }
+
   if (receipt.providerTokenUsage) {
     if (!item.providerTokenUsage) item.providerTokenUsage = createProviderTokenAccumulator();
     recordProviderTokenUsage(item.providerTokenUsage, receipt.providerTokenUsage);
@@ -312,6 +317,7 @@ export function snapshotUsageMeter(meter) {
       groundedResultCount: value.groundedResultCount,
       searchQueryCount: value.searchQueryCount,
       searchQueryCountKnown: value.searchQueryCountKnown,
+      bytesSource: value.bytesSource,
       byOutcome: { ...value.byOutcome },
       byTransport: { ...value.byTransport },
       byHttpStatusClass: { ...value.byHttpStatusClass },

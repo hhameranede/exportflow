@@ -309,6 +309,55 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
   });
 }
 
+async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state, result, usage, completedAt }) {
+  if (operation !== "search" || state !== "succeeded" || result?.status !== "succeeded" ||
+      !result.data || typeof result.data !== "object" ||
+      typeof result.data.query !== "string" || !result.data.query.trim() ||
+      typeof result.data.answer !== "string" || !result.data.answer.trim() ||
+      !Array.isArray(result.data.searchQueries) ||
+      !Array.isArray(result.data.results) || result.data.results.length < 1 ||
+      result.data.resultCount !== result.data.results.length ||
+      !Array.isArray(result.sources) || result.sources.length !== result.data.results.length) return null;
+  const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
+  if (!meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
+      !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
+      meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
+      meter.bytesSource !== "websocket_message_utf8" ||
+      meter.groundedResultCount !== result.data.results.length ||
+      typeof meter.searchQueryCountKnown !== "boolean" ||
+      (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+  for (let index = 0; index < result.data.results.length; index += 1) {
+    const resultItem = result.data.results[index];
+    const source = result.sources[index];
+    if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
+        !Array.isArray(source.evidence) ||
+        !source.evidence.some((item) => item?.type === "web_search_result" &&
+          item.query === result.data.query && item.rank === resultItem.rank)) return null;
+  }
+  let outputDigest;
+  try {
+    outputDigest = await sha256("exportflow-search-output-v1:" + JSON.stringify(stableValue({
+      query: result.data.query, answer: result.data.answer,
+      searchQueries: result.data.searchQueries, results: result.data.results,
+      sources: result.sources.map((source) => ({ url: source.url, title: source.title || null, evidence: source.evidence })),
+    })));
+  } catch { return null; }
+  const providerTokenUsage = usage?.resourceMetrics?.providerTokenUsage?.["web.search.v1"];
+  const providerTokenUsageJson = providerTokenUsage && typeof providerTokenUsage === "object" && !Array.isArray(providerTokenUsage)
+    ? JSON.stringify(stableValue(providerTokenUsage)) : "{}";
+  if (providerTokenUsageJson.length > 4096) return null;
+  const queryCountKnown = meter.searchQueryCountKnown === true;
+  return Object.freeze({
+    receiptId: taskId + ":search:request:1", tenantId, taskId,
+    operation: "search", unitCode: "successful_search_request", successfulUnits: 1,
+    outputDigest, transport: "websocket", responseBytes: meter.responseBytes,
+    bytesSource: "websocket_message_utf8", groundedResultCount: meter.groundedResultCount,
+    searchQueryCount: queryCountKnown ? meter.searchQueryCount : null,
+    searchQueryCountKnown: queryCountKnown, providerTokenUsageJson,
+    billingStatus: "candidate_not_billable", createdAt: completedAt,
+  });
+}
+
 function taskOutputReceiptInsert(db, receipt) {
   return db.prepare(
     "INSERT OR IGNORE INTO task_output_receipts " +
@@ -319,6 +368,16 @@ function taskOutputReceiptInsert(db, receipt) {
     receipt.unitCode, receipt.successfulUnits, receipt.sourceDigest,
     receipt.sourceStatus, receipt.responseBytes, receipt.createdAt,
   );
+}
+
+function taskSearchOutputReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_search_output_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',?5,'websocket_message_utf8',?6,?7,?8,?9,'candidate_not_billable',?10)",
+  ).bind(receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.outputDigest,
+    receipt.responseBytes, receipt.groundedResultCount, receipt.searchQueryCount,
+    receipt.searchQueryCountKnown ? 1 : 0, receipt.providerTokenUsageJson, receipt.createdAt);
 }
 
 async function verifyTaskOutputReceipt(db, receipt) {
@@ -338,6 +397,24 @@ async function verifyTaskOutputReceipt(db, receipt) {
     Number(stored.response_bytes) === receipt.responseBytes &&
     stored.billing_status === receipt.billingStatus &&
     stored.created_at === receipt.createdAt);
+}
+
+async function verifyTaskSearchOutputReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at " +
+    "FROM task_search_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored && stored.receipt_id === receipt.receiptId &&
+    stored.tenant_id === receipt.tenantId && stored.task_id === receipt.taskId &&
+    stored.operation === receipt.operation && stored.unit_code === receipt.unitCode &&
+    Number(stored.successful_units) === receipt.successfulUnits &&
+    stored.output_digest === receipt.outputDigest && stored.transport === receipt.transport &&
+    Number(stored.response_bytes) === receipt.responseBytes && stored.bytes_source === receipt.bytesSource &&
+    Number(stored.grounded_result_count) === receipt.groundedResultCount &&
+    (stored.search_query_count === null ? null : Number(stored.search_query_count)) === receipt.searchQueryCount &&
+    Number(stored.search_query_count_known) === (receipt.searchQueryCountKnown ? 1 : 0) &&
+    stored.provider_token_usage_json === receipt.providerTokenUsageJson &&
+    stored.billing_status === receipt.billingStatus && stored.created_at === receipt.createdAt);
 }
 
 function taskQuotaError(db, identity, windowId, resetAt, timestamp) {
@@ -628,12 +705,12 @@ export async function executeDurableTask({
     ? new Date(executed.timestamps.completedAt).toISOString()
     : timestampValue(now);
   const outputReceipt = buildTaskOutputReceipt({
-    taskId: row.task_id,
-    tenantId: identity.tenantId,
-    operation: row.operation,
-    state: finalState,
-    result: executed?.result,
-    completedAt,
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, completedAt,
+  });
+  const searchOutputReceipt = await buildTaskSearchOutputReceipt({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, usage: executed?.usage, completedAt,
   });
   let responseTask = {
     ...executed,
@@ -647,13 +724,14 @@ export async function executeDurableTask({
     },
   };
   if (responseTask.usage?.billableOutput) {
-    if (outputReceipt) {
+    const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
+    if (persistedOutputReceipt) {
       responseTask.usage = {
         ...responseTask.usage,
         billableOutput: {
           ...responseTask.usage.billableOutput,
           billingStatus: "candidate_not_billable",
-          sourceReceiptIds: [outputReceipt.receiptId],
+          sourceReceiptIds: [persistedOutputReceipt.receiptId],
         },
       };
     } else {
@@ -682,6 +760,7 @@ export async function executeDurableTask({
   try {
     const statements = [];
     if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
+    if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
@@ -705,6 +784,9 @@ export async function executeDurableTask({
     }
     if (outputReceipt && !(await verifyTaskOutputReceipt(db, outputReceipt))) {
       throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    }
+    if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
+      throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
     }
   } catch {
     return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result or output provenance could not be persisted. Check the task status before retrying." };
