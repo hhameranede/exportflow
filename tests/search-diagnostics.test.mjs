@@ -149,3 +149,82 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
   assert.equal(serialized.includes("private-path"), false);
   assert.equal(serialized.includes("javascript:"), false);
 });
+
+
+test("opt-in Search diagnostics retain only bounded Gemini Live provider metadata", () => {
+  const records = [];
+  const callback = createSearchDiagnosticCallback(
+    { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
+    { info: (line) => records.push(JSON.parse(line)) },
+  );
+  callback({
+    reason: "provider_error_message",
+    providerErrorCode: 400,
+    providerErrorStatus: "INVALID_ARGUMENT",
+    providerErrorClass: "invalid_setup",
+    message: "raw provider detail must never be logged",
+    apiKey: "private-api-key",
+  });
+  callback({
+    reason: "websocket_error",
+    eventType: "error",
+    setupComplete: false,
+    requestSent: true,
+    rawEvent: "do not serialize",
+  });
+  callback({
+    reason: "websocket_closed",
+    closeCode: 1011,
+    wasClean: true,
+    closeReasonLength: 123,
+    providerErrorCode: 403,
+    providerErrorStatus: "PERMISSION_DENIED",
+    providerErrorClass: "permission",
+    reasonText: "raw close reason",
+  });
+  callback({
+    reason: "websocket_closed",
+    closeCode: 9999,
+    closeReasonLength: 999999999,
+    providerErrorCode: 999,
+    providerErrorStatus: "UNTRUSTED_STATUS",
+    providerErrorClass: "private-class",
+    message: "untrusted",
+  });
+
+  assert.deepEqual(records, [
+    {
+      type: "exportflow.search.diagnostic",
+      reason: "provider_error_message",
+      providerErrorCode: 400,
+      providerErrorStatus: "INVALID_ARGUMENT",
+      providerErrorClass: "invalid_setup",
+    },
+    {
+      type: "exportflow.search.diagnostic",
+      reason: "websocket_error",
+      setupComplete: false,
+      requestSent: true,
+      eventType: "error",
+    },
+    {
+      type: "exportflow.search.diagnostic",
+      reason: "websocket_closed",
+      wasClean: true,
+      closeCode: 1011,
+      providerErrorCode: 403,
+      providerErrorStatus: "PERMISSION_DENIED",
+      providerErrorClass: "permission",
+      closeReasonLength: 123,
+    },
+    {
+      type: "exportflow.search.diagnostic",
+      reason: "websocket_closed",
+      closeReasonLength: 1_000_000,
+    },
+  ]);
+  const serialized = JSON.stringify(records);
+  for (const secret of ["raw provider detail", "private-api-key", "raw close reason", "UNTRUSTED_STATUS", "private-class", "untrusted"]) {
+    assert.equal(serialized.includes(secret), false);
+  }
+});
