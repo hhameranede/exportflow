@@ -45,6 +45,19 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
     },
   };
 
+  db.batch = async statements => {
+    sqlite.exec("BEGIN");
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      sqlite.exec("COMMIT");
+      return results;
+    } catch (error) {
+      sqlite.exec("ROLLBACK");
+      throw error;
+    }
+  };
+
   const timestamp = "2026-11-24T10:00:00.000Z";
   db.prepare(
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
