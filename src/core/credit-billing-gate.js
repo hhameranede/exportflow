@@ -1,0 +1,51 @@
+const OPERATIONS = new Set(["fetch", "map", "crawl", "extract", "search"]);
+const UNIT_CODE = /^[a-z][a-z0-9_:-]{0,47}$/;
+
+function billingError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+/**
+ * Resolve whether an operation is eligible for the EF Credits billing path.
+ * This is deliberately a read-only gate: it never reserves or debits credits.
+ */
+export async function resolveCreditBillingGate({ env = {}, db, operation, unitCode, now = new Date().toISOString() } = {}) {
+  if (env.EF_CREDITS_BILLING_ENABLED !== "true") {
+    return { enabled: false, eligible: false, reason: "feature_disabled" };
+  }
+
+  if (!db || typeof db.prepare !== "function") {
+    throw billingError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
+  }
+  if (!OPERATIONS.has(operation) || typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
+    throw billingError("CREDIT_BILLING_REQUEST_INVALID");
+  }
+
+  const policy = await db.prepare(
+    "SELECT policy_version FROM credit_rate_policies " +
+    "WHERE status = 'active' AND effective_at <= ?1 ORDER BY effective_at DESC LIMIT 1",
+  ).bind(now).first();
+
+  if (!policy) throw billingError("CREDIT_PRICING_POLICY_NOT_ACTIVE");
+
+  const rule = await db.prepare(
+    "SELECT credits_per_unit, rounding_mode, min_charge, max_units FROM credit_rate_rules " +
+    "WHERE policy_version = ?1 AND operation = ?2 AND unit_code = ?3 AND status = 'active' LIMIT 1",
+  ).bind(policy.policy_version, operation, unitCode).first();
+
+  if (!rule) throw billingError("CREDIT_RATE_RULE_NOT_ACTIVE");
+
+  return {
+    enabled: true,
+    eligible: true,
+    policyVersion: policy.policy_version,
+    rule: {
+      creditsPerUnit: rule.credits_per_unit,
+      roundingMode: rule.rounding_mode,
+      minCharge: rule.min_charge,
+      maxUnits: rule.max_units,
+    },
+  };
+}
