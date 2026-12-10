@@ -909,7 +909,7 @@ test("expired reservations return all held credits and write one idempotent expi
       "SELECT entry_type,amount,available_delta,reserved_delta,consumed_delta,reason_code " +
       "FROM credit_ledger_entries WHERE reservation_id=?1 AND entry_type='expiry'",
     ).all(reservation.reservationId);
-    assert.deepEqual(expiryEntries, [{
+    assert.deepEqual(expiryEntries.map((entry) => ({ ...entry })), [{
       entry_type: "expiry", amount: 20, available_delta: 20,
       reserved_delta: -20, consumed_delta: 0, reason_code: "RESERVATION_EXPIRED",
     }]);
