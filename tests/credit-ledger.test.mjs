@@ -469,3 +469,150 @@ test("concurrent same-key refunds cannot credit the account twice", async () => 
     fixture.close();
   }
 });
+
+
+test("release rolls back reservation state when account restoration would overflow", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-release-overflow-base",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-release-overflow",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.grant({
+      tenantId: "tenant_test", amount: Number.MAX_SAFE_INTEGER,
+      idempotencyKey: "grant-release-overflow-cap",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+
+    const accountBefore = await ledger.getAccount("tenant_test");
+    const entriesBefore = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count;
+
+    await assert.rejects(ledger.release({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      idempotencyKey: "release-overflow-account",
+    }));
+
+    const stored = fixture.sqlite.prepare(
+      "SELECT status, released_amount FROM credit_reservations WHERE reservation_id = ?1",
+    ).get(reservation.reservationId);
+    assert.equal(stored.status, "reserved");
+    assert.equal(stored.released_amount, 0);
+    assert.deepEqual(await ledger.getAccount("tenant_test"), accountBefore);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count, entriesBefore);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("settle rolls back reservation state when the consumed balance cannot increase", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-settle-overflow-base",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-settle-overflow",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+
+    fixture.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET consumed_lifetime = ?1 WHERE tenant_id = ?2",
+    ).run(Number.MAX_SAFE_INTEGER, "tenant_test");
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+      "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+      "VALUES (?1,?2,'adjustment',?3,0,0,?3,?4,?5,'TEST_CONSUMED_LIMIT','system',?6,'{}')",
+    ).run(
+      "test-consumed-limit-entry", "tenant_test", Number.MAX_SAFE_INTEGER,
+      "test-consumed-limit-entry", "a".repeat(64), "2026-12-10T10:01:00.000Z",
+    );
+
+    const accountBefore = await ledger.getAccount("tenant_test");
+    const entriesBefore = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count;
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+
+    await assert.rejects(ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "settle-overflow-account",
+    }));
+
+    const stored = fixture.sqlite.prepare(
+      "SELECT status, settled_amount, released_amount FROM credit_reservations WHERE reservation_id = ?1",
+    ).get(reservation.reservationId);
+    assert.equal(stored.status, "reserved");
+    assert.equal(stored.settled_amount, 0);
+    assert.equal(stored.released_amount, 0);
+    assert.deepEqual(await ledger.getAccount("tenant_test"), accountBefore);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count, entriesBefore);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("refund rolls back reservation state when the account cannot receive the refund", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-refund-overflow-base",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-refund-overflow",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 20, idempotencyKey: "settle-before-refund-overflow",
+    });
+    await ledger.grant({
+      tenantId: "tenant_test", amount: Number.MAX_SAFE_INTEGER,
+      idempotencyKey: "grant-refund-overflow-cap",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+
+    const accountBefore = await ledger.getAccount("tenant_test");
+    const entriesBefore = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count;
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+
+    await assert.rejects(ledger.refund({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "refund-overflow-account",
+    }));
+
+    const stored = fixture.sqlite.prepare(
+      "SELECT status, refunded_amount FROM credit_reservations WHERE reservation_id = ?1",
+    ).get(reservation.reservationId);
+    assert.equal(stored.status, "settled");
+    assert.equal(stored.refunded_amount, 0);
+    assert.deepEqual(await ledger.getAccount("tenant_test"), accountBefore);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count, entriesBefore);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
