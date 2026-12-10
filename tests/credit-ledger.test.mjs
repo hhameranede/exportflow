@@ -4,11 +4,12 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
 
-function createDb() {
+function createDb({ policyEffectiveAt } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
   const timestamp = "2026-12-10T10:00:00.000Z";
+  const effectiveAt = policyEffectiveAt ?? timestamp;
   sqlite.prepare(
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
     "VALUES ('developer', 'monthly', 100, 'quota-v1', 'active', ?1, ?1)",
@@ -18,8 +19,8 @@ function createDb() {
   ).run(timestamp);
   sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
   sqlite.prepare(
-    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'active', ?1, ?1)",
-  ).run(timestamp);
+    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'active', ?1, ?2)",
+  ).run(effectiveAt, timestamp);
   sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status) " +
     "VALUES ('credits-v1', 'fetch', 'page', 10, 'exact', 0, 100, 'active')",
@@ -65,6 +66,28 @@ function makeLedger(fixture) {
     idFactory: () => "credit-id-" + (++id),
   });
 }
+
+test("reserve rejects an active pricing policy before its effective time", async () => {
+  const fixture = createDb({ policyEffectiveAt: "2026-12-10T12:00:00.000Z" });
+  try {
+    const ledger = makeLedger(fixture);
+    await assert.rejects(ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-future-policy",
+      expiresAt: "2026-12-10T13:00:00.000Z",
+    }), /CREDIT_PRICING_POLICY_NOT_ACTIVE/);
+
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_reservations").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
 
 test("EF calculations reject invalid, excessive and overflowing units", () => {
   assert.equal(calculateCredits({ units: 3, creditsPerUnit: 7 }), 21);
