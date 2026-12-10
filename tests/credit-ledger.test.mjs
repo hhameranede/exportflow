@@ -386,3 +386,86 @@ test("concurrent settlement attempts cannot settle or release the same reservati
     fixture.close();
   }
 });
+
+
+test("concurrent same-key settlements return one result and one idempotent replay", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-same-settle", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-same-settle",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    const results = await Promise.all([
+      ledger.settle({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10, idempotencyKey: "settle-same-key" }),
+      ledger.settle({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10, idempotencyKey: "settle-same-key" }),
+    ]);
+    assert.equal(results.filter((item) => item.replayed === false).length, 1);
+    assert.equal(results.filter((item) => item.replayed === true).length, 1);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 10);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("concurrent same-key releases return one result and one idempotent replay", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-same-release", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-same-release",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    const results = await Promise.all([
+      ledger.release({ tenantId: "tenant_test", reservationId: reservation.reservationId, idempotencyKey: "release-same-key" }),
+      ledger.release({ tenantId: "tenant_test", reservationId: reservation.reservationId, idempotencyKey: "release-same-key" }),
+    ]);
+    assert.equal(results.filter((item) => item.replayed === false).length, 1);
+    assert.equal(results.filter((item) => item.replayed === true).length, 1);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 20);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("concurrent same-key refunds cannot credit the account twice", async () => {
+  const fixture = createDb();
+  try {
+    const ledger = makeLedger(fixture);
+    await ledger.grant({ tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-same-refund", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-same-refund",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 20, idempotencyKey: "settle-before-same-refund",
+    });
+    const results = await Promise.all([
+      ledger.refund({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10, idempotencyKey: "refund-same-key" }),
+      ledger.refund({ tenantId: "tenant_test", reservationId: reservation.reservationId, amount: 10, idempotencyKey: "refund-same-key" }),
+    ]);
+    assert.equal(results.filter((item) => item.replayed === false).length, 1);
+    assert.equal(results.filter((item) => item.replayed === true).length, 1);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 10);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
