@@ -173,8 +173,10 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         stmt(db,
           "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, reserved_balance = reserved_balance + ?1, " +
           "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
-          "AND available_balance >= ?1 AND reserved_balance <= ?4",
-          [amount, timestamp, tenantId, MAX - amount]),
+          "AND available_balance >= ?1 AND reserved_balance <= ?4 " +
+          "AND EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version = ?5 " +
+          "AND status = 'active' AND effective_at <= ?2)",
+          [amount, timestamp, tenantId, MAX - amount, policyVersion]),
         stmt(db,
           "INSERT INTO credit_reservations (reservation_id, tenant_id, task_id, operation, reserved_amount, status, " +
           "pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at) " +
@@ -188,6 +190,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
     } catch (error) {
       if (error?.message === "CREDIT_BATCH_CONFLICT") {
+        const currentPolicy = await db.prepare(
+          "SELECT policy_version FROM credit_rate_policies " +
+          "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
+        ).bind(policyVersion, timestamp).first();
+        if (!currentPolicy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
         throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
       }
       throw error;
