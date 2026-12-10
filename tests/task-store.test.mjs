@@ -540,3 +540,192 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
     fixture.close();
   }
 });
+
+
+test("durable output receipt and terminal Task commit roll back atomically on receipt failure", async () => {
+  const fixture = createDurableTaskD1();
+  const sourceDigest = "a".repeat(64);
+  const executeTask = async (_input, options) => ({
+    id: options.idFactory(),
+    state: "succeeded",
+    execution: { path: "request", operation: "fetch", adapterId: "http.fetch.v1" },
+    timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+    usage: {
+      durationMs: 5,
+      requestsAttempted: 1,
+      responseBytes: 2,
+      cost: null,
+      billableOutput: {
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "NO_APPROVED_RATE_POLICY",
+        operation: "fetch",
+        unitCode: "successful_resource",
+        successfulUnits: 1,
+        sourceReceiptIds: ["temporary-candidate"],
+      },
+    },
+    events: [],
+    errors: [],
+    result: {
+      status: "succeeded",
+      data: { httpStatus: 200, body: "ok", bytes: 2 },
+      sources: [{
+        url: "https://example.com/",
+        retrievedAt: FIXED_TIME,
+        evidence: [{
+          type: "http_response",
+          status: 200,
+          bytes: 2,
+          responseSha256: sourceDigest,
+        }],
+      }],
+      warnings: [],
+    },
+  });
+  try {
+    fixture.sqlite.exec(
+      "CREATE TRIGGER reject_output_receipt BEFORE INSERT ON task_output_receipts " +
+      "BEGIN SELECT RAISE(ABORT, 'INJECTED_RECEIPT_WRITE_FAILURE'); END;",
+    );
+    const result = await executeDurableTask(runOptions(fixture, { executeTask }));
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "TASK_COMPLETION_PERSIST_FAILED");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT state FROM tasks WHERE tenant_id='tenant_alpha' AND task_id='task_alpha_0001'",
+    ).get().state, "running");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts").get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM tasks WHERE state IN ('succeeded','partial','failed')",
+    ).get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("successful grounded Search persists one non-billable WebSocket output receipt and replays it", async () => {
+  const fixture = createDurableTaskD1();
+  const input = { goal: "Search two grounded sources", operation: "search", query: "public metering test query", limit: 2 };
+  const result = {
+    status: "succeeded",
+    data: {
+      query: "public metering test query",
+      answer: "A grounded answer supported by two sources.",
+      searchQueries: ["public metering test query", "metering source"],
+      resultCount: 2,
+      results: [
+        { url: "https://example.com/one", title: "Source One", description: "First source.", source: "web", rank: 1 },
+        { url: "https://example.com/two", title: "Source Two", description: "Second source.", source: "web", rank: 2 },
+      ],
+    },
+    sources: [
+      { url: "https://example.com/one", title: "Source One", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 1 }] },
+      { url: "https://example.com/two", title: "Source Two", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 2 }] },
+    ],
+    warnings: [],
+  };
+  const usage = {
+    schemaVersion: 2, requestsAttempted: 1, responseBytes: 384,
+    receipts: { byAdapter: { "web.search.v1": {
+      receiptCount: 1, requestsAttempted: 1, responseBytes: 384,
+      bytesSource: "websocket_message_utf8", groundedResultCount: 2,
+      searchQueryCount: 2, searchQueryCountKnown: true,
+      byTransport: { websocket: 1 }, byOutcome: { response: 1 },
+    } } },
+    resourceMetrics: { providerTokenUsage: { "web.search.v1": { promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42 } } },
+    billableOutput: {
+      schemaVersion: 1, billingStatus: "candidate_not_billable", reasonCode: "NO_APPROVED_RATE_POLICY",
+      operation: "search", unitCode: "successful_search_request", successfulUnits: 1,
+      sourceReceiptIds: ["task_search_0001:search:success:1"],
+    },
+    cost: null,
+  };
+  let calls = 0;
+  const executeTask = async (_input, options) => {
+    calls += 1;
+    return {
+      id: options.idFactory(), state: "succeeded",
+      execution: { path: "request", operation: "search", adapterId: "web.search.v1" },
+      timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+      usage, events: [], errors: [], result,
+    };
+  };
+  const options = {
+    db: fixture.db, identity, input, idempotencyKey: "search-receipt-key-001",
+    executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0001",
+  };
+  try {
+    const completed = await executeDurableTask(options);
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.state, "succeeded");
+    assert.equal(completed.task.usage.billableOutput.unitCode, "successful_search_request");
+    assert.deepEqual(completed.task.usage.billableOutput.sourceReceiptIds, ["task_search_0001:search:request:1"]);
+    const receipt = fixture.sqlite.prepare(
+      "SELECT receipt_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status " +
+      "FROM task_search_output_receipts WHERE tenant_id='tenant_alpha' AND task_id='task_search_0001'",
+    ).get();
+    assert.equal(receipt.receipt_id, "task_search_0001:search:request:1");
+    assert.equal(receipt.operation, "search");
+    assert.equal(receipt.unit_code, "successful_search_request");
+    assert.equal(receipt.successful_units, 1);
+    assert.match(receipt.output_digest, /^[a-f0-9]{64}$/);
+    assert.equal(receipt.transport, "websocket");
+    assert.equal(receipt.response_bytes, 384);
+    assert.equal(receipt.bytes_source, "websocket_message_utf8");
+    assert.equal(receipt.grounded_result_count, 2);
+    assert.equal(receipt.search_query_count, 2);
+    assert.equal(receipt.search_query_count_known, 1);
+    assert.deepEqual(JSON.parse(receipt.provider_token_usage_json), {
+      promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42,
+    });
+    assert.equal(receipt.billing_status, "candidate_not_billable");
+    const replay = await executeDurableTask(options);
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.task.id, completed.task.id);
+    assert.equal(calls, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_alpha' AND task_id='task_search_0001'",
+    ).get().count, 1);
+  } finally { fixture.close(); }
+});
+
+test("Search without complete grounded WebSocket evidence creates no durable receipt", async () => {
+  const fixture = createDurableTaskD1();
+  const input = { goal: "Search with invalid evidence", operation: "search", query: "test query", limit: 1 };
+  const usage = {
+    schemaVersion: 2, requestsAttempted: 1, responseBytes: 200,
+    receipts: { byAdapter: { "web.search.v1": {
+      receiptCount: 1, requestsAttempted: 1, responseBytes: 200,
+      bytesSource: "websocket_message_utf8", groundedResultCount: 1,
+      searchQueryCount: 0, searchQueryCountKnown: false,
+      byTransport: { websocket: 1 }, byOutcome: { response: 1 },
+    } } },
+    resourceMetrics: { providerTokenUsage: null },
+  };
+  const executeTask = async (_input, options) => ({
+    id: options.idFactory(), state: "succeeded",
+    execution: { operation: "search", adapterId: "web.search.v1" },
+    timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+    usage, events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: { query: "test query", answer: "Answer.", searchQueries: [], resultCount: 1, results: [{ url: "https://example.com/one", title: "One", rank: 1 }] },
+      sources: [{ url: "https://example.com/one", evidence: [{ type: "web_search_result", query: "different query", rank: 1 }] }],
+      warnings: [],
+    },
+  });
+  try {
+    const completed = await executeDurableTask({
+      db: fixture.db, identity, input, idempotencyKey: "search-receipt-invalid-01",
+      executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0002",
+    });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.state, "succeeded");
+    assert.equal(completed.task.usage.billableOutput, undefined);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_alpha' AND task_id='task_search_0002'",
+    ).get().count, 0);
+  } finally { fixture.close(); }
+});

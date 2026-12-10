@@ -770,6 +770,69 @@ export class CrawlCoordinator {
     }
   }
 
+  async persistPageOutputReceipts(taskId, state, db) {
+    const pages = rows(this.sql.exec(
+      "SELECT seq,status,bytes,retrieved_at,response_sha256 FROM crawl_pages ORDER BY seq",
+    ));
+    const receipts = [];
+    const statements = [];
+    for (const page of pages) {
+      const status = Number(page.status);
+      const responseBytes = Number(page.bytes);
+      const digest = page.response_sha256;
+      if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+          !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
+          typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) continue;
+      const receiptId = taskId + ":crawl:page:" + Number(page.seq);
+      receipts.push({
+        receiptId,
+        digest,
+        status,
+        responseBytes,
+      });
+      statements.push(db.prepare(
+        "INSERT OR IGNORE INTO task_output_receipts " +
+        "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+        "VALUES (?1,?2,?3,'crawl','successful_crawl_page',1,?4,?5,?6,'candidate_not_billable',?7)",
+      ).bind(
+        receiptId,
+        state.tenant_id,
+        taskId,
+        digest,
+        status,
+        responseBytes,
+        page.retrieved_at || state.completed_at || state.updated_at,
+      ));
+    }
+    // D1 batches are chunked so large Crawls stay below per-batch statement
+    // and binding limits. A failed later chunk is safe: earlier chunks replay
+    // through the same immutable receipt IDs on the next Durable Object alarm.
+    const batchSize = 100;
+    for (let offset = 0; offset < statements.length; offset += batchSize) {
+      const receiptChunk = receipts.slice(offset, offset + batchSize);
+      await db.batch(statements.slice(offset, offset + batchSize));
+      // Keep readback within D1's 100-bound-parameter limit: tenant plus
+      // the receipt ID list are passed as two parameters via json_each().
+      const stored = await db.prepare(
+        "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+        "FROM task_output_receipts WHERE tenant_id=?1 " +
+        "AND receipt_id IN (SELECT value FROM json_each(?2))",
+      ).bind(state.tenant_id, JSON.stringify(receiptChunk.map(receipt => receipt.receiptId))).all();
+      const byId = new Map((stored?.results || []).map(row => [row.receipt_id, row]));
+      for (const receipt of receiptChunk) {
+        const persisted = byId.get(receipt.receiptId);
+        if (!persisted || persisted.task_id !== taskId || persisted.operation !== "crawl" ||
+            persisted.unit_code !== "successful_crawl_page" || Number(persisted.successful_units) !== 1 ||
+            persisted.source_digest !== receipt.digest || Number(persisted.source_status) !== receipt.status ||
+            Number(persisted.response_bytes) !== receipt.responseBytes ||
+            persisted.billing_status !== "candidate_not_billable") {
+          throw new Error("CRAWL_OUTPUT_RECEIPT_RECONCILIATION_CONFLICT");
+        }
+      }
+    }
+    return receipts.map(receipt => receipt.receiptId);
+  }
+
   async persistTerminal(taskId, state) {
     const db = this.env?.EXPORTFLOW_AUTH_DB;
     if (!db || typeof db.prepare !== "function") {
@@ -781,6 +844,10 @@ export class CrawlCoordinator {
     if (!task) return;
 
     const completedAt = state.completed_at || new Date().toISOString();
+    const sourceReceiptIds = await this.persistPageOutputReceipts(taskId, {
+      ...state,
+      completed_at: completedAt,
+    }, db);
     const started = Date.parse(task.started_at || task.created_at);
     const ended = Date.parse(completedAt);
     const stateValue = state.status;
@@ -801,6 +868,17 @@ export class CrawlCoordinator {
         providerInvoiceCostUsd: null,
       },
       cost: null,
+      ...(sourceReceiptIds.length > 0 ? {
+        billableOutput: {
+          schemaVersion: 1,
+          billingStatus: "candidate_not_billable",
+          reasonCode: "NO_APPROVED_RATE_POLICY",
+          operation: "crawl",
+          unitCode: "successful_crawl_page",
+          successfulUnits: sourceReceiptIds.length,
+          sourceReceiptIds,
+        },
+      } : {}),
     };
     const result = {
       status: stateValue,
@@ -848,7 +926,7 @@ export class CrawlCoordinator {
         retentionHours: 24,
       },
     };
-    await db.prepare(
+    const completion = await db.prepare(
       "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=1,error_code=?4,usage_json=?5,execution_json=?6,revision=revision+1 WHERE tenant_id=?7 AND task_id=?8 AND state='running'",
     ).bind(
       stateValue,
@@ -860,5 +938,19 @@ export class CrawlCoordinator {
       state.tenant_id,
       taskId,
     ).run();
+    if (Number(completion?.meta?.changes) !== 1) {
+      throw new Error("CRAWL_TERMINAL_TASK_UPDATE_NOT_APPLIED");
+    }
+    const persistedTask = await db.prepare(
+      "SELECT state,response_json,usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
+    ).bind(state.tenant_id, taskId).first();
+    const persistedResponse = safeJson(persistedTask?.response_json);
+    const persistedUsage = safeJson(persistedTask?.usage_json);
+    if (!persistedTask || persistedTask.state !== stateValue ||
+        persistedResponse?.state !== stateValue ||
+        JSON.stringify(persistedUsage?.billableOutput?.sourceReceiptIds || []) !== JSON.stringify(sourceReceiptIds) ||
+        JSON.stringify(persistedResponse?.usage?.billableOutput?.sourceReceiptIds || []) !== JSON.stringify(sourceReceiptIds)) {
+      throw new Error("CRAWL_TERMINAL_TASK_RECEIPT_READBACK_CONFLICT");
+    }
   }
 }

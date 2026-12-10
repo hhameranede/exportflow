@@ -246,6 +246,177 @@ function taskStatusForResult(result) {
   return TERMINAL_STATES.has(result?.state) ? result.state : "failed";
 }
 
+function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+  if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
+      result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
+
+  if (operation === "fetch") {
+    const status = result.data?.httpStatus ?? result.data?.status;
+    if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+        typeof result.data?.body !== "string" || result.sources.length !== 1) return null;
+  } else if (operation === "extract") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+        result.data.truncated === true || result.sources.length !== 1) return null;
+  }
+
+  let source;
+  let evidence;
+  if (operation === "map") {
+    const homepage = result.data?.homepage;
+    const mapSources = result.sources.filter((item) => Array.isArray(item?.evidence) &&
+      item.evidence.some((entry) => entry?.type === "map_start_page"));
+    if (mapSources.length !== 1) return null;
+    source = mapSources[0];
+    evidence = source.evidence.find((item) => item?.type === "map_start_page");
+    if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
+        !Number.isSafeInteger(homepage.bytes) || homepage.bytes < 0 ||
+        evidence?.status !== homepage.status ||
+        !Number.isSafeInteger(evidence?.bytes) || evidence.bytes < 0 ||
+        evidence.bytes !== homepage.bytes) return null;
+  } else {
+    source = result.sources[0];
+    evidence = Array.isArray(source?.evidence)
+      ? source.evidence.find((item) => item?.type === "http_response")
+      : null;
+  }
+
+  const status = Number(evidence?.status);
+  const responseBytes = Number(evidence?.bytes);
+  const digest = evidence?.responseSha256;
+  if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+      !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
+      typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
+
+  const unitCode = operation === "fetch"
+    ? "successful_resource"
+    : operation === "extract" ? "successful_document" : "successful_map";
+  return Object.freeze({
+    receiptId: taskId + ":" + operation + ":source:1",
+    tenantId,
+    taskId,
+    operation,
+    unitCode,
+    successfulUnits: 1,
+    sourceDigest: digest,
+    sourceStatus: status,
+    responseBytes,
+    billingStatus: "candidate_not_billable",
+    createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
+      ? new Date(source.retrievedAt).toISOString()
+      : completedAt,
+  });
+}
+
+async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state, result, usage, completedAt }) {
+  if (operation !== "search" || state !== "succeeded" || result?.status !== "succeeded" ||
+      !result.data || typeof result.data !== "object" ||
+      typeof result.data.query !== "string" || !result.data.query.trim() ||
+      typeof result.data.answer !== "string" || !result.data.answer.trim() ||
+      !Array.isArray(result.data.searchQueries) ||
+      !Array.isArray(result.data.results) || result.data.results.length < 1 ||
+      result.data.resultCount !== result.data.results.length ||
+      !Array.isArray(result.sources) || result.sources.length !== result.data.results.length) return null;
+  const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
+  if (!meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
+      !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
+      meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
+      meter.bytesSource !== "websocket_message_utf8" ||
+      meter.groundedResultCount !== result.data.results.length ||
+      typeof meter.searchQueryCountKnown !== "boolean" ||
+      (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+  for (let index = 0; index < result.data.results.length; index += 1) {
+    const resultItem = result.data.results[index];
+    const source = result.sources[index];
+    if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
+        !Array.isArray(source.evidence) ||
+        !source.evidence.some((item) => item?.type === "web_search_result" &&
+          item.query === result.data.query && item.rank === resultItem.rank)) return null;
+  }
+  let outputDigest;
+  try {
+    outputDigest = await sha256("exportflow-search-output-v1:" + JSON.stringify(stableValue({
+      query: result.data.query, answer: result.data.answer,
+      searchQueries: result.data.searchQueries, results: result.data.results,
+      sources: result.sources.map((source) => ({ url: source.url, title: source.title || null, evidence: source.evidence })),
+    })));
+  } catch { return null; }
+  const providerTokenUsage = usage?.resourceMetrics?.providerTokenUsage?.["web.search.v1"];
+  const providerTokenUsageJson = providerTokenUsage && typeof providerTokenUsage === "object" && !Array.isArray(providerTokenUsage)
+    ? JSON.stringify(stableValue(providerTokenUsage)) : "{}";
+  if (providerTokenUsageJson.length > 4096) return null;
+  const queryCountKnown = meter.searchQueryCountKnown === true;
+  return Object.freeze({
+    receiptId: taskId + ":search:request:1", tenantId, taskId,
+    operation: "search", unitCode: "successful_search_request", successfulUnits: 1,
+    outputDigest, transport: "websocket", responseBytes: meter.responseBytes,
+    bytesSource: "websocket_message_utf8", groundedResultCount: meter.groundedResultCount,
+    searchQueryCount: queryCountKnown ? meter.searchQueryCount : null,
+    searchQueryCountKnown: queryCountKnown, providerTokenUsageJson,
+    billingStatus: "candidate_not_billable", createdAt: completedAt,
+  });
+}
+
+function taskOutputReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_output_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'candidate_not_billable',?10)",
+  ).bind(
+    receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.operation,
+    receipt.unitCode, receipt.successfulUnits, receipt.sourceDigest,
+    receipt.sourceStatus, receipt.responseBytes, receipt.createdAt,
+  );
+}
+
+function taskSearchOutputReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_search_output_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',?5,'websocket_message_utf8',?6,?7,?8,?9,'candidate_not_billable',?10)",
+  ).bind(receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.outputDigest,
+    receipt.responseBytes, receipt.groundedResultCount, receipt.searchQueryCount,
+    receipt.searchQueryCountKnown ? 1 : 0, receipt.providerTokenUsageJson, receipt.createdAt);
+}
+
+async function verifyTaskOutputReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+    "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored &&
+    stored.receipt_id === receipt.receiptId &&
+    stored.tenant_id === receipt.tenantId &&
+    stored.task_id === receipt.taskId &&
+    stored.operation === receipt.operation &&
+    stored.unit_code === receipt.unitCode &&
+    Number(stored.successful_units) === receipt.successfulUnits &&
+    stored.source_digest === receipt.sourceDigest &&
+    Number(stored.source_status) === receipt.sourceStatus &&
+    Number(stored.response_bytes) === receipt.responseBytes &&
+    stored.billing_status === receipt.billingStatus &&
+    stored.created_at === receipt.createdAt);
+}
+
+async function verifyTaskSearchOutputReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at " +
+    "FROM task_search_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored && stored.receipt_id === receipt.receiptId &&
+    stored.tenant_id === receipt.tenantId && stored.task_id === receipt.taskId &&
+    stored.operation === receipt.operation && stored.unit_code === receipt.unitCode &&
+    Number(stored.successful_units) === receipt.successfulUnits &&
+    stored.output_digest === receipt.outputDigest && stored.transport === receipt.transport &&
+    Number(stored.response_bytes) === receipt.responseBytes && stored.bytes_source === receipt.bytesSource &&
+    Number(stored.grounded_result_count) === receipt.groundedResultCount &&
+    (stored.search_query_count === null ? null : Number(stored.search_query_count)) === receipt.searchQueryCount &&
+    Number(stored.search_query_count_known) === (receipt.searchQueryCountKnown ? 1 : 0) &&
+    stored.provider_token_usage_json === receipt.providerTokenUsageJson &&
+    stored.billing_status === receipt.billingStatus && stored.created_at === receipt.createdAt);
+}
+
 function taskQuotaError(db, identity, windowId, resetAt, timestamp) {
   return db.prepare(
     "SELECT request_limit, requests_used FROM tenant_request_usage " +
@@ -529,6 +700,18 @@ export async function executeDurableTask({
 
   const finalState = taskStatusForResult(executed);
   const persistenceExpiry = row.expires_at;
+  const completedAt = typeof executed?.timestamps?.completedAt === "string" &&
+      Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString()
+    : timestampValue(now);
+  const outputReceipt = buildTaskOutputReceipt({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, completedAt,
+  });
+  const searchOutputReceipt = await buildTaskSearchOutputReceipt({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, usage: executed?.usage, completedAt,
+  });
   let responseTask = {
     ...executed,
     id: row.task_id,
@@ -540,6 +723,22 @@ export async function executeDurableTask({
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
+  if (responseTask.usage?.billableOutput) {
+    const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
+    if (persistedOutputReceipt) {
+      responseTask.usage = {
+        ...responseTask.usage,
+        billableOutput: {
+          ...responseTask.usage.billableOutput,
+          billingStatus: "candidate_not_billable",
+          sourceReceiptIds: [persistedOutputReceipt.receiptId],
+        },
+      };
+    } else {
+      responseTask.usage = { ...responseTask.usage };
+      delete responseTask.usage.billableOutput;
+    }
+  }
   const retainedTask = { ...responseTask };
   delete retainedTask.goal;
   let responseJson = JSON.stringify(retainedTask);
@@ -557,31 +756,40 @@ export async function executeDurableTask({
     };
   }
 
-  const completedAt = typeof executed?.timestamps?.completedAt === "string" &&
-      Number.isFinite(Date.parse(executed.timestamps.completedAt))
-    ? new Date(executed.timestamps.completedAt).toISOString()
-    : timestampValue(now);
   const errorCode = executed?.errors?.[0]?.code || executed?.result?.data?.errorCode || null;
   try {
-    const completed = await db.prepare(
+    const statements = [];
+    if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
+    if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
+    statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
       "revision = revision + 1 " +
-      "WHERE tenant_id = ?8 AND task_id = ?9 AND state = 'running' RETURNING task_id",
+      "WHERE tenant_id = ?8 AND task_id = ?9 AND state = 'running'",
     ).bind(
       finalState,
       completedAt,
       responseJson,
       resultAvailable ? 1 : 0,
       errorCode,
-      executed?.usage ? JSON.stringify(executed.usage) : null,
+      responseTask?.usage ? JSON.stringify(responseTask.usage) : null,
       executed?.execution ? JSON.stringify(executed.execution) : null,
       identity.tenantId,
       row.task_id,
-    ).first();
-    if (!completed) throw new Error("Task completion state was not updated.");
+    ));
+    await db.batch(statements);
+    const persistedTask = await readRow(db, identity.tenantId, row.task_id);
+    if (!persistedTask || persistedTask.state !== finalState) {
+      throw new Error("Task completion state was not updated.");
+    }
+    if (outputReceipt && !(await verifyTaskOutputReceipt(db, outputReceipt))) {
+      throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    }
+    if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
+      throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
+    }
   } catch {
-    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result could not be persisted. Check the task status before retrying." };
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result or output provenance could not be persisted. Check the task status before retrying." };
   }
 
   return {

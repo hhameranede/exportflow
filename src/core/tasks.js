@@ -163,6 +163,75 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
+function billableOutputCandidate({ id, operation, state, result, usage }) {
+  if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
+
+  let unitCode;
+  if (operation === "fetch") {
+    const status = result.data?.httpStatus ?? result.data?.status;
+    if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+        !Array.isArray(result.sources) || result.sources.length < 1) return null;
+    unitCode = "successful_resource";
+  } else if (operation === "extract") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
+    unitCode = "successful_document";
+  } else if (operation === "map") {
+    const homepage = result.data?.homepage;
+    const mapSources = Array.isArray(result.sources)
+      ? result.sources.filter((source) => Array.isArray(source?.evidence) &&
+          source.evidence.some((item) => item?.type === "map_start_page"))
+      : [];
+    const evidence = mapSources.length === 1
+      ? mapSources[0].evidence.find((item) => item?.type === "map_start_page")
+      : null;
+    if (!Number.isInteger(homepage?.status) || homepage.status < 200 || homepage.status >= 300 ||
+        !Number.isSafeInteger(homepage.bytes) || homepage.bytes < 0 ||
+        !evidence || evidence.status !== homepage.status ||
+        !Number.isSafeInteger(evidence.bytes) || evidence.bytes < 0 ||
+        evidence.bytes !== homepage.bytes ||
+        typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
+    unitCode = "successful_map";
+  } else if (operation === "search") {
+    const results = Array.isArray(result.data?.results) ? result.data.results : [];
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
+    if (typeof result.data?.answer !== "string" || !result.data.answer.trim() ||
+        !Array.isArray(result.data?.searchQueries) ||
+        !Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
+        results.length !== result.data.resultCount || sources.length !== results.length ||
+        !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
+        !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
+        meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
+        meter.bytesSource !== "websocket_message_utf8" ||
+        meter.groundedResultCount !== results.length ||
+        typeof meter.searchQueryCountKnown !== "boolean" ||
+        (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+    for (let index = 0; index < results.length; index += 1) {
+      const resultItem = results[index];
+      const source = sources[index];
+      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
+          !Array.isArray(source.evidence) ||
+          !source.evidence.some((item) => item?.type === "web_search_result" &&
+            item.query === result.data.query && item.rank === resultItem.rank)) return null;
+    }
+    unitCode = "successful_search_request";
+  } else {
+    return null;
+ }
+
+  return Object.freeze({
+    schemaVersion: 1,
+    billingStatus: "candidate_not_billable",
+    reasonCode: "NO_APPROVED_RATE_POLICY",
+    operation,
+    unitCode,
+    successfulUnits: 1,
+    sourceReceiptIds: [id + ":" + operation + ":success:1"],
+  });
+}
+
 function buildTask({
   id,
   goal,
@@ -412,9 +481,12 @@ export async function executeWebTask(input, options = {}) {
       if (state === "succeeded") events.push(event("task.succeeded", completedAt));
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
+      const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
+      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
+        usage,
         result,
       });
     }
@@ -488,31 +560,24 @@ export async function executeWebTask(input, options = {}) {
       : operation === "fetch" && redirectsCount !== null
         ? 1 + redirectsCount
         : null;
+    const usage = createUsageSnapshot(
+      computeDurationMs(startedAt, completedAt, Date.now() - startMs),
+      {
+        requestsAttempted,
+        responseBytes: usageMeter.receiptCount > 0
+          ? observedResponseBytes
+          : Number.isInteger(result.data?.bytes)
+            ? result.data.bytes
+            : Number.isInteger(result.data?.inputBytes)
+              ? result.data.inputBytes
+              : null,
+      },
+    );
+    const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+    if (outputCandidate) usage.billableOutput = outputCandidate;
     return buildTask({
-      id,
-      goal,
-      requestedUrl,
-      state,
-      execution,
-      createdAt,
-      startedAt,
-      completedAt,
-      events,
-      errors,
-      usage: createUsageSnapshot(
-        computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-        {
-          requestsAttempted,
-          responseBytes: usageMeter.receiptCount > 0
-            ? observedResponseBytes
-            : Number.isInteger(result.data?.bytes)
-              ? result.data.bytes
-              : Number.isInteger(result.data?.inputBytes)
-                ? result.data.inputBytes
-                : null,
-        },
-      ),
-      result,
+      id, goal, requestedUrl, state, execution, createdAt, startedAt, completedAt,
+      events, errors, usage, result,
     });
   } catch (error) {
     const completedAt = now();

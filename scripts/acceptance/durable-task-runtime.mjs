@@ -1485,6 +1485,9 @@ async function cleanup() {
     "DELETE FROM tasks WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM tenant_request_usage WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM api_keys WHERE tenant_id IN (" + inList + ");",
+    "DELETE FROM tenant_credit_accounts WHERE tenant_id IN (" + inList + ")" +
+      " AND NOT EXISTS (SELECT 1 FROM credit_reservations WHERE credit_reservations.tenant_id = tenant_credit_accounts.tenant_id)" +
+      " AND NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE credit_ledger_entries.tenant_id = tenant_credit_accounts.tenant_id);",
     "DELETE FROM tenants WHERE tenant_id IN (" + inList + ");",
     "DELETE FROM plan_policies WHERE plan_code IN (" + [sql(PLAN_CODE), sql(PROBE_PLAN_CODE), sql(PDF_PLAN_CODE), sql(OFFICE_PLAN_CODE), sql(CRAWL_PLAN_CODE)].join(", ") + ");",
   ];

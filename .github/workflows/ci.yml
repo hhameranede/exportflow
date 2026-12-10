@@ -458,7 +458,8 @@ jobs:
          github.event.pull_request.number == 195 ||
          github.event.pull_request.number == 201 ||
          github.event.pull_request.number == 217 ||
-         github.event.pull_request.number == 253)) }}
+         github.event.pull_request.number == 253 ||
+         github.event.pull_request.number == 305)) }}
   runs-on: ubuntu-latest
   timeout-minutes: 35
   env:
@@ -482,6 +483,7 @@ jobs:
       echo "crawl=false" >> "$GITHUB_OUTPUT"
       echo "csv=false" >> "$GITHUB_OUTPUT"
       echo "html=false" >> "$GITHUB_OUTPUT"
+      echo "ef_credits=false" >> "$GITHUB_OUTPUT"
       if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "html=true" >> "$GITHUB_OUTPUT"
@@ -529,6 +531,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "crawl=true" >> "$GITHUB_OUTPUT"
        echo "One-time expanded multi-alarm Durable Object Crawl Acceptance approved for PR #204."
+      elif [[ "$EVENT_NAME" == "pull_request" && "$PR_NUMBER" == "305" && "$subject" == "acceptance: run isolated EF Credits acceptance for PR #305" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "ef_credits=true" >> "$GITHUB_OUTPUT"
+       echo "One-time EF Credits migration and isolated Worker Acceptance approved for PR #305."
       else
        echo "run=false" >> "$GITHUB_OUTPUT"
        echo "Skipping Acceptance deployment; no exact one-time approval marker was supplied."
@@ -586,18 +592,117 @@ jobs:
    - name: Apply migration 0005 to the dedicated Acceptance D1 only
      if: steps.acceptance-gate.outputs.run == 'true'
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0005_durable_task_lifecycle.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply EF Credits migration 0009 to the dedicated Acceptance D1 only
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0009_credit_policy_immutability_guards.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Verify EF Credits migration 0009 guards on the real Acceptance D1
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const database = "1f94eee0-219e-4a41-86ce-49c29067ef06";
+      const headers = {
+        authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+        accept: "application/json",
+        "content-type": "application/json",
+      };
+      async function query(sql, params = []) {
+        const response = await fetch(
+          "https://api.cloudflare.com/client/v4/accounts/" + account + "/d1/database/" + database + "/query",
+          { method: "POST", headers, body: JSON.stringify({ sql, params }) },
+        );
+        const body = await response.json();
+        return { response, body };
+      }
+      async function run(sql, params = []) {
+        const result = await query(sql, params);
+        assert.equal(result.response.ok && result.body.success === true, true,
+          "Acceptance D1 SQL failed: " + (result.body.errors?.[0]?.message || sql));
+        return result.body.result?.[0]?.results || [];
+      }
+      async function rejected(sql, expectedCode, params = []) {
+        const result = await query(sql, params);
+        assert.equal(result.body.success, false, "Expected the D1 guard to reject this statement.");
+        assert.ok((result.body.errors || []).some(error => String(error.message).includes(expectedCode)),
+          "D1 rejected the statement for an unexpected reason; expected " + expectedCode + ".");
+      }
+      const required = [
+        "guard_credit_policy_insert_requires_draft",
+        "guard_credit_policy_immutable",
+        "guard_credit_policy_activation_requires_effective_at",
+        "guard_credit_rule_insert_requires_draft_policy",
+        "guard_credit_plan_grant_insert_requires_draft_policy",
+        "guard_credit_plan_grant_immutable",
+      ];
+      const actual = await run(
+        "SELECT name, sql FROM sqlite_master WHERE type='trigger' AND name IN (" +
+        required.map(() => "?").join(",") + ") ORDER BY name", required,
+      );
+      const names = new Set(actual.map(row => row.name));
+      for (const name of required) assert.ok(names.has(name), "Migration 0009 trigger missing: " + name);
+      assert.equal((await run("SELECT COUNT(*) AS count FROM credit_rate_policies WHERE status='active'"))[0].count, 0,
+        "Acceptance must have no active EF Credits pricing policy before the guard probe.");
+
+      const policy = "acceptance-0009-probe-20261210";
+      const created = new Date().toISOString();
+      const effective = created;
+      try {
+        await rejected(
+          "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'active',?2,?3)",
+          "CREDIT_POLICY_INSERT_REQUIRES_DRAFT", [policy, effective, created],
+        );
+        await run(
+          "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'draft',NULL,?2)",
+          [policy, created],
+        );
+        await rejected(
+          "UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1",
+          "CREDIT_POLICY_EFFECTIVE_AT_INVALID", [policy],
+        );
+        await run("UPDATE credit_rate_policies SET effective_at=?1 WHERE policy_version=?2", [effective, policy]);
+        await run("UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1", [policy]);
+        await rejected(
+          "UPDATE credit_rate_policies SET effective_at=?1 WHERE policy_version=?2",
+          "CREDIT_POLICY_IMMUTABLE", [new Date(Date.now() + 60_000).toISOString(), policy],
+        );
+        await run("UPDATE credit_rate_policies SET status='retired' WHERE policy_version=?1", [policy]);
+      } finally {
+        await run("UPDATE credit_rate_policies SET status='retired' WHERE policy_version=?1 AND status='active'", [policy]);
+        await run("DELETE FROM credit_rate_policies WHERE policy_version=?1", [policy]);
+      }
+      const residual = await run("SELECT COUNT(*) AS count FROM credit_rate_policies WHERE policy_version=?1", [policy]);
+      assert.equal(residual[0].count, 0, "Temporary migration-guard probe policy was not cleaned up.");
+      console.log("EF Credits migration 0009 passed on the real Acceptance D1: six guards present, draft/activation/immutability transitions enforced, probe policy removed.");
+      NODE
    - name: Apply CrawlCoordinator SQLite migration on isolated Acceptance Platform
      if: steps.acceptance-gate.outputs.crawl == 'true'
      run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR-194 isolated Durable Object Crawl migration"
+   - name: Generate one-time EF Credits Acceptance request token
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: |
+      set -euo pipefail
+      token="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("base64url"))')"
+      token_hash="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
+      printf '::add-mask::%s\n' "$token"
+      echo "EF_CREDITS_ACCEPTANCE_TOKEN=$token" >> "$GITHUB_ENV"
+      echo "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256=$token_hash" >> "$GITHUB_ENV"
+      echo "Generated one-time token; only the SHA-256 hash is stored in the temporary Acceptance Worker version."
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
       BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.platform_latest }}
+      EF_CREDITS_ACCEPTANCE: ${{ steps.acceptance-gate.outputs.ef_credits }}
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/crawl-platform-upload.log"
-      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      if [[ "$EF_CREDITS_ACCEPTANCE" == "true" ]]; then
+       test -n "$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256"
+       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256:$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256" --message "PR #305 isolated EF Credits ledger Acceptance" --tag "pr305-ef-credits-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      else
+       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      fi
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
@@ -693,6 +798,9 @@ jobs:
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Run real Worker-bound EF Credits Ledger Acceptance
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: node scripts/acceptance/ef-credits-ledger-runtime.mjs
    - name: Run isolated REST/MCP HTML Extract compatibility Acceptance and durable failure-reason regression
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.html == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs html-smoke

@@ -1,6 +1,7 @@
 import { UNTRUSTED_CONTENT } from "../core/content-trust.js";
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
+import { quoteCreditTask } from "../core/credit-quote.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
@@ -47,6 +48,7 @@ const TOOL_SCOPES = Object.freeze({
   web_extract: "tasks:extract", web_search: "tasks:search", web_research: "tasks:research",
   web_task_status: "tasks:read",
   web_crawl_pages: "tasks:read",
+  web_credit_quote: "tasks:read",
   web_screenshot: "tasks:screenshot",
 });
 const MAX_URL_LENGTH = 2_048;
@@ -115,6 +117,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "exportflow_capabilities",
   "web_task_status",
   "web_crawl_pages",
+  "web_credit_quote",
 ]);
 
 const QUERY_SCHEMA = { type: "string", minLength: 1, maxLength: 1024 };
@@ -130,6 +133,9 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "exportflow_capabilities", title: "ExportFlow capabilities",
     description: "Returns the live adapter catalog and execution policy. web_search exposes ExportFlow Search for general public-web discovery. URL execution tools require caller-supplied public URLs.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "web_credit_quote", title: "Preview EF Credits for a completed Task",
+    description: "Returns a read-only EF Credits estimate for a successful Task using persisted output receipts and the active pricing rule. It never reserves, charges, or changes balances. Requires tasks:read.",
+    inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_task_status", title: "Read a task status and retained result",
     description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
@@ -305,6 +311,7 @@ function validateToolArguments(name, args) {
   const allowed = {
     web_task_status: ["taskId"],
     web_crawl_pages: ["taskId", "cursor", "limit"],
+    web_credit_quote: ["taskId"],
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "limit", "cacheMode", "idempotencyKey"],
@@ -313,7 +320,7 @@ function validateToolArguments(name, args) {
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
-  if (["web_task_status", "web_crawl_pages"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (["web_task_status", "web_crawl_pages", "web_credit_quote"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
   if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^c1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Crawl continuation cursor.";
   if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (args.idempotencyKey !== undefined && (typeof args.idempotencyKey !== "string" || !/^[\x21-\x7E]{8,128}$/.test(args.idempotencyKey))) return "idempotencyKey must contain 8 to 128 visible ASCII characters without spaces.";
@@ -513,6 +520,18 @@ export function createExportFlowPreviewWorker({
           ? error
           : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);
         return toolContent({ error: failure.code, message: failure.message, retryAfterSec: failure.retryAfterSec ?? null }, true);
+      }
+    }
+
+    if (name === "web_credit_quote") {
+      try {
+        const quote = await quoteCreditTask({
+          env, db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId,
+        });
+        return toolContent(quote, false);
+      } catch (error) {
+        const code = typeof error?.code === "string" ? error.code : "CREDIT_QUOTE_UNAVAILABLE";
+        return toolContent({ error: code, message: "A read-only credit quote is unavailable for this Task." }, true);
       }
     }
 

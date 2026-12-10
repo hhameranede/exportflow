@@ -172,6 +172,25 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 
     // A fresh class instance simulates isolate eviction/recreation; SQLite survives.
     const resumedCoordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+    let receiptBatchAttempts = 0;
+    const flakyReceiptDb = {
+      prepare: query => fixture.db.prepare(query),
+      batch: async statements => {
+        receiptBatchAttempts += 1;
+        if (receiptBatchAttempts === 1) {
+          throw new Error("simulated transient atomic D1 receipt batch outage");
+        }
+        return fixture.db.batch(statements);
+      },
+    };
+    env.EXPORTFLOW_AUTH_DB = flakyReceiptDb;
+    await resumedCoordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts").get().count,
+      0,
+      "an atomic D1 batch failure must not leave a partial page receipt set",
+    );
+    env.EXPORTFLOW_AUTH_DB = fixture.db;
     await resumedCoordinator.alarm();
     progress = await (await resumedCoordinator.fetch(doRequest("/status", {
       taskId: accepted.task.id,
@@ -254,6 +273,28 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(terminal.usage.receipts.billingStatus, "observational_not_billable");
     assert.equal(terminal.usage.receipts.byAdapter["web.crawl.v1"].requestsAttempted, fetcher.calls.length);
     assert.equal(terminal.usage.receipts.receiptCount, fetcher.calls.length);
+    assert.equal(terminal.usage.billableOutput.billingStatus, "candidate_not_billable");
+    assert.equal(terminal.usage.billableOutput.operation, "crawl");
+    assert.equal(terminal.usage.billableOutput.unitCode, "successful_crawl_page");
+    assert.equal(terminal.usage.billableOutput.successfulUnits, 10);
+    assert.equal(terminal.usage.billableOutput.sourceReceiptIds.length, 10);
+    assert.equal(new Set(terminal.usage.billableOutput.sourceReceiptIds).size, 10);
+    const persistedReceipts = fixture.sqlite.prepare(
+      "SELECT receipt_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+      "FROM task_output_receipts WHERE task_id=? ORDER BY receipt_id",
+    ).all(accepted.task.id);
+    assert.equal(persistedReceipts.length, 10);
+    assert.ok(persistedReceipts.every(receipt =>
+      receipt.operation === "crawl" &&
+      receipt.unit_code === "successful_crawl_page" &&
+      receipt.successful_units === 1 &&
+      /^[a-f0-9]{64}$/.test(receipt.source_digest) &&
+      receipt.source_status === 200 &&
+      receipt.response_bytes >= 0 &&
+      receipt.billing_status === "candidate_not_billable" &&
+      !Object.hasOwn(receipt, "url") &&
+      !Object.hasOwn(receipt, "body")
+    ));
     assert.equal(terminal.usage.resourceMetrics.workerCpuMs, null);
     assert.equal(terminal.usage.resourceMetrics.durableObjectDurationGbSeconds, null);
     assert.equal(terminal.result.contentBoundary.handling, "data_only");
@@ -365,6 +406,28 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
       "running",
     );
     assert.ok(storage.alarms.length >= 10);
+
+    // A successful D1 request with zero changed rows is not successful reconciliation.
+    const noOpUpdateDb = {
+      prepare(query) {
+        if (query.startsWith("UPDATE tasks SET state=?1,completed_at=?2")) {
+          return {
+            bind() {
+              return { async run() { return { success: true, meta: { changes: 0 } }; } };
+            },
+          };
+        }
+        return fixture.db.prepare(query);
+      },
+    };
+    coordinator.env.EXPORTFLOW_AUTH_DB = noOpUpdateDb;
+    await coordinator.alarm();
+    assert.equal(
+      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
+      "running",
+      "a no-op terminal UPDATE must not be reported as reconciled",
+    );
+    assert.ok(storage.alarms.length >= 11);
 
     // Even after local retention expires, do not delete the terminal result while D1 is down.
     storage.database.prepare(
@@ -566,5 +629,141 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
     assert.equal(repeatedColumns.filter(column => column.name === "usage_meter_json").length, 1);
   } finally {
     storage.close();
+  }
+});
+
+test("Crawl page receipt outbox resumes across a committed chunk boundary without duplicate receipts", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+  });
+  const taskId = "task_crawl_outbox_01";
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input: {
+        goal: "Exercise large Crawl receipt outbox",
+        operation: "crawl",
+        url: "https://example.com/",
+        maxPages: 10,
+        maxDepth: 1,
+      },
+      idempotencyKey: "crawl-outbox-chunk-0001",
+      now: () => FIXED_TIME,
+      idFactory: () => taskId,
+      executeTask: async () => { throw new Error("Crawl must use its Durable Object."); },
+      startCrawl: async () => ({ accepted: true, replayed: false }),
+    });
+    assert.equal(accepted.ok, true);
+
+    storage.database.exec("BEGIN");
+    try {
+      for (let seq = 1; seq <= 101; seq += 1) {
+        const digest = createHash("sha256").update("crawl-page-" + seq).digest("hex");
+        storage.database.prepare(
+          "INSERT INTO crawl_pages (url,status,content_type,bytes,cache_status,depth,discovered_from,retrieved_at,body,response_sha256) " +
+          "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        ).run(
+          "https://example.com/page-" + seq,
+          200,
+          "text/html",
+          seq,
+          "miss",
+          1,
+          "https://example.com/",
+          FIXED_TIME,
+          "page body " + seq,
+          digest,
+        );
+      }
+      storage.database.exec("COMMIT");
+    } catch (error) {
+      storage.database.exec("ROLLBACK");
+      throw error;
+    }
+
+    let batches = 0;
+    const flakyDb = {
+      prepare: query => fixture.db.prepare(query),
+      batch: async statements => {
+        batches += 1;
+        if (batches === 2) throw new Error("simulated failure after one committed outbox chunk");
+        return fixture.db.batch(statements);
+      },
+    };
+    const state = {
+      tenant_id: identity.tenantId,
+      completed_at: FIXED_TIME,
+      updated_at: FIXED_TIME,
+    };
+    await assert.rejects(
+      coordinator.persistPageOutputReceipts(taskId, state, flakyDb),
+      /simulated failure after one committed outbox chunk/,
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      100,
+    );
+
+    const recovered = await coordinator.persistPageOutputReceipts(taskId, state, fixture.db);
+    assert.equal(recovered.length, 101);
+    assert.equal(new Set(recovered).size, 101);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      101,
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(DISTINCT receipt_id) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      101,
+    );
+  } finally {
+    fixture.close();
+    storage.close();
+  }
+});
+
+test("task output receipts reject direct deletion but follow explicit Task retention cascade", async () => {
+  const fixture = createDurableTaskD1();
+  const taskId = "task_receipt_retention_01";
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      input: {
+        goal: "Exercise receipt retention semantics",
+        operation: "fetch",
+        url: "https://example.com/",
+      },
+      idempotencyKey: "receipt-retention-test-0001",
+      now: () => FIXED_TIME,
+      idFactory: () => taskId,
+      executeTask: async () => { throw new Error("Task execution is not part of this retention test."); },
+    });
+    assert.equal(accepted.ok, true);
+    fixture.sqlite.prepare(
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?,?,?,?,?,1,?,200,12,'candidate_not_billable',?)",
+    ).run(
+      taskId + ":fetch:success:1",
+      identity.tenantId,
+      taskId,
+      "fetch",
+      "successful_resource",
+      "a".repeat(64),
+      FIXED_TIME,
+    );
+    assert.throws(() => fixture.sqlite.prepare(
+      "DELETE FROM task_output_receipts WHERE task_id=?",
+    ).run(taskId), /TASK_OUTPUT_RECEIPTS_APPEND_ONLY/);
+    fixture.sqlite.prepare(
+      "DELETE FROM tasks WHERE task_id=? AND tenant_id=?",
+    ).run(taskId, identity.tenantId);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?",
+    ).get(taskId).count, 0);
+  } finally {
+    fixture.close();
   }
 });
