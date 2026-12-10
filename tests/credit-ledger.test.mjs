@@ -410,8 +410,15 @@ test("active rate policies can retire once so a new immutable version can activa
       "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='credits-v1'",
     ).run();
     fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('credits-v2','active',?,?)",
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('credits-v2','draft',?,?)",
     ).run(timestamp, timestamp);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('credits-v2','fetch','page',15,'exact',0,100,'active')",
+    ).run();
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='credits-v2'",
+    ).run();
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_rate_policies WHERE status='active'",
     ).get().count, 1);
