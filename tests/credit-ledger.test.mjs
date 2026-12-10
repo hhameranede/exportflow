@@ -231,7 +231,9 @@ test("new tenants receive empty EF accounts and ledger metadata is allow-listed"
     const account = fixture.sqlite.prepare(
       "SELECT available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = 'tenant_new'",
     ).get();
-    assert.deepEqual(account, { available_balance: 0, reserved_balance: 0, consumed_lifetime: 0 });
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
 
     const ledger = makeLedger(fixture);
     await assert.rejects(ledger.grant({
