@@ -246,6 +246,82 @@ function taskStatusForResult(result) {
   return TERMINAL_STATES.has(result?.state) ? result.state : "failed";
 }
 
+function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+  if (!["fetch", "extract"].includes(operation) || state !== "succeeded" ||
+      result?.status !== "succeeded" || !Array.isArray(result.sources) ||
+      result.sources.length !== 1) return null;
+
+  if (operation === "fetch") {
+    const status = result.data?.httpStatus ?? result.data?.status;
+    if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+        typeof result.data?.body !== "string") return null;
+  } else if (!result.data?.fields || typeof result.data.fields !== "object" ||
+      Array.isArray(result.data.fields) ||
+      !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+      result.data.truncated === true) {
+    return null;
+  }
+
+  const source = result.sources[0];
+  const evidence = Array.isArray(source?.evidence)
+    ? source.evidence.find((item) => item?.type === "http_response")
+    : null;
+  const status = Number(evidence?.status);
+  const responseBytes = Number(evidence?.bytes);
+  const digest = evidence?.responseSha256;
+  if (!Number.isInteger(status) || status < 200 || status >= 300 ||
+      !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
+      typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
+
+  const unitCode = operation === "fetch" ? "successful_resource" : "successful_document";
+  return Object.freeze({
+    receiptId: taskId + ":" + operation + ":source:1",
+    tenantId,
+    taskId,
+    operation,
+    unitCode,
+    successfulUnits: 1,
+    sourceDigest: digest,
+    sourceStatus: status,
+    responseBytes,
+    billingStatus: "candidate_not_billable",
+    createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
+      ? new Date(source.retrievedAt).toISOString()
+      : completedAt,
+  });
+}
+
+function taskOutputReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_output_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,'candidate_not_billable',?10)",
+  ).bind(
+    receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.operation,
+    receipt.unitCode, receipt.successfulUnits, receipt.sourceDigest,
+    receipt.sourceStatus, receipt.responseBytes, receipt.createdAt,
+  );
+}
+
+async function verifyTaskOutputReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+    "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored &&
+    stored.receipt_id === receipt.receiptId &&
+    stored.tenant_id === receipt.tenantId &&
+    stored.task_id === receipt.taskId &&
+    stored.operation === receipt.operation &&
+    stored.unit_code === receipt.unitCode &&
+    Number(stored.successful_units) === receipt.successfulUnits &&
+    stored.source_digest === receipt.sourceDigest &&
+    Number(stored.source_status) === receipt.sourceStatus &&
+    Number(stored.response_bytes) === receipt.responseBytes &&
+    stored.billing_status === receipt.billingStatus &&
+    stored.created_at === receipt.createdAt);
+}
+
 function taskQuotaError(db, identity, windowId, resetAt, timestamp) {
   return db.prepare(
     "SELECT request_limit, requests_used FROM tenant_request_usage " +
@@ -529,6 +605,18 @@ export async function executeDurableTask({
 
   const finalState = taskStatusForResult(executed);
   const persistenceExpiry = row.expires_at;
+  const completedAt = typeof executed?.timestamps?.completedAt === "string" &&
+      Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString()
+    : timestampValue(now);
+  const outputReceipt = buildTaskOutputReceipt({
+    taskId: row.task_id,
+    tenantId: identity.tenantId,
+    operation: row.operation,
+    state: finalState,
+    result: executed?.result,
+    completedAt,
+  });
   let responseTask = {
     ...executed,
     id: row.task_id,
@@ -540,6 +628,21 @@ export async function executeDurableTask({
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
+  if (responseTask.usage?.billableOutput) {
+    if (outputReceipt) {
+      responseTask.usage = {
+        ...responseTask.usage,
+        billableOutput: {
+          ...responseTask.usage.billableOutput,
+          billingStatus: "candidate_not_billable",
+          sourceReceiptIds: [outputReceipt.receiptId],
+        },
+      };
+    } else {
+      responseTask.usage = { ...responseTask.usage };
+      delete responseTask.usage.billableOutput;
+    }
+  }
   const retainedTask = { ...responseTask };
   delete retainedTask.goal;
   let responseJson = JSON.stringify(retainedTask);
@@ -557,31 +660,36 @@ export async function executeDurableTask({
     };
   }
 
-  const completedAt = typeof executed?.timestamps?.completedAt === "string" &&
-      Number.isFinite(Date.parse(executed.timestamps.completedAt))
-    ? new Date(executed.timestamps.completedAt).toISOString()
-    : timestampValue(now);
   const errorCode = executed?.errors?.[0]?.code || executed?.result?.data?.errorCode || null;
   try {
-    const completed = await db.prepare(
+    const statements = [];
+    if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
+    statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
       "revision = revision + 1 " +
-      "WHERE tenant_id = ?8 AND task_id = ?9 AND state = 'running' RETURNING task_id",
+      "WHERE tenant_id = ?8 AND task_id = ?9 AND state = 'running'",
     ).bind(
       finalState,
       completedAt,
       responseJson,
       resultAvailable ? 1 : 0,
       errorCode,
-      executed?.usage ? JSON.stringify(executed.usage) : null,
+      responseTask?.usage ? JSON.stringify(responseTask.usage) : null,
       executed?.execution ? JSON.stringify(executed.execution) : null,
       identity.tenantId,
       row.task_id,
-    ).first();
-    if (!completed) throw new Error("Task completion state was not updated.");
+    ));
+    await db.batch(statements);
+    const persistedTask = await readRow(db, identity.tenantId, row.task_id);
+    if (!persistedTask || persistedTask.state !== finalState) {
+      throw new Error("Task completion state was not updated.");
+    }
+    if (outputReceipt && !(await verifyTaskOutputReceipt(db, outputReceipt))) {
+      throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    }
   } catch {
-    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result could not be persisted. Check the task status before retrying." };
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result or output provenance could not be persisted. Check the task status before retrying." };
   }
 
   return {
