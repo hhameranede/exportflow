@@ -8,7 +8,6 @@ function createDb({ balance = 0 } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
-  sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
   const timestamp = "2026-12-10T10:00:00.000Z";
   sqlite.prepare(
     "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
@@ -17,6 +16,7 @@ function createDb({ balance = 0 } = {}) {
   sqlite.prepare(
     "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES ('tenant_test', 'developer', 'active', ?1, ?1)",
   ).run(timestamp);
+  sqlite.exec(readFileSync(new URL("../migrations/0006_ef_credit_ledger.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'active', ?1, ?1)",
   ).run(timestamp);
