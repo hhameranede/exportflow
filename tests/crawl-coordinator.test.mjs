@@ -610,7 +610,7 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
   }
 });
 
-test("Crawl page receipt outbox resumes across a committed chunk boundary without duplicate debits", async () => {
+test("Crawl page receipt outbox resumes across a committed chunk boundary without duplicate receipts", async () => {
   const fixture = createDurableTaskD1();
   const storage = makeSqlStorage();
   const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
