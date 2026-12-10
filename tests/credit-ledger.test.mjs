@@ -282,6 +282,7 @@ test("reserve rejects invalid or elapsed expiration times without moving credits
   for (const [index, expiresAt] of [
     [1, "2026-12-10T10:01:00.000Z"],
     [2, "not-a-valid-expiry-time"],
+    [3, "2026-12-10T12:00:00+01:00"],
   ]) {
     const fixture = createDb();
     try {
@@ -1031,6 +1032,102 @@ test("refund rolls back reservation state when the account cannot receive the re
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_ledger_entries",
     ).get().count, entriesBefore);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("expiry rolls back reservation and ledger when available-balance restoration would overflow", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:00:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({
+    db: fixture.db,
+    now: () => currentTime,
+    idFactory: () => "expiry-overflow-id-" + (++nextId),
+  });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 20, idempotencyKey: "grant-expiry-overflow",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-overflow",
+      expiresAt: "2026-12-10T10:00:30.000Z",
+    });
+    await ledger.grant({
+      tenantId: "tenant_test", amount: Number.MAX_SAFE_INTEGER,
+      idempotencyKey: "grant-expiry-overflow-cap",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+
+    const accountBefore = await ledger.getAccount("tenant_test");
+    const entriesBefore = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count;
+    currentTime = "2026-12-10T10:01:00.000Z";
+
+    await assert.rejects(ledger.expire({ tenantId: "tenant_test", limit: 10 }));
+    const stored = fixture.sqlite.prepare(
+      "SELECT status,released_amount FROM credit_reservations WHERE reservation_id=?1",
+    ).get(reservation.reservationId);
+    assert.equal(stored.status, "reserved");
+    assert.equal(stored.released_amount, 0);
+    assert.deepEqual(await ledger.getAccount("tenant_test"), accountBefore);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count, entriesBefore);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='expiry'",
+    ).get().count, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("a new reservation opportunistically releases old tenant holds before reserving", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:00:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({
+    db: fixture.db,
+    now: () => currentTime,
+    idFactory: () => "expiry-opportunistic-id-" + (++nextId),
+  });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 40, idempotencyKey: "grant-expiry-opportunistic",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const oldReservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-old",
+      expiresAt: "2026-12-10T10:00:30.000Z",
+    });
+    currentTime = "2026-12-10T10:01:00.000Z";
+    const newReservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 1, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-expiry-new",
+      expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT status FROM credit_reservations WHERE reservation_id=?1",
+    ).get(oldReservation.reservationId).status, "expired");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT status FROM credit_reservations WHERE reservation_id=?1",
+    ).get(newReservation.reservationId).status, "reserved");
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 30);
+    assert.equal(account.reserved_balance, 10);
+    assert.equal(account.consumed_lifetime, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='expiry'",
+    ).get().count, 1);
     assert.equal((await ledger.reconcile("tenant_test")).ok, true);
   } finally {
     fixture.close();
