@@ -21,7 +21,7 @@ function metadataJson(metadata = {}) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     throw new TypeError("Ledger metadata must be an object.");
   }
-  const allowed = new Set(["unitCode", "successfulUnits", "sourceReceiptIds", "note"]);
+  const allowed = new Set(["unitCode", "successfulUnits", "sourceReceiptIds"]);
   for (const key of Object.keys(metadata)) {
     if (!allowed.has(key)) throw new TypeError("Unsupported ledger metadata field.");
   }
@@ -35,12 +35,11 @@ function metadataJson(metadata = {}) {
   }
   if (metadata.sourceReceiptIds !== undefined) {
     if (!Array.isArray(metadata.sourceReceiptIds) || metadata.sourceReceiptIds.length > 100 ||
-        metadata.sourceReceiptIds.some((id) => typeof id !== "string" || id.length < 1 || id.length > 128)) {
+        metadata.sourceReceiptIds.some((id) => typeof id !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(id))) {
       throw new TypeError("sourceReceiptIds is invalid.");
     }
     clean.sourceReceiptIds = [...new Set(metadata.sourceReceiptIds)];
   }
-  if (metadata.note !== undefined) clean.note = textValue(metadata.note, "note", 1, 160);
   const value = JSON.stringify(clean);
   if (value.length > 2048) throw new TypeError("Ledger metadata is too large.");
   return value;
