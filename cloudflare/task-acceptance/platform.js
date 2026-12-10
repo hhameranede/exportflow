@@ -1,10 +1,72 @@
 import { createWorker, TenantBurstRateLimiter, CrawlCoordinator } from "../../src/index.js";
+import { runEfCreditsLedgerAcceptance } from "./ef-credits-ledger-probe.js";
 
 export { TenantBurstRateLimiter, CrawlCoordinator };
 
-export default createWorker({
+const platformWorker = createWorker({
   tenantBurstLimit: 100,
   tenantBurstWindowMs: 60_000,
   acceptanceNetworkProbe: true,
   acceptanceDnsRebindingProbe: true,
 });
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+async function handleEfCreditsAcceptance(request, env) {
+  if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
+  const expectedHash = env?.EF_CREDITS_ACCEPTANCE_TOKEN_SHA256;
+  if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
+    return jsonResponse({ error: "not_found" }, 404);
+  }
+
+  const authorization = request.headers.get("authorization") || "";
+  const tokenMatch = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization);
+  if (!tokenMatch) return jsonResponse({ error: "not_found" }, 404);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tokenMatch[1]));
+  const suppliedHash = [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (suppliedHash !== expectedHash) return jsonResponse({ error: "not_found" }, 404);
+
+  const bytes = await request.arrayBuffer();
+  if (bytes.byteLength > 1024) return jsonResponse({ error: "request_too_large" }, 413);
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return jsonResponse({ error: "unsupported_media_type" }, 415);
+  }
+
+  let input;
+  try {
+    input = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return jsonResponse({ error: "invalid_json" }, 400);
+  }
+  if (!input || typeof input !== "object" ||
+      typeof input.runId !== "string" || !/^[A-Za-z0-9_-]{1,24}$/.test(input.runId)) {
+    return jsonResponse({ error: "invalid_request" }, 400);
+  }
+
+  try {
+    const report = await runEfCreditsLedgerAcceptance({ db: env?.EXPORTFLOW_AUTH_DB, runId: input.runId });
+    return jsonResponse(report, report.passed ? 200 : 500);
+  } catch {
+    return jsonResponse({ error: "ef_credits_acceptance_failed" }, 500);
+  }
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === "/__acceptance/ef-credits-ledger") {
+      return handleEfCreditsAcceptance(request, env);
+    }
+    return platformWorker.fetch(request, env, ctx);
+  },
+};

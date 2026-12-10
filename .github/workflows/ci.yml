@@ -678,15 +678,31 @@ jobs:
    - name: Apply CrawlCoordinator SQLite migration on isolated Acceptance Platform
      if: steps.acceptance-gate.outputs.crawl == 'true'
      run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR-194 isolated Durable Object Crawl migration"
+   - name: Generate one-time EF Credits Acceptance request token
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: |
+      set -euo pipefail
+      token="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("base64url"))')"
+      token_hash="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
+      printf '::add-mask::%s\n' "$token"
+      echo "EF_CREDITS_ACCEPTANCE_TOKEN=$token" >> "$GITHUB_ENV"
+      echo "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256=$token_hash" >> "$GITHUB_ENV"
+      echo "Generated one-time token; only the SHA-256 hash is stored in the temporary Acceptance Worker version."
    - name: Upload Platform Acceptance version and measure Cloudflare startup time
      id: platform-upload
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
       BASELINE_LATEST: ${{ steps.acceptance-baseline.outputs.platform_latest }}
+      EF_CREDITS_ACCEPTANCE: ${{ steps.acceptance-gate.outputs.ef_credits }}
      run: |
       set -euo pipefail
       log="$RUNNER_TEMP/crawl-platform-upload.log"
-      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      if [[ "$EF_CREDITS_ACCEPTANCE" == "true" ]]; then
+       test -n "$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256"
+       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256:$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256" --message "PR #305 isolated EF Credits ledger Acceptance" --tag "pr305-ef-credits-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      else
+       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+      fi
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { readFileSync, appendFileSync } from "node:fs";
@@ -782,6 +798,9 @@ jobs:
      env:
       EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
+   - name: Run real Worker-bound EF Credits Ledger Acceptance
+     if: steps.acceptance-gate.outputs.ef_credits == 'true'
+     run: node scripts/acceptance/ef-credits-ledger-runtime.mjs
    - name: Run isolated REST/MCP HTML Extract compatibility Acceptance and durable failure-reason regression
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.html == 'true'
      run: node scripts/acceptance/durable-task-runtime.mjs html-smoke
