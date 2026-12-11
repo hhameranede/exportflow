@@ -218,12 +218,12 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           "UPDATE credit_grant_lots SET available_amount = available_amount - ?1, reversed_amount = reversed_amount + ?1, " +
           "status = CASE WHEN available_amount - ?1 = 0 AND reserved_amount = 0 THEN 'depleted' ELSE status END " +
           "WHERE grant_entry_id = ?2 AND tenant_id = ?3 AND available_amount >= ?1 " +
-          "AND (expires_at IS NULL OR expires_at > ?4)",
+          "AND (expires_at IS NULL OR expires_at > ?4) AND changes() = 1",
           [amount, grantEntry.entry_id, tenantId, timestamp]),
         stmt(db,
           "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, " +
           "consumed_delta, related_entry_id, idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
-          "SELECT ?1, ?2, 'adjustment', ?3, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
+          "SELECT ?1, ?2, 'adjustment', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10",
           [idFactory(), tenantId, -amount, grantEntry.entry_id, idempotencyKey, hash, reasonCode, actorType, timestamp, meta]),
       ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["adjustment"] });
       if (result.replayed) {
@@ -319,7 +319,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         statements.push(stmt(db,
           "UPDATE credit_grant_lots SET available_amount = available_amount - ?1, reserved_amount = reserved_amount + ?1 " +
           "WHERE grant_entry_id = ?2 AND tenant_id = ?3 AND status = 'active' AND available_amount >= ?1 " +
-          "AND (expires_at IS NULL OR expires_at > ?4)",
+          "AND (expires_at IS NULL OR expires_at > ?4) AND changes() = 1",
           [allocation.amount, allocation.grantEntryId, tenantId, timestamp]));
         statements.push(stmt(db,
           "INSERT INTO credit_reservation_allocations (reservation_id, grant_entry_id, reserved_amount) " +
@@ -329,7 +329,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       statements.push(stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
         "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
+        "SELECT ?1, ?2, 'reserve', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11",
         [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]));
       result = await executeIdempotentBatch(statements, { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
     } catch (error) {
@@ -399,13 +399,13 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "available_amount = available_amount + ?3, expired_amount = expired_amount + ?4, " +
         "status = CASE WHEN expires_at IS NOT NULL AND expires_at <= ?5 THEN 'expired' " +
         "WHEN available_amount + ?3 = 0 AND reserved_amount - ?1 = 0 THEN 'depleted' ELSE status END " +
-        "WHERE grant_entry_id = ?6 AND tenant_id = ?7 AND reserved_amount >= ?1",
+        "WHERE grant_entry_id = ?6 AND tenant_id = ?7 AND reserved_amount >= ?1 AND changes() = 1",
         [allocation.reservedAmount, allocation.settledAmount, allocation.availableRelease, allocation.expiredAmount,
           timestamp, allocation.grantEntryId, tenantId]));
       statements.push(stmt(db,
         "UPDATE credit_reservation_allocations SET settled_amount = ?1, released_amount = ?2, expired_amount = ?3 " +
         "WHERE reservation_id = ?4 AND grant_entry_id = ?5 AND reserved_amount = ?6 " +
-        "AND settled_amount = 0 AND released_amount = 0 AND expired_amount = 0",
+        "AND settled_amount = 0 AND released_amount = 0 AND expired_amount = 0 AND changes() = 1",
         [allocation.settledAmount, allocation.availableRelease, allocation.expiredAmount,
           reservationId, allocation.grantEntryId, allocation.reservedAmount]));
     }
@@ -479,13 +479,13 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "available_amount = available_amount + ?2, expired_amount = expired_amount + ?3, " +
         "status = CASE WHEN expires_at IS NOT NULL AND expires_at <= ?4 THEN 'expired' " +
         "WHEN available_amount + ?2 = 0 AND reserved_amount - ?1 = 0 THEN 'depleted' ELSE status END " +
-        "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND reserved_amount >= ?1",
+        "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND reserved_amount >= ?1 AND changes() = 1",
         [allocation.reservedAmount, allocation.availableRelease, allocation.expiredAmount,
           timestamp, allocation.grantEntryId, tenantId]));
       statements.push(stmt(db,
         "UPDATE credit_reservation_allocations SET released_amount = ?1, expired_amount = ?2 " +
         "WHERE reservation_id = ?3 AND grant_entry_id = ?4 AND reserved_amount = ?5 " +
-        "AND settled_amount = 0 AND released_amount = 0 AND expired_amount = 0",
+        "AND settled_amount = 0 AND released_amount = 0 AND expired_amount = 0 AND changes() = 1",
         [allocation.availableRelease, allocation.expiredAmount, reservationId,
           allocation.grantEntryId, allocation.reservedAmount]));
     }
@@ -547,7 +547,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         stmt(db,
           "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, " +
           "consumed_delta, idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
-          "SELECT ?1, ?2, 'expiry', ?3, ?4, 0, 0, ?5, ?6, 'MONTHLY_GRANT_EXPIRED', 'system', ?7, ?8 WHERE changes() = 1",
+          "SELECT ?1, ?2, 'expiry', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?4, 0, 0, ?5, ?6, 'MONTHLY_GRANT_EXPIRED', 'system', ?7, ?8",
           [idFactory(), tenantId, amount, -amount, idempotencyKey, hash, timestamp,
             JSON.stringify({ sourceReceiptIds: [lot.grant_entry_id] })]),
       ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["expiry"] });
@@ -653,13 +653,13 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
             "available_amount=available_amount+?2, expired_amount=expired_amount+?3, " +
             "status=CASE WHEN expires_at IS NOT NULL AND expires_at<=?4 THEN 'expired' " +
             "WHEN available_amount+?2=0 AND reserved_amount-?1=0 THEN 'depleted' ELSE status END " +
-            "WHERE grant_entry_id=?5 AND tenant_id=?6 AND reserved_amount>=?1",
+            "WHERE grant_entry_id=?5 AND tenant_id=?6 AND reserved_amount>=?1 AND changes()=1",
             [allocation.reservedAmount, allocation.availableRelease, allocation.expiredAmount,
               timestamp, allocation.grantEntryId, tenantId]));
           statements.push(stmt(db,
             "UPDATE credit_reservation_allocations SET released_amount=?1, expired_amount=?2 " +
             "WHERE reservation_id=?3 AND grant_entry_id=?4 AND reserved_amount=?5 " +
-            "AND settled_amount=0 AND released_amount=0 AND expired_amount=0",
+            "AND settled_amount=0 AND released_amount=0 AND expired_amount=0 AND changes()=1",
             [allocation.availableRelease, allocation.expiredAmount, reservationId,
               allocation.grantEntryId, allocation.reservedAmount]));
         }
@@ -760,11 +760,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "available_amount = available_amount + ?2, expired_amount = expired_amount + ?3, " +
         "status = CASE WHEN expires_at IS NOT NULL AND expires_at <= ?4 THEN 'expired' " +
         "WHEN available_amount + ?2 > 0 OR reserved_amount > 0 THEN 'active' ELSE 'depleted' END " +
-        "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND consumed_amount >= ?1",
+        "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND consumed_amount >= ?1 AND changes() = 1",
         [item.amount, item.availableAmount, item.expiredAmount, timestamp, item.grantEntryId, tenantId]));
       statements.push(stmt(db,
         "UPDATE credit_reservation_allocations SET refunded_amount = refunded_amount + ?1 " +
-        "WHERE reservation_id = ?2 AND grant_entry_id = ?3 AND settled_amount - refunded_amount >= ?1",
+        "WHERE reservation_id = ?2 AND grant_entry_id = ?3 AND settled_amount - refunded_amount >= ?1 AND changes() = 1",
         [item.amount, reservationId, item.grantEntryId]));
     }
     statements.push(stmt(db,
