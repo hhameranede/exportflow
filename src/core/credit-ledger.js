@@ -361,6 +361,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       }
       return { replayed: true, entry: existing };
     }
+    await expire({ tenantId, limit: 100 });
     const reservation = await db.prepare(
       "SELECT * FROM credit_reservations WHERE tenant_id = ?1 AND reservation_id = ?2 LIMIT 1",
     ).bind(tenantId, reservationId).first();
@@ -369,7 +370,6 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     }
     const released = reservation.reserved_amount - amount;
     const timestamp = now();
-    await expireGrantLots({ tenantId, limit: 100 });
     const allocationResult = await db.prepare(
       "SELECT a.grant_entry_id, a.reserved_amount, l.expires_at FROM credit_reservation_allocations AS a " +
       "JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
@@ -443,13 +443,13 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     const hash = await fingerprint(JSON.stringify({ type: "release", reservationId, reasonCode, actorType, meta }));
     const prior = await replay(tenantId, idempotencyKey, hash, "release");
     if (prior) return prior;
+    await expire({ tenantId, limit: 100 });
     const reservation = await db.prepare(
       "SELECT * FROM credit_reservations WHERE tenant_id = ?1 AND reservation_id = ?2 LIMIT 1",
     ).bind(tenantId, reservationId).first();
     if (!reservation || reservation.status !== "reserved") throw new Error("CREDIT_RESERVATION_NOT_RELEASABLE");
     const amount = reservation.reserved_amount;
     const timestamp = now();
-    await expireGrantLots({ tenantId, limit: 100 });
     const allocationResult = await db.prepare(
       "SELECT a.grant_entry_id, a.reserved_amount, l.expires_at FROM credit_reservation_allocations AS a " +
       "JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
