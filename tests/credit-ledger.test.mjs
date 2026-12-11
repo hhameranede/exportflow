@@ -546,7 +546,8 @@ test("grant, reserve, settle and release reconcile exactly; replays are idempote
 test("monthly grant lot expiry removes only unused available credits and is idempotent", async () => {
   const fixture = createDb();
   let currentTime = "2026-12-10T10:01:00.000Z";
-  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-lot-expiry-test" });
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-lot-expiry-test-" + (++nextId) });
   try {
     await ledger.grant({
       tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-monthly-expiry",
