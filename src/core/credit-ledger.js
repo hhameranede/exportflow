@@ -214,6 +214,12 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           "WHERE related_entry_id = ?4 AND entry_type = 'adjustment') <= ?5",
           [amount, timestamp, tenantId, grantEntry.entry_id, grantEntry.amount - amount]),
         stmt(db,
+          "UPDATE credit_grant_lots SET available_amount = available_amount - ?1, reversed_amount = reversed_amount + ?1, " +
+          "status = CASE WHEN available_amount - ?1 = 0 AND reserved_amount = 0 THEN 'depleted' ELSE status END " +
+          "WHERE grant_entry_id = ?2 AND tenant_id = ?3 AND available_amount >= ?1 " +
+          "AND (expires_at IS NULL OR expires_at > ?4)",
+          [amount, grantEntry.entry_id, tenantId, timestamp]),
+        stmt(db,
           "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, " +
           "consumed_delta, related_entry_id, idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
           "SELECT ?1, ?2, 'adjustment', ?3, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
