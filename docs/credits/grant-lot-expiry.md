@@ -37,7 +37,7 @@ Runtime behavior in PR #316:
 
 ## Scheduled expiry
 
-The Platform Worker exposes a `scheduled` handler. Wrangler config schedules a bounded sweep every minute. Each invocation processes at most 100 due tenants and 100 due lots per tenant; repeated invocations continue through larger backlogs. Account reads also sweep up to 1,000 due lots for that tenant before returning a balance. Task reservation, settlement, release, refund, and reversal paths opportunistically sweep due lots as well.
+The Platform Worker exposes a `scheduled` handler. Wrangler config schedules a bounded sweep every minute. Each invocation processes at most 100 due tenants and 100 due lots/reservations per tenant; repeated invocations continue through larger backlogs. The scheduled sweep expires both unused monthly lot balances and Task reservations whose TTL elapsed. Account reads also sweep up to 1,000 due lots for that tenant before returning a balance. Task reservation, settlement, release, refund, and reversal paths opportunistically sweep due lots as well.
 
 ## Verification and release boundaries
 
