@@ -323,8 +323,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           [allocation.amount, allocation.grantEntryId, tenantId, timestamp]));
         statements.push(stmt(db,
           "INSERT INTO credit_reservation_allocations (reservation_id, grant_entry_id, reserved_amount) " +
-          "SELECT ?1, ?2, ?3 WHERE changes() = 1",
-          [reservationId, allocation.grantEntryId, allocation.amount]));
+          "SELECT ?1, ?2, ?3 WHERE changes() = 1 " +
+          "AND EXISTS (SELECT 1 FROM credit_reservations WHERE reservation_id = ?1 AND status = 'reserved' " +
+          "AND tenant_id = (SELECT tenant_id FROM credit_grant_lots WHERE grant_entry_id = ?2)) " +
+          "AND EXISTS (SELECT 1 FROM credit_grant_lots WHERE grant_entry_id = ?2 AND tenant_id = ?4)",
+          [reservationId, allocation.grantEntryId, allocation.amount, tenantId]));
       }
       statements.push(stmt(db,
         "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
