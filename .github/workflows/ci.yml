@@ -18,6 +18,11 @@ on:
     type: boolean
     required: true
     default: false
+   run_freemius_payment_acceptance:
+    description: "Run exact-head, isolated real-Cloudflare D1 Acceptance for Freemius payment webhooks"
+    type: boolean
+    required: true
+    default: false
    acceptance_target_sha:
     description: "Must exactly equal the selected isolated Acceptance branch head SHA"
     type: string
