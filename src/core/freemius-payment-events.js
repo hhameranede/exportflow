@@ -85,6 +85,75 @@ async function fetchPayment({ config, paymentId, fetchImpl }) {
   return paymentData(response);
 }
 
+function utcDate(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  const normalized = /^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(raw)
+    ? raw.replace(" ", "T") + "Z"
+    : raw;
+  const date = new Date(normalized);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+function subscriptionData(value) {
+  const subscription = value?.subscription && typeof value.subscription === "object" ? value.subscription : value;
+  if (!subscription || typeof subscription !== "object" || Array.isArray(subscription)) return null;
+  return {
+    id: numericId(subscription.id),
+    productId: numericId(subscription.plugin_id ?? subscription.product_id),
+    userId: numericId(subscription.user_id),
+    planId: numericId(subscription.plan_id),
+    licenseId: numericId(subscription.license_id),
+    billingCycle: Number(subscription.billing_cycle),
+    environment: Number(subscription.environment),
+    nextPayment: subscription.next_payment == null ? null : utcDate(subscription.next_payment),
+  };
+}
+
+function licenseData(value) {
+  const license = value?.license && typeof value.license === "object" ? value.license : value;
+  if (!license || typeof license !== "object" || Array.isArray(license)) return null;
+  return {
+    id: numericId(license.id),
+    productId: numericId(license.plugin_id ?? license.product_id),
+    userId: numericId(license.user_id),
+    planId: numericId(license.plan_id),
+    environment: Number(license.environment),
+    expiration: license.expiration == null ? null : utcDate(license.expiration),
+  };
+}
+
+async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
+  if (!payment.subscriptionId || payment.billingCycle !== 1) return null;
+  const subscriptionRaw = await fetchFreemiusApiResource({
+    productId: config.productId,
+    apiKey: config.apiKey,
+    resource: "subscriptions/" + payment.subscriptionId + ".json",
+    fetchImpl,
+  });
+  const subscription = subscriptionData(subscriptionRaw);
+  if (!subscription || subscription.id !== payment.subscriptionId ||
+      subscription.productId !== payment.productId || subscription.userId !== payment.userId ||
+      subscription.planId !== payment.planId || subscription.licenseId !== payment.licenseId ||
+      subscription.billingCycle !== 1 || subscription.environment !== 0) return null;
+
+  if (subscription.nextPayment) return subscription.nextPayment;
+
+  // Freemius returns next_payment=null for cancelled subscriptions. In that case,
+  // the license's explicit paid-through expiration is the only accepted boundary.
+  const licenseRaw = await fetchFreemiusApiResource({
+    productId: config.productId,
+    apiKey: config.apiKey,
+    resource: "licenses/" + payment.licenseId + ".json",
+    fetchImpl,
+  });
+  const license = licenseData(licenseRaw);
+  if (!license || license.id !== payment.licenseId || license.productId !== payment.productId ||
+      license.userId !== payment.userId || license.planId !== payment.planId ||
+      license.environment !== 0 || !license.expiration) return null;
+  return license.expiration;
+}
+
 /**
  * Captures authenticated Freemius payment events as append-only receipts.
  * It deliberately does not grant/reverse EF Credits or change tenant plans.
@@ -200,10 +269,19 @@ export async function handleFreemiusPaymentWebhook(
     let grantResult = null;
 
     if (processingStatus === "verified" && isPaymentCreated) {
+      let paidPeriodEndsAt = null;
+      if (observed.billingCycle === 1) {
+        try {
+          paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+        } catch {
+          return json({ error: "subscription_period_verification_unavailable" }, 503);
+        }
+      }
       grantResult = await grantMonthlyCreditsForVerifiedPayment({
         db,
         payment: observed,
         entitlement,
+        paidPeriodEndsAt,
         now,
       });
       if (grantResult.status === "pending_policy") {
