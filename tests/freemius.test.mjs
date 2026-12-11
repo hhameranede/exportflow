@@ -76,9 +76,9 @@ test("license parser accepts documented activation/deactivation events and rejec
   assert.deepEqual(parseFreemiusLicenseEvent({
     type: "license.quota.changed", objects: { license: { id: 792 } },
   }), { type: "license.quota.changed", licenseId: "792", deleted: false });
-  assert.equal(parseFreemiusLicenseEvent({
+  assert.deepEqual(parseFreemiusLicenseEvent({
     type: "license.plan.changed", objects: { license: { id: 793 } },
-  }), null);
+  }), { type: "license.plan.changed", licenseId: "793", deleted: false });
 });
 
 test("Freemius API resource helper uses product-scoped Bearer auth and rejects unsafe paths", async () => {
