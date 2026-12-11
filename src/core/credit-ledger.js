@@ -171,6 +171,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
 
   async function reverseGrant({ tenantId, grantIdempotencyKey, amount, idempotencyKey, reasonCode, actorType = "payment", metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
+    await expireGrantLots({ tenantId, limit: 100 });
     textValue(grantIdempotencyKey, "grantIdempotencyKey", 8, 160);
     positiveInteger(amount, "amount");
     textValue(idempotencyKey, "idempotencyKey", 8, 160);
@@ -277,9 +278,8 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
     ).bind(policyVersion, timestamp).first();
     if (!policy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
-    // Release stale Task holds and expire grant lots before selecting spendable credits.
+    // Release stale Task holds and expire due grant lots before selecting spendable credits.
     await expire({ tenantId, limit: 100 });
-    await expireGrantLots({ tenantId, limit: 100 });
     const eligibleResult = await db.prepare(
       "SELECT grant_entry_id, available_amount FROM credit_grant_lots " +
       "WHERE tenant_id = ?1 AND status = 'active' AND available_amount > 0 " +
@@ -369,6 +369,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     }
     const released = reservation.reserved_amount - amount;
     const timestamp = now();
+    await expireGrantLots({ tenantId, limit: 100 });
     const allocationResult = await db.prepare(
       "SELECT a.grant_entry_id, a.reserved_amount, l.expires_at FROM credit_reservation_allocations AS a " +
       "JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
@@ -448,6 +449,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!reservation || reservation.status !== "reserved") throw new Error("CREDIT_RESERVATION_NOT_RELEASABLE");
     const amount = reservation.reserved_amount;
     const timestamp = now();
+    await expireGrantLots({ tenantId, limit: 100 });
     const allocationResult = await db.prepare(
       "SELECT a.grant_entry_id, a.reserved_amount, l.expires_at FROM credit_reservation_allocations AS a " +
       "JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
@@ -568,6 +570,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
       throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
     }
+    await expireGrantLots({ tenantId, limit });
     const result = await db.prepare(
       "SELECT reservation_id,task_id,reserved_amount,pricing_policy_version FROM credit_reservations " +
       "WHERE tenant_id=?1 AND status='reserved' AND expires_at<=?2 " +
@@ -689,6 +692,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new Error("CREDIT_REFUND_EXCEEDS_SETTLED_AMOUNT");
     }
     const timestamp = now();
+    await expireGrantLots({ tenantId, limit: 100 });
     const allocationResult = await db.prepare(
       "SELECT a.grant_entry_id, a.settled_amount, a.refunded_amount, l.expires_at " +
       "FROM credit_reservation_allocations AS a JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
