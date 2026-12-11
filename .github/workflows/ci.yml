@@ -995,12 +995,20 @@ jobs:
  freemius-payment-acceptance:
   needs: test
   if: >-
-   ${{ github.ref == 'refs/heads/feat/freemius-payment-event-reconciliation-20261211' &&
+   ${{ (
+       github.ref == 'refs/heads/feat/freemius-payment-event-reconciliation-20261211' &&
        ((github.event_name == 'workflow_dispatch' &&
          inputs.run_freemius_payment_acceptance == true &&
          inputs.acceptance_target_sha == github.sha) ||
         (github.event_name == 'push' &&
-         github.event.head_commit.message == 'acceptance: run isolated Freemius payment journal')) }}
+         github.event.head_commit.message == 'acceptance: run isolated Freemius payment journal'))
+      ) ||
+      (
+       github.ref == 'refs/heads/feat/ef-credit-grant-lot-expiry-20261211' &&
+       github.event_name == 'workflow_dispatch' &&
+       inputs.run_freemius_payment_acceptance == true &&
+       inputs.acceptance_target_sha == github.sha
+      ) }}
   concurrency:
    group: exportflow-task-acceptance-shared-resources
    cancel-in-progress: false
@@ -1074,11 +1082,11 @@ jobs:
       assert.equal(platformVersion, "640a91fe-d9bb-452d-81c2-d909ee1f7289",
         "Task Platform Acceptance baseline changed; refusing to overwrite an unreviewed version.");
       const productionPlatform = await activeVersion("exportflow-platform");
-      const productionMcp = await activeVersion("exportflow-mcp-preview");
+      const previewMcp = await activeVersion("exportflow-mcp-preview");
       assert.equal(productionPlatform, "841ab244-981a-45ce-8f3d-dd07239e9728",
         "Production Platform baseline changed; stop and review before Acceptance.");
-      assert.equal(productionMcp, "3df79bbf-a69e-4084-b234-ff679225daa8",
-        "Production MCP baseline changed; stop and review before Acceptance.");
+      assert.equal(previewMcp, "3df79bbf-a69e-4084-b234-ff679225daa8",
+        "MCP preview baseline changed; stop and review before Acceptance.");
 
       const acceptanceDb = "1f94eee0-219e-4a41-86ce-49c29067ef06";
       const productionDb = "535fce81-b961-4097-b83f-c87e56c390bb";
@@ -1098,11 +1106,11 @@ jobs:
         "freemius_deleted_licenses",
         "freemius_payment_events",
       ];
-      const tableCount = freemiusTables.filter(name => tableNames.has(name)).length;
+      const freemiusCount = freemiusTables.filter(name => tableNames.has(name)).length;
       const triggerRows = await d1(acceptanceDb,
         "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name");
       const triggerNames = new Set(triggerRows.map(row => row.name));
-      const requiredTriggers = [
+      const baseTriggers = [
         "guard_freemius_webhook_event_update",
         "guard_freemius_webhook_event_delete",
         "guard_freemius_deleted_license_update",
@@ -1110,11 +1118,55 @@ jobs:
         "guard_freemius_payment_event_update",
         "guard_freemius_payment_event_delete",
       ];
-      const triggerCount = requiredTriggers.filter(name => triggerNames.has(name)).length;
-      assert.ok((tableCount === 0 && triggerCount === 0) ||
-        (tableCount === freemiusTables.length && triggerCount === requiredTriggers.length),
-        "Freemius Acceptance schema is partial or differs from the expected 0010+0012 migrations; refusing to guess.");
-      const applyMigrations = tableCount === 0;
+      const baseTriggerCount = baseTriggers.filter(name => triggerNames.has(name)).length;
+      assert.ok((freemiusCount === 0 && baseTriggerCount === 0) ||
+        (freemiusCount === freemiusTables.length && baseTriggerCount === baseTriggers.length),
+        "Freemius 0010/0012 schema is partial; refusing to guess.");
+
+      const ledgerColumns = await d1(acceptanceDb, "PRAGMA table_info(credit_ledger_entries)");
+      const hasRelatedEntryId = ledgerColumns.some(row => row.name === "related_entry_id");
+      const hasReversalTrigger = triggerNames.has("guard_credit_ledger_related_entry");
+      assert.equal(hasRelatedEntryId, hasReversalTrigger,
+        "Credit grant reversal migration 0011 is partial; refusing to guess.");
+
+      const grantTables = ["freemius_credit_grant_claims", "freemius_credit_grant_receipts"];
+      const grantTableCount = grantTables.filter(name => tableNames.has(name)).length;
+      const grantTriggers = [
+        "guard_freemius_credit_grant_claim_update",
+        "guard_freemius_credit_grant_claim_delete",
+        "guard_freemius_credit_grant_receipt_update",
+        "guard_freemius_credit_grant_receipt_delete",
+      ];
+      const grantTriggerCount = grantTriggers.filter(name => triggerNames.has(name)).length;
+      assert.ok((grantTableCount === 0 && grantTriggerCount === 0) ||
+        (grantTableCount === grantTables.length && grantTriggerCount === grantTriggers.length),
+        "Freemius monthly grant migration 0013 is partial; refusing to guess.");
+
+      const claimColumns = grantTableCount === 2
+        ? await d1(acceptanceDb, "PRAGMA table_info(freemius_credit_grant_claims)")
+        : [];
+      const hasPaidPeriodBoundary = claimColumns.some(row => row.name === "paid_period_ends_at");
+      const lotTables = ["credit_grant_lots", "credit_reservation_allocations"];
+      const lotTableCount = lotTables.filter(name => tableNames.has(name)).length;
+      const lotTriggers = [
+        "guard_credit_grant_lot_identity",
+        "guard_credit_grant_lot_delete",
+        "guard_credit_grant_lot_counters",
+        "guard_credit_reservation_allocation_identity",
+        "guard_credit_reservation_allocation_counters",
+        "guard_credit_reservation_allocation_delete",
+        "guard_credit_reservation_allocation_insert_bounds",
+      ];
+      const lotTriggerCount = lotTriggers.filter(name => triggerNames.has(name)).length;
+      assert.ok((lotTableCount === 0 && lotTriggerCount === 0 && !hasPaidPeriodBoundary) ||
+        (lotTableCount === lotTables.length && lotTriggerCount === lotTriggers.length && hasPaidPeriodBoundary),
+        "Grant-lot migration 0014 is partial; refusing to guess.");
+
+      const apply0010 = freemiusCount === 0;
+      const apply0012 = freemiusCount === 0;
+      const apply0011 = !hasRelatedEntryId;
+      const apply0013 = grantTableCount === 0;
+      const apply0014 = lotTableCount === 0;
       const productionTables = await d1(productionDb,
         "SELECT name FROM sqlite_master WHERE type='table'");
       assert.equal(productionTables.some(row => row.name.startsWith("freemius_")), false,
@@ -1123,20 +1175,33 @@ jobs:
       appendFileSync(process.env.GITHUB_OUTPUT,
         "platform_version=" + platformVersion + "\n" +
         "production_platform_version=" + productionPlatform + "\n" +
-        "production_mcp_version=" + productionMcp + "\n" +
-        "apply_migrations=" + String(applyMigrations) + "\n",
+        "preview_mcp_version=" + previewMcp + "\n" +
+        "apply_0010=" + String(apply0010) + "\n" +
+        "apply_0011=" + String(apply0011) + "\n" +
+        "apply_0012=" + String(apply0012) + "\n" +
+        "apply_0013=" + String(apply0013) + "\n" +
+        "apply_0014=" + String(apply0014) + "\n",
         "utf8");
       console.log("Exact Platform Acceptance and Production version baselines verified.");
-      console.log("Acceptance Freemius schema state: " + (applyMigrations ? "not yet applied; approved run will apply migrations 0010 and 0012" : "complete; no migration replay required") + ".");
+      console.log("Acceptance migration plan: " + JSON.stringify({apply0010,apply0011,apply0012,apply0013,apply0014}) + ".");
       console.log("Production D1 has no Freemius tables; no Production mutation is authorized by this job.");
       NODE
    - name: Apply Freemius entitlement migration 0010 to the dedicated Acceptance D1 only
-     if: steps.baseline.outputs.apply_migrations == 'true'
+     if: steps.baseline.outputs.apply_0010 == 'true'
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0010_freemius_entitlements.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply credit grant reversal migration 0011 to the dedicated Acceptance D1 only
+     if: steps.baseline.outputs.apply_0011 == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0011_credit_grant_reversals.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
    - name: Apply Freemius payment-event migration 0012 to the dedicated Acceptance D1 only
-     if: steps.baseline.outputs.apply_migrations == 'true'
+     if: steps.baseline.outputs.apply_0012 == 'true'
      run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0012_freemius_payment_events.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
-   - name: Verify the Acceptance-only Freemius schema migrations
+   - name: Apply Freemius monthly credit grant migration 0013 to the dedicated Acceptance D1 only
+     if: steps.baseline.outputs.apply_0013 == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0013_freemius_monthly_credit_grants.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply monthly credit grant-lot migration 0014 to the dedicated Acceptance D1 only
+     if: steps.baseline.outputs.apply_0014 == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0014_credit_grant_lots.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Verify the complete Acceptance-only Freemius and grant-lot schema
      run: |
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
@@ -1147,33 +1212,42 @@ jobs:
         accept: "application/json",
         "content-type": "application/json",
       };
-      const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
-        "/d1/database/" + database + "/query", {
-          method: "POST", headers,
-          body: JSON.stringify({
-            sql: "SELECT name FROM sqlite_master WHERE type='table' AND name IN (" +
-              "'freemius_webhook_events','freemius_entitlements','freemius_deleted_licenses','freemius_payment_events')",
-          }),
-        });
-      const body = await response.json();
-      assert.equal(response.ok && body.success, true, "Acceptance D1 schema readback failed.");
-      const tables = body.result?.[0]?.results || [];
-      assert.equal(tables.length, 4, "Expected all four Freemius Acceptance tables after migration.");
-      const triggerResponse = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
-        "/d1/database/" + database + "/query", {
-          method: "POST", headers,
-          body: JSON.stringify({
-            sql: "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (" +
-              "'guard_freemius_webhook_event_update','guard_freemius_webhook_event_delete'," +
-              "'guard_freemius_deleted_license_update','guard_freemius_deleted_license_delete'," +
-              "'guard_freemius_payment_event_update','guard_freemius_payment_event_delete')",
-          }),
-        });
-      const triggerBody = await triggerResponse.json();
-      assert.equal(triggerResponse.ok && triggerBody.success, true, "Acceptance D1 trigger readback failed.");
-      assert.equal((triggerBody.result?.[0]?.results || []).length, 6,
-        "Expected all six Freemius append-only triggers after migration.");
-      console.log("Acceptance-only Freemius migrations 0010 and 0012 verified; Production D1 was not targeted.");
+      async function query(sql) {
+        const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+          "/d1/database/" + database + "/query", {
+            method: "POST", headers, body: JSON.stringify({ sql }),
+          });
+        const body = await response.json();
+        assert.equal(response.ok && body.success === true, true, "Acceptance D1 readback failed: " + sql);
+        return body.result?.[0]?.results || [];
+      }
+      const expectedTables = [
+        "freemius_webhook_events","freemius_entitlements","freemius_deleted_licenses","freemius_payment_events",
+        "freemius_credit_grant_claims","freemius_credit_grant_receipts",
+        "credit_grant_lots","credit_reservation_allocations",
+      ];
+      const tables = await query("SELECT name FROM sqlite_master WHERE type='table'");
+      const tableNames = new Set(tables.map(row => row.name));
+      for (const name of expectedTables) assert.ok(tableNames.has(name), "Missing Acceptance table " + name);
+      const ledgerColumns = await query("PRAGMA table_info(credit_ledger_entries)");
+      assert.ok(ledgerColumns.some(row => row.name === "related_entry_id"), "Migration 0011 related_entry_id is missing.");
+      const claimColumns = await query("PRAGMA table_info(freemius_credit_grant_claims)");
+      assert.ok(claimColumns.some(row => row.name === "paid_period_ends_at"), "Migration 0014 paid period boundary is missing.");
+      const expectedTriggers = [
+        "guard_freemius_webhook_event_update","guard_freemius_webhook_event_delete",
+        "guard_freemius_deleted_license_update","guard_freemius_deleted_license_delete",
+        "guard_freemius_payment_event_update","guard_freemius_payment_event_delete",
+        "guard_credit_ledger_related_entry",
+        "guard_freemius_credit_grant_claim_update","guard_freemius_credit_grant_claim_delete",
+        "guard_freemius_credit_grant_receipt_update","guard_freemius_credit_grant_receipt_delete",
+        "guard_credit_grant_lot_identity","guard_credit_grant_lot_delete","guard_credit_grant_lot_counters",
+        "guard_credit_reservation_allocation_identity","guard_credit_reservation_allocation_counters",
+        "guard_credit_reservation_allocation_delete","guard_credit_reservation_allocation_insert_bounds",
+      ];
+      const triggers = await query("SELECT name FROM sqlite_master WHERE type='trigger'");
+      const triggerNames = new Set(triggers.map(row => row.name));
+      for (const name of expectedTriggers) assert.ok(triggerNames.has(name), "Missing Acceptance trigger " + name);
+      console.log("Acceptance-only migrations 0010-0014 verified; Production D1 was not targeted.");
       NODE
    - name: Generate one-time Freemius payment Acceptance token
      run: |
@@ -1188,7 +1262,7 @@ jobs:
      id: payment-platform-upload
      run: |
       set -euo pipefail
-      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256:$FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256" --message "PR #314 isolated Freemius payment-event Acceptance" --tag "pr314-freemius-payment-$GITHUB_RUN_ID"
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256:$FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256" --message "isolated Freemius monthly payment and EF grant-lot Acceptance" --tag "pr314-freemius-payment-$GITHUB_RUN_ID"
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
       import { appendFileSync } from "node:fs";
@@ -1261,7 +1335,7 @@ jobs:
      env:
       BASELINE_PLATFORM_VERSION: ${{ steps.baseline.outputs.platform_version }}
       PRODUCTION_PLATFORM_VERSION: ${{ steps.baseline.outputs.production_platform_version }}
-      PRODUCTION_MCP_VERSION: ${{ steps.baseline.outputs.production_mcp_version }}
+      PREVIEW_MCP_VERSION: ${{ steps.baseline.outputs.preview_mcp_version }}
      run: |
       node --input-type=module <<'NODE'
       import assert from "node:assert/strict";
@@ -1306,9 +1380,9 @@ jobs:
 
       assert.equal(await active("exportflow-platform"), process.env.PRODUCTION_PLATFORM_VERSION,
         "Production Platform changed during isolated Acceptance.");
-      assert.equal(await active("exportflow-mcp-preview"), process.env.PRODUCTION_MCP_VERSION,
-        "Production MCP changed during isolated Acceptance.");
-      console.log("Acceptance Platform restored; Production Platform and MCP remain on their exact pre-test versions.");
+      assert.equal(await active("exportflow-mcp-preview"), process.env.PREVIEW_MCP_VERSION,
+        "MCP preview changed during isolated Acceptance.");
+      console.log("Acceptance Platform restored; Production Platform and MCP preview remain on their exact pre-test versions.");
       NODE
 
  # Release marker and explicit owner approval are required before the official Workers deploy.
