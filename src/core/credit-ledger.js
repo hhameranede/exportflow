@@ -780,7 +780,10 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
 
   async function getAccount(tenantId) {
     textValue(tenantId, "tenantId", 1, 128);
-    await expireGrantLots({ tenantId, limit: 100 });
+    for (let sweep = 0; sweep < 10; sweep += 1) {
+      const result = await expireGrantLots({ tenantId, limit: 100 });
+      if (result.examined < 100) break;
+    }
     return db.prepare("SELECT * FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1").bind(tenantId).first();
   }
 
