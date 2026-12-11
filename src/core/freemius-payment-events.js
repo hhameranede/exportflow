@@ -27,6 +27,7 @@ function json(data, status = 200) {
 }
 
 function numericId(value) {
+  if (typeof value === "number" && !Number.isSafeInteger(value)) return null;
   const id = String(value ?? "").trim();
   return /^[1-9][0-9]{0,19}$/.test(id) ? id : null;
 }
