@@ -140,7 +140,10 @@ test("verified monthly payment.created grants the Developer allowance once", asy
       fetchImpl, now: () => NOW,
     });
     assert.equal(first.status, 200);
-    assert.deepEqual(await first.json(), { ok: true, creditGranted: true, credits: 5000, replayed: false });
+    const firstBody = await first.json();
+    const firstReceipt = fixture.sqlite.prepare("SELECT failure_code FROM freemius_payment_events LIMIT 1").get();
+    assert.deepEqual(firstBody, { ok: true, creditGranted: true, credits: 5000, replayed: false },
+      "payment grant failure_code=" + String(firstReceipt?.failure_code));
     assert.equal(calls.length, 2);
     assert.equal(calls[0].url, "https://api.freemius.com/v1/products/48408/payments/9001.json");
     assert.equal(calls[1].url, "https://api.freemius.com/v1/products/48408/subscriptions/8001.json");
