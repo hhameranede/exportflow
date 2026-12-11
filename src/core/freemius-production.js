@@ -390,11 +390,10 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
       publicKey,
       checkoutOptions: {
         plan_id: planId,
+        name: "ExportFlow",
         user_email: email,
         readonly_user: true,
-        billing_cycle: "monthly",
         licenses: 1,
-        title: "ExportFlow " + (payload.plan === "developer" ? "Developer" : "Pro"),
       },
     }, 200);
   } catch {
