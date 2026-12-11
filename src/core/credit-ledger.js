@@ -733,7 +733,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "UPDATE credit_grant_lots SET consumed_amount = consumed_amount - ?1, " +
         "available_amount = available_amount + ?2, expired_amount = expired_amount + ?3, " +
         "status = CASE WHEN expires_at IS NOT NULL AND expires_at <= ?4 THEN 'expired' " +
-        "WHEN available_amount + ?2 = 0 AND reserved_amount = 0 THEN 'depleted' ELSE status END " +
+        "WHEN available_amount + ?2 > 0 OR reserved_amount > 0 THEN 'active' ELSE 'depleted' END " +
         "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND consumed_amount >= ?1",
         [item.amount, item.availableAmount, item.expiredAmount, timestamp, item.grantEntryId, tenantId]));
       statements.push(stmt(db,
