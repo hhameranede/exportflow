@@ -38,8 +38,7 @@ concurrency:
 
 jobs:
   site-ui:
-    # Ubuntu 26.04 (ubuntu-latest) currently lacks several apt packages
-    # requested by Playwright 1.65.1 install-deps; pin to supported 24.04.
+    # Pin a supported runner image for Playwright's Chromium dependencies.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -55,6 +54,15 @@ jobs:
       - name: Install pinned Playwright and Chromium outside project dependencies
         run: |
           npm install --prefix "$RUNNER_TEMP/ef-browser" --no-save --package-lock=false playwright@1.65.1
+          # The hosted runner includes an unrelated Microsoft apt feed that can
+          # intermittently return 403 and abort Playwright's apt-get update.
+          # Remove only source files referencing that feed; Ubuntu's official
+          # repositories still provide all Chromium runtime dependencies.
+          for source in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && grep -q "packages.microsoft.com" "$source"; then
+              sudo rm -f "$source"
+            fi
+          done
           "$RUNNER_TEMP/ef-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Run full-site Chromium QA (routes, locales, icons and mobile widths)
         env:

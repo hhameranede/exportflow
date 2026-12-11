@@ -6,6 +6,7 @@ import { renderUnifiedRichRoute } from "./marketing-pages.js";
 import { renderBrandCatSvg, renderFeatureIcon } from "./icons.js";
 import { getLocaleData } from "./i18n.js";
 import { renderLegalDocument } from "./legal-documents.js";
+import { getFreemiusPreviewOrigin } from "../core/freemius-preview-origin.js";
 
 const LANGUAGES = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
 
@@ -30,6 +31,31 @@ const COPY = {
   zh: { product: "产品", platform: "平台", useCases: "使用场景", demo: "交互预览", solutions: "解决方案", developers: "开发者", pricing: "定价", resources: "资源", about: "关于", contact: "联系", signIn: "登录", start: "开始使用", eyebrow: "智能体执行基础设施", hero: "赋予 AI 执行的能力。", lead: "从网络智能到直接 HTTP 执行，ExportFlow 帮助 AI 智能体将有界请求转化为可验证的结果。", explore: "探索平台", available: "已在生产环境验证", development: "开发中", planned: "计划中", capabilities: "有边界的执行。", capabilitiesLead: "清晰区分当前可用能力与正在开发的功能。", how: "从意图到证据。", steps: ["AI 定义任务。", "ExportFlow 验证并协调执行。", "专用引擎执行获准的操作。", "收集并验证结果。", "返回结构化输出和证据。"], developersTitle: "为开发者构建，为智能体设计。", developersLead: "以契约为先，为可预测集成、结构化结果和可观察执行提供基础。", illustrative: "示意示例 · 非实际 API 契约", trust: "为受控执行而设计。", trustLead: "可靠基础设施始于明确边界与透明结果。", finalTitle: "超越 AI 推理，迈向执行。", finalCta: "开始构建 ExportFlow", learn: "了解更多", footer: "AI 的执行层。", footerLegal: "法律条款", footerBottomNote: "专为清晰、有边界的执行而构建。", footerSocialNote: "官方链接将在核验后公布。", legendTitle: "状态说明", legendAvailable: "已在生产环境验证所述范围", legendDev: "正在进行架构与契约开发", legendPlanned: "已规划路径，尚未启用", notFoundTitle: "该执行路由不存在。", notFoundDesc: "请求的路径不属于 ExportFlow 站点或 API 表面。", returnHome: "返回首页", placeholder: "此页面为结构化起点，功能可用后将更新详细信息。", contactIntro: "联系 ExportFlow 项目。表单会在邮件应用中生成草稿；网站不会发送或存储该消息。", formName: "姓名", formEmail: "邮箱", formSubject: "主题", formMessage: "信息", send: "准备信息", consent: "我了解此表单仅创建电子邮件草稿；网站不会发送或存储我的消息。", legalReview: "发布前需审核：法律实体、司法管辖区、联系方式及约束性条款。", locale: "语言", exploreDocs: "浏览开发者资源" },
   ja: { product: "プロダクト", platform: "プラットフォーム", useCases: "ユースケース", demo: "プレビュー", solutions: "ソリューション", developers: "開発者", pricing: "料金", resources: "リソース", about: "会社概要", contact: "お問い合わせ", signIn: "サインイン", start: "始める", eyebrow: "AIエージェント実行基盤", hero: "AIに実行する力を。", lead: "Webインテリジェンスから直接HTTP実行まで、ExportFlowは範囲の定まった要求を検証可能な結果へ変えます。", explore: "プラットフォームを見る", available: "本番環境で検証済み", development: "開発中", planned: "計画中", capabilities: "境界のある実行。", capabilitiesLead: "現在利用可能な機能と開発中の機能を明確に区別します。", how: "意図から証拠まで。", steps: ["AIがタスクを定義します。", "ExportFlowが検証し実行を調整します。", "専用エンジンが許可された操作を行います。", "結果を収集して検証します。", "構造化された出力と証拠を返します。"], developersTitle: "開発者のために構築し、エージェントのために設計。", developersLead: "予測可能な統合、構造化された結果、可観測な実行のための契約中心の基盤です。", illustrative: "参考例 · 実際のAPI契約ではありません", trust: "制御された実行のために設計。", trustLead: "信頼できる基盤は明確な境界と透明な結果から始まります。", finalTitle: "AIの推論を超えて、実行へ。", finalCta: "ExportFlowで開発を始める", learn: "詳しく見る", footer: "AIの実行レイヤー。", footerLegal: "法的情報", footerBottomNote: "明確で境界のある実行のために構築。", footerSocialNote: "公式リンクは確認後に公開します。", legendTitle: "ステータス凡例", legendAvailable: "記載された範囲で本番環境にて検証済み", legendDev: "アーキテクチャおよび契約を開発中", legendPlanned: "設計済みパス（未有効化）", notFoundTitle: "この実行ルートは存在しません。", notFoundDesc: "リクエストされたパスは ExportFlow サイトまたは API にはありません。", returnHome: "ホームに戻る", placeholder: "このページは構造化された出発点です。機能の提供状況に応じて詳細を更新します。", contactIntro: "ExportFlowプロジェクトにお問い合わせください。フォームはメールアプリに下書きを作成し、サイトはメッセージを送信・保存しません。", formName: "氏名", formEmail: "メールアドレス", formSubject: "件名", formMessage: "メッセージ", send: "メッセージを準備", consent: "このフォームはメールの下書きを作成するだけで、サイトはメッセージを送信・保存しないことを理解しました。", legalReview: "公開前に確認: 法人、管轄、連絡先、法的拘束力のある条件。", locale: "言語", exploreDocs: "開発者向けリソースを見る" },
 };
+
+export function isFreemiusSandboxPreviewHost(value, env = {}) {
+  if (env.FREEMIUS_SANDBOX_ENABLED !== "true") return false;
+  const previewOrigin = getFreemiusPreviewOrigin(env.FREEMIUS_PREVIEW_ORIGIN);
+  const configuredAuthOrigin = getFreemiusPreviewOrigin(env.BETTER_AUTH_URL);
+  if (!previewOrigin || previewOrigin !== configuredAuthOrigin) return false;
+  try {
+    const requestOrigin = getFreemiusPreviewOrigin(new URL(value).origin);
+    return requestOrigin === previewOrigin;
+  } catch {
+    return false;
+  }
+}
+
+export function isFreemiusProductionHost(value, env = {}) {
+  if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true" ||
+      env.BETTER_AUTH_URL !== "https://exportflow.me") return false;
+  try {
+    return new URL(value).origin === "https://exportflow.me";
+  } catch {
+    return false;
+  }
+}
 
 const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
@@ -565,7 +591,7 @@ function homeBody(t, locale) {
   </div>`;
 }
 
-function genericBody(route, path, t, locale, oauthDetails = {}) {
+function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "", runtimeEnv = {}) {
   const [url, title, description, type] = route;
   const isLegal = path.startsWith("/legal/");
   const isAr = locale === "ar";
@@ -678,17 +704,30 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
   }
 
   if (path === "/pricing") {
+    const productionCheckout = isFreemiusProductionHost(requestUrl, runtimeEnv);
     const titleText = isAr ? "الأسعار" : "Pricing";
-    const statusText = isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available";
-    const lead = isAr
-      ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية."
-      : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.";
-    const details = isAr
-      ? [["ما هو متاح الآن؟", "يمكنك استكشاف المنصة والتوثيق والمعاينة. لا يوجد اشتراك مدفوع أو Checkout عام حالياً."], ["ما الذي سيُنشر قبل الدفع؟", "سيتم توضيح السعر وحدود الاستخدام والحصص والزيادات والإلغاء والاسترداد والدعم قبل إتاحة أي خطة مدفوعة."], ["هل يمكن طلب معلومات؟", "يمكنك التواصل عبر بريد الدعم؛ النموذج يجهّز مسودة في تطبيق البريد ولا يرسلها من الموقع."]]
-      : [["What is available now?", "Explore the platform, documentation, and preview. There is currently no public paid subscription or checkout."], ["What will be published before billing?", "Pricing, usage limits, quotas, overage behavior, cancellation, refunds, and support expectations will be documented before any paid plan opens."], ["Can I ask a question?", "Contact the project through the support address. The form prepares an email draft and does not send it from the website."]];
+    const statusText = productionCheckout
+      ? (isAr ? "الخطط المدفوعة — السعر النهائي يظهر في Freemius Checkout" : "Paid plans — final price is shown in Freemius Checkout")
+      : (isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available");
+    const lead = productionCheckout
+      ? (isAr ? "اختر Developer أو Pro. سيعرض Freemius السعر ودورة الفوترة قبل تأكيد الدفع. لا تُفعّل الصلاحيات أو EF Credits إلا بعد اعتماد السياسات والتحقق من Webhook." : "Choose Developer or Pro. Freemius displays the price and billing cycle before you confirm payment. Access and EF Credits remain disabled until policies are approved and the webhook is verified.")
+      : (isAr ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية." : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.");
+    const details = productionCheckout
+      ? (isAr
+        ? [["ما هو متاح الآن؟", "الدفع عبر Freemius متاح للحسابات المؤهلة فقط بعد تهيئة الخطة وسياسة الاستخدام."], ["متى تتفعل الصلاحيات؟", "بعد التحقق من Webhook وربط الاشتراك واعتماد خطة الدفع وسياسة EF Credits بشكل صريح."], ["الدعم والاسترداد", "راجع الشروط وسياسة الاسترداد المنشورة قبل إتمام الدفع."]]
+        : [["What is available now?", "Freemius checkout is available only to eligible accounts after plan and usage policies are configured."], ["When does access activate?", "Only after the webhook is verified, the subscription is matched, and the paid plan plus EF Credits policies are explicitly activated."], ["Support and refunds", "Review the published terms and refund policy before completing payment."]])
+      : (isAr
+        ? [["ما هو متاح الآن؟", "يمكنك استكشاف المنصة والتوثيق والمعاينة. لا يوجد اشتراك مدفوع أو Checkout عام حالياً."], ["ما الذي سيُنشر قبل الدفع؟", "سيتم توضيح السعر وحدود الاستخدام والحصص والزيادات والإلغاء والاسترداد والدعم قبل إتاحة أي خطة مدفوعة."], ["هل يمكن طلب معلومات؟", "يمكنك التواصل عبر بريد الدعم؛ النموذج يجهّز مسودة في تطبيق البريد ولا يرسلها من الموقع."]]
+        : [["What is available now?", "Explore the platform, documentation, and preview. There is currently no public paid subscription or checkout."], ["What will be published before billing?", "Pricing, usage limits, quotas, overage behavior, cancellation, refunds, and support expectations will be documented before any paid plan opens."], ["Can I ask a question?", "Contact the project through the support address. The form prepares an email draft and does not send it from the website."]]);
+    const productionSection = productionCheckout
+      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختر خطتك" : "Choose your plan"}</h2><p class="ef-section-lead">${isAr ? "الدفع يتم عبر Freemius. لا تشارك بيانات البطاقة مع ExportFlow." : "Checkout is processed by Freemius. ExportFlow does not receive your card details."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer</h3><p>${isAr ? "للاستخدام الاحترافي الفردي." : "For individual professional use."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-production-plan="developer">${isAr ? "اشترك في Developer" : "Subscribe to Developer"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro</h3><p>${isAr ? "للاستخدام المكثف وسير العمل المتقدم." : "For higher-volume use and advanced workflows."}</p><button type="button" class="ef-btn ef-btn-secondary" data-freemius-production-plan="pro">${isAr ? "اشترك في Pro" : "Subscribe to Pro"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article></div></div></section>`
+      : "";
+    const sandboxSection = isFreemiusSandboxPreviewHost(requestUrl, runtimeEnv)
+      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختبار الدفع — Sandbox فقط" : "Checkout testing — Sandbox only"}</h2><p class="ef-section-lead">${isAr ? "معاينة اختبار على بيئة Preview فقط. لا تُجرى دفعة حقيقية ولا تُفعّل أي صلاحية أو EF Credits." : "Preview-environment testing only. No real payment is processed and no plan entitlement or EF Credits are activated."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer Sandbox</h3><p>${isAr ? "اختبر Overlay Checkout لخطة Developer باستعمال بيانات Freemius التجريبية." : "Open the Developer Overlay Checkout using Freemius Sandbox test data."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-sandbox-plan="developer">${isAr ? "اختبار Developer Checkout" : "Test Developer Checkout"}</button><p class="ef-section-lead ef-mt-20" data-freemius-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro Sandbox</h3><p>${isAr ? "يتطلب Plan ID منفصلاً عن Developer قبل تفعيل الاختبار." : "A distinct Pro Plan ID is required before Pro Sandbox testing can be enabled."}</p><button type="button" class="ef-btn ef-btn-secondary" disabled>${isAr ? "غير مهيأ بعد" : "Not configured yet"}</button></article></div></div></section>`
+      : "";
     return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(titleText)}</h1><p class="ef-page-lead">${escapeHtml(lead)}</p><div class="ef-hero-meta ef-mt-20"><span class="ef-badge ef-badge-planned">${escapeHtml(statusText)}</span></div></div></section>
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${details.map(([heading, body]) => `<article class="ef-info-card"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
-      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>`;
+      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>${productionSection}${sandboxSection}`;
   }
 
   if (type === "contact") {
@@ -858,7 +897,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
   </section>`;
 }
 
-export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthDetails = {}) {
+export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthDetails = {}, runtimeEnv = {}) {
   const selectedLocale = LANGUAGES.includes(locale) ? locale : "en";
   const t = COPY[selectedLocale];
   const ld = getLocaleData(selectedLocale);
@@ -870,7 +909,7 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
   const isNonSitemapExtra = UNIFIED_NON_SITEMAP_ROUTES.some(([extraPath]) => extraPath === routePath);
 
   const body = `${header(routePath, selectedLocale, t)}${
-    routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails)
+    routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails, requestUrl, runtimeEnv)
   }${footer(selectedLocale, t)}`;
 
   const fontFamilies = {

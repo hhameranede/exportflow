@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
 
-function createDb({ policyEffectiveAt, activatePolicy = true, applyActivationTimestampGuardFromMigration9 = false } = {}) {
+function createDb({ policyEffectiveAt, activatePolicy = true, applyActivationTimestampGuardFromMigration9 = false, applyGrantLotMigration = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
@@ -61,6 +61,10 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
   }
   sqlite.exec(ledgerMigration);
   sqlite.exec(readFileSync(new URL("../migrations/0009_credit_policy_immutability_guards.sql", import.meta.url), "utf8"));
+  // This focused ledger fixture omits the broader Freemius migration chain; create
+  // the referenced claim table so migration 0014 can add its paid-period column.
+  sqlite.exec("CREATE TABLE freemius_credit_grant_claims (payment_id TEXT PRIMARY KEY)");
+  if (applyGrantLotMigration) sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'draft', ?1, ?2)",
   ).run(effectiveAt, timestamp);
@@ -539,6 +543,146 @@ test("grant, reserve, settle and release reconcile exactly; replays are idempote
   }
 });
 
+test("monthly grant lot expiry removes only unused available credits and is idempotent", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-lot-expiry-test-" + (++nextId) });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-monthly-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    currentTime = "2026-12-10T10:02:00.000Z";
+    const expired = await ledger.expireGrantLots({ tenantId: "tenant_test" });
+    assert.deepEqual(expired, { examined: 1, expired: 1, replayed: 0, expiredAmount: 50, limit: 100 });
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.expired_amount, 50);
+    assert.equal(lot.status, "expired");
+    assert.equal((await ledger.getAccount("tenant_test")).available_balance, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.equal((await ledger.expireGrantLots({ tenantId: "tenant_test" })).expired, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='expiry'").get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("bounded cross-tenant expiry sweep processes due tenants in expiry order", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-multi-expiry-" + (++nextId) });
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) VALUES ('tenant_second','developer','active',?1,?1)",
+    ).run(currentTime);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 10, idempotencyKey: "grant-due-tenant-one",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    await ledger.grant({
+      tenantId: "tenant_second", amount: 20, idempotencyKey: "grant-due-tenant-two",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:03:00.000Z",
+    });
+    currentTime = "2026-12-10T10:04:00.000Z";
+    const first = await ledger.expireDueGrantLots({ tenantLimit: 1, limit: 100 });
+    assert.equal(first.tenantsExamined, 1);
+    assert.equal(first.expired, 1);
+    assert.equal(first.expiredAmount, 10);
+    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_test'").get().available_balance, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_second'").get().available_balance, 20);
+    const second = await ledger.expireDueGrantLots({ tenantLimit: 1, limit: 100 });
+    assert.equal(second.tenantsExamined, 1);
+    assert.equal(second.expired, 1);
+    assert.equal(second.expiredAmount, 20);
+    assert.equal((await ledger.getAccount("tenant_second")).available_balance, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.equal((await ledger.reconcile("tenant_second")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("a Task reserved before grant expiry may settle after expiry but its unused reservation is forfeited", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-settle-expiry-" + (++nextId) });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-reserved-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-before-period-end",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    currentTime = "2026-12-10T10:03:00.000Z";
+    await ledger.expireGrantLots({ tenantId: "tenant_test" });
+    const settled = await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "settle-after-period-end",
+    });
+    assert.equal(settled.settledAmount, 10);
+    assert.equal(settled.releasedAmount, 0);
+    assert.equal(settled.expiredAmount, 10);
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.reserved_amount, 0);
+    assert.equal(lot.consumed_amount, 10);
+    assert.equal(lot.expired_amount, 40);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("refunds after the grant period ends are recorded without restoring expired credits", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-refund-expiry-" + (++nextId) });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-refund-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-refund-expiry",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 20, idempotencyKey: "settle-refund-expiry",
+    });
+    currentTime = "2026-12-10T10:03:00.000Z";
+    const refund = await ledger.refund({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "refund-after-period-end",
+    });
+    assert.equal(refund.restoredAvailableAmount, 0);
+    assert.equal(refund.expiredRefundAmount, 10);
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.consumed_amount, 10);
+    assert.equal(lot.expired_amount, 40);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("insufficient balance and concurrent final-credit reservations never overdraw", async () => {
   const fixture = createDb();
   try {
@@ -954,6 +1098,10 @@ test("settle rolls back reservation state when the consumed balance cannot incre
       "UPDATE tenant_credit_accounts SET consumed_lifetime = ?1 WHERE tenant_id = ?2",
     ).run(Number.MAX_SAFE_INTEGER, "tenant_test");
     fixture.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES ('legacy:consumed-limit','tenant_test','legacy_pool',?1,0,0,?1,0,0,NULL,'depleted','2026-12-10T10:01:00.000Z')",
+    ).run(Number.MAX_SAFE_INTEGER);
+    fixture.sqlite.prepare(
       "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
       "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
       "VALUES (?1,?2,'adjustment',?3,0,0,?3,?4,?5,'TEST_CONSUMED_LIMIT','system',?6,'{}')",
@@ -1070,7 +1218,24 @@ test("expiry rolls back reservation and ledger when available-balance restoratio
     ).get().count;
     currentTime = "2026-12-10T10:01:00.000Z";
 
-    await assert.rejects(ledger.expire({ tenantId: "tenant_test", limit: 10 }));
+    let expiryError = null;
+    try {
+      await ledger.expire({ tenantId: "tenant_test", limit: 10 });
+    } catch (error) {
+      expiryError = String(error?.message || error);
+    }
+    if (!expiryError) {
+      const debugReservation = fixture.sqlite.prepare(
+        "SELECT status,released_amount,reserved_amount,expires_at FROM credit_reservations WHERE reservation_id=?1",
+      ).get(reservation.reservationId);
+      const debugAccount = fixture.sqlite.prepare(
+        "SELECT available_balance,reserved_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_test'",
+      ).get();
+      const debugLots = fixture.sqlite.prepare(
+        "SELECT grant_entry_id,available_amount,reserved_amount,expires_at,status FROM credit_grant_lots WHERE tenant_id='tenant_test'",
+      ).all();
+      assert.fail("expiry unexpectedly succeeded: " + JSON.stringify({ debugReservation, debugAccount, debugLots }));
+    }
     const stored = fixture.sqlite.prepare(
       "SELECT status,released_amount FROM credit_reservations WHERE reservation_id=?1",
     ).get(reservation.reservationId);
@@ -1133,3 +1298,67 @@ test("a new reservation opportunistically releases old tenant holds before reser
     fixture.close();
   }
 });
+
+
+test("grant lot migration preserves existing aggregate balance and open reservations as a non-expiring legacy pool", () => {
+  const fixture = createDb({ applyGrantLotMigration: false });
+  try {
+    fixture.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=50,reserved_balance=20,consumed_lifetime=5 WHERE tenant_id='tenant_test'",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
+      "VALUES ('legacy-reservation-1','tenant_test','fetch',20,'reserved','credits-v1','legacy-reserve-1','" + "a".repeat(64) + "','2026-12-10T10:00:00.000Z','2026-12-10T11:00:00.000Z')",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,settled_amount,released_amount,refunded_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at,settled_at) " +
+      "VALUES ('legacy-reservation-2','tenant_test','fetch',20,10,10,5,'settled','credits-v1','legacy-reserve-2','" + "b".repeat(64) + "','2026-12-10T09:00:00.000Z','2026-12-10T09:30:00.000Z','2026-12-10T09:20:00.000Z')",
+    ).run();
+
+    fixture.sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
+    const lot = fixture.sqlite.prepare(
+      "SELECT * FROM credit_grant_lots WHERE grant_entry_id='legacy:tenant_test'",
+    ).get();
+    assert.equal(lot.source_type, "legacy_pool");
+    assert.equal(lot.amount, 75);
+    assert.equal(lot.available_amount, 50);
+    assert.equal(lot.reserved_amount, 20);
+    assert.equal(lot.consumed_amount, 5);
+    assert.equal(lot.expires_at, null);
+    const allocation = fixture.sqlite.prepare(
+      "SELECT * FROM credit_reservation_allocations WHERE reservation_id='legacy-reservation-1'",
+    ).get();
+    assert.equal(allocation.grant_entry_id, "legacy:tenant_test");
+    assert.equal(allocation.reserved_amount, 20);
+    const settledAllocation = fixture.sqlite.prepare(
+      "SELECT settled_amount,released_amount,refunded_amount FROM credit_reservation_allocations WHERE reservation_id='legacy-reservation-2'",
+    ).get();
+    assert.equal(settledAllocation.settled_amount, 10);
+    assert.equal(settledAllocation.released_amount, 10);
+    assert.equal(settledAllocation.refunded_amount, 5);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("grant lot schema rejects identity edits and counter changes that break lot conservation", () => {
+  const fixture = createDb();
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES ('grant-lot-1','tenant_test','ledger_grant',10,10,0,0,0,0,'2026-12-31T00:00:00.000Z','active','2026-12-10T10:00:00.000Z')",
+    ).run();
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_grant_lots SET expires_at='2027-01-01T00:00:00.000Z' WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CREDIT_GRANT_LOT_IDENTITY_IMMUTABLE/);
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_grant_lots SET available_amount=9 WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CHECK constraint failed/);
+    assert.throws(() => fixture.sqlite.prepare(
+      "DELETE FROM credit_grant_lots WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CREDIT_GRANT_LOT_APPEND_ONLY/);
+  } finally {
+    fixture.close();
+  }
+});
+

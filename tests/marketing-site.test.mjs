@@ -9,9 +9,9 @@ import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 const ORIGIN = "https://exportflow.test";
 const LOCALIZED_PATH = /^\/(en|ar|fr|es|de|pt|zh|ja)\//;
 
-function getWebsiteResponse(path) {
-  const request = new Request(new URL(path, ORIGIN));
-  return handleWebsiteRequest(request, new URL(request.url));
+function getWebsiteResponse(path, env = {}, origin = ORIGIN) {
+  const request = new Request(new URL(path, origin));
+  return handleWebsiteRequest(request, new URL(request.url), env);
 }
 
 
@@ -67,6 +67,46 @@ test("contact page publishes the verified contact address while keeping unverifi
   const french = await getWebsiteResponse("/fr/contact").text();
   assert.match(french, /le site n’envoie ni ne stocke le message/i);
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
+});
+
+test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
+  const previewEnv = {
+    FREEMIUS_SANDBOX_ENABLED: "true",
+    FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
+    BETTER_AUTH_URL: ORIGIN,
+  };
+  const preview = getWebsiteResponse("/pricing", previewEnv);
+  assert.ok(preview);
+  const previewHtml = await preview.text();
+  assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
+  assert.match(previewHtml, /Pro Sandbox/);
+  assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+
+  const defaultPage = getWebsiteResponse("/pricing");
+  const defaultHtml = await defaultPage.text();
+  assert.doesNotMatch(defaultHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+
+  const otherWorkersDevPage = getWebsiteResponse(
+    "/pricing",
+    previewEnv,
+    "https://exportflow-platform.hhameranede.workers.dev",
+  );
+  const otherWorkersDevHtml = await otherWorkersDevPage.text();
+  assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+  
+  const productionAliasOrigin = "https://exportflow-platform.hhameranede.workers.dev";
+  const wronglyConfiguredProductionEnv = {
+    FREEMIUS_SANDBOX_ENABLED: "true",
+    FREEMIUS_PREVIEW_ORIGIN: productionAliasOrigin,
+    BETTER_AUTH_URL: productionAliasOrigin,
+  };
+  const productionAliasPage = getWebsiteResponse("/pricing", wronglyConfiguredProductionEnv, productionAliasOrigin);
+  const productionAliasHtml = await productionAliasPage.text();
+  assert.doesNotMatch(productionAliasHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\\.com/);
+
 });
 
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
@@ -452,4 +492,33 @@ test("each legal route renders its own substantive English policy while remainin
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
+});
+
+test("Production Freemius Checkout UI is visible only on the exact enabled ExportFlow origin", async () => {
+  const productionEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const production = getWebsiteResponse("/pricing", productionEnv, "https://exportflow.me");
+  assert.ok(production);
+  const productionHtml = await production.text();
+  assert.match(productionHtml, /data-freemius-production-plan="developer"/);
+  assert.match(productionHtml, /data-freemius-production-plan="pro"/);
+  assert.match(production.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+
+  const defaultPage = getWebsiteResponse("/pricing", {}, "https://exportflow.me");
+  const defaultHtml = await defaultPage.text();
+  assert.doesNotMatch(defaultHtml, /data-freemius-production-plan=/);
+  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+
+  const workerAlias = getWebsiteResponse(
+    "/pricing",
+    productionEnv,
+    "https://exportflow-platform.hhameranede.workers.dev",
+  );
+  const aliasHtml = await workerAlias.text();
+  assert.doesNotMatch(aliasHtml, /data-freemius-production-plan=/);
+  assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 });

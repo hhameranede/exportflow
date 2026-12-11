@@ -442,9 +442,30 @@ export function createWorker(options = {}) {
   });
 
   return {
+    async scheduled(_controller, env = {}) {
+      const db = env?.EXPORTFLOW_AUTH_DB;
+      if (typeof db?.prepare !== "function" || typeof db?.batch !== "function") return;
+      const { createCreditLedger } = await import("./core/credit-ledger.js");
+      const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
+      await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+    },
     async fetch(request, env = {}) {
       try {
         const url = new URL(request.url);
+
+        if (url.pathname === "/api/webhooks/freemius") {
+          const { handleFreemiusPaymentWebhook } = await import("./core/freemius-payment-events.js");
+          const paymentResponse = await handleFreemiusPaymentWebhook(
+            request.clone(),
+            env,
+            options.freemiusPaymentWebhookOptions,
+          );
+          if (paymentResponse) return paymentResponse;
+
+          const { handleFreemiusProductionWebhook } = await import("./core/freemius-production.js");
+          const webhookResponse = await handleFreemiusProductionWebhook(request, env, options.freemiusWebhookOptions);
+          if (webhookResponse) return webhookResponse;
+        }
 
         const usesLocalizedOAuthBrowserPage =
           /^\/(?:en|ar|fr|es|de|pt|zh|ja)\/oauth\/(?:consent|select-tenant)$/.test(url.pathname);
@@ -849,7 +870,7 @@ export function createWorker(options = {}) {
           });
         }
 
-        const websiteResponse = handleWebsiteRequest(request, url);
+        const websiteResponse = handleWebsiteRequest(request, url, env);
         if (websiteResponse) {
           return websiteResponse;
         }

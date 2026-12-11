@@ -11,7 +11,7 @@ import {
   renderUseCasesPage,
 } from "./pages.js";
 import { SITE_CSS } from "./styles.js";
-import { MARKETING_PATHS, renderMarketingPage, resolveMarketingRoute } from "./marketing.js";
+import { MARKETING_PATHS, renderMarketingPage, resolveMarketingRoute, isFreemiusSandboxPreviewHost, isFreemiusProductionHost } from "./marketing.js";
 import { AUTH_ROUTES } from "./auth-pages.js";
 import { MARKETING_CSS } from "./marketing-styles.js";
 import { MARKETING_JS } from "./marketing-client.js";
@@ -38,10 +38,14 @@ function assetResponse(body, contentType, method, maxAge = 300) {
   });
 }
 
-function htmlResponse(html, method, noStore = false) {
+function htmlResponse(html, method, noStore = false, extraHeaders = {}) {
   return new Response(method === "HEAD" ? null : html, {
     status: 200,
-    headers: noStore ? { ...HTML_SECURITY_HEADERS, "cache-control": "no-store" } : HTML_SECURITY_HEADERS,
+    headers: {
+      ...HTML_SECURITY_HEADERS,
+      ...extraHeaders,
+      ...(noStore ? { "cache-control": "no-store" } : {}),
+    },
   });
 }
 
@@ -60,7 +64,7 @@ const PAGE_ROUTES = Object.freeze({
   "/faq": renderFaqPage,
 });
 
-export function handleWebsiteRequest(request, url) {
+export function handleWebsiteRequest(request, url, env = {}) {
   const rawPath = url.pathname;
   const pathname = rawPath.length > 1 && rawPath.endsWith("/")
     ? rawPath.slice(0, -1)
@@ -111,10 +115,17 @@ export function handleWebsiteRequest(request, url) {
   const marketingRoute = resolveMarketingRoute(pathname === "/index.html" ? "/" : pathname);
   if (marketingRoute) {
     const privateAccountRoute = AUTH_ROUTES.some(([authPath]) => authPath === marketingRoute.path);
+    const checkoutCsp = marketingRoute.path === "/pricing" &&
+      (isFreemiusSandboxPreviewHost(request.url, env) || isFreemiusProductionHost(request.url, env))
+      ? {
+          "content-security-policy": "default-src 'self'; script-src 'self' https://checkout.freemius.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://checkout.freemius.com https://*.freemius.com; connect-src 'self' https://checkout.freemius.com https://api.freemius.com https://*.freemius.com; frame-src https://checkout.freemius.com https://*.freemius.com; base-uri 'none'; form-action 'self' https://checkout.freemius.com",
+        }
+      : {};
     return htmlResponse(
-      renderMarketingPage(request.url, marketingRoute.path, marketingRoute.locale),
+      renderMarketingPage(request.url, marketingRoute.path, marketingRoute.locale, {}, env),
       request.method,
       privateAccountRoute,
+      checkoutCsp,
     );
   }
 

@@ -100,3 +100,6 @@ class_name = "BrowserSessionPool"
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = [ "BrowserSessionPool" ]
+
+[triggers]
+crons = ["* * * * *"]
