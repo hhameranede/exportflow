@@ -21,7 +21,9 @@ function json(data, status = 200) {
 }
 
 function asText(value, max = 128) {
-  return typeof value === "string" && value.length > 0 && value.length <= max ? value : "";
+  if (typeof value !== "string") return "";
+  const normalized = value.trim();
+  return normalized.length > 0 && normalized.length <= max ? normalized : "";
 }
 
 function isoOrNull(value) {
@@ -358,19 +360,19 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
 
     const now = new Date().toISOString();
     const grant = await db.prepare(
-      "SELECT g.monthly_allowance FROM credit_plan_grants AS g " +
+      "SELECT g.monthly_allowance, g.policy_version FROM credit_plan_grants AS g " +
       "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
-      "WHERE g.plan_code = ?1 AND g.status = 'active' AND p.status = 'active' " +
-      "AND p.effective_at <= ?2 LIMIT 1",
+      "WHERE g.plan_code = ?1 AND g.status = 'active' AND g.effective_at <= ?2 " +
+      "AND p.status = 'active' AND p.effective_at <= ?2 " +
+      "ORDER BY g.effective_at DESC LIMIT 1",
     ).bind(planCode, now).first();
     if (!Number.isSafeInteger(Number(grant?.monthly_allowance)) || Number(grant.monthly_allowance) < 1) {
       return json({ error: "credit_plan_grant_not_ready" }, 503);
     }
     const rateCoverage = await db.prepare(
       "SELECT COUNT(DISTINCT operation) AS count FROM credit_rate_rules " +
-      "WHERE policy_version = (SELECT policy_version FROM credit_plan_grants " +
-      "WHERE plan_code = ?1 AND status = 'active' LIMIT 1) AND status = 'active'",
-    ).bind(planCode).first();
+      "WHERE policy_version = ?1 AND status = 'active'",
+    ).bind(grant.policy_version).first();
     if (Number(rateCoverage?.count) !== 5) {
       return json({ error: "credit_rate_policy_not_ready" }, 503);
     }
