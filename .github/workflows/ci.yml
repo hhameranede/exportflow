@@ -49,7 +49,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/freemius-monthly-credit-grants-20261211]
  pull_request:
 
 jobs:
