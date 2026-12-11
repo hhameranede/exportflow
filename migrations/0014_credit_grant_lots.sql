@@ -1,4 +1,7 @@
 -- Auditable monthly EF Credit grant lots and reservation-to-grant allocation.
+ALTER TABLE freemius_credit_grant_claims ADD COLUMN paid_period_ends_at TEXT
+  CHECK (paid_period_ends_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', paid_period_ends_at) IS paid_period_ends_at);
+
 -- Schema only: runtime allocation/settlement/expiry wiring is delivered separately.
 -- Do not apply until the complete grant-lot runtime and its Acceptance tests are approved.
 
