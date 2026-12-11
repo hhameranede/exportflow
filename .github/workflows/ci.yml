@@ -49,7 +49,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211]
  pull_request:
 
 jobs:
@@ -993,10 +993,12 @@ jobs:
  freemius-payment-acceptance:
   needs: test
   if: >-
-   ${{ github.event_name == 'workflow_dispatch' &&
-       inputs.run_freemius_payment_acceptance == true &&
-       inputs.acceptance_target_sha == github.sha &&
-       github.ref == 'refs/heads/feat/freemius-payment-event-reconciliation-20261211' }}
+   ${{ github.ref == 'refs/heads/feat/freemius-payment-event-reconciliation-20261211' &&
+       ((github.event_name == 'workflow_dispatch' &&
+         inputs.run_freemius_payment_acceptance == true &&
+         inputs.acceptance_target_sha == github.sha) ||
+        (github.event_name == 'push' &&
+         github.event.head_commit.message == 'acceptance: run isolated Freemius payment journal')) }}
   concurrency:
    group: exportflow-task-acceptance-shared-resources
    cancel-in-progress: false
