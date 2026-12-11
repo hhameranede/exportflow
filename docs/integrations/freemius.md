@@ -90,3 +90,12 @@ Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`;
 - Free remains as separately defined by the Free-plan policy; this decision does not change it.
 - These monthly amounts are approved commercial policy inputs. They are not active grants until the versioned credit policy and `credit_plan_grants` rows are implemented, reviewed, and activated through the approved release process.
 - No rollover or paid overage is introduced by this decision. Existing request quotas and operation unit rates remain separate decisions.
+
+
+## Append-only EF Credits grant reversals — PR #313
+
+- Migration `0011_credit_grant_reversals.sql` adds `credit_ledger_entries.related_entry_id` to link a compensating adjustment to its original grant.
+- `createCreditLedger().reverseGrant()` supports idempotent partial/full reversals of an original positive grant, with payment/admin actor restrictions, an atomic available-balance check, and a cumulative cap that prevents reversing more than the source grant.
+- Database triggers enforce same-tenant grant provenance, negative adjustment shape, exact available-balance delta, and the cumulative reversal ceiling. The original grant and all prior ledger rows remain append-only.
+- If credits from the grant have already been consumed or reserved so the available balance is insufficient, reversal fails without changing balances or ledger entries. It does not create debt or auto-suspend an account; the related payment event must be sent to manual review until a debt/suspension policy is approved.
+- PR #313 is Draft/Open and stacked on PR #312. It does not yet consume Freemius payment webhooks, issue monthly grants, change tenant entitlements, or activate Production billing. Migration 0011 is not applied remotely.

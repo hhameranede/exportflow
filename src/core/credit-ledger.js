@@ -137,6 +137,72 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { replayed: false, amount };
   }
 
+  async function reverseGrant({ tenantId, grantIdempotencyKey, amount, idempotencyKey, reasonCode, actorType = "payment", metadata = {} } = {}) {
+    textValue(tenantId, "tenantId", 1, 128);
+    textValue(grantIdempotencyKey, "grantIdempotencyKey", 8, 160);
+    positiveInteger(amount, "amount");
+    textValue(idempotencyKey, "idempotencyKey", 8, 160);
+    if (!REASONS.test(reasonCode || "") || !["payment", "admin"].includes(actorType)) {
+      throw new TypeError("Grant reversal provenance is invalid.");
+    }
+    const grantEntry = await findEntry(tenantId, grantIdempotencyKey);
+    if (!grantEntry || grantEntry.entry_type !== "grant" || grantEntry.amount <= 0 ||
+        grantEntry.available_delta !== grantEntry.amount || grantEntry.reserved_delta !== 0 ||
+        grantEntry.consumed_delta !== 0 || amount > grantEntry.amount) {
+      throw new Error("CREDIT_GRANT_REVERSAL_SOURCE_INVALID");
+    }
+
+    const meta = metadataJson(metadata);
+    const hash = await fingerprint(JSON.stringify({
+      type: "grant-reversal",
+      grantEntryId: grantEntry.entry_id,
+      amount,
+      reasonCode,
+      actorType,
+      meta,
+    }));
+    const prior = await findEntry(tenantId, idempotencyKey);
+    if (prior) {
+      if (prior.entry_type !== "adjustment" || prior.related_entry_id !== grantEntry.entry_id ||
+          prior.operation_fingerprint !== hash) {
+        throw new Error("CREDIT_IDEMPOTENCY_KEY_REUSED");
+      }
+      return { replayed: true, entry: prior };
+    }
+
+    const timestamp = now();
+    try {
+      const result = await executeIdempotentBatch([
+        stmt(db,
+          "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, " +
+          "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND available_balance >= ?1 " +
+          "AND EXISTS (SELECT 1 FROM credit_ledger_entries WHERE entry_id = ?4 AND tenant_id = ?3 " +
+          "AND entry_type = 'grant' AND amount > 0) " +
+          "AND (SELECT COALESCE(SUM(-amount), 0) FROM credit_ledger_entries " +
+          "WHERE related_entry_id = ?4 AND entry_type = 'adjustment') <= ?5",
+          [amount, timestamp, tenantId, grantEntry.entry_id, grantEntry.amount - amount]),
+        stmt(db,
+          "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, " +
+          "consumed_delta, related_entry_id, idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
+          "SELECT ?1, ?2, 'adjustment', ?3, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
+          [idFactory(), tenantId, -amount, grantEntry.entry_id, idempotencyKey, hash, reasonCode, actorType, timestamp, meta]),
+      ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["adjustment"] });
+      if (result.replayed) {
+        const replayEntry = await findEntry(tenantId, idempotencyKey);
+        if (!replayEntry || replayEntry.related_entry_id !== grantEntry.entry_id) {
+          throw new Error("CREDIT_IDEMPOTENCY_KEY_REUSED");
+        }
+        return { replayed: true, entry: replayEntry };
+      }
+      return { replayed: false, sourceGrantEntryId: grantEntry.entry_id, reversedAmount: amount };
+    } catch (error) {
+      if (error?.message === "CREDIT_BATCH_CONFLICT") {
+        throw new Error("CREDIT_GRANT_REVERSAL_NOT_ALLOWED");
+      }
+      throw error;
+    }
+  }
+
   async function reserve({ tenantId, taskId = null, operation, units, unitCode, policyVersion, idempotencyKey, expiresAt, metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     if (taskId !== null) textValue(taskId, "taskId", 8, 128);
@@ -454,5 +520,5 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     };
   }
 
-  return Object.freeze({ grant, reserve, settle, release, expire, refund, getAccount, reconcile });
+  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, refund, getAccount, reconcile });
 }
