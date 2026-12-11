@@ -1,0 +1,180 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { handleFreemiusProductionWebhook } from "../src/core/freemius-production.js";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+
+const SECRET = "production-webhook-test-secret";
+const NOW = "2026-12-11T20:00:00.000Z";
+
+function authDbFor(email = "owner@example.com", users = [{ id: "user_owner" }]) {
+  return {
+    prepare() {
+      return {
+        bind(value) {
+          return {
+            async all() {
+              return { results: value === email ? users : [] };
+            },
+          };
+        },
+      };
+    },
+  };
+}
+
+function seedOwner(fixture, tenantId = "tenant_alpha", userId = "user_owner") {
+  fixture.sqlite.prepare(
+    "INSERT INTO tenant_memberships " +
+    "(membership_id, user_id, tenant_id, role, status, created_by, created_at, updated_at) " +
+    "VALUES (?, ?, ?, 'owner', 'active', ?, ?, ?)",
+  ).run("membership_" + tenantId + "_" + userId, userId, tenantId, userId, NOW, NOW);
+}
+
+function signedRequest(event, secret = SECRET) {
+  const body = JSON.stringify(event);
+  const signature = createHmac("sha256", secret).update(body).digest("hex");
+  return new Request("https://exportflow.me/api/webhooks/freemius", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-signature": signature },
+    body,
+  });
+}
+
+function envFor(fixture, overrides = {}) {
+  return {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCT_ID: "48408",
+    FREEMIUS_PLAN_DEVELOPER_ID: "85616",
+    FREEMIUS_PLAN_PRO_ID: "85902",
+    FREEMIUS_PUBLIC_KEY: "pk_public_test",
+    FREEMIUS_API_KEY: "test-api-key",
+    FREEMIUS_SECRET_KEY: SECRET,
+    AUTH_DB: authDbFor(),
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    ...overrides,
+  };
+}
+
+function fakeFreemius({ planId = "85616", email = "owner@example.com" } = {}) {
+  let retrieveCalls = 0;
+  class FakeFreemius {
+    constructor(config) {
+      assert.equal(config.productId, "48408");
+      this.purchase = {
+        async retrievePurchase(licenseId) {
+          retrieveCalls += 1;
+          return {
+            toData() {
+              return { licenseId, email, planId, pricingId: "501", userId: "7001" };
+            },
+            toEntitlementRecord() {
+              return {
+                fsLicenseId: licenseId,
+                fsPlanId: planId,
+                fsPricingId: "501",
+                fsUserId: "7001",
+                type: "subscription",
+                expiration: null,
+                isCanceled: false,
+                createdAt: NOW,
+              };
+            },
+          };
+        },
+      };
+    }
+  }
+  return { FakeFreemius, get retrieveCalls() { return retrieveCalls; } };
+}
+
+test("Production webhook verifies signature, stores a verified entitlement once, and handles deletion", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    const fake = fakeFreemius();
+    const env = envFor(fixture);
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+
+    const first = await handleFreemiusProductionWebhook(signedRequest(event), env, {
+      FreemiusClient: fake.FakeFreemius, now: () => NOW,
+    });
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true });
+    assert.equal(fake.retrieveCalls, 1);
+
+    const entitlement = fixture.sqlite.prepare(
+      "SELECT license_id, tenant_id, user_id, product_id, plan_id, pricing_id, is_canceled " +
+      "FROM freemius_entitlements",
+    ).get();
+    assert.deepEqual(entitlement, {
+      license_id: "123", tenant_id: "tenant_alpha", user_id: "user_owner",
+      product_id: "48408", plan_id: "85616", pricing_id: "501", is_canceled: 0,
+    });
+
+    const duplicate = await handleFreemiusProductionWebhook(signedRequest(event), env, {
+      FreemiusClient: fake.FakeFreemius, now: () => NOW,
+    });
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+    assert.equal(fake.retrieveCalls, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 1);
+
+    const deleted = await handleFreemiusProductionWebhook(signedRequest({
+      type: "license.deleted", data: { license_id: "123" },
+    }), env, { FreemiusClient: fake.FakeFreemius, now: () => NOW });
+    assert.deepEqual(await deleted.json(), { ok: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 2);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Production webhook rejects invalid signatures and remains disabled by default", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const env = envFor(fixture);
+    const invalid = await handleFreemiusProductionWebhook(signedRequest({
+      type: "license.created", objects: { license: { id: 123 } },
+    }, "wrong-secret"), env);
+    assert.equal(invalid.status, 401);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
+
+    const disabled = await handleFreemiusProductionWebhook(
+      signedRequest({ type: "license.created", objects: { license: { id: 123 } } }),
+      { ...env, FREEMIUS_PRODUCTION_ENABLED: "false" },
+    );
+    assert.equal(disabled.status, 404);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Unmapped plan and ambiguous account mapping are recorded for manual review without granting entitlements", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    const unknownPlan = fakeFreemius({ planId: "99999" });
+    const unknown = await handleFreemiusProductionWebhook(
+      signedRequest({ type: "license.created", objects: { license: { id: 124 } } }),
+      envFor(fixture),
+      { FreemiusClient: unknownPlan.FakeFreemius, now: () => NOW },
+    );
+    assert.deepEqual(await unknown.json(), { ok: true, manualReview: true });
+
+    const ambiguous = fakeFreemius();
+    const authDb = authDbFor("owner@example.com", [{ id: "user_owner" }, { id: "duplicate_user" }]);
+    const review = await handleFreemiusProductionWebhook(
+      signedRequest({ type: "license.created", objects: { license: { id: 125 } } }),
+      envFor(fixture, { AUTH_DB: authDb }),
+      { FreemiusClient: ambiguous.FakeFreemius, now: () => NOW },
+    );
+    assert.deepEqual(await review.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_webhook_events WHERE processing_status = 'manual_review'",
+    ).get().count, 2);
+  } finally {
+    fixture.close();
+  }
+});
