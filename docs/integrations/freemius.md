@@ -16,6 +16,8 @@ Server-side values:
 
 - `FREEMIUS_SANDBOX_ENABLED=true` — Preview / local testing only. Never set this on the Production Worker.
 - `FREEMIUS_PREVIEW_ORIGIN` — required exact Preview origin allowlist, including scheme and host, with no path, query, or fragment.
+- The isolated Auth Acceptance Worker is the intended first Preview target: `https://exportflow-auth-acceptance-20261122.hhameranede.workers.dev`. Its Wrangler config pins `FREEMIUS_PREVIEW_ORIGIN` to that exact host. `FREEMIUS_SANDBOX_ENABLED` remains unset and Freemius API/secret credentials are not present there, so Checkout stays disabled until separately approved credentials are configured.
+- This Acceptance Worker uses the dedicated `exportflow-auth-acceptance-20261122` and `exportflow-tenant-acceptance-20261122` D1 databases, not either Production database. Do not repoint it to Production storage.
 - `BETTER_AUTH_URL` must resolve to the same exact origin as `FREEMIUS_PREVIEW_ORIGIN`. Both the Pricing page and checkout endpoint require this three-way match: request origin, configured auth origin, and explicit Preview origin.
 - The known Production Worker aliases (`exportflow-platform.*.workers.dev` and `exportflow-mcp-preview.*.workers.dev`) are reserved and rejected even if these Preview variables are accidentally set to them.
 - `FREEMIUS_PRODUCT_ID` (defaults to the owner-confirmed Sandbox Product ID `2`)
