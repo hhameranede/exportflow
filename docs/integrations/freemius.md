@@ -79,3 +79,5 @@ Important limitations / release gates:
 - [JavaScript SDK webhook listeners](https://freemius.com/help/documentation/saas-sdk/js-sdk/webhooks/)
 
 The Production webhook uses the documented `x-signature` HMAC-SHA256 over the exact raw request body and the Product Secret Key. Invalid signatures receive a generic HTTP 200 acknowledgement without processing or revealing validation details, matching Freemius guidance. The current license lifecycle allowlist includes `license.plan.changed`; `license.deleted` is handled separately because the license can no longer be retrieved from the API.
+
+Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`; the local schema and parser use those exact values.
