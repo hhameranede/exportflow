@@ -124,7 +124,14 @@ test("Production webhook verifies signature, stores a verified entitlement once,
     }), env, { FreemiusClient: fake.FakeFreemius, now: () => NOW });
     assert.deepEqual(await deleted.json(), { ok: true });
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_deleted_licenses").get().count, 1);
+
+    const staleCreated = await handleFreemiusProductionWebhook(signedRequest({
+      type: "license.created", objects: { license: { id: 123 } },
+    }), env, { FreemiusClient: fake.FakeFreemius, now: () => NOW });
+    assert.deepEqual(await staleCreated.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 3);
   } finally {
     fixture.close();
   }
