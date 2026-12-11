@@ -1,12 +1,15 @@
 const LICENSE_EVENTS = new Set([
+  "license.activated",
+  "license.cancelled",
   "license.created",
+  "license.deactivated",
+  "license.deleted",
+  "license.expired",
   "license.extended",
+  "license.ownership.changed",
+  "license.quota.changed",
   "license.shortened",
   "license.updated",
-  "license.cancelled",
-  "license.expired",
-  "license.plan.changed",
-  "license.deleted",
 ]);
 
 function nonEmpty(value) {
