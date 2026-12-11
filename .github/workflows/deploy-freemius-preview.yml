@@ -115,5 +115,5 @@ jobs:
           assert.equal(body.status, "ok");
           assert.equal(body.service, "exportflow");
           console.log("Isolated Preview Worker health: PASS.");
-          console.log("Freemius Sandbox Checkout remains disabled pending dedicated sandbox credentials and explicit enablement.");
+          console.log("Freemius Sandbox Checkout remains disabled pending standard server-side product credentials and explicit Preview-only enablement.");
           NODE
