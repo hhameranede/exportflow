@@ -990,6 +990,7 @@ jobs:
       console.log("Acceptance recovery verified: MCP restored; Platform recovery action=" +
         plan.action + ". No Production Worker was targeted.");
       NODE
+ # One-shot push fallback: exact commit subject below is the sole push-based Acceptance authorization.
  freemius-payment-acceptance:
   needs: test
   if: >-
