@@ -235,7 +235,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       }
       return { replayed: false, sourceGrantEntryId: grantEntry.entry_id, reversedAmount: amount };
     } catch (error) {
-      if (error?.message === "CREDIT_BATCH_CONFLICT") {
+      if (error?.message === "CREDIT_BATCH_CONFLICT" || /constraint failed/i.test(String(error?.message || ""))) {
         throw new Error("CREDIT_GRANT_REVERSAL_NOT_ALLOWED");
       }
       throw error;
