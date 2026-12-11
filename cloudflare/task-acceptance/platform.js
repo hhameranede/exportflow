@@ -65,13 +65,14 @@ async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, fai
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname === "/__acceptance/ef-credits-ledger") {
+    const acceptancePath = url.pathname.replace(/\/+$/, "") || "/";
+    if (acceptancePath === "/__acceptance/ef-credits-ledger") {
       return handleAcceptanceProbe(
         request, env, "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256",
         runEfCreditsLedgerAcceptance, "ef_credits_acceptance_failed",
       );
     }
-    if (url.pathname === "/__acceptance/freemius-payment-events") {
+    if (acceptancePath === "/__acceptance/freemius-payment-events") {
       return handleAcceptanceProbe(
         request, env, "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256",
         runFreemiusPaymentAcceptance, "freemius_payment_acceptance_failed",

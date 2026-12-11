@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { postJsonPreservingSameOriginRedirects } from "./post-json-same-origin-redirect.mjs";
 
 const platformUrl = "https://exportflow-task-platform-acceptance-20261124.hhameranede.workers.dev";
 const token = process.env.FREMIUS_PAYMENT_ACCEPTANCE_TOKEN;
@@ -9,7 +10,7 @@ assert.ok(typeof token === "string" && token.length >= 40,
 assert.match(runId, /^[A-Za-z0-9_-]{1,24}$/,
   "Freemius payment Acceptance run identifier is invalid.");
 
-const response = await fetch(platformUrl + "/__acceptance/freemius-payment-events", {
+const response = await postJsonPreservingSameOriginRedirects(platformUrl + "/__acceptance/freemius-payment-events", {
   method: "POST",
   headers: { authorization: "Bearer " + token, "content-type": "application/json" },
   body: JSON.stringify({ runId }),
