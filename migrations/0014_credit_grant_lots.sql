@@ -2,8 +2,8 @@
 ALTER TABLE freemius_credit_grant_claims ADD COLUMN paid_period_ends_at TEXT
   CHECK (paid_period_ends_at IS NULL OR strftime('%Y-%m-%dT%H:%M:%fZ', paid_period_ends_at) IS paid_period_ends_at);
 
--- Schema only: runtime allocation/settlement/expiry wiring is delivered separately.
--- Do not apply until the complete grant-lot runtime and its Acceptance tests are approved.
+-- Runtime allocation/settlement/expiry wiring is implemented with this migration in PR #316.
+-- Apply only to the dedicated isolated Acceptance D1 until exact-head Acceptance is reviewed.
 
 CREATE TABLE credit_grant_lots (
   grant_entry_id TEXT PRIMARY KEY CHECK (length(grant_entry_id) BETWEEN 1 AND 160),
