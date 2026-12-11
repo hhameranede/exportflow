@@ -52,7 +52,7 @@ jobs:
           assert.match(config, /37f647cf-b299-44cd-bdf2-f8f2526e0e6d/);
           assert.match(config, /098ca97a-443e-46ea-a6a4-59d00dd18b32/);
           assert.match(config, /0891ddaf703842ed9877fa63aaf4b35e/);
-          assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|exportflow\.me/);
+          assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|custom_domain/);
           console.log("Preview isolation assertions passed; Sandbox Checkout remains disabled.");
           NODE
       - name: Run repository tests and type/syntax checks
