@@ -90,14 +90,22 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     }
   }
 
-  const policy = await db.prepare(
-    "SELECT g.monthly_allowance, g.policy_version " +
-    "FROM credit_plan_grants AS g " +
-    "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
-    "WHERE g.plan_code = ?1 AND g.status IN ('active', 'retired') " +
-    "AND p.status IN ('active', 'retired') AND g.effective_at <= ?2 AND p.effective_at <= ?2 " +
-    "ORDER BY g.effective_at DESC LIMIT 1",
-  ).bind(planCode, paymentCreatedAt).first();
+  const policy = existingClaim
+    ? await db.prepare(
+      "SELECT g.monthly_allowance, g.policy_version FROM credit_plan_grants AS g " +
+      "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
+      "WHERE g.plan_code = ?1 AND g.policy_version = ?2 " +
+      "AND g.status IN ('active', 'retired') AND p.status IN ('active', 'retired') " +
+      "AND g.effective_at <= ?3 AND p.effective_at <= ?3 LIMIT 1",
+    ).bind(planCode, existingClaim.policy_version, paymentCreatedAt).first()
+    : await db.prepare(
+      "SELECT g.monthly_allowance, g.policy_version " +
+      "FROM credit_plan_grants AS g " +
+      "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
+      "WHERE g.plan_code = ?1 AND g.status IN ('active', 'retired') " +
+      "AND p.status IN ('active', 'retired') AND g.effective_at <= ?2 AND p.effective_at <= ?2 " +
+      "ORDER BY g.effective_at DESC LIMIT 1",
+    ).bind(planCode, paymentCreatedAt).first();
 
   if (!policy || Number(policy.monthly_allowance) !== expectedAmount) {
     return { status: "pending_policy", failureCode: "CREDIT_GRANT_POLICY_NOT_READY" };
@@ -139,7 +147,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   }
 
   const ledger = createCreditLedger({ db, now });
-  await ledger.grant({
+  const grantResult = await ledger.grant({
     tenantId: entitlement.tenant_id,
     amount: expectedAmount,
     idempotencyKey,
@@ -168,5 +176,5 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     return { status: "manual_review", failureCode: "PAYMENT_GRANT_RECEIPT_MISMATCH" };
   }
 
-  return { status: "granted", replayed: true === false, amount: expectedAmount, ledgerEntryId: entry.entry_id };
+  return { status: "granted", replayed: grantResult.replayed === true, amount: expectedAmount, ledgerEntryId: entry.entry_id };
 }
