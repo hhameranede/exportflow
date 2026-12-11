@@ -10,8 +10,8 @@ const ENV = Object.freeze({
   BETTER_AUTH_URL: "https://preview-exportflow.hhameranede.workers.dev",
   FREEMIUS_PREVIEW_ORIGIN: "https://preview-exportflow.hhameranede.workers.dev",
   FREEMIUS_SANDBOX_ENABLED: "true",
-  FREEMIUS_API_KEY: "sandbox-api-key-not-real",
-  FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
+  FREEMIUS_API_KEY: "product-api-key-not-real",
+  FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-product-test-secret",
   FREEMIUS_PRODUCT_ID: "2",
   FREEMIUS_PLAN_DEVELOPER_ID: "379",
   FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
@@ -44,7 +44,7 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
-  assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+  assert.doesNotMatch(JSON.stringify(result), /product-api-key-not-real|product-secret-key-not-real/);
 });
 
 test("browser-supplied email, Product ID, and Plan ID are rejected", async () => {
@@ -163,5 +163,5 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
   const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
   const body = await response.json();
-  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+  assert.doesNotMatch(JSON.stringify(body), /product-api-key-not-real|product-secret-key-not-real/);
 });
