@@ -202,7 +202,7 @@ export async function handleFreemiusPaymentWebhook(
     ).bind(
       payloadHash, parsed.type, observed.id,
       source.id === observed.id ? null : source.id,
-      source.licenseId, hasEntitlement ? entitlement.tenant_id : null,
+      source.licenseId, inProduction && hasEntitlement ? entitlement.tenant_id : null,
       observed.type, observed.grossAmount, observed.currency, observed.environment,
       processingStatus, creditActionStatus, failureCode, timestamp,
     ).run();
