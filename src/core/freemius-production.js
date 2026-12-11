@@ -83,17 +83,17 @@ async function findLocalOwner({ authDb, tenantDb, email }) {
 
 function getPurchaseRecord(purchase, eventLicenseId) {
   if (!purchase || typeof purchase !== "object" ||
-      typeof purchase.toEntitlementRecord !== "function" ||
-      typeof purchase.toData !== "function") return null;
+      typeof purchase.toEntitlementRecord !== "function") return null;
   const record = purchase.toEntitlementRecord();
-  const data = purchase.toData();
-  if (!record || !data || typeof record !== "object" || typeof data !== "object") return null;
+  const data = typeof purchase.toData === "function" ? purchase.toData() : {};
+  if (!record || typeof record !== "object" || !data || typeof data !== "object") return null;
 
-  const licenseId = asText(String(record.fsLicenseId ?? data.licenseId ?? ""), 32);
-  const planId = asText(String(record.fsPlanId ?? data.planId ?? ""), 32);
-  const pricingId = asText(String(record.fsPricingId ?? data.pricingId ?? ""), 32);
-  const freemiusUserId = asText(String(record.fsUserId ?? data.userId ?? ""), 32);
-  const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+  const licenseId = asText(String(record.fsLicenseId ?? purchase.licenseId ?? data.licenseId ?? ""), 32);
+  const planId = asText(String(record.fsPlanId ?? purchase.planId ?? data.planId ?? ""), 32);
+  const pricingId = asText(String(record.fsPricingId ?? purchase.pricingId ?? data.pricingId ?? ""), 32);
+  const freemiusUserId = asText(String(record.fsUserId ?? purchase.userId ?? data.userId ?? ""), 32);
+  const emailValue = purchase.email ?? data.email;
+  const email = typeof emailValue === "string" ? emailValue.trim().toLowerCase() : "";
   const type = record.type;
   const expiration = isoOrNull(record.expiration);
   const createdAt = isoOrNull(record.createdAt);
