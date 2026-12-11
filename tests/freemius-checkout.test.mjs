@@ -8,6 +8,7 @@ import {
 
 const ENV = Object.freeze({
   BETTER_AUTH_URL: "https://preview-exportflow.hhameranede.workers.dev",
+  FREEMIUS_PREVIEW_ORIGIN: "https://preview-exportflow.hhameranede.workers.dev",
   FREEMIUS_SANDBOX_ENABLED: "true",
   FREEMIUS_API_KEY: "sandbox-api-key-not-real",
   FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
@@ -115,6 +116,24 @@ test("another workers.dev alias cannot use this Preview Sandbox endpoint", async
     body: JSON.stringify({ plan: "developer" }),
   });
   const response = await handleFreemiusCheckoutOptions(request, ENV, observedAuth);
+  assert.equal(response.status, 404);
+  assert.equal(sessionLookups, 0);
+});
+
+test("Production workers.dev alias stays blocked even if Preview variables are misconfigured to match it", async () => {
+  const productionOrigin = "https://exportflow-platform.hhameranede.workers.dev";
+  let sessionLookups = 0;
+  const observedAuth = { api: { async getSession() { sessionLookups += 1; return null; } } };
+  const request = new Request(productionOrigin + "/api/auth/freemius/checkout-options", {
+    method: "POST",
+    headers: { origin: productionOrigin, "content-type": "application/json" },
+    body: JSON.stringify({ plan: "developer" }),
+  });
+  const response = await handleFreemiusCheckoutOptions(request, {
+    ...ENV,
+    BETTER_AUTH_URL: productionOrigin,
+    FREEMIUS_PREVIEW_ORIGIN: productionOrigin,
+  }, observedAuth);
   assert.equal(response.status, 404);
   assert.equal(sessionLookups, 0);
 });
