@@ -40,6 +40,16 @@ function hasD1(db) {
   return Boolean(db && typeof db.prepare === "function" && typeof db.batch === "function");
 }
 
+function validProductionConfig(config, publicKey) {
+  const ids = [config?.productId, config?.plans?.developer, config?.plans?.pro];
+  return Boolean(
+    config?.configured &&
+    ids.every((value) => typeof value === "string" && /^[1-9][0-9]{0,19}$/.test(value)) &&
+    config.plans.developer !== config.plans.pro &&
+    asText(publicKey, 128)
+  );
+}
+
 async function recordManualReview(db, { payloadHash, eventType, licenseId, failureCode, timestamp }) {
   await db.prepare(
     "INSERT OR IGNORE INTO freemius_webhook_events " +
@@ -108,7 +118,9 @@ export async function handleFreemiusProductionWebhook(
   if (env.FREEMIUS_PRODUCTION_ENABLED !== "true") return json({ error: "not_found" }, 404);
 
   const config = getFreemiusConfig(env);
-  if (!config.configured || !hasD1(env.EXPORTFLOW_AUTH_DB) || !hasD1(env.AUTH_DB)) {
+  if (!validProductionConfig(config, env.FREEMIUS_PUBLIC_KEY) ||
+      url.origin !== "https://exportflow.me" ||
+      !hasD1(env.EXPORTFLOW_AUTH_DB) || !hasD1(env.AUTH_DB)) {
     return json({ error: "billing_not_configured" }, 503);
   }
 
@@ -318,7 +330,8 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
 
   const config = getFreemiusConfig(env);
   const publicKey = asText(env.FREEMIUS_PUBLIC_KEY, 128);
-  if (!config.configured || !publicKey ||
+  if (!validProductionConfig(config, publicKey) ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true" ||
       !hasD1(env.EXPORTFLOW_AUTH_DB) || !hasD1(env.AUTH_DB)) {
     return json({ error: "billing_not_configured" }, 503);
   }
@@ -341,10 +354,21 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     ).bind(planCode).first();
     if (!policy) return json({ error: "paid_plan_policy_not_ready" }, 503);
 
+    const now = new Date().toISOString();
+    const grant = await db.prepare(
+      "SELECT g.monthly_allowance FROM credit_plan_grants AS g " +
+      "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
+      "WHERE g.plan_code = ?1 AND g.status = 'active' AND p.status = 'active' " +
+      "AND p.effective_at <= ?2 LIMIT 1",
+    ).bind(planCode, now).first();
+    if (!Number.isSafeInteger(Number(grant?.monthly_allowance)) || Number(grant.monthly_allowance) < 1) {
+      return json({ error: "credit_plan_grant_not_ready" }, 503);
+    }
+
     const active = await db.prepare(
       "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 AND is_canceled = 0 " +
       "AND (expiration IS NULL OR expiration > ?2) LIMIT 1",
-    ).bind(ownerRows[0].tenant_id, new Date().toISOString()).first();
+    ).bind(ownerRows[0].tenant_id, now).first();
     if (active) return json({ error: "active_subscription_exists" }, 409);
 
     const email = String(session.user.email || "").trim().toLowerCase();
