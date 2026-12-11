@@ -591,8 +591,8 @@ test("bounded cross-tenant expiry sweep processes due tenants in expiry order", 
     assert.equal(first.tenantsExamined, 1);
     assert.equal(first.expired, 1);
     assert.equal(first.expiredAmount, 10);
-    assert.equal((await ledger.getAccount("tenant_test")).available_balance, 0);
-    assert.equal((await ledger.getAccount("tenant_second")).available_balance, 20);
+    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_test'").get().available_balance, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_second'").get().available_balance, 20);
     const second = await ledger.expireDueGrantLots({ tenantLimit: 1, limit: 100 });
     assert.equal(second.tenantsExamined, 1);
     assert.equal(second.expired, 1);
