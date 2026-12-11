@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
 
-function createDb({ policyEffectiveAt, activatePolicy = true, applyActivationTimestampGuardFromMigration9 = false } = {}) {
+function createDb({ policyEffectiveAt, activatePolicy = true, applyActivationTimestampGuardFromMigration9 = false, applyGrantLotMigration = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_tenant_auth_quota.sql", import.meta.url), "utf8"));
@@ -61,7 +61,7 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
   }
   sqlite.exec(ledgerMigration);
   sqlite.exec(readFileSync(new URL("../migrations/0009_credit_policy_immutability_guards.sql", import.meta.url), "utf8"));
-  sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
+  if (applyGrantLotMigration) sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'draft', ?1, ?2)",
   ).run(effectiveAt, timestamp);
@@ -1134,3 +1134,53 @@ test("a new reservation opportunistically releases old tenant holds before reser
     fixture.close();
   }
 });
+
+
+test("grant lot migration preserves existing aggregate balance and open reservations as a non-expiring legacy pool", () => {
+  const fixture = createDb({ applyGrantLotMigration: false });
+  try {
+    fixture.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=50,reserved_balance=20 WHERE tenant_id='tenant_test'",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
+      "VALUES ('legacy-reservation-1','tenant_test','fetch',20,'reserved','credits-v1','legacy-reserve-1','" + "a".repeat(64) + "','2026-12-10T10:00:00.000Z','2026-12-10T11:00:00.000Z')",
+    ).run();
+
+    fixture.sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
+    const lot = fixture.sqlite.prepare(
+      "SELECT * FROM credit_grant_lots WHERE grant_entry_id='legacy:tenant_test'",
+    ).get();
+    assert.equal(lot.source_type, "legacy_pool");
+    assert.equal(lot.amount, 70);
+    assert.equal(lot.available_amount, 50);
+    assert.equal(lot.reserved_amount, 20);
+    assert.equal(lot.expires_at, null);
+    const allocation = fixture.sqlite.prepare(
+      "SELECT * FROM credit_reservation_allocations WHERE reservation_id='legacy-reservation-1'",
+    ).get();
+    assert.equal(allocation.grant_entry_id, "legacy:tenant_test");
+    assert.equal(allocation.reserved_amount, 20);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("grant lot schema rejects identity edits and counter changes that break lot conservation", () => {
+  const fixture = createDb();
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES ('grant-lot-1','tenant_test','ledger_grant',10,10,0,0,0,0,'2026-12-31T00:00:00.000Z','active','2026-12-10T10:00:00.000Z')",
+    ).run();
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_grant_lots SET expires_at='2027-01-01T00:00:00.000Z' WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CREDIT_GRANT_LOT_IDENTITY_IMMUTABLE/);
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE credit_grant_lots SET available_amount=9 WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CHECK constraint failed/);
+  } finally {
+    fixture.close();
+  }
+});
+
