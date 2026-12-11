@@ -28,6 +28,7 @@ function sameClaim(row, expected) {
     row.billing_cycle === 1 &&
     row.is_renewal === (expected.isRenewal ? 1 : 0) &&
     row.payment_created_at === expected.paymentCreatedAt &&
+    row.paid_period_ends_at === expected.paidPeriodEndsAt &&
     row.monthly_allowance === expected.amount &&
     row.policy_version === expected.policyVersion &&
     row.idempotency_key === expected.idempotencyKey;
@@ -48,13 +49,12 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const productId = numericId(payment?.productId);
   const userId = numericId(payment?.userId);
   const paymentCreatedAt = normalizeUtc(payment?.createdAt);
-  const periodEndsAt = normalizeUtc(paidPeriodEndsAt);
+  let periodEndsAt = normalizeUtc(paidPeriodEndsAt);
   const planCode = entitlement?.plan_code;
   const expectedAmount = ALLOWANCES[planCode];
 
   if (!paymentId || !subscriptionId || !licenseId || !planId || !productId || !userId ||
-      !paymentCreatedAt || !periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt) ||
-      payment?.type !== "payment" || payment?.environment !== 0 ||
+      !paymentCreatedAt || payment?.type !== "payment" || payment?.environment !== 0 ||
       payment?.billingCycle !== 1 || typeof payment?.isRenewal !== "boolean" ||
       entitlement?.entitlement_type !== "subscription" ||
       !["developer", "pro"].includes(planCode) ||
@@ -72,6 +72,18 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   ).bind(paymentId).first();
 
   if (existingClaim) {
+    periodEndsAt = normalizeUtc(existingClaim.paid_period_ends_at);
+    if (!periodEndsAt) {
+      return { status: "manual_review", failureCode: "PAID_PERIOD_BOUNDARY_NOT_PERSISTED" };
+    }
+  } else if (!periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt)) {
+    return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_INVALID" };
+  }
+  if (Date.parse(periodEndsAt) - Date.parse(paymentCreatedAt) > 35 * 24 * 60 * 60 * 1000) {
+    return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
+  }
+
+  if (existingClaim) {
     const existingReceipt = await db.prepare(
       "SELECT r.payment_id, r.tenant_id, r.ledger_entry_id, l.expires_at " +
       "FROM freemius_credit_grant_receipts AS r " +
@@ -82,7 +94,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
       planCode, isRenewal: payment.isRenewal, paymentCreatedAt,
       amount: expectedAmount, policyVersion: existingClaim.policy_version,
-      idempotencyKey,
+      paidPeriodEndsAt: periodEndsAt, idempotencyKey,
     };
     if (!sameClaim(existingClaim, expectedClaim)) {
       return { status: "manual_review", failureCode: "PAYMENT_ID_CLAIM_MISMATCH" };
@@ -135,16 +147,16 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const claim = {
     paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
     planCode, isRenewal: payment.isRenewal, paymentCreatedAt,
-    amount: expectedAmount, policyVersion: policy.policy_version, idempotencyKey,
+    amount: expectedAmount, policyVersion: policy.policy_version, paidPeriodEndsAt: periodEndsAt, idempotencyKey,
   };
   await db.prepare(
     "INSERT OR IGNORE INTO freemius_credit_grant_claims " +
     "(payment_id, subscription_id, license_id, tenant_id, plan_code, billing_cycle, is_renewal, " +
-    "payment_created_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
-    "VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11)",
+    "payment_created_at, paid_period_ends_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
+    "VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
   ).bind(
     paymentId, subscriptionId, licenseId, entitlement.tenant_id, planCode,
-    payment.isRenewal ? 1 : 0, paymentCreatedAt, expectedAmount,
+    payment.isRenewal ? 1 : 0, paymentCreatedAt, periodEndsAt, expectedAmount,
     policy.policy_version, idempotencyKey, timestamp,
   ).run();
 
