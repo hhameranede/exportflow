@@ -1,0 +1,98 @@
+name = "exportflow-freemius-preview-20261211"
+main = "../../src/index.js"
+base_dir = "../.."
+find_additional_modules = true
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+keep_vars = false
+
+# This is a TEMPLATE ONLY. Replace both placeholder D1 IDs only after creating
+# two dedicated Freemius Preview databases. Never point this Worker at Production
+# or shared Acceptance databases.
+[vars]
+BETTER_AUTH_URL = "https://exportflow-freemius-preview-20261211.hhameranede.workers.dev"
+FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview-20261211.hhameranede.workers.dev"
+FREEMIUS_SANDBOX_ENABLED = "true"
+FREEMIUS_PRODUCT_ID = "2"
+FREEMIUS_PLAN_DEVELOPER_ID = "379"
+
+[secrets]
+required = [
+  "BETTER_AUTH_SECRET",
+  "AUTH_MIGRATION_TOKEN",
+  "FREEMIUS_API_KEY",
+  "FREEMIUS_SECRET_KEY"
+]
+
+[[d1_databases]]
+binding = "AUTH_DB"
+database_name = "exportflow-freemius-preview-auth-20261211"
+database_id = "00000000-0000-4000-8000-000000000001"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-freemius-preview-tenant-20261211"
+database_id = "00000000-0000-4000-8000-000000000002"
+
+[[durable_objects.bindings]]
+name = "TENANT_BURST_LIMITER"
+class_name = "TenantBurstRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TenantBurstRateLimiter"]
+
+[[durable_objects.bindings]]
+name = "CRAWL_COORDINATOR"
+class_name = "CrawlCoordinator"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["CrawlCoordinator"]
+
+[[durable_objects.bindings]]
+name = "BROWSER_SESSION_POOL"
+class_name = "BrowserSessionPool"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["BrowserSessionPool"]
+
+[[rules]]
+type = "ESModule"
+globs = [
+  "../../src/core/**/*.js",
+  "../../src/site/**/*.js",
+  "../../src/mcp/**/*.js",
+  "../../node_modules/officeparser/dist/officeparser.browser.slim.mjs",
+  "../../node_modules/@better-auth/**/*.mjs",
+  "../../node_modules/@better-auth/**/*.js",
+  "../../node_modules/better-auth/**/*.mjs",
+  "../../node_modules/better-auth/**/*.js",
+  "../../node_modules/better-auth/node_modules/@better-auth/**/*.mjs",
+  "../../node_modules/better-auth/node_modules/@better-auth/**/*.js",
+  "../../node_modules/@better-fetch/**/*.mjs",
+  "../../node_modules/@better-fetch/**/*.js",
+  "../../node_modules/better-call/**/*.mjs",
+  "../../node_modules/better-call/**/*.js",
+  "../../node_modules/jose/**/*.mjs",
+  "../../node_modules/jose/**/*.js",
+  "../../node_modules/kysely/**/*.mjs",
+  "../../node_modules/kysely/**/*.js",
+  "../../node_modules/nanostores/**/*.mjs",
+  "../../node_modules/nanostores/**/*.js",
+  "../../node_modules/defu/**/*.mjs",
+  "../../node_modules/defu/**/*.js",
+  "../../node_modules/@noble/**/*.mjs",
+  "../../node_modules/@noble/**/*.js",
+  "../../node_modules/rou3/**/*.mjs",
+  "../../node_modules/rou3/**/*.js",
+  "../../node_modules/set-cookie-parser/**/*.mjs",
+  "../../node_modules/set-cookie-parser/**/*.js",
+  "../../node_modules/zod/**/*.mjs",
+  "../../node_modules/zod/**/*.js",
+  "../../node_modules/@standard-schema/**/*.mjs",
+  "../../node_modules/@standard-schema/**/*.js"
+]
