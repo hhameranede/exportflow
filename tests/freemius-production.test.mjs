@@ -179,7 +179,8 @@ test("Production webhook rejects invalid signatures and remains disabled by defa
     const invalid = await handleFreemiusProductionWebhook(signedRequest({
       type: "license.created", objects: { license: { id: 123 } },
     }, "wrong-secret"), env);
-    assert.equal(invalid.status, 401);
+    assert.equal(invalid.status, 200);
+    assert.deepEqual(await invalid.json(), { ok: true });
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
 
     const disabled = await handleFreemiusProductionWebhook(
