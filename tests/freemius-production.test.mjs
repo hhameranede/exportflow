@@ -252,9 +252,9 @@ test("Production checkout options require the exact live origin, verified owner 
     assert.equal(response.status, 200);
     const body = await response.json();
     assert.equal(body.productId, "48408");
+    assert.equal(body.planId, "85616");
     assert.equal(body.publicKey, "pk_public_test");
     assert.deepEqual(body.checkoutOptions, {
-      plan_id: "85616",
       name: "ExportFlow",
       user_email: "owner@example.com",
       readonly_user: true,
