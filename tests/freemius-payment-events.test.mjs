@@ -97,6 +97,32 @@ function payment(overrides = {}) {
   };
 }
 
+function subscription(overrides = {}) {
+  return {
+    id: "8001",
+    plugin_id: "48408",
+    user_id: "7001",
+    plan_id: "85616",
+    license_id: "123",
+    billing_cycle: 1,
+    environment: 0,
+    next_payment: "2027-01-11 21:15:00",
+    ...overrides,
+  };
+}
+
+function paymentAndSubscriptionFetch(paymentData = payment(), subscriptionData = subscription()) {
+  return async (url) => {
+    if (String(url).includes("/payments/")) return new Response(JSON.stringify(paymentData), { status: 200 });
+    if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscriptionData), { status: 200 });
+    if (String(url).includes("/licenses/")) return new Response(JSON.stringify({
+      id: "123", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+      environment: 0, expiration: "2027-01-11 21:15:00",
+    }), { status: 200 });
+    return new Response("not found", { status: 404 });
+  };
+}
+
 test("verified monthly payment.created grants the Developer allowance once", async () => {
   const fixture = createDurableTaskD1();
   try {
@@ -105,7 +131,9 @@ test("verified monthly payment.created grants the Developer allowance once", asy
     const calls = [];
     const fetchImpl = async (url, init) => {
       calls.push({ url, init });
-      return new Response(JSON.stringify(payment()), { status: 200 });
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(payment()), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscription()), { status: 200 });
+      return new Response("not found", { status: 404 });
     };
     const event = { id: "event-9001", type: "payment.created", objects: { payment: { id: 9001 } } };
     const first = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
@@ -113,8 +141,9 @@ test("verified monthly payment.created grants the Developer allowance once", asy
     });
     assert.equal(first.status, 200);
     assert.deepEqual(await first.json(), { ok: true, creditGranted: true, credits: 5000, replayed: false });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal(calls[0].url, "https://api.freemius.com/v1/products/48408/payments/9001.json");
+    assert.equal(calls[1].url, "https://api.freemius.com/v1/products/48408/subscriptions/8001.json");
     assert.equal(calls[0].init.headers.authorization, "Bearer payment-test-api-key");
 
     const row = fixture.sqlite.prepare(
@@ -137,12 +166,13 @@ test("verified monthly payment.created grants the Developer allowance once", asy
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1);
     assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance, 5000);
+    assert.equal(fixture.sqlite.prepare("SELECT expires_at FROM credit_grant_lots WHERE source_type='ledger_grant'").get().expires_at, "2027-01-11T21:15:00.000Z");
 
     const duplicate = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
       fetchImpl, now: () => NOW,
     });
     assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
   } finally {
@@ -157,7 +187,7 @@ test("each successful monthly renewal grants one Pro allowance per Freemius paym
     seedEntitlement(fixture, "123", { planId: "85902", planCode: "pro" });
     seedMonthlyCreditPolicy(fixture, "pro", 25000);
     const paymentData = payment({ plan_id: "85902", is_renewal: true });
-    const fetchImpl = async () => new Response(JSON.stringify(paymentData), { status: 200 });
+    const fetchImpl = paymentAndSubscriptionFetch(paymentData, subscription({ plan_id: "85902" }));
     const event = { id: "event-renewal-9001", type: "payment.created", objects: { payment: { id: 9001 } } };
     const first = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), { fetchImpl, now: () => NOW });
     assert.deepEqual(await first.json(), { ok: true, creditGranted: true, credits: 25000, replayed: false });
@@ -198,7 +228,7 @@ test("grant claim and receipt rows are append-only", () => {
   try {
     seedEntitlement(fixture);
     seedMonthlyCreditPolicy(fixture);
-    const fetchImpl = async () => new Response(JSON.stringify(payment()), { status: 200 });
+    const fetchImpl = paymentAndSubscriptionFetch();
     return handleFreemiusPaymentWebhook(
       signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
       envFor(fixture),
@@ -353,7 +383,9 @@ test("preserves int64 payment IDs as strings and rejects unsafe numeric IDs", as
     const calls = [];
     const fetchImpl = async (url) => {
       calls.push(String(url));
-      return new Response(JSON.stringify(payment({ id: exactId })), { status: 200 });
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(payment({ id: exactId })), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscription()), { status: 200 });
+      return new Response("not found", { status: 404 });
     };
 
     const exactResponse = await handleFreemiusPaymentWebhook(
@@ -367,6 +399,7 @@ test("preserves int64 payment IDs as strings and rejects unsafe numeric IDs", as
     assert.deepEqual(await exactResponse.json(), { ok: true, creditGranted: true, credits: 5000, replayed: false });
     assert.deepEqual(calls, [
       "https://api.freemius.com/v1/products/48408/payments/" + exactId + ".json",
+      "https://api.freemius.com/v1/products/48408/subscriptions/8001.json",
     ]);
     const stored = fixture.sqlite.prepare(
       "SELECT payment_id FROM freemius_payment_events",
@@ -384,7 +417,7 @@ test("preserves int64 payment IDs as strings and rejects unsafe numeric IDs", as
       { fetchImpl, now: () => NOW },
     );
     assert.deepEqual(await unsafeResponse.json(), { ok: true, manualReview: true });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal(
       fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count,
       1,
