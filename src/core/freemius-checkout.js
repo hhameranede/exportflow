@@ -7,8 +7,8 @@ const PLAN_NAMES = Object.freeze({ developer: "Developer", pro: "Pro" });
 const POSITIVE_ID = /^[1-9][0-9]{0,19}$/;
 
 export class FreemiusCheckoutError extends Error {
-  constructor(code, message, status = 503) {
-    super(message);
+  constructor(code, message, status = 503, cause = undefined) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "FreemiusCheckoutError";
     this.code = code;
     this.status = status;
@@ -113,7 +113,7 @@ export async function createFreemiusSandboxCheckoutOptions({
     });
   } catch (error) {
     if (error instanceof FreemiusCheckoutError) throw error;
-    throw new FreemiusCheckoutError("FREEMIUS_CHECKOUT_UNAVAILABLE", "Freemius could not prepare the Sandbox Checkout. Check the server-side Freemius configuration.", 503);
+    throw new FreemiusCheckoutError("FREEMIUS_CHECKOUT_UNAVAILABLE", "Freemius could not prepare the Sandbox Checkout. Check the server-side Freemius configuration.", 503, error);
   }
 }
 

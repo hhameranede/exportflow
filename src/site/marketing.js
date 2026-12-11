@@ -574,7 +574,7 @@ function homeBody(t, locale) {
   </div>`;
 }
 
-function genericBody(route, path, t, locale, oauthDetails = {}) {
+function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "") {
   const [url, title, description, type] = route;
   const isLegal = path.startsWith("/legal/");
   const isAr = locale === "ar";
@@ -882,7 +882,7 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
   const isNonSitemapExtra = UNIFIED_NON_SITEMAP_ROUTES.some(([extraPath]) => extraPath === routePath);
 
   const body = `${header(routePath, selectedLocale, t)}${
-    routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails)
+    routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails, requestUrl)
   }${footer(selectedLocale, t)}`;
 
   const fontFamilies = {

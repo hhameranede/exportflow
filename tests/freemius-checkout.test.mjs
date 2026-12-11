@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleFreemiusCheckoutOptions } from "../src/core/freemius-checkout.js";
+import { Freemius } from "@freemius/sdk";
+import {
+  createFreemiusSandboxCheckoutOptions,
+  handleFreemiusCheckoutOptions,
+} from "../src/core/freemius-checkout.js";
 
 const ENV = Object.freeze({
   BETTER_AUTH_URL: "https://preview-exportflow.hhameranede.workers.dev",
@@ -28,8 +32,9 @@ function checkoutRequest(body = { plan: "developer" }, origin = ENV.BETTER_AUTH_
 
 test("Developer Sandbox options come from the verified ExportFlow session", async () => {
   const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
-  assert.equal(response.status, 200);
-  const result = await response.json();
+  const responseBody = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(responseBody));
+  const result = responseBody;
   assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutOptions.plan_id, "379");
@@ -99,4 +104,32 @@ test("cross-origin and non-JSON Checkout requests fail closed", async () => {
     authFor(),
   );
   assert.equal(noJson.status, 415);
+});
+
+test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () => {
+  const freemius = new Freemius({
+    productId: ENV.FREEMIUS_PRODUCT_ID,
+    apiKey: ENV.FREEMIUS_API_KEY,
+    secretKey: ENV.FREEMIUS_SECRET_KEY,
+    publicKey: ENV.FREEMIUS_PUBLIC_KEY,
+  });
+  const checkout = await freemius.checkout.create({
+    isSandbox: true,
+    planId: ENV.FREEMIUS_PLAN_DEVELOPER_ID,
+    user: { email: "verified@example.test", name: "Verified Tester" },
+    withRecommendation: false,
+  });
+  checkout.setBillingCycle("monthly");
+  const options = checkout.getOptions();
+  assert.equal(options.plan_id, "379");
+  assert.equal(options.user_email, "verified@example.test");
+  assert.equal(options.readonly_user, true);
+  assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
+  assert.match(options.sandbox.ctx, /^\\d{9,12}$/);
+});
+
+test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  const body = await response.json();
+  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
 });
