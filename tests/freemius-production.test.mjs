@@ -140,7 +140,7 @@ test("Production webhook verifies signature, stores a verified entitlement once,
       "SELECT license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, is_canceled " +
       "FROM freemius_entitlements",
     ).get();
-    assert.deepEqual(entitlement, {
+    assert.deepEqual({ ...entitlement }, {
       license_id: "123", tenant_id: "tenant_alpha", user_id: "user_owner",
       product_id: "48408", plan_id: "85616", plan_code: "developer", pricing_id: "501", is_canceled: 0,
     });
