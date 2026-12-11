@@ -37,7 +37,7 @@ function sameClaim(row, expected) {
  * Grants the approved monthly allowance for one independently verified,
  * successful Freemius subscription payment. It never handles browser callbacks.
  */
-export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entitlement, now = () => new Date().toISOString() } = {}) {
+export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entitlement, paidPeriodEndsAt, now = () => new Date().toISOString() } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("D1 database is required.");
   }
@@ -48,11 +48,13 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const productId = numericId(payment?.productId);
   const userId = numericId(payment?.userId);
   const paymentCreatedAt = normalizeUtc(payment?.createdAt);
+  const periodEndsAt = normalizeUtc(paidPeriodEndsAt);
   const planCode = entitlement?.plan_code;
   const expectedAmount = ALLOWANCES[planCode];
 
   if (!paymentId || !subscriptionId || !licenseId || !planId || !productId || !userId ||
-      !paymentCreatedAt || payment?.type !== "payment" || payment?.environment !== 0 ||
+      !paymentCreatedAt || !periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt) ||
+      payment?.type !== "payment" || payment?.environment !== 0 ||
       payment?.billingCycle !== 1 || typeof payment?.isRenewal !== "boolean" ||
       entitlement?.entitlement_type !== "subscription" ||
       !["developer", "pro"].includes(planCode) ||
@@ -154,6 +156,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     reasonCode: "PLAN_ALLOWANCE",
     actorType: "payment",
     metadata: { unitCode: "monthly_allowance", successfulUnits: 1 },
+    expiresAt: periodEndsAt,
   });
 
   const entry = await db.prepare(
