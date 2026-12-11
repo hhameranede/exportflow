@@ -269,3 +269,101 @@ export async function handleFreemiusProductionWebhook(
     return json({ error: "webhook_processing_unavailable" }, 503);
   }
 }
+
+export async function handleFreemiusProductionCheckoutOptions(request, env = {}, auth) {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/auth/freemius/production-checkout-options") return null;
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      url.origin !== "https://exportflow.me" ||
+      env.BETTER_AUTH_URL !== "https://exportflow.me") {
+    return json({ error: "not_found" }, 404);
+  }
+
+  if (request.headers.get("origin") !== "https://exportflow.me" ||
+      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return json({ error: "origin_not_allowed" }, 403);
+  }
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ error: "json_required" }, 415);
+  }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 2048) return json({ error: "payload_too_large" }, 413);
+
+  let payload;
+  try {
+    const body = await request.text();
+    if (new TextEncoder().encode(body).byteLength > 2048) return json({ error: "payload_too_large" }, 413);
+    payload = JSON.parse(body);
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).length !== 1 || !["developer", "pro"].includes(payload.plan)) {
+    return json({ error: "invalid_checkout_request" }, 400);
+  }
+  if (!auth?.api || typeof auth.api.getSession !== "function") {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+
+  let session;
+  try {
+    session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  } catch {
+    return json({ error: "auth_session_unavailable" }, 503);
+  }
+  if (!session?.user?.id || !session?.session?.id) return json({ error: "unauthorized" }, 401);
+  if (session.user.emailVerified !== true) return json({ error: "email_verification_required" }, 403);
+
+  const config = getFreemiusConfig(env);
+  const publicKey = asText(env.FREEMIUS_PUBLIC_KEY, 128);
+  if (!config.configured || !publicKey ||
+      !hasD1(env.EXPORTFLOW_AUTH_DB) || !hasD1(env.AUTH_DB)) {
+    return json({ error: "billing_not_configured" }, 503);
+  }
+
+  const planId = config.plans[payload.plan];
+  const planCode = PLAN_CODES[payload.plan];
+  const db = env.EXPORTFLOW_AUTH_DB;
+  try {
+    const owners = await db.prepare(
+      "SELECT m.tenant_id FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
+    ).bind(session.user.id).all();
+    const ownerRows = owners?.results || [];
+    if (ownerRows.length !== 1) return json({ error: "one_active_owner_tenant_required" }, 409);
+
+    const policy = await db.prepare(
+      "SELECT plan_code FROM plan_policies WHERE plan_code = ?1 AND status = 'active' LIMIT 1",
+    ).bind(planCode).first();
+    if (!policy) return json({ error: "paid_plan_policy_not_ready" }, 503);
+
+    const active = await db.prepare(
+      "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 AND is_canceled = 0 " +
+      "AND (expiration IS NULL OR expiration > ?2) LIMIT 1",
+    ).bind(ownerRows[0].tenant_id, new Date().toISOString()).first();
+    if (active) return json({ error: "active_subscription_exists" }, 409);
+
+    const email = String(session.user.email || "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return json({ error: "verified_account_email_required" }, 403);
+    }
+    return json({
+      productId: config.productId,
+      publicKey,
+      checkoutOptions: {
+        plan_id: planId,
+        user_email: email,
+        readonly_user: true,
+        billing_cycle: "monthly",
+        licenses: 1,
+        title: "ExportFlow " + (payload.plan === "developer" ? "Developer" : "Pro"),
+      },
+    }, 200);
+  } catch {
+    return json({ error: "billing_storage_unavailable" }, 503);
+  }
+}
