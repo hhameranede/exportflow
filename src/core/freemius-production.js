@@ -387,9 +387,9 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     }
     return json({
       productId: config.productId,
+      planId,
       publicKey,
       checkoutOptions: {
-        plan_id: planId,
         name: "ExportFlow",
         user_email: email,
         readonly_user: true,
