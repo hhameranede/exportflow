@@ -53,10 +53,14 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const planCode = entitlement?.plan_code;
   const expectedAmount = ALLOWANCES[planCode];
 
-  if (!paymentId || !subscriptionId || !licenseId || !planId || !productId || !userId ||
-      !paymentCreatedAt || payment?.type !== "payment" || payment?.environment !== 0 ||
-      payment?.billingCycle !== 1 || typeof payment?.isRenewal !== "boolean" ||
-      entitlement?.entitlement_type !== "subscription" ||
+  if (!paymentId || !subscriptionId || !licenseId || !planId || !productId || !userId || !paymentCreatedAt) {
+    return { status: "manual_review", failureCode: "MONTHLY_PAYMENT_IDENTITY_INVALID" };
+  }
+  if (payment?.type !== "payment" || payment?.environment !== 0 ||
+      payment?.billingCycle !== 1 || typeof payment?.isRenewal !== "boolean") {
+    return { status: "manual_review", failureCode: "MONTHLY_PAYMENT_EVENT_NOT_ELIGIBLE" };
+  }
+  if (entitlement?.entitlement_type !== "subscription" ||
       !["developer", "pro"].includes(planCode) ||
       entitlement.license_id !== licenseId ||
       entitlement.product_id !== productId ||
