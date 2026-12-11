@@ -249,12 +249,31 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
     ).bind(policyVersion, timestamp).first();
     if (!policy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
-    // Release any stale holds for this tenant before creating a new reservation.
+    // Release stale Task holds and expire grant lots before selecting spendable credits.
     await expire({ tenantId, limit: 100 });
+    await expireGrantLots({ tenantId, limit: 100 });
+    const eligibleResult = await db.prepare(
+      "SELECT grant_entry_id, available_amount FROM credit_grant_lots " +
+      "WHERE tenant_id = ?1 AND status = 'active' AND available_amount > 0 " +
+      "AND (expires_at IS NULL OR expires_at > ?2) " +
+      "ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END, expires_at ASC, created_at ASC, grant_entry_id ASC",
+    ).bind(tenantId, timestamp).all();
+    let remainingToAllocate = amount;
+    const allocations = [];
+    for (const lot of eligibleResult?.results || []) {
+      if (remainingToAllocate <= 0) break;
+      const allocationAmount = Math.min(remainingToAllocate, Number(lot.available_amount));
+      if (allocationAmount > 0) {
+        allocations.push({ grantEntryId: lot.grant_entry_id, amount: allocationAmount });
+        remainingToAllocate -= allocationAmount;
+      }
+    }
+    if (remainingToAllocate !== 0) throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
+
     const reservationId = idFactory();
     let result;
     try {
-      result = await executeIdempotentBatch([
+      const statements = [
         stmt(db,
           "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, reserved_balance = reserved_balance + ?1, " +
           "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
@@ -267,12 +286,24 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           "pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at) " +
           "SELECT ?1, ?2, ?3, ?4, ?5, 'reserved', ?6, ?7, ?8, ?9, ?10 WHERE changes() = 1",
           [reservationId, tenantId, taskId, operation, amount, policyVersion, idempotencyKey, hash, timestamp, expiresAt]),
-        stmt(db,
-          "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
-          "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-          "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
-          [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]),
-      ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
+      ];
+      for (const allocation of allocations) {
+        statements.push(stmt(db,
+          "UPDATE credit_grant_lots SET available_amount = available_amount - ?1, reserved_amount = reserved_amount + ?1 " +
+          "WHERE grant_entry_id = ?2 AND tenant_id = ?3 AND status = 'active' AND available_amount >= ?1 " +
+          "AND (expires_at IS NULL OR expires_at > ?4)",
+          [allocation.amount, allocation.grantEntryId, tenantId, timestamp]));
+        statements.push(stmt(db,
+          "INSERT INTO credit_reservation_allocations (reservation_id, grant_entry_id, reserved_amount) " +
+          "SELECT ?1, ?2, ?3 WHERE changes() = 1",
+          [reservationId, allocation.grantEntryId, allocation.amount]));
+      }
+      statements.push(stmt(db,
+        "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
+        "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
+        "SELECT ?1, ?2, 'reserve', ?3, ?4, ?3, 0, ?5, ?6, ?7, ?8, ?9, 'TASK_RESERVATION', 'system', ?10, ?11 WHERE changes() = 1",
+        [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]));
+      result = await executeIdempotentBatch(statements, { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
     } catch (error) {
       if (error?.message === "CREDIT_BATCH_CONFLICT") {
         const currentPolicy = await db.prepare(
