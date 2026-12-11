@@ -239,9 +239,9 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
         item.eventType + " did not retain its original-payment linkage and manual-review status.");
     }
     const sandboxRows = await all(db,
-      "SELECT processing_status, credit_action_status, failure_code FROM freemius_payment_events " +
+      "SELECT tenant_id, processing_status, credit_action_status, failure_code FROM freemius_payment_events " +
       "WHERE payment_id = ?1", sandboxId);
-    assert(sandboxRows.length === 1 && sandboxRows[0].processing_status === "manual_review" &&
+    assert(sandboxRows.length === 1 && sandboxRows[0].tenant_id === null && sandboxRows[0].processing_status === "manual_review" &&
       sandboxRows[0].credit_action_status === "manual_review" &&
       sandboxRows[0].failure_code === "NON_PRODUCTION_PAYMENT_ENVIRONMENT",
       "Sandbox payment receipt did not fail closed.");
