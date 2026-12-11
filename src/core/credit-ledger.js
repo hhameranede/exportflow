@@ -574,17 +574,27 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
     }
     const due = await db.prepare(
-      "SELECT tenant_id FROM credit_grant_lots WHERE status = 'active' AND expires_at IS NOT NULL " +
-      "AND expires_at <= ?1 AND available_amount > 0 GROUP BY tenant_id ORDER BY MIN(expires_at) ASC, tenant_id ASC LIMIT ?2",
+      "SELECT tenant_id FROM (" +
+      "SELECT tenant_id, expires_at AS due_at FROM credit_grant_lots WHERE status = 'active' " +
+      "AND expires_at IS NOT NULL AND expires_at <= ?1 AND available_amount > 0 " +
+      "UNION ALL " +
+      "SELECT tenant_id, expires_at AS due_at FROM credit_reservations WHERE status = 'reserved' AND expires_at <= ?1" +
+      ") GROUP BY tenant_id ORDER BY MIN(due_at) ASC, tenant_id ASC LIMIT ?2",
     ).bind(timestamp, tenantLimit).all();
-    const totals = { tenantsExamined: 0, lotsExamined: 0, expired: 0, replayed: 0, expiredAmount: 0, tenantLimit, limit };
+    const totals = {
+      tenantsExamined: 0, lotsExamined: 0, expired: 0, replayed: 0, expiredAmount: 0,
+      reservationsExamined: 0, reservationsExpired: 0, releasedAmount: 0, tenantLimit, limit,
+    };
     for (const row of due?.results || []) {
-      const result = await expireGrantLots({ tenantId: row.tenant_id, limit });
+      const result = await expire({ tenantId: row.tenant_id, limit });
       totals.tenantsExamined += 1;
-      totals.lotsExamined += result.examined;
-      totals.expired += result.expired;
-      totals.replayed += result.replayed;
-      totals.expiredAmount += result.expiredAmount;
+      totals.lotsExamined += result.grantLots.examined;
+      totals.expired += result.grantLots.expired;
+      totals.replayed += result.grantLots.replayed + result.replayed;
+      totals.expiredAmount += result.grantLots.expiredAmount;
+      totals.reservationsExamined += result.examined;
+      totals.reservationsExpired += result.expired;
+      totals.releasedAmount += result.releasedAmount;
     }
     return totals;
   }
@@ -599,7 +609,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
       throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
     }
-    await expireGrantLots({ tenantId, limit });
+    const grantLots = await expireGrantLots({ tenantId, limit });
     const result = await db.prepare(
       "SELECT reservation_id,task_id,reserved_amount,pricing_policy_version FROM credit_reservations " +
       "WHERE tenant_id=?1 AND status='reserved' AND expires_at<=?2 " +
