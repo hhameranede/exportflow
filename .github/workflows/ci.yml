@@ -18,6 +18,11 @@ on:
     type: boolean
     required: true
     default: false
+   run_freemius_payment_acceptance:
+    description: "Run exact-head, isolated real-Cloudflare D1 Acceptance for Freemius payment webhooks"
+    type: boolean
+    required: true
+    default: false
    acceptance_target_sha:
     description: "Must exactly equal the selected isolated Acceptance branch head SHA"
     type: string
@@ -985,6 +990,323 @@ jobs:
       console.log("Acceptance recovery verified: MCP restored; Platform recovery action=" +
         plan.action + ". No Production Worker was targeted.");
       NODE
+ freemius-payment-acceptance:
+  needs: test
+  if: >-
+   ${{ github.event_name == 'workflow_dispatch' &&
+       inputs.run_freemius_payment_acceptance == true &&
+       inputs.acceptance_target_sha == github.sha &&
+       github.ref == 'refs/heads/feat/freemius-payment-event-reconciliation-20261211' }}
+  concurrency:
+   group: exportflow-task-acceptance-shared-resources
+   cancel-in-progress: false
+  runs-on: ubuntu-latest
+  timeout-minutes: 25
+  permissions:
+   contents: read
+  env:
+   CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+   CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Verify explicit isolated Acceptance credentials
+     run: |
+      set -euo pipefail
+      if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+       echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+       exit 1
+      fi
+      echo "This job targets only the dedicated Task Acceptance D1 and Platform Worker."
+   - name: Verify exact Acceptance and Production baselines before any mutation
+     id: baseline
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { appendFileSync } from "node:fs";
+
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      assert.ok(account && token, "Cloudflare credentials are required.");
+      const headers = {
+        authorization: "Bearer " + token,
+        accept: "application/json",
+        "content-type": "application/json",
+      };
+
+      async function api(path, init = {}) {
+        const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+          ...init, headers: { ...headers, ...(init.headers || {}) },
+        });
+        const body = await response.json();
+        assert.equal(response.ok && body.success === true, true,
+          "Cloudflare API failed for " + path + ": HTTP " + response.status + " " +
+          JSON.stringify(body.errors || []));
+        return body.result;
+      }
+      async function d1(databaseId, sql) {
+        const result = await api("/accounts/" + account + "/d1/database/" + databaseId + "/query", {
+          method: "POST",
+          body: JSON.stringify({ sql }),
+        });
+        return result?.[0]?.results || [];
+      }
+      async function activeVersion(worker) {
+        const result = await api("/accounts/" + account + "/workers/scripts/" + worker + "/deployments?per_page=1");
+        const active = result.deployments?.[0]?.versions ?? [];
+        assert.equal(active.length, 1, worker + " must have one active version.");
+        assert.equal(active[0].percentage, 100, worker + " must be at 100% before Acceptance.");
+        return active[0].version_id;
+      }
+
+      const platformWorker = "exportflow-task-platform-acceptance-20261124";
+      const platformVersion = await activeVersion(platformWorker);
+      assert.equal(platformVersion, "640a91fe-d9bb-452d-81c2-d909ee1f7289",
+        "Task Platform Acceptance baseline changed; refusing to overwrite an unreviewed version.");
+      const productionPlatform = await activeVersion("exportflow-platform");
+      const productionMcp = await activeVersion("exportflow-mcp-preview");
+      assert.equal(productionPlatform, "841ab244-981a-45ce-8f3d-dd07239e9728",
+        "Production Platform baseline changed; stop and review before Acceptance.");
+      assert.equal(productionMcp, "3df79bbf-a69e-4084-b234-ff679225daa8",
+        "Production MCP baseline changed; stop and review before Acceptance.");
+
+      const acceptanceDb = "1f94eee0-219e-4a41-86ce-49c29067ef06";
+      const productionDb = "535fce81-b961-4097-b83f-c87e56c390bb";
+      const tableRows = await d1(acceptanceDb,
+        "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
+      const tableNames = new Set(tableRows.map(row => row.name));
+      for (const required of [
+        "tenants", "tenant_credit_accounts", "credit_ledger_entries", "plan_policies",
+      ]) assert.ok(tableNames.has(required), "Acceptance D1 is missing required table " + required + ".");
+      const activeQaPlan = await d1(acceptanceDb,
+        "SELECT plan_code FROM plan_policies WHERE plan_code='qa_daily' AND status='active'");
+      assert.equal(activeQaPlan.length, 1, "Dedicated Acceptance qa_daily plan must be active.");
+
+      const freemiusTables = [
+        "freemius_webhook_events",
+        "freemius_entitlements",
+        "freemius_deleted_licenses",
+        "freemius_payment_events",
+      ];
+      const tableCount = freemiusTables.filter(name => tableNames.has(name)).length;
+      const triggerRows = await d1(acceptanceDb,
+        "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name");
+      const triggerNames = new Set(triggerRows.map(row => row.name));
+      const requiredTriggers = [
+        "guard_freemius_webhook_event_update",
+        "guard_freemius_webhook_event_delete",
+        "guard_freemius_deleted_license_update",
+        "guard_freemius_deleted_license_delete",
+        "guard_freemius_payment_event_update",
+        "guard_freemius_payment_event_delete",
+      ];
+      const triggerCount = requiredTriggers.filter(name => triggerNames.has(name)).length;
+      assert.ok((tableCount === 0 && triggerCount === 0) ||
+        (tableCount === freemiusTables.length && triggerCount === requiredTriggers.length),
+        "Freemius Acceptance schema is partial or differs from the expected 0010+0012 migrations; refusing to guess.");
+      const applyMigrations = tableCount === 0;
+      const productionTables = await d1(productionDb,
+        "SELECT name FROM sqlite_master WHERE type='table'");
+      assert.equal(productionTables.some(row => row.name.startsWith("freemius_")), false,
+        "Production D1 already contains Freemius tables; stop and review before Acceptance.");
+
+      appendFileSync(process.env.GITHUB_OUTPUT,
+        "platform_version=" + platformVersion + "\n" +
+        "production_platform_version=" + productionPlatform + "\n" +
+        "production_mcp_version=" + productionMcp + "\n" +
+        "apply_migrations=" + String(applyMigrations) + "\n",
+        "utf8");
+      console.log("Exact Platform Acceptance and Production version baselines verified.");
+      console.log("Acceptance Freemius schema state: " + (applyMigrations ? "not yet applied; approved run will apply migrations 0010 and 0012" : "complete; no migration replay required") + ".");
+      console.log("Production D1 has no Freemius tables; no Production mutation is authorized by this job.");
+      NODE
+   - name: Apply Freemius entitlement migration 0010 to the dedicated Acceptance D1 only
+     if: steps.baseline.outputs.apply_migrations == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0010_freemius_entitlements.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Apply Freemius payment-event migration 0012 to the dedicated Acceptance D1 only
+     if: steps.baseline.outputs.apply_migrations == 'true'
+     run: npx --yes wrangler@4 d1 execute exportflow-tenant-acceptance-20261122 --remote --file migrations/0012_freemius_payment_events.sql --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Verify the Acceptance-only Freemius schema migrations
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const database = "1f94eee0-219e-4a41-86ce-49c29067ef06";
+      const headers = {
+        authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+        accept: "application/json",
+        "content-type": "application/json",
+      };
+      const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/d1/database/" + database + "/query", {
+          method: "POST", headers,
+          body: JSON.stringify({
+            sql: "SELECT name FROM sqlite_master WHERE type='table' AND name IN (" +
+              "'freemius_webhook_events','freemius_entitlements','freemius_deleted_licenses','freemius_payment_events')",
+          }),
+        });
+      const body = await response.json();
+      assert.equal(response.ok && body.success, true, "Acceptance D1 schema readback failed.");
+      const tables = body.result?.[0]?.results || [];
+      assert.equal(tables.length, 4, "Expected all four Freemius Acceptance tables after migration.");
+      const triggerResponse = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/d1/database/" + database + "/query", {
+          method: "POST", headers,
+          body: JSON.stringify({
+            sql: "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN (" +
+              "'guard_freemius_webhook_event_update','guard_freemius_webhook_event_delete'," +
+              "'guard_freemius_deleted_license_update','guard_freemius_deleted_license_delete'," +
+              "'guard_freemius_payment_event_update','guard_freemius_payment_event_delete')",
+          }),
+        });
+      const triggerBody = await triggerResponse.json();
+      assert.equal(triggerResponse.ok && triggerBody.success, true, "Acceptance D1 trigger readback failed.");
+      assert.equal((triggerBody.result?.[0]?.results || []).length, 6,
+        "Expected all six Freemius append-only triggers after migration.");
+      console.log("Acceptance-only Freemius migrations 0010 and 0012 verified; Production D1 was not targeted.");
+      NODE
+   - name: Generate one-time Freemius payment Acceptance token
+     run: |
+      set -euo pipefail
+      token="$(node --input-type=module -e 'import { randomBytes } from "node:crypto"; process.stdout.write(randomBytes(32).toString("base64url"))')"
+      token_hash="$(printf '%s' "$token" | sha256sum | awk '{print $1}')"
+      printf '::add-mask::%s\n' "$token"
+      echo "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN=$token" >> "$GITHUB_ENV"
+      echo "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256=$token_hash" >> "$GITHUB_ENV"
+      echo "Generated a one-time token; only its hash is placed in the temporary Acceptance Worker version."
+   - name: Upload isolated Platform Acceptance version with one-time probe gate
+     id: payment-platform-upload
+     run: |
+      set -euo pipefail
+      npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256:$FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256" --message "PR #314 isolated Freemius payment-event Acceptance" --tag "pr314-freemius-payment-$GITHUB_RUN_ID"
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { appendFileSync } from "node:fs";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const headers = { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" };
+      const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/exportflow-task-platform-acceptance-20261124/versions?per_page=1", { headers });
+      const body = await response.json();
+      assert.equal(response.ok && body.success === true, true, "Could not read uploaded Acceptance Platform version.");
+      const candidateId = body.result?.items?.[0]?.id;
+      assert.ok(typeof candidateId === "string" && candidateId.length > 0,
+        "Uploaded Acceptance Platform version ID is missing.");
+
+      async function version(id) {
+        const result = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+          "/workers/scripts/exportflow-task-platform-acceptance-20261124/versions/" + id, { headers });
+        const payload = await result.json();
+        assert.equal(result.ok && payload.success === true, true, "Could not inspect Worker version " + id);
+        return payload.result;
+      }
+      const baseline = await version(process.env.BASELINE_PLATFORM_VERSION);
+      const candidate = await version(candidateId);
+      assert.equal(candidate.resources?.script_runtime?.migration_tag,
+        baseline.resources?.script_runtime?.migration_tag,
+        "Payment probe version must preserve the existing Durable Object migration tag.");
+      const bindings = candidate.resources?.bindings || [];
+      const dbBinding = bindings.find(binding => binding.type === "d1" && binding.name === "EXPORTFLOW_AUTH_DB");
+      assert.equal(dbBinding?.database_id, "1f94eee0-219e-4a41-86ce-49c29067ef06",
+        "Payment probe version must bind only the dedicated Acceptance tenant D1.");
+      const expectedDo = (baseline.resources?.bindings || [])
+        .filter(binding => binding.type === "durable_object_namespace")
+        .map(binding => ({ name: binding.name, namespace_id: binding.namespace_id }))
+        .sort((a,b) => a.name.localeCompare(b.name));
+      const actualDo = bindings
+        .filter(binding => binding.type === "durable_object_namespace")
+        .map(binding => ({ name: binding.name, namespace_id: binding.namespace_id }))
+        .sort((a,b) => a.name.localeCompare(b.name));
+      assert.deepEqual(actualDo, expectedDo,
+        "Payment probe version must preserve the exact existing Durable Object namespace bindings.");
+      appendFileSync(process.env.GITHUB_OUTPUT, "candidate_version=" + candidateId + "\n", "utf8");
+      console.log("Uploaded an unpublished Platform Acceptance candidate with the existing D1 and DO bindings.");
+      NODE
+     env:
+      BASELINE_PLATFORM_VERSION: ${{ steps.baseline.outputs.platform_version }}
+   - name: Deploy isolated Platform Acceptance candidate at 100 percent
+     run: npx --yes wrangler@4 versions deploy "${{ steps.payment-platform-upload.outputs.candidate_version }}@100%" --config cloudflare/task-acceptance/platform.wrangler.toml --yes
+   - name: Verify isolated Platform Acceptance candidate is serving
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+        "/workers/scripts/exportflow-task-platform-acceptance-20261124/deployments?per_page=1", {
+          headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+        });
+      const body = await response.json();
+      assert.equal(response.ok && body.success === true, true, "Acceptance Platform deployment read failed.");
+      const versions = body.result?.deployments?.[0]?.versions || [];
+      assert.equal(versions.length, 1, "Acceptance Platform must serve one candidate version.");
+      assert.equal(versions[0].version_id, process.env.CANDIDATE_VERSION);
+      assert.equal(versions[0].percentage, 100);
+      console.log("Isolated Acceptance Platform candidate is serving at 100%.");
+      NODE
+     env:
+      CANDIDATE_VERSION: ${{ steps.payment-platform-upload.outputs.candidate_version }}
+   - name: Run real Worker-bound Freemius payment D1 Acceptance
+     run: node scripts/acceptance/freemius-payment-runtime.mjs
+   - name: Restore the exact pre-test Acceptance Platform version and verify Production is unchanged
+     if: always() && steps.baseline.outputs.platform_version != ''
+     env:
+      BASELINE_PLATFORM_VERSION: ${{ steps.baseline.outputs.platform_version }}
+      PRODUCTION_PLATFORM_VERSION: ${{ steps.baseline.outputs.production_platform_version }}
+      PRODUCTION_MCP_VERSION: ${{ steps.baseline.outputs.production_mcp_version }}
+     run: |
+      node --input-type=module <<'NODE'
+      import assert from "node:assert/strict";
+      import { spawnSync } from "node:child_process";
+      const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+      const token = process.env.CLOUDFLARE_API_TOKEN;
+      const headers = { authorization: "Bearer " + token, accept: "application/json" };
+      async function active(worker) {
+        const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+          "/workers/scripts/" + worker + "/deployments?per_page=1", { headers });
+        const body = await response.json();
+        assert.equal(response.ok && body.success === true, true, "Could not read deployment for " + worker);
+        const versions = body.result?.deployments?.[0]?.versions || [];
+        assert.equal(versions.length, 1, worker + " must serve one active version.");
+        assert.equal(versions[0].percentage, 100, worker + " must serve 100% from one version.");
+        return versions[0].version_id;
+      }
+
+      const worker = "exportflow-task-platform-acceptance-20261124";
+      const current = await active(worker);
+      if (current !== process.env.BASELINE_PLATFORM_VERSION) {
+        console.log("Restoring the exact pre-test Platform Acceptance version.");
+        const restored = spawnSync("npx", [
+          "--yes", "wrangler@4", "versions", "deploy",
+          process.env.BASELINE_PLATFORM_VERSION + "@100%",
+          "--config", "cloudflare/task-acceptance/platform.wrangler.toml", "--yes",
+        ], { encoding: "utf8", env: process.env, maxBuffer: 8 * 1024 * 1024 });
+        if (restored.stdout) process.stdout.write(restored.stdout);
+        if (restored.stderr) process.stderr.write(restored.stderr);
+        assert.equal(restored.status, 0, "Platform Acceptance restoration failed.");
+      }
+
+      const deadline = Date.now() + 60_000;
+      let observed;
+      do {
+        observed = await active(worker);
+        if (observed === process.env.BASELINE_PLATFORM_VERSION) break;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      } while (Date.now() < deadline);
+      assert.equal(observed, process.env.BASELINE_PLATFORM_VERSION,
+        "Platform Acceptance did not return to its exact pre-test version.");
+
+      assert.equal(await active("exportflow-platform"), process.env.PRODUCTION_PLATFORM_VERSION,
+        "Production Platform changed during isolated Acceptance.");
+      assert.equal(await active("exportflow-mcp-preview"), process.env.PRODUCTION_MCP_VERSION,
+        "Production MCP changed during isolated Acceptance.");
+      console.log("Acceptance Platform restored; Production Platform and MCP remain on their exact pre-test versions.");
+      NODE
+
  # Release marker and explicit owner approval are required before the official Workers deploy.
  deploy-production:
   needs: test
