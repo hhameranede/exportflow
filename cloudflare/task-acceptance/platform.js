@@ -1,5 +1,6 @@
 import { createWorker, TenantBurstRateLimiter, CrawlCoordinator } from "../../src/index.js";
 import { runEfCreditsLedgerAcceptance } from "./ef-credits-ledger-probe.js";
+import { runFreemiusPaymentAcceptance } from "./freemius-payment-probe.js";
 
 export { TenantBurstRateLimiter, CrawlCoordinator };
 
@@ -21,9 +22,9 @@ function jsonResponse(body, status = 200) {
   });
 }
 
-async function handleEfCreditsAcceptance(request, env) {
+async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, failureCode) {
   if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
-  const expectedHash = env?.EF_CREDITS_ACCEPTANCE_TOKEN_SHA256;
+  const expectedHash = env?.[tokenHashBinding];
   if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
     return jsonResponse({ error: "not_found" }, 404);
   }
@@ -54,10 +55,10 @@ async function handleEfCreditsAcceptance(request, env) {
   }
 
   try {
-    const report = await runEfCreditsLedgerAcceptance({ db: env?.EXPORTFLOW_AUTH_DB, runId: input.runId });
-    return jsonResponse(report, report.passed ? 200 : 500);
+    const report = await runner({ db: env?.EXPORTFLOW_AUTH_DB, runId: input.runId });
+    return jsonResponse(report, report?.passed === true ? 200 : 500);
   } catch {
-    return jsonResponse({ error: "ef_credits_acceptance_failed" }, 500);
+    return jsonResponse({ error: failureCode }, 500);
   }
 }
 
@@ -65,7 +66,16 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/__acceptance/ef-credits-ledger") {
-      return handleEfCreditsAcceptance(request, env);
+      return handleAcceptanceProbe(
+        request, env, "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256",
+        runEfCreditsLedgerAcceptance, "ef_credits_acceptance_failed",
+      );
+    }
+    if (url.pathname === "/__acceptance/freemius-payment-events") {
+      return handleAcceptanceProbe(
+        request, env, "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256",
+        runFreemiusPaymentAcceptance, "freemius_payment_acceptance_failed",
+      );
     }
     return platformWorker.fetch(request, env, ctx);
   },
