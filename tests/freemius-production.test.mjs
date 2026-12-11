@@ -298,8 +298,8 @@ test("Production checkout remains blocked without an active paid plan policy or 
 
     fixture.sqlite.prepare(
       "INSERT INTO freemius_entitlements " +
-      "(license_id, tenant_id, user_id, product_id, plan_id, pricing_id, freemius_user_id, entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-      "VALUES ('active-license', 'tenant_alpha', 'user_owner', '48408', '85616', '501', '7001', 'subscription', NULL, 0, ?, ?)",
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('active-license', 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', 'subscription', NULL, 0, ?, ?)",
     ).run(NOW, NOW);
     const activeDeveloper = await handleFreemiusProductionCheckoutOptions(
       new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
