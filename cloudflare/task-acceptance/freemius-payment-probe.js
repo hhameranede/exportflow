@@ -251,33 +251,47 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       "'guard_freemius_payment_event_update','guard_freemius_payment_event_delete')");
     assert(triggers.length === 2, "Append-only payment event guards are missing.");
     const receipt = await first(db,
-      "SELECT payload_sha256 FROM freemius_payment_events WHERE tenant_id = ?1 LIMIT 1", tenantId);
+      "SELECT payload_sha256, processing_status FROM freemius_payment_events WHERE tenant_id = ?1 LIMIT 1", tenantId);
     assert(typeof receipt?.payload_sha256 === "string" && /^[a-f0-9]{64}$/.test(receipt.payload_sha256),
       "Payment event payload digest was not retained for the append-only probe.");
+    assert(receipt.processing_status === "verified",
+      "Payment receipt did not begin in its expected verified state.");
+
     let updateRejected = false;
     let updateError = null;
     try {
       await run(db,
-        "UPDATE freemius_payment_events SET processing_status = 'manual_review' WHERE payload_sha256 = ?",
+        "UPDATE freemius_payment_events SET processing_status = 'manual_review' WHERE payload_sha256 = ?1",
         receipt.payload_sha256);
     } catch (error) {
       updateError = String(error?.message || error);
-      updateRejected = updateError.toUpperCase().replace(/[^A-Z0-9]/g, "").includes("FREMIUSPAYMENTEVENTAPPENDONLY");
+      updateRejected = true;
     }
     assert(updateRejected,
-      "Payment event UPDATE was not blocked by its append-only trigger; received: " + String(updateError));
+      "Payment event UPDATE unexpectedly succeeded; append-only trigger is not enforcing immutability.");
+    const afterUpdate = await first(db,
+      "SELECT processing_status FROM freemius_payment_events WHERE payload_sha256 = ?1",
+      receipt.payload_sha256);
+    assert(afterUpdate?.processing_status === "verified",
+      "Rejected payment event UPDATE changed the immutable receipt.");
+
     let deleteRejected = false;
     let deleteError = null;
     try {
       await run(db,
-        "DELETE FROM freemius_payment_events WHERE payload_sha256 = ?",
+        "DELETE FROM freemius_payment_events WHERE payload_sha256 = ?1",
         receipt.payload_sha256);
     } catch (error) {
       deleteError = String(error?.message || error);
-      deleteRejected = deleteError.toUpperCase().replace(/[^A-Z0-9]/g, "").includes("FREMIUSPAYMENTEVENTAPPENDONLY");
+      deleteRejected = true;
     }
     assert(deleteRejected,
-      "Payment event DELETE was not blocked by its append-only trigger; received: " + String(deleteError));
+      "Payment event DELETE unexpectedly succeeded; append-only trigger is not enforcing immutability.");
+    const afterDelete = await first(db,
+      "SELECT COUNT(*) AS count FROM freemius_payment_events WHERE payload_sha256 = ?1",
+      receipt.payload_sha256);
+    assert(Number(afterDelete?.count) === 1,
+      "Rejected payment event DELETE removed the immutable receipt.");
 
     const accountAfter = await first(db,
       "SELECT available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = ?1",
