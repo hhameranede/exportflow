@@ -143,7 +143,7 @@ export async function handleFreemiusProductionWebhook(
   } catch {
     verified = false;
   }
-  if (!verified) return json({ error: "invalid_signature" }, 401);
+  if (!verified) return json({ ok: true }, 200);
 
   let event;
   try {
