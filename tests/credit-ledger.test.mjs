@@ -1289,6 +1289,10 @@ test("grant lot migration preserves existing aggregate balance and open reservat
       "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
       "VALUES ('legacy-reservation-1','tenant_test','fetch',20,'reserved','credits-v1','legacy-reserve-1','" + "a".repeat(64) + "','2026-12-10T10:00:00.000Z','2026-12-10T11:00:00.000Z')",
     ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,settled_amount,released_amount,refunded_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at,settled_at) " +
+      "VALUES ('legacy-reservation-2','tenant_test','fetch',20,10,10,5,'settled','credits-v1','legacy-reserve-2','" + "b".repeat(64) + "','2026-12-10T09:00:00.000Z','2026-12-10T09:30:00.000Z','2026-12-10T09:20:00.000Z')",
+    ).run();
 
     fixture.sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
     const lot = fixture.sqlite.prepare(
@@ -1305,6 +1309,12 @@ test("grant lot migration preserves existing aggregate balance and open reservat
     ).get();
     assert.equal(allocation.grant_entry_id, "legacy:tenant_test");
     assert.equal(allocation.reserved_amount, 20);
+    const settledAllocation = fixture.sqlite.prepare(
+      "SELECT settled_amount,released_amount,refunded_amount FROM credit_reservation_allocations WHERE reservation_id='legacy-reservation-2'",
+    ).get();
+    assert.equal(settledAllocation.settled_amount, 10);
+    assert.equal(settledAllocation.released_amount, 10);
+    assert.equal(settledAllocation.refunded_amount, 5);
   } finally {
     fixture.close();
   }
