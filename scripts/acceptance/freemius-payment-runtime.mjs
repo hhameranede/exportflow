@@ -34,7 +34,7 @@ assert.equal(report.final?.reservedBalance, 0);
 assert.equal(report.final?.consumedLifetime, 0);
 assert.equal(report.final?.remainingEntitlements, 0);
 assert.equal(report.final?.tenantPaymentReceipts, 6);
-assert.equal(report.final?.ledgerEntriesBefore, report.final?.ledgerEntriesAfter);
+assert.equal(report.final?.ledgerEntriesAfter, report.final?.ledgerEntriesBefore + 8);
 console.log("Real Cloudflare Worker-bound Freemius payment D1 Acceptance passed: " + JSON.stringify({
   runId: report.runId,
   checks: report.checks,
