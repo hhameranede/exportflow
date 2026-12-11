@@ -371,7 +371,8 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     }
     const rateCoverage = await db.prepare(
       "SELECT COUNT(DISTINCT operation) AS count FROM credit_rate_rules " +
-      "WHERE policy_version = ?1 AND status = 'active'",
+      "WHERE policy_version = ?1 AND status = 'active' " +
+      "AND operation IN ('fetch', 'map', 'crawl', 'extract', 'search')",
     ).bind(grant.policy_version).first();
     if (Number(rateCoverage?.count) !== 5) {
       return json({ error: "credit_rate_policy_not_ready" }, 503);
