@@ -15,6 +15,7 @@ const MIGRATIONS = [
   "0008_task_search_output_receipts.sql",
   "0009_credit_policy_immutability_guards.sql",
   "0010_freemius_entitlements.sql",
+  "0011_credit_grant_reversals.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
