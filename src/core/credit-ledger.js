@@ -753,24 +753,43 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
   }
 
   async function getAccount(tenantId) {
+    textValue(tenantId, "tenantId", 1, 128);
+    await expireGrantLots({ tenantId, limit: 100 });
     return db.prepare("SELECT * FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1").bind(tenantId).first();
   }
 
   async function reconcile(tenantId) {
-    const [account, sums] = await Promise.all([
-      getAccount(tenantId),
+    const [account, sums, lots, allocationMismatches] = await Promise.all([
+      db.prepare("SELECT * FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1").bind(tenantId).first(),
       db.prepare(
         "SELECT COALESCE(SUM(available_delta), 0) AS available, COALESCE(SUM(reserved_delta), 0) AS reserved, " +
         "COALESCE(SUM(consumed_delta), 0) AS consumed FROM credit_ledger_entries WHERE tenant_id = ?1",
       ).bind(tenantId).first(),
+      db.prepare(
+        "SELECT COALESCE(SUM(available_amount), 0) AS available, COALESCE(SUM(reserved_amount), 0) AS reserved, " +
+        "COALESCE(SUM(consumed_amount), 0) AS consumed, COALESCE(SUM(expired_amount), 0) AS expired, " +
+        "COALESCE(SUM(reversed_amount), 0) AS reversed FROM credit_grant_lots WHERE tenant_id = ?1",
+      ).bind(tenantId).first(),
+      db.prepare(
+        "SELECT COUNT(*) AS count FROM credit_reservations AS r WHERE r.tenant_id = ?1 AND (" +
+        "(r.status = 'reserved' AND (SELECT COALESCE(SUM(a.reserved_amount), 0) FROM credit_reservation_allocations AS a WHERE a.reservation_id = r.reservation_id) <> r.reserved_amount) " +
+        "OR (r.status <> 'reserved' AND (SELECT COALESCE(SUM(a.settled_amount + a.released_amount + a.expired_amount), 0) FROM credit_reservation_allocations AS a WHERE a.reservation_id = r.reservation_id) <> r.reserved_amount))",
+      ).bind(tenantId).first(),
     ]);
     if (!account) throw new Error("CREDIT_ACCOUNT_NOT_FOUND");
+    const ledgerOk = account.available_balance === sums.available &&
+      account.reserved_balance === sums.reserved &&
+      account.consumed_lifetime === sums.consumed;
+    const lotsOk = account.available_balance === lots.available &&
+      account.reserved_balance === lots.reserved &&
+      account.consumed_lifetime === lots.consumed &&
+      Number(allocationMismatches?.count || 0) === 0;
     return {
-      ok: account.available_balance === sums.available &&
-        account.reserved_balance === sums.reserved &&
-        account.consumed_lifetime === sums.consumed,
+      ok: ledgerOk && lotsOk,
       account: { available: account.available_balance, reserved: account.reserved_balance, consumed: account.consumed_lifetime },
       ledger: { available: sums.available, reserved: sums.reserved, consumed: sums.consumed },
+      grantLots: { available: lots.available, reserved: lots.reserved, consumed: lots.consumed, expired: lots.expired, reversed: lots.reversed },
+      allocationMismatches: Number(allocationMismatches?.count || 0),
     };
   }
 
