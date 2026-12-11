@@ -159,6 +159,7 @@ test("refund and dispute events retrieve the bound original payment and fail clo
 test("unmapped entitlements and sandbox payments are retained for manual review", async () => {
   const fixture = createDurableTaskD1();
   try {
+    seedEntitlement(fixture);
     const fetchImpl = async () => new Response(JSON.stringify(payment({ environment: 1 })), { status: 200 });
     const response = await handleFreemiusPaymentWebhook(
       signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
