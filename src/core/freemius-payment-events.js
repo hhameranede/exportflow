@@ -271,10 +271,17 @@ export async function handleFreemiusPaymentWebhook(
     if (processingStatus === "verified" && isPaymentCreated) {
       let paidPeriodEndsAt = null;
       if (observed.billingCycle === 1) {
-        try {
-          paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
-        } catch {
-          return json({ error: "subscription_period_verification_unavailable" }, 503);
+        const priorClaim = await db.prepare(
+          "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
+        ).bind(observed.id).first();
+        if (priorClaim) {
+          paidPeriodEndsAt = priorClaim.paid_period_ends_at;
+        } else {
+          try {
+            paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+          } catch {
+            return json({ error: "subscription_period_verification_unavailable" }, 503);
+          }
         }
       }
       grantResult = await grantMonthlyCreditsForVerifiedPayment({
