@@ -89,7 +89,7 @@ function envFor(fixture, overrides = {}) {
   };
 }
 
-function fakeFreemius({ planId = "85616", email = "owner@example.com" } = {}) {
+function fakeFreemius({ planId = "85616", email = "owner@example.com", type = "subscription" } = {}) {
   let retrieveCalls = 0;
   class FakeFreemius {
     constructor(config) {
@@ -107,7 +107,7 @@ function fakeFreemius({ planId = "85616", email = "owner@example.com" } = {}) {
                 fsPlanId: planId,
                 fsPricingId: "501",
                 fsUserId: "7001",
-                type: "subscription",
+                type,
                 expiration: null,
                 isCanceled: false,
                 createdAt: NOW,
@@ -315,6 +315,27 @@ test("Production checkout remains blocked without an active paid plan policy or 
     );
     assert.equal(activeDeveloper.status, 409);
     assert.equal((await activeDeveloper.json()).error, "active_subscription_exists");
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("Freemius lifetime entitlements use the documented lifetime type", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    const fake = fakeFreemius({ type: "lifetime" });
+    const response = await handleFreemiusProductionWebhook(
+      signedRequest({ type: "license.created", objects: { license: { id: 126 } } }),
+      envFor(fixture),
+      { FreemiusClient: fake.FakeFreemius, now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(
+      fixture.sqlite.prepare("SELECT entitlement_type FROM freemius_entitlements WHERE license_id = '126'").get().entitlement_type,
+      "lifetime",
+    );
   } finally {
     fixture.close();
   }
