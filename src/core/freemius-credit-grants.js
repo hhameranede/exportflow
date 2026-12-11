@@ -73,7 +73,10 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
 
   if (existingClaim) {
     const existingReceipt = await db.prepare(
-      "SELECT payment_id, tenant_id, ledger_entry_id FROM freemius_credit_grant_receipts WHERE payment_id = ?1 LIMIT 1",
+      "SELECT r.payment_id, r.tenant_id, r.ledger_entry_id, l.expires_at " +
+      "FROM freemius_credit_grant_receipts AS r " +
+      "LEFT JOIN credit_grant_lots AS l ON l.grant_entry_id = r.ledger_entry_id " +
+      "WHERE r.payment_id = ?1 LIMIT 1",
     ).bind(paymentId).first();
     const expectedClaim = {
       paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
@@ -85,7 +88,8 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       return { status: "manual_review", failureCode: "PAYMENT_ID_CLAIM_MISMATCH" };
     }
     if (existingReceipt) {
-      if (existingReceipt.tenant_id !== entitlement.tenant_id) {
+      if (existingReceipt.tenant_id !== entitlement.tenant_id ||
+          existingReceipt.expires_at !== periodEndsAt) {
         return { status: "manual_review", failureCode: "PAYMENT_GRANT_RECEIPT_MISMATCH" };
       }
       return { status: "granted", replayed: true, amount: expectedAmount, ledgerEntryId: existingReceipt.ledger_entry_id };
@@ -123,6 +127,9 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const timestamp = now();
   if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
     throw new Error("CREDIT_GRANT_CLOCK_UNAVAILABLE");
+  }
+  if (Date.parse(periodEndsAt) <= Date.parse(timestamp)) {
+    return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_ALREADY_ENDED" };
   }
 
   const claim = {
