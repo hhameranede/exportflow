@@ -36,6 +36,8 @@ jobs:
       PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
       PREVIEW_AUTH_SECRET: ${{ secrets.FREEMIUS_PREVIEW_BETTER_AUTH_SECRET }}
       PREVIEW_MIGRATION_TOKEN: ${{ secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN }}
+      PREVIEW_FREEMIUS_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
+      PREVIEW_FREEMIUS_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +55,11 @@ jobs:
             echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
             exit 1
           }
+          if [[ -n "$PREVIEW_FREEMIUS_API_KEY" && -z "$PREVIEW_FREEMIUS_SECRET_KEY" ]] ||
+             [[ -z "$PREVIEW_FREEMIUS_API_KEY" && -n "$PREVIEW_FREEMIUS_SECRET_KEY" ]]; then
+            echo "::error::Configure both FREEMIUS_PREVIEW_API_KEY and FREEMIUS_PREVIEW_SECRET_KEY, or neither."
+            exit 1
+          fi
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           import { readFileSync } from "node:fs";
@@ -93,6 +100,13 @@ jobs:
           assert.equal(body.ok, true);
           console.log("Dedicated Preview Better Auth D1 initialized.");
           NODE
+      - name: Configure standard Freemius product credentials on Preview only
+        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
+          printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
+          echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
       - name: Verify Preview health and report disabled Sandbox gate
         run: |
           set -euo pipefail
@@ -115,5 +129,5 @@ jobs:
           assert.equal(body.status, "ok");
           assert.equal(body.service, "exportflow");
           console.log("Isolated Preview Worker health: PASS.");
-          console.log("Freemius Sandbox Checkout remains disabled pending standard server-side product credentials and explicit Preview-only enablement.");
+          console.log("Freemius Sandbox Checkout remains disabled pending explicit Preview-only enablement.");
           NODE
