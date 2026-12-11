@@ -16,7 +16,7 @@ Server-side values:
 
 - `FREEMIUS_SANDBOX_ENABLED=true` — Preview / local testing only. Never set this on the Production Worker.
 - `FREEMIUS_PREVIEW_ORIGIN` — required exact Preview origin allowlist, including scheme and host, with no path, query, or fragment.
-- The isolated Auth Acceptance Worker is the intended first Preview target: `https://exportflow-auth-acceptance-20261122.hhameranede.workers.dev`. Its Wrangler config pins `FREEMIUS_PREVIEW_ORIGIN` to that exact host. `FREEMIUS_SANDBOX_ENABLED` remains unset and Freemius API/secret credentials are not present there, so Checkout stays disabled until separately approved credentials are configured.
+- The isolated Auth Acceptance Worker is the intended first Preview target: `https://exportflow-auth-acceptance-20261122.hhameranede.workers.dev`. Its Wrangler config pins `FREEMIUS_PREVIEW_ORIGIN` to that exact host. `FREEMIUS_SANDBOX_ENABLED` remains unset and standard Freemius server-side product credentials are not present there, so Checkout stays disabled until the Preview Auth secrets and standard server-side product credentials are configured.
 - This Acceptance Worker uses the dedicated `exportflow-auth-acceptance-20261122` and `exportflow-tenant-acceptance-20261122` D1 databases, not either Production database. Do not repoint it to Production storage.
 - `BETTER_AUTH_URL` must resolve to the same exact origin as `FREEMIUS_PREVIEW_ORIGIN`. Both the Pricing page and checkout endpoint require this three-way match: request origin, configured auth origin, and explicit Preview origin.
 - The known Production Worker aliases (`exportflow-platform.*.workers.dev` and `exportflow-mcp-preview.*.workers.dev`) are reserved and rejected even if these Preview variables are accidentally set to them.
@@ -24,14 +24,14 @@ Server-side values:
 - `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
 - `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
 - `FREEMIUS_PLAN_PRO_ID` (required before Pro Sandbox; must differ from Developer)
-- `FREEMIUS_API_KEY` (secret)
-- `FREEMIUS_SECRET_KEY` (secret)
+- `FREEMIUS_API_KEY` (the standard product-level API bearer key required by the server-side `@freemius/sdk`; it is not a Sandbox-specific API key)
+- `FREEMIUS_SECRET_KEY` (the standard product-level Secret Key used by the server-side SDK; it is not a separate Sandbox secret)
 
 The backend route is `POST /api/auth/freemius/checkout-options`. It only responds on a non-Production Preview host, requires an authenticated email-verified Better Auth session and a same-origin JSON request, and accepts only a plan selector. Product ID, Plan ID, account email, public key, and Sandbox parameters are resolved server-side.
 
 ## Sandbox checkout flow
 
-- The Worker uses `@freemius/sdk` to generate a Sandbox context and returns only an allow-listed set of Checkout options.
+- The Worker uses `@freemius/sdk` with `isSandbox: true` to generate the Sandbox context and returns only an allow-listed set of Checkout options. Sandbox is a Checkout mode, not a separate API product or separate Sandbox credential set. The SDK still requires the normal product-level API Key, Secret Key, and Public Key on the server; these are never exposed to the browser.
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
 - Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
