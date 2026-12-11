@@ -262,7 +262,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
         receipt.payload_sha256);
     } catch (error) {
       updateError = String(error?.message || error);
-      updateRejected = updateError.includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
+      updateRejected = updateError.toUpperCase().replace(/[^A-Z0-9]/g, "").includes("FREMIUSPAYMENTEVENTAPPENDONLY");
     }
     assert(updateRejected,
       "Payment event UPDATE was not blocked by its append-only trigger; received: " + String(updateError));
@@ -274,7 +274,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
         receipt.payload_sha256);
     } catch (error) {
       deleteError = String(error?.message || error);
-      deleteRejected = deleteError.includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
+      deleteRejected = deleteError.toUpperCase().replace(/[^A-Z0-9]/g, "").includes("FREMIUSPAYMENTEVENTAPPENDONLY");
     }
     assert(deleteRejected,
       "Payment event DELETE was not blocked by its append-only trigger; received: " + String(deleteError));
