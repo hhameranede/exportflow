@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { createSearchAdapter, GEMINI_LIVE_DEFAULT_MODEL } from "../../src/core/search.js";
 import { fetchPublicResource } from "../../src/core/http-fetch.js";
 
-const apiKey = typeof process.env.GEMINI_API_KEY === "string"
-  ? process.env.GEMINI_API_KEY.trim()
+const apiKey = typeof process.env.GEMINI_ACCEPTANCE_API_KEY === "string"
+  ? process.env.GEMINI_ACCEPTANCE_API_KEY.trim()
   : "";
-assert.ok(apiKey, "GEMINI_API_KEY is required for the one-request live acceptance.");
-assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025", "Live acceptance must use the approved Native Audio model.");
+assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the isolated one-request Live acceptance.");
+assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-4-live", "Live acceptance must exercise the Gemini 4 Live candidate model.");
 
 const receipts = [];
 const adapter = createSearchAdapter();
@@ -19,21 +19,24 @@ const searchOptions = {
   signal: AbortSignal.timeout(100_000),
   onUsageReceipt: (receipt) => receipts.push(receipt),
 };
+const diagnostics = [];
+const attempts = 1;
 let result;
-let attempts = 0;
-for (let attempt = 1; attempt <= 2; attempt++) {
-  attempts = attempt;
-  try {
-    result = await adapter.execute(searchInput, searchOptions);
-    break;
-  } catch (error) {
-    if (attempt === 1 && error?.code === "SEARCH_UPSTREAM_INVALID_RESPONSE") {
-      continue;
-    }
-    throw error;
-  }
+try {
+  result = await adapter.execute(searchInput, {
+    ...searchOptions,
+    onDiagnostic: (event) => diagnostics.push(event),
+  });
+} catch (error) {
+  console.error(JSON.stringify({
+    acceptance: "failed",
+    model: GEMINI_LIVE_DEFAULT_MODEL,
+    errorCode: typeof error?.code === "string" ? error.code : "UNKNOWN",
+    httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+    diagnostics,
+  }));
+  throw error;
 }
-assert.ok(result, "Gemini Search must succeed within two bounded attempts.");
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.equal(result.data?.source, "web", "The unified Search result must identify the general web source.");
@@ -77,6 +80,7 @@ assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for an 
 
 console.log(JSON.stringify({
   acceptance: "passed",
+  model: GEMINI_LIVE_DEFAULT_MODEL,
   attempts,
   publicSource: result.data.source,
   answerCharacters: result.data.answer.length,
