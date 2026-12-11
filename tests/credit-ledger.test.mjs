@@ -1058,6 +1058,10 @@ test("settle rolls back reservation state when the consumed balance cannot incre
       "UPDATE tenant_credit_accounts SET consumed_lifetime = ?1 WHERE tenant_id = ?2",
     ).run(Number.MAX_SAFE_INTEGER, "tenant_test");
     fixture.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES ('legacy:consumed-limit','tenant_test','legacy_pool',?1,0,0,?1,0,0,NULL,'depleted','2026-12-10T10:01:00.000Z')",
+    ).run(Number.MAX_SAFE_INTEGER);
+    fixture.sqlite.prepare(
       "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
       "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
       "VALUES (?1,?2,'adjustment',?3,0,0,?3,?4,?5,'TEST_CONSUMED_LIMIT','system',?6,'{}')",
