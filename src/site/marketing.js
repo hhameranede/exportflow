@@ -45,6 +45,17 @@ export function isFreemiusSandboxPreviewHost(value, env = {}) {
   }
 }
 
+export function isFreemiusProductionHost(value, env = {}) {
+  if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      env.BETTER_AUTH_URL !== "https://exportflow.me") return false;
+  try {
+    return new URL(value).origin === "https://exportflow.me";
+  } catch {
+    return false;
+  }
+}
+
 const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
@@ -692,20 +703,26 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   }
 
   if (path === "/pricing") {
+    const productionCheckout = isFreemiusProductionHost(requestUrl, runtimeEnv);
     const titleText = isAr ? "الأسعار" : "Pricing";
-    const statusText = isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available";
-    const lead = isAr
-      ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية."
-      : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.";
+    const statusText = productionCheckout
+      ? (isAr ? "الخطط المدفوعة — السعر النهائي يظهر في Freemius Checkout" : "Paid plans — final price is shown in Freemius Checkout")
+      : (isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available");
+    const lead = productionCheckout
+      ? (isAr ? "اختر Developer أو Pro. سيعرض Freemius السعر ودورة الفوترة قبل تأكيد الدفع. لا تُفعّل الصلاحيات إلا بعد التحقق من Webhook على الخادم." : "Choose Developer or Pro. Freemius displays the price and billing cycle before you confirm payment. Entitlements are not activated until the server verifies the webhook.")
+      : (isAr ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية." : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.");
     const details = isAr
       ? [["ما هو متاح الآن؟", "يمكنك استكشاف المنصة والتوثيق والمعاينة. لا يوجد اشتراك مدفوع أو Checkout عام حالياً."], ["ما الذي سيُنشر قبل الدفع؟", "سيتم توضيح السعر وحدود الاستخدام والحصص والزيادات والإلغاء والاسترداد والدعم قبل إتاحة أي خطة مدفوعة."], ["هل يمكن طلب معلومات؟", "يمكنك التواصل عبر بريد الدعم؛ النموذج يجهّز مسودة في تطبيق البريد ولا يرسلها من الموقع."]]
       : [["What is available now?", "Explore the platform, documentation, and preview. There is currently no public paid subscription or checkout."], ["What will be published before billing?", "Pricing, usage limits, quotas, overage behavior, cancellation, refunds, and support expectations will be documented before any paid plan opens."], ["Can I ask a question?", "Contact the project through the support address. The form prepares an email draft and does not send it from the website."]];
+    const productionSection = productionCheckout
+      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختر خطتك" : "Choose your plan"}</h2><p class="ef-section-lead">${isAr ? "الدفع يتم عبر Freemius. لا تشارك بيانات البطاقة مع ExportFlow." : "Checkout is processed by Freemius. ExportFlow does not receive your card details."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer</h3><p>${isAr ? "للاستخدام الاحترافي الفردي." : "For individual professional use."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-production-plan="developer">${isAr ? "اشترك في Developer" : "Subscribe to Developer"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro</h3><p>${isAr ? "للاستخدام المكثف وسير العمل المتقدم." : "For higher-volume use and advanced workflows."}</p><button type="button" class="ef-btn ef-btn-secondary" data-freemius-production-plan="pro">${isAr ? "اشترك في Pro" : "Subscribe to Pro"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article></div></div></section>`
+      : "";
     const sandboxSection = isFreemiusSandboxPreviewHost(requestUrl, runtimeEnv)
       ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختبار الدفع — Sandbox فقط" : "Checkout testing — Sandbox only"}</h2><p class="ef-section-lead">${isAr ? "معاينة اختبار على بيئة Preview فقط. لا تُجرى دفعة حقيقية ولا تُفعّل أي صلاحية أو EF Credits." : "Preview-environment testing only. No real payment is processed and no plan entitlement or EF Credits are activated."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer Sandbox</h3><p>${isAr ? "اختبر Overlay Checkout لخطة Developer باستعمال بيانات Freemius التجريبية." : "Open the Developer Overlay Checkout using Freemius Sandbox test data."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-sandbox-plan="developer">${isAr ? "اختبار Developer Checkout" : "Test Developer Checkout"}</button><p class="ef-section-lead ef-mt-20" data-freemius-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro Sandbox</h3><p>${isAr ? "يتطلب Plan ID منفصلاً عن Developer قبل تفعيل الاختبار." : "A distinct Pro Plan ID is required before Pro Sandbox testing can be enabled."}</p><button type="button" class="ef-btn ef-btn-secondary" disabled>${isAr ? "غير مهيأ بعد" : "Not configured yet"}</button></article></div></div></section>`
       : "";
     return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(titleText)}</h1><p class="ef-page-lead">${escapeHtml(lead)}</p><div class="ef-hero-meta ef-mt-20"><span class="ef-badge ef-badge-planned">${escapeHtml(statusText)}</span></div></div></section>
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${details.map(([heading, body]) => `<article class="ef-info-card"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
-      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>${sandboxSection}`;
+      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>${productionSection}${sandboxSection}`;
   }
 
   if (type === "contact") {
