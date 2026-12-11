@@ -364,7 +364,7 @@ test("Production checkout remains blocked without an active paid plan policy or 
 });
 
 
-test("Freemius lifetime entitlements use the documented lifetime type", async () => {
+test("Lifetime purchases are not accepted as ExportFlow subscription entitlements", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedOwner(fixture);
@@ -374,10 +374,10 @@ test("Freemius lifetime entitlements use the documented lifetime type", async ()
       envFor(fixture),
       { FreemiusClient: fake.FakeFreemius, now: () => NOW },
     );
-    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
     assert.equal(
-      fixture.sqlite.prepare("SELECT entitlement_type FROM freemius_entitlements WHERE license_id = '126'").get().entitlement_type,
-      "lifetime",
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '126'").get().count,
+      0,
     );
   } finally {
     fixture.close();
