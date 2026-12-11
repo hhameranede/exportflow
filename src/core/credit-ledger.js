@@ -112,13 +112,17 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     }
   }
 
-  async function grant({ tenantId, amount, idempotencyKey, reasonCode, actorType, metadata = {} } = {}) {
+  async function grant({ tenantId, amount, idempotencyKey, reasonCode, actorType, metadata = {}, expiresAt = null } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     positiveInteger(amount, "amount");
     textValue(idempotencyKey, "idempotencyKey", 8, 160);
     if (!REASONS.test(reasonCode || "") || !ACTORS.has(actorType)) throw new TypeError("Grant provenance is invalid.");
+    if (expiresAt !== null && (typeof expiresAt !== "string" || !Number.isFinite(Date.parse(expiresAt)) ||
+        new Date(Date.parse(expiresAt)).toISOString() !== expiresAt)) {
+      throw new Error("CREDIT_GRANT_EXPIRY_TIMESTAMP_INVALID");
+    }
     const meta = metadataJson(metadata);
-    const hash = await fingerprint(JSON.stringify({ type: "grant", amount, reasonCode, actorType, meta }));
+    const hash = await fingerprint(JSON.stringify({ type: "grant", amount, reasonCode, actorType, meta, expiresAt }));
     const prior = await replay(tenantId, idempotencyKey, hash, "grant");
     if (prior) return prior;
     const timestamp = now();
@@ -132,6 +136,12 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         "idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
         "SELECT ?1, ?2, 'grant', ?3, ?3, 0, 0, ?4, ?5, ?6, ?7, ?8, ?9 WHERE changes() = 1",
         [idFactory(), tenantId, amount, idempotencyKey, hash, reasonCode, actorType, timestamp, meta]),
+      stmt(db,
+        "INSERT INTO credit_grant_lots (grant_entry_id, tenant_id, source_type, amount, available_amount, reserved_amount, " +
+        "consumed_amount, expired_amount, reversed_amount, expires_at, status, created_at) " +
+        "SELECT entry_id, tenant_id, 'ledger_grant', amount, amount, 0, 0, 0, 0, ?1, 'active', ?2 " +
+        "FROM credit_ledger_entries WHERE tenant_id = ?3 AND idempotency_key = ?4 AND entry_type = 'grant' AND changes() = 1",
+        [expiresAt, timestamp, tenantId, idempotencyKey]),
     ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["grant"] });
     if (result.replayed) return result;
     return { replayed: false, amount };
