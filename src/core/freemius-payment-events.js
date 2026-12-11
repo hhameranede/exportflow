@@ -3,6 +3,7 @@ import {
   getFreemiusConfig,
   verifyFreemiusWebhookSignature,
 } from "./freemius.js";
+import { grantMonthlyCreditsForVerifiedPayment } from "./freemius-credit-grants.js";
 
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 const PAYMENT_EVENT_TYPES = Object.freeze({
@@ -67,6 +68,10 @@ function paymentData(value) {
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, boundPaymentId,
     grossAmount: String(payment.gross), currency, environment, type,
+    subscriptionId: payment.subscription_id == null ? null : numericId(payment.subscription_id),
+    billingCycle: Number(payment.billing_cycle),
+    isRenewal: typeof payment.is_renewal === "boolean" ? payment.is_renewal : null,
+    createdAt: typeof payment.created === "string" ? payment.created : null,
   });
 }
 
@@ -173,7 +178,7 @@ export async function handleFreemiusPaymentWebhook(
     }
 
     const entitlement = await db.prepare(
-      "SELECT tenant_id, product_id, plan_id, pricing_id, freemius_user_id " +
+      "SELECT tenant_id, product_id, plan_id, pricing_id, freemius_user_id, entitlement_type " +
       "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
     ).bind(source.licenseId).first();
 
@@ -183,16 +188,31 @@ export async function handleFreemiusPaymentWebhook(
       entitlement.product_id === source.productId &&
       entitlement.plan_id === source.planId &&
       entitlement.pricing_id === source.pricingId &&
-      entitlement.freemius_user_id === source.userId;
+      entitlement.freemius_user_id === source.userId &&
+      entitlement.entitlement_type === "subscription";
     const isPaymentCreated = parsed.type === "payment.created";
     const processingStatus = inProduction && hasEntitlement ? "verified" : "manual_review";
-    const creditActionStatus = isPaymentCreated && processingStatus === "verified"
-      ? "pending_policy"
-      : "manual_review";
-    const failureCode = processingStatus === "manual_review"
+    let creditActionStatus = "manual_review";
+    let failureCode = processingStatus === "manual_review"
       ? (!inProduction ? "NON_PRODUCTION_PAYMENT_ENVIRONMENT" :
         (entitlement?.tenant_id ? "ENTITLEMENT_PAYMENT_MISMATCH" : "ENTITLEMENT_MAPPING_NOT_FOUND"))
-      : (isPaymentCreated ? "CREDIT_GRANT_POLICY_NOT_ENABLED" : "CREDIT_REVERSAL_MAPPING_NOT_ENABLED");
+      : "CREDIT_REVERSAL_MAPPING_NOT_ENABLED";
+    let grantResult = null;
+
+    if (processingStatus === "verified" && isPaymentCreated) {
+      grantResult = await grantMonthlyCreditsForVerifiedPayment({
+        db,
+        payment: observed,
+        entitlement,
+        now,
+      });
+      if (grantResult.status === "pending_policy") {
+        // Return a retryable response without recording a terminal journal row.
+        return json({ error: "credit_grant_policy_not_ready" }, 503);
+      }
+      creditActionStatus = grantResult.status === "granted" ? "granted" : "manual_review";
+      failureCode = grantResult.failureCode || null;
+    }
 
     await db.prepare(
       "INSERT OR IGNORE INTO freemius_payment_events " +
@@ -210,7 +230,7 @@ export async function handleFreemiusPaymentWebhook(
     return json({
       ok: true,
       ...(processingStatus === "manual_review" || creditActionStatus === "manual_review" ? { manualReview: true } : {}),
-      ...(creditActionStatus === "pending_policy" ? { creditActionPending: true } : {}),
+      ...(creditActionStatus === "granted" ? { creditGranted: true, credits: grantResult.amount, replayed: grantResult.replayed } : {}),
     }, 200);
   } catch {
     return json({ error: "payment_event_storage_unavailable" }, 503);

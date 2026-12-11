@@ -1,4 +1,5 @@
 import { handleFreemiusPaymentWebhook } from "../../src/core/freemius-payment-events.js";
+import { createCreditLedger } from "../../src/core/credit-ledger.js";
 
 const PRODUCT_ID = "48408";
 const PLAN_ID = "85616";
@@ -7,6 +8,7 @@ const FREEMIUS_USER_ID = "7001";
 const SECRET = "exportflow-isolated-payment-acceptance-secret";
 const API_KEY = "exportflow-isolated-payment-acceptance-api-key";
 const NOW = "2026-12-11T00:00:00.000Z";
+const MONTHLY_ALLOWANCE = 5000;
 
 function assert(condition, message) {
   if (!condition) throw new Error("FREEMIUS_PAYMENT_ACCEPTANCE_ASSERTION: " + message);
@@ -41,6 +43,10 @@ function payment(id, overrides = {}) {
     currency: "usd",
     environment: 0,
     type: "payment",
+    subscription_id: "7000000000000000001",
+    billing_cycle: 1,
+    is_renewal: false,
+    created: "2026-12-11 00:00:00",
     ...overrides,
   };
 }
@@ -81,6 +87,9 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
   const tenantId = "qa_freemius_payment_" + runId;
   const userId = "qa_freemius_user_" + runId;
   const createdAt = NOW;
+  const policyVersion = "freemius-acceptance-" + runId;
+  const paymentId = idFor(paymentBase, 1);
+  const grantIdempotencyKey = "freemius-payment-" + paymentId;
   const beforeLedger = Number((await first(db,
     "SELECT COUNT(*) AS count FROM credit_ledger_entries",
   ))?.count ?? -1);
@@ -96,6 +105,26 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const activePlan = await first(db,
       "SELECT plan_code FROM plan_policies WHERE plan_code = 'qa_daily' AND status = 'active' LIMIT 1");
     assert(activePlan?.plan_code === "qa_daily", "The isolated QA plan is not active.");
+    const activeCreditPolicy = await first(db,
+      "SELECT policy_version FROM credit_rate_policies WHERE status = 'active' LIMIT 1");
+    assert(!activeCreditPolicy, "An active credit policy already exists; refusing to change shared Acceptance policy state.");
+    await run(db,
+      "INSERT OR IGNORE INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+      "VALUES ('developer', 'monthly', 100, 'freemius-acceptance-quota-v1', 'active', ?1, ?1)",
+      createdAt);
+    await run(db,
+      "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?1, 'draft', ?2, ?2)",
+      policyVersion, createdAt);
+    await run(db,
+      "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
+      "VALUES ('developer', ?1, ?2, ?3, 'draft')",
+      policyVersion, MONTHLY_ALLOWANCE, createdAt);
+    await run(db,
+      "UPDATE credit_plan_grants SET status = 'active' WHERE plan_code = 'developer' AND policy_version = ?1",
+      policyVersion);
+    await run(db,
+      "UPDATE credit_rate_policies SET status = 'active' WHERE policy_version = ?1",
+      policyVersion);
 
     await run(db,
       "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (?1, 'qa_daily', 'active', ?2, ?2)",
@@ -118,7 +147,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       "Synthetic payment tenant must begin with a zero EF Credits balance.");
 
     const payments = new Map();
-    payments.set(idFor(paymentBase, 1), payment(idFor(paymentBase, 1), { license_id: licenseId }));
+    payments.set(paymentId, payment(paymentId, { license_id: licenseId }));
     const eventCases = [
       { eventType: "payment.refund", paymentType: "refund", offset: 2 },
       { eventType: "payment.dispute.created", paymentType: "disputed", offset: 3 },
@@ -175,8 +204,8 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const createdResponse = await invoke(createdEvent);
     assert(createdResponse?.status === 200, "payment.created did not return HTTP 200.");
     assert(JSON.stringify(await createdResponse.json()) === JSON.stringify({
-      ok: true, creditActionPending: true,
-    }), "Verified payment.created was not left pending the approved grant policy.");
+      ok: true, creditGranted: true, credits: MONTHLY_ALLOWANCE, replayed: false,
+    }), "Verified monthly payment.created did not grant the approved monthly allowance.");
     const callsAfterCreate = fetchCalls.length;
     const replayResponse = await invoke(createdEvent);
     assert(JSON.stringify(await replayResponse.json()) === JSON.stringify({
@@ -226,9 +255,8 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       "Expected six production-environment payment receipts; received " + rows.length + ".");
     const created = rows.find((row) => row.event_type === "payment.created");
     assert(created && created.processing_status === "verified" &&
-      created.credit_action_status === "pending_policy" &&
-      created.failure_code === "CREDIT_GRANT_POLICY_NOT_ENABLED",
-      "Successful payment evidence was not stored as verified/pending-policy.");
+      created.credit_action_status === "granted" && created.failure_code === null,
+      "Successful monthly payment evidence was not stored as verified/granted.");
     for (const item of eventCases) {
       const row = rows.find((entry) => entry.event_type === item.eventType);
       assert(row && row.payment_type === item.paymentType &&
@@ -246,10 +274,18 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       sandboxRows[0].failure_code === "NON_PRODUCTION_PAYMENT_ENVIRONMENT",
       "Sandbox payment receipt did not fail closed.");
 
+    const grantClaims = await first(db,
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_claims WHERE payment_id = ?1", paymentId);
+    const grantReceipts = await first(db,
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id = ?1", paymentId);
+    assert(Number(grantClaims?.count) === 1 && Number(grantReceipts?.count) === 1,
+      "The verified payment is not bound to exactly one immutable credit grant receipt.");
     const triggers = await all(db,
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (" +
-      "'guard_freemius_payment_event_update','guard_freemius_payment_event_delete')");
-    assert(triggers.length === 2, "Append-only payment event guards are missing.");
+      "'guard_freemius_payment_event_update','guard_freemius_payment_event_delete'," +
+      "'guard_freemius_credit_grant_claim_update','guard_freemius_credit_grant_claim_delete'," +
+      "'guard_freemius_credit_grant_receipt_update','guard_freemius_credit_grant_receipt_delete')");
+    assert(triggers.length === 6, "Append-only payment and credit-grant guards are missing.");
     const receipt = await first(db,
       "SELECT payload_sha256, processing_status FROM freemius_payment_events WHERE tenant_id = ?1 LIMIT 1", tenantId);
     assert(typeof receipt?.payload_sha256 === "string" && /^[a-f0-9]{64}$/.test(receipt.payload_sha256),
@@ -293,40 +329,54 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     assert(Number(afterDelete?.count) === 1,
       "Rejected payment event DELETE removed the immutable receipt.");
 
-    const accountAfter = await first(db,
+    const accountAfterGrant = await first(db,
       "SELECT available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = ?1",
       tenantId);
-    const afterLedger = Number((await first(db,
+    const afterGrantLedger = Number((await first(db,
       "SELECT COUNT(*) AS count FROM credit_ledger_entries",
     ))?.count ?? -1);
-    assert(accountAfter && accountAfter.available_balance === 0 &&
-      accountAfter.reserved_balance === 0 && accountAfter.consumed_lifetime === 0,
-      "Payment webhooks changed the synthetic tenant's EF Credits account.");
-    assert(afterLedger === beforeLedger,
-      "Payment webhook acceptance changed the EF Credits ledger row count.");
+    assert(accountAfterGrant && accountAfterGrant.available_balance === MONTHLY_ALLOWANCE &&
+      accountAfterGrant.reserved_balance === 0 && accountAfterGrant.consumed_lifetime === 0,
+      "The verified payment did not create exactly the approved monthly balance.");
+    assert(afterGrantLedger === beforeLedger + 1,
+      "Expected exactly one append-only EF Credits grant ledger entry.");
 
     report = {
       passed: true,
       runId,
       checks: {
-        signedPaymentCreated: "verified and journaled; no EF Credits grant",
+        signedPaymentCreated: "verified and journaled; one monthly EF Credits grant issued",
         duplicateDelivery: "idempotent; no repeated Freemius API lookup",
         invalidSignature: "rejected before provider lookup or D1 write",
         refundAndDisputeEvents: "all five event types linked to original payment and kept in manual review",
         sandboxPayment: "manual review; no entitlement activation",
         appendOnly: "UPDATE and DELETE both rejected by D1 triggers",
-        creditsIsolation: "zero balance unchanged; ledger row count unchanged",
+        monthlyGrant: "5,000 EF granted once and linked to payment ID; cleanup reversal retained",
       },
       retainedReceipts: rows.length + sandboxRows.length,
       ledgerEntriesBefore: beforeLedger,
-      ledgerEntriesAfter: afterLedger,
+      ledgerEntriesAfter: afterGrantLedger,
       tenantId,
     };
   } finally {
-    if (entitlementCreated) {
-      await run(db, "DELETE FROM freemius_entitlements WHERE license_id = ?1", licenseId);
-    }
     if (tenantCreated) {
+      const ledger = createCreditLedger({ db, now: () => new Date().toISOString() });
+      const sourceGrant = await first(db,
+        "SELECT entry_id FROM credit_ledger_entries WHERE tenant_id = ?1 AND idempotency_key = ?2 LIMIT 1",
+        tenantId, grantIdempotencyKey);
+      if (sourceGrant) {
+        await ledger.reverseGrant({
+          tenantId,
+          grantIdempotencyKey,
+          amount: MONTHLY_ALLOWANCE,
+          idempotencyKey: "freemius-acceptance-cleanup-" + paymentId,
+          reasonCode: "OWNER_TEST_GRANT",
+          actorType: "admin",
+        });
+      }
+      await run(db,
+        "UPDATE credit_rate_policies SET status = 'retired' WHERE policy_version = ?1 AND status = 'active'",
+        policyVersion);
       const cleanupAt = new Date().toISOString();
       const account = await first(db,
         "SELECT available_balance, reserved_balance FROM tenant_credit_accounts WHERE tenant_id = ?1",
@@ -340,6 +390,9 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       await run(db,
         "UPDATE tenants SET status = 'closed', updated_at = ?1 WHERE tenant_id = ?2",
         cleanupAt, tenantId);
+    }
+    if (entitlementCreated) {
+      await run(db, "DELETE FROM freemius_entitlements WHERE license_id = ?1", licenseId);
     }
   }
 
@@ -355,7 +408,11 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = ?1", licenseId);
   const tenantReceipts = await first(db,
     "SELECT COUNT(*) AS count FROM freemius_payment_events WHERE tenant_id = ?1", tenantId);
+  const finalLedger = Number((await first(db,
+    "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+  ))?.count ?? -1);
   const finalPassed = report?.passed === true &&
+    finalLedger === beforeLedger + 2 &&
     finalTenant?.status === "closed" &&
     finalAccount?.account_status === "closed" &&
     finalAccount?.available_balance === 0 &&
@@ -366,6 +423,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
   return {
     ...report,
     passed: finalPassed,
+    ledgerEntriesAfter: finalLedger,
     retainedReceipts: Number(tenantReceipts?.count || 0) + 1,
     final: {
       tenantStatus: finalTenant?.status ?? null,
@@ -376,7 +434,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       remainingEntitlements: Number(remainingEntitlements?.count || 0),
       tenantPaymentReceipts: Number(tenantReceipts?.count || 0),
       ledgerEntriesBefore: report?.ledgerEntriesBefore ?? null,
-      ledgerEntriesAfter: report?.ledgerEntriesAfter ?? null,
+      ledgerEntriesAfter: finalLedger,
     },
   };
 }

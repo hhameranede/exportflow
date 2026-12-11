@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { runFreemiusPaymentAcceptance } from "../cloudflare/task-acceptance/freemius-payment-probe.js";
 
-test("real D1 Freemius payment probe journals events without credit mutation and closes its tenant", async () => {
+test("real D1 Freemius payment probe grants one monthly allowance and safely reverses its synthetic grant", async () => {
   const fixture = createDurableTaskD1({ planCode: "qa_daily" });
   try {
     const beforeLedger = fixture.sqlite.prepare(
@@ -14,7 +14,7 @@ test("real D1 Freemius payment probe journals events without credit mutation and
     assert.equal(report.passed, true, JSON.stringify(report));
     assert.equal(report.retainedReceipts, 7);
     assert.equal(report.ledgerEntriesBefore, beforeLedger);
-    assert.equal(report.ledgerEntriesAfter, beforeLedger);
+    assert.equal(report.ledgerEntriesAfter, beforeLedger + 2);
     assert.equal(report.final.tenantStatus, "closed");
     assert.equal(report.final.accountStatus, "closed");
     assert.equal(report.final.availableBalance, 0);
@@ -29,8 +29,11 @@ test("real D1 Freemius payment probe journals events without credit mutation and
     ).all(report.tenantId);
     assert.equal(events.length, 6);
     assert.equal(events.filter(row => row.processing_status === "verified").length, 6);
-    assert.equal(events.filter(row => row.credit_action_status === "pending_policy").length, 1);
+    assert.equal(events.filter(row => row.credit_action_status === "granted").length, 1);
     assert.equal(events.filter(row => row.credit_action_status === "manual_review").length, 5);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='adjustment'").get().count, 1);
 
     const sandbox = fixture.sqlite.prepare(
       "SELECT processing_status, credit_action_status FROM freemius_payment_events WHERE tenant_id IS NULL",

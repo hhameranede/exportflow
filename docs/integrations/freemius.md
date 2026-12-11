@@ -80,7 +80,7 @@ Important limitations / release gates:
 
 The Production webhook uses the documented `x-signature` HMAC-SHA256 over the exact raw request body and the Product Secret Key. Invalid signatures receive a generic HTTP 200 acknowledgement without processing or revealing validation details, matching Freemius guidance. The current license lifecycle allowlist includes `license.plan.changed`; `license.deleted` is handled separately because the license can no longer be retrieved from the API.
 
-Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`; the local schema and parser use those exact values.
+ExportFlow offers recurring monthly Developer and Pro subscriptions only. Lifetime plans are not offered or accepted for entitlement activation.
 
 
 ## Owner-approved monthly EF Credits allowances — 11 December 2026
@@ -89,7 +89,7 @@ Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`;
 - Pro: **25,000 EF Credits per month**.
 - Free remains as separately defined by the Free-plan policy; this decision does not change it.
 - These monthly amounts are approved commercial policy inputs. They are not active grants until the versioned credit policy and `credit_plan_grants` rows are implemented, reviewed, and activated through the approved release process.
-- No rollover or paid overage is introduced by this decision. Existing request quotas and operation unit rates remain separate decisions.
+- Monthly grants are issued once per successful monthly payment. Credit rollover/expiry remains a separate commercial policy decision and is not activated by this implementation. Paid overage is not enabled.
 
 
 ## Append-only EF Credits grant reversals — PR #313
@@ -99,3 +99,14 @@ Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`;
 - Database triggers enforce same-tenant grant provenance, negative adjustment shape, exact available-balance delta, and the cumulative reversal ceiling. The original grant and all prior ledger rows remain append-only.
 - If credits from the grant have already been consumed or reserved so the available balance is insufficient, reversal fails without changing balances or ledger entries. It does not create debt or auto-suspend an account; the related payment event must be sent to manual review until a debt/suspension policy is approved.
 - PR #313 is Draft/Open and stacked on PR #312. It does not yet consume Freemius payment webhooks, issue monthly grants, change tenant entitlements, or activate Production billing. Migration 0011 is not applied remotely.
+
+
+## Monthly Freemius payment → EF Credits grant — isolated implementation
+
+- Every verified successful monthly Developer payment grants 5,000 EF Credits; every verified successful monthly Pro payment grants 25,000 EF Credits.
+- Initial monthly payment and each successful monthly renewal use the authoritative Freemius payment ID as the global idempotency key. Re-delivery of the same event cannot create a second grant.
+- Granting requires a production payment (environment=0), a subscription payment with billing_cycle=1, a verified subscription entitlement matching product/plan/pricing/license/user, an active tenant credit account, and the versioned monthly allowance policy effective at the payment's UTC creation time.
+- Freemius documents is_renewal, subscription_id, billing_cycle, and UTC created on payment resources. Annual (billing_cycle=12) and lifetime (billing_cycle=0) payments are not eligible for this monthly allowance path; unsupported values are held for manual review. [Freemius payment API](https://v3.freemius.com/help/api/payments/list/).
+- Migration 0013_freemius_monthly_credit_grants.sql creates append-only payment claims and grant receipts. The claim is globally unique by payment ID; the ledger grant is idempotent; the receipt binds the payment to the immutable EF Credits ledger entry.
+- If the monthly plan policy is not ready, the webhook returns a retryable 503 without recording a terminal event row. Refund/dispute handling remains manual review until the source-payment-to-grant reversal path is implemented.
+- This is code and test work only. No migration is applied remotely, no webhook is registered, and no Production secret/flag, checkout, merge, or deployment is activated.
