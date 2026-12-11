@@ -1217,7 +1217,24 @@ test("expiry rolls back reservation and ledger when available-balance restoratio
     ).get().count;
     currentTime = "2026-12-10T10:01:00.000Z";
 
-    await assert.rejects(ledger.expire({ tenantId: "tenant_test", limit: 10 }));
+    let expiryError = null;
+    try {
+      await ledger.expire({ tenantId: "tenant_test", limit: 10 });
+    } catch (error) {
+      expiryError = String(error?.message || error);
+    }
+    if (!expiryError) {
+      const debugReservation = fixture.sqlite.prepare(
+        "SELECT status,released_amount,reserved_amount,expires_at FROM credit_reservations WHERE reservation_id=?1",
+      ).get(reservation.reservationId);
+      const debugAccount = fixture.sqlite.prepare(
+        "SELECT available_balance,reserved_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_test'",
+      ).get();
+      const debugLots = fixture.sqlite.prepare(
+        "SELECT grant_entry_id,available_amount,reserved_amount,expires_at,status FROM credit_grant_lots WHERE tenant_id='tenant_test'",
+      ).all();
+      assert.fail("expiry unexpectedly succeeded: " + JSON.stringify({ debugReservation, debugAccount, debugLots }));
+    }
     const stored = fixture.sqlite.prepare(
       "SELECT status,released_amount FROM credit_reservations WHERE reservation_id=?1",
     ).get(reservation.reservationId);
