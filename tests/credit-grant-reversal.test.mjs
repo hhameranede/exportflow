@@ -198,7 +198,7 @@ test("grant reversal rejects non-grant source entries and unauthorized actors", 
   }
 });
 
-test("database guard rejects malformed or cross-tenant related ledger entries", async () => {
+test("database guard rejects malformed related ledger entries", async () => {
   const fixture = createFixture();
   try {
     const { ledger, sqlite } = fixture;
