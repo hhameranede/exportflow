@@ -442,6 +442,13 @@ export function createWorker(options = {}) {
   });
 
   return {
+    async scheduled(_controller, env = {}) {
+      const db = env?.EXPORTFLOW_AUTH_DB;
+      if (typeof db?.prepare !== "function" || typeof db?.batch !== "function") return;
+      const { createCreditLedger } = await import("./core/credit-ledger.js");
+      const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
+      await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+    },
     async fetch(request, env = {}) {
       try {
         const url = new URL(request.url);
