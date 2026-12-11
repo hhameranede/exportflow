@@ -79,6 +79,8 @@ export async function createFreemiusSandboxCheckoutOptions({
 
   try {
     const freemius = new FreemiusClient({ productId, apiKey, secretKey, publicKey });
+    // Sandbox is a Checkout mode, not a separate Freemius API or credential set.
+    // The SDK uses the standard product-level server credentials above.
     const checkout = await freemius.checkout.create({
       isSandbox: true,
       user: { email, ...(nonEmpty(user?.name) ? { name: user.name.trim() } : {}) },
