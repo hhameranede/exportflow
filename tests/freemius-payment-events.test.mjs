@@ -136,7 +136,7 @@ test("refund and dispute events retrieve the bound original payment and fail clo
       license_id: "123",
       tenant_id: "tenant_alpha",
       payment_type: "refund",
-      processing_status: "manual_review",
+      processing_status: "verified",
       credit_action_status: "manual_review",
       failure_code: "CREDIT_REVERSAL_MAPPING_NOT_ENABLED",
     });
