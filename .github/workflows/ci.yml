@@ -169,6 +169,11 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   - name: Build Freemius Preview Worker template (dry-run only; placeholder D1 IDs)
+     run: |
+      set -euo pipefail
+      npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-freemius-preview" --config cloudflare/freemius-preview/wrangler.template.toml
+      test -s "$RUNNER_TEMP/exportflow-freemius-preview/index.js"
    # Bundle validation runs before this optional archive upload.
    - name: Upload all eleven Worker bundle artifacts
      if: always()
