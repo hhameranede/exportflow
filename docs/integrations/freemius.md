@@ -8,7 +8,7 @@ This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius AP
 - Developer and Pro are the only paid plans.
 - The owner confirmed the Developer Sandbox values: Product ID `2`, Plan ID `379`, Public Key `pk_de5cf8f11ea2d0037fb0c50ca1818`.
 - The Pro snippet supplied so far repeats Plan ID `379`. Pro is deliberately unavailable until a distinct Pro Plan ID is configured. The Worker rejects an ID collision.
-- Developer's 5,000 EF allowance and proposed plan prices are not activated by this Sandbox checkout. Checkout testing creates only Freemius Sandbox data.
+- Owner-approved monthly EF allowances (11 December 2026): Developer = 5,000 EF; Pro = 25,000 EF. These are policy decisions, not yet active D1 grants or Production balances. Sandbox checkout creates only Freemius Sandbox data.
 
 ## Cloudflare Worker configuration
 
@@ -58,7 +58,7 @@ Draft code on `feat/freemius-production-billing-20261211` adds:
 
 Important limitations / release gates:
 
-- The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances and operation rates have not been approved; checkout is therefore expected to remain blocked.
+- The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances are approved (Developer 5,000 EF/month; Pro 25,000 EF/month), but no active D1 grant rows or complete end-to-end billing activation exist yet; checkout remains blocked until the required grant/rate policies and PR #309 task billing are validated.
 - Automatic Task debit/settlement is in PR #309, still Draft/Open/Unmerged; this Production billing branch depends on that work before checkout can be enabled.
 - No Customer Portal, refunds/disputes reconciliation, recurring payment grant automation, or manual-review operator workflow is implemented yet. Manual-review event rows are append-only and require a future operator reconciliation path.
 - Production checkout remains disabled by default. Do not set either Production flag, configure secrets, register the webhook, apply migration 0010, merge, or deploy until pricing/allowances, legal copy, PR #309, and full end-to-end tests are approved.
@@ -81,3 +81,12 @@ Important limitations / release gates:
 The Production webhook uses the documented `x-signature` HMAC-SHA256 over the exact raw request body and the Product Secret Key. Invalid signatures receive a generic HTTP 200 acknowledgement without processing or revealing validation details, matching Freemius guidance. The current license lifecycle allowlist includes `license.plan.changed`; `license.deleted` is handled separately because the license can no longer be retrieved from the API.
 
 Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`; the local schema and parser use those exact values.
+
+
+## Owner-approved monthly EF Credits allowances — 11 December 2026
+
+- Developer: **5,000 EF Credits per month**.
+- Pro: **25,000 EF Credits per month**.
+- Free remains as separately defined by the Free-plan policy; this decision does not change it.
+- These monthly amounts are approved commercial policy inputs. They are not active grants until the versioned credit policy and `credit_plan_grants` rows are implemented, reviewed, and activated through the approved release process.
+- No rollover or paid overage is introduced by this decision. Existing request quotas and operation unit rates remain separate decisions.
