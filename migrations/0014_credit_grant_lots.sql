@@ -85,7 +85,6 @@ BEFORE UPDATE ON credit_grant_lots
 WHEN NEW.expired_amount < OLD.expired_amount
   OR NEW.reversed_amount < OLD.reversed_amount
   OR (OLD.status = 'expired' AND NEW.status <> 'expired')
-  OR (OLD.status = 'depleted' AND NEW.status <> 'depleted')
 BEGIN
   SELECT RAISE(ABORT, 'CREDIT_GRANT_LOT_COUNTER_TRANSITION_INVALID');
 END;
