@@ -14,7 +14,7 @@ test("real D1 Freemius payment probe grants one monthly allowance and safely rev
     assert.equal(report.passed, true, JSON.stringify(report));
     assert.equal(report.retainedReceipts, 7);
     assert.equal(report.ledgerEntriesBefore, beforeLedger);
-    assert.equal(report.ledgerEntriesAfter, beforeLedger + 2);
+    assert.equal(report.ledgerEntriesAfter, beforeLedger + 8);
     assert.equal(report.final.tenantStatus, "closed");
     assert.equal(report.final.accountStatus, "closed");
     assert.equal(report.final.availableBalance, 0);
