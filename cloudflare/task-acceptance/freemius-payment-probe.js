@@ -116,6 +116,10 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?1, 'draft', ?2, ?2)",
       policyVersion, createdAt);
     await run(db,
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES (?1,'fetch','page',10,'exact',0,100,'active')",
+      policyVersion);
+    await run(db,
       "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
       "VALUES ('developer', ?1, ?2, ?3, 'draft')",
       policyVersion, MONTHLY_ALLOWANCE, createdAt);
@@ -170,11 +174,27 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     }));
 
     const fetchCalls = [];
+    const subscriptionCalls = [];
     const fetchImpl = async (url, init) => {
-      const match = /\/payments\/([0-9]+)\.json$/.exec(String(url));
-      assert(match, "Handler requested an unexpected Freemius API resource.");
+      const resource = String(url);
       assert(init?.headers?.authorization === "Bearer " + API_KEY,
         "Handler did not use the configured product-scoped API token.");
+      const subscriptionMatch = /\\/subscriptions\\/([0-9]+)\\.json$/.exec(resource);
+      if (subscriptionMatch) {
+        subscriptionCalls.push(subscriptionMatch[1]);
+        return new Response(JSON.stringify({
+          id: subscriptionMatch[1],
+          plugin_id: PRODUCT_ID,
+          user_id: FREEMIUS_USER_ID,
+          plan_id: PLAN_ID,
+          license_id: licenseId,
+          billing_cycle: 1,
+          environment: 0,
+          next_payment: "2027-01-11 00:00:00",
+        }), { status: 200 });
+      }
+      const match = /\\/payments\\/([0-9]+)\\.json$/.exec(resource);
+      assert(match, "Handler requested an unexpected Freemius API resource.");
       fetchCalls.push(match[1]);
       const value = payments.get(match[1]);
       return value
@@ -274,6 +294,74 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       sandboxRows[0].failure_code === "NON_PRODUCTION_PAYMENT_ENVIRONMENT",
       "Sandbox payment receipt did not fail closed.");
 
+    const grantClaim = await first(db,
+      "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1", paymentId);
+    const monthlyLot = await first(db,
+      "SELECT grant_entry_id,expires_at,available_amount FROM credit_grant_lots WHERE tenant_id = ?1 AND source_type='ledger_grant' AND grant_entry_id = (SELECT ledger_entry_id FROM freemius_credit_grant_receipts WHERE payment_id = ?2)",
+      tenantId, paymentId);
+    assert(grantClaim?.paid_period_ends_at === "2027-01-11T00:00:00.000Z" &&
+      monthlyLot?.expires_at === grantClaim.paid_period_ends_at &&
+      monthlyLot?.available_amount === MONTHLY_ALLOWANCE,
+      "Monthly payment grant was not bound to its persisted Freemius paid-period boundary.");
+    assert(subscriptionCalls.length === 1,
+      "Expected exactly one authoritative subscription lookup for the payment.");
+
+    let expiryNow = NOW;
+    let expiryId = 0;
+    const expiryLedger = createCreditLedger({
+      db,
+      now: () => expiryNow,
+      idFactory: () => "freemius-expiry-acceptance-" + (++expiryId),
+    });
+    await expiryLedger.grant({
+      tenantId,
+      amount: 100,
+      idempotencyKey: "freemius-expiry-acceptance-" + runId,
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+      expiresAt: "2026-12-11T00:01:00.000Z",
+    });
+    const expiryReservation = await expiryLedger.reserve({
+      tenantId,
+      operation: "fetch",
+      units: 2,
+      unitCode: "page",
+      policyVersion,
+      idempotencyKey: "freemius-expiry-reserve-" + runId,
+      expiresAt: "2026-12-12T00:00:00.000Z",
+    });
+    expiryNow = "2026-12-11T00:02:00.000Z";
+    await expiryLedger.expireGrantLots({ tenantId, limit: 100 });
+    const expirySettlement = await expiryLedger.settle({
+      tenantId,
+      reservationId: expiryReservation.reservationId,
+      amount: 10,
+      idempotencyKey: "freemius-expiry-settle-" + runId,
+    });
+    const expiryRefund = await expiryLedger.refund({
+      tenantId,
+      reservationId: expiryReservation.reservationId,
+      amount: 10,
+      idempotencyKey: "freemius-expiry-refund-" + runId,
+    });
+    const expiryLot = await first(db,
+      "SELECT available_amount,reserved_amount,consumed_amount,expired_amount,status FROM credit_grant_lots WHERE grant_entry_id = (SELECT entry_id FROM credit_ledger_entries WHERE tenant_id = ?1 AND idempotency_key = ?2)",
+      tenantId, "freemius-expiry-acceptance-" + runId);
+    const expiryAccount = await first(db,
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = ?1",
+      tenantId);
+    assert(expirySettlement.expiredAmount === 10 && expiryRefund.expiredRefundAmount === 10 &&
+      expiryLot?.available_amount === 0 && expiryLot?.reserved_amount === 0 &&
+      expiryLot?.consumed_amount === 0 && expiryLot?.expired_amount === 100 &&
+      expiryLot?.status === "expired",
+      "Grant-lot settlement/refund after period end did not expire the unused amount.");
+    assert(expiryAccount?.available_balance === MONTHLY_ALLOWANCE &&
+      expiryAccount?.reserved_balance === 0 && expiryAccount?.consumed_lifetime === 0,
+      "Synthetic expiry lifecycle changed the monthly payment grant balance.");
+    const expiryReconciliation = await expiryLedger.reconcile(tenantId);
+    assert(expiryReconciliation.ok === true,
+      "Aggregate ledger and grant-lot accounting did not reconcile after expiry lifecycle.");
+
     const grantClaims = await first(db,
       "SELECT COUNT(*) AS count FROM freemius_credit_grant_claims WHERE payment_id = ?1", paymentId);
     const grantReceipts = await first(db,
@@ -351,7 +439,8 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
         refundAndDisputeEvents: "all five event types linked to original payment and kept in manual review",
         sandboxPayment: "manual review; no entitlement activation",
         appendOnly: "UPDATE and DELETE both rejected by D1 triggers",
-        monthlyGrant: "5,000 EF granted once and linked to payment ID; cleanup reversal retained",
+        monthlyGrant: "5,000 EF granted once and linked to persisted Freemius paid-period boundary",
+        grantLotExpiry: "partial Task settlement and post-expiry refund preserve grant-lot conservation",
       },
       retainedReceipts: rows.length + sandboxRows.length,
       ledgerEntriesBefore: beforeLedger,
@@ -360,7 +449,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     };
   } finally {
     if (tenantCreated) {
-      const ledger = createCreditLedger({ db, now: () => new Date().toISOString() });
+      const ledger = createCreditLedger({ db, now: () => NOW });
       const sourceGrant = await first(db,
         "SELECT entry_id FROM credit_ledger_entries WHERE tenant_id = ?1 AND idempotency_key = ?2 LIMIT 1",
         tenantId, grantIdempotencyKey);
@@ -412,7 +501,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     "SELECT COUNT(*) AS count FROM credit_ledger_entries",
   ))?.count ?? -1);
   const finalPassed = report?.passed === true &&
-    finalLedger === beforeLedger + 2 &&
+    finalLedger === beforeLedger + 8 &&
     finalTenant?.status === "closed" &&
     finalAccount?.account_status === "closed" &&
     finalAccount?.available_balance === 0 &&
