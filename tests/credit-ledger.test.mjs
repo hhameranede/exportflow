@@ -1243,7 +1243,7 @@ test("grant lot migration preserves existing aggregate balance and open reservat
   const fixture = createDb({ applyGrantLotMigration: false });
   try {
     fixture.sqlite.prepare(
-      "UPDATE tenant_credit_accounts SET available_balance=50,reserved_balance=20 WHERE tenant_id='tenant_test'",
+      "UPDATE tenant_credit_accounts SET available_balance=50,reserved_balance=20,consumed_lifetime=5 WHERE tenant_id='tenant_test'",
     ).run();
     fixture.sqlite.prepare(
       "INSERT INTO credit_reservations (reservation_id,tenant_id,operation,reserved_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
@@ -1255,9 +1255,10 @@ test("grant lot migration preserves existing aggregate balance and open reservat
       "SELECT * FROM credit_grant_lots WHERE grant_entry_id='legacy:tenant_test'",
     ).get();
     assert.equal(lot.source_type, "legacy_pool");
-    assert.equal(lot.amount, 70);
+    assert.equal(lot.amount, 75);
     assert.equal(lot.available_amount, 50);
     assert.equal(lot.reserved_amount, 20);
+    assert.equal(lot.consumed_amount, 5);
     assert.equal(lot.expires_at, null);
     const allocation = fixture.sqlite.prepare(
       "SELECT * FROM credit_reservation_allocations WHERE reservation_id='legacy-reservation-1'",
