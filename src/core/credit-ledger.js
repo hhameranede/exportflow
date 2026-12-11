@@ -413,6 +413,66 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { replayed: false, reservationId, releasedAmount: amount, status: "released" };
   }
 
+  async function expireGrantLots({ tenantId, limit = 100 } = {}) {
+    textValue(tenantId, "tenantId", 1, 128);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new TypeError("grant lot expiry limit must be an integer from 1 to 100.");
+    }
+    const timestamp = now();
+    const timestampMs = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+    if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
+      throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
+    }
+    const result = await db.prepare(
+      "SELECT grant_entry_id, available_amount FROM credit_grant_lots " +
+      "WHERE tenant_id = ?1 AND status = 'active' AND expires_at IS NOT NULL " +
+      "AND expires_at <= ?2 AND available_amount > 0 " +
+      "ORDER BY expires_at ASC, created_at ASC, grant_entry_id ASC LIMIT ?3",
+    ).bind(tenantId, timestamp, limit).all();
+    let expired = 0;
+    let replayed = 0;
+    let expiredAmount = 0;
+    for (const lot of result?.results || []) {
+      const amount = positiveInteger(Number(lot.available_amount), "grant lot available amount");
+      const idempotencyKey = "grant-expiry:" + lot.grant_entry_id;
+      const hash = await fingerprint(JSON.stringify({
+        type: "grant-lot-expiry",
+        grantEntryId: lot.grant_entry_id,
+        amount,
+      }));
+      const prior = await replay(tenantId, idempotencyKey, hash, "expiry");
+      if (prior) {
+        replayed += 1;
+        continue;
+      }
+      const batch = await executeIdempotentBatch([
+        stmt(db,
+          "UPDATE credit_grant_lots SET available_amount = available_amount - ?1, " +
+          "expired_amount = expired_amount + ?1, status = 'expired' " +
+          "WHERE grant_entry_id = ?2 AND tenant_id = ?3 AND status = 'active' " +
+          "AND expires_at IS NOT NULL AND expires_at <= ?4 AND available_amount >= ?1",
+          [amount, lot.grant_entry_id, tenantId, timestamp]),
+        stmt(db,
+          "UPDATE tenant_credit_accounts SET available_balance = available_balance - ?1, " +
+          "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 " +
+          "AND available_balance >= ?1 AND changes() = 1",
+          [amount, timestamp, tenantId]),
+        stmt(db,
+          "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, " +
+          "consumed_delta, idempotency_key, operation_fingerprint, reason_code, actor_type, created_at, metadata_json) " +
+          "SELECT ?1, ?2, 'expiry', ?3, ?4, 0, 0, ?5, ?6, 'MONTHLY_GRANT_EXPIRED', 'system', ?7, ?8 WHERE changes() = 1",
+          [idFactory(), tenantId, amount, -amount, idempotencyKey, hash, timestamp,
+            JSON.stringify({ sourceReceiptIds: [lot.grant_entry_id] })]),
+      ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["expiry"] });
+      if (batch.replayed) replayed += 1;
+      else {
+        expired += 1;
+        expiredAmount += amount;
+      }
+    }
+    return { examined: result?.results?.length || 0, expired, replayed, expiredAmount, limit };
+  }
+
   async function expire({ tenantId, limit = 100 } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
@@ -561,5 +621,5 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     };
   }
 
-  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, refund, getAccount, reconcile });
+  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, expireGrantLots, refund, getAccount, reconcile });
 }
