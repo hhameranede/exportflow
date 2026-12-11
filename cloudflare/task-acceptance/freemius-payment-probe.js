@@ -305,6 +305,11 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       "Monthly payment grant was not bound to its persisted Freemius paid-period boundary.");
     assert(subscriptionCalls.length === 1,
       "Expected exactly one authoritative subscription lookup for the payment.");
+    const ledgerAfterMonthlyGrant = Number((await first(db,
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ))?.count ?? -1);
+    assert(ledgerAfterMonthlyGrant === beforeLedger + 1,
+      "Expected exactly one ledger grant from the verified monthly payment.");
 
     let expiryNow = NOW;
     let expiryId = 0;
@@ -426,8 +431,8 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     assert(accountAfterGrant && accountAfterGrant.available_balance === MONTHLY_ALLOWANCE &&
       accountAfterGrant.reserved_balance === 0 && accountAfterGrant.consumed_lifetime === 0,
       "The verified payment did not create exactly the approved monthly balance.");
-    assert(afterGrantLedger === beforeLedger + 1,
-      "Expected exactly one append-only EF Credits grant ledger entry.");
+    assert(afterGrantLedger === beforeLedger + 7,
+      "Expected seven append-only ledger entries across the monthly grant and isolated expiry lifecycle.");
 
     report = {
       passed: true,
