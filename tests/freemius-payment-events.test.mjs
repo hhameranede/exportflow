@@ -242,3 +242,53 @@ test("payment must match the complete stored entitlement identity before it is v
     fixture.close();
   }
 });
+
+
+test("preserves int64 payment IDs as strings and rejects unsafe numeric IDs", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    const exactId = "9223372036854775807";
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(String(url));
+      return new Response(JSON.stringify(payment({ id: exactId })), { status: 200 });
+    };
+
+    const exactResponse = await handleFreemiusPaymentWebhook(
+      signedRequest({
+        type: "payment.created",
+        objects: { payment: { id: exactId } },
+      }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await exactResponse.json(), { ok: true, creditActionPending: true });
+    assert.deepEqual(calls, [
+      "https://api.freemius.com/v1/products/48408/payments/" + exactId + ".json",
+    ]);
+    const stored = fixture.sqlite.prepare(
+      "SELECT payment_id FROM freemius_payment_events",
+    ).get();
+    assert.equal(stored.payment_id, exactId);
+
+    const unsafeNumericId = Number(exactId);
+    assert.equal(Number.isSafeInteger(unsafeNumericId), false);
+    const unsafeResponse = await handleFreemiusPaymentWebhook(
+      signedRequest({
+        type: "payment.created",
+        objects: { payment: { id: unsafeNumericId } },
+      }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await unsafeResponse.json(), { ok: true, manualReview: true });
+    assert.equal(calls.length, 1);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count,
+      1,
+    );
+  } finally {
+    fixture.close();
+  }
+});
