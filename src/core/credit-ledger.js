@@ -560,6 +560,32 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     return { examined: result?.results?.length || 0, expired, replayed, expiredAmount, limit };
   }
 
+  async function expireDueGrantLots({ tenantLimit = 100, limit = 100 } = {}) {
+    if (!Number.isSafeInteger(tenantLimit) || tenantLimit < 1 || tenantLimit > 1000 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw new TypeError("grant lot expiry sweep bounds are invalid.");
+    }
+    const timestamp = now();
+    const timestampMs = typeof timestamp === "string" ? Date.parse(timestamp) : Number.NaN;
+    if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
+      throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
+    }
+    const due = await db.prepare(
+      "SELECT tenant_id FROM credit_grant_lots WHERE status = 'active' AND expires_at IS NOT NULL " +
+      "AND expires_at <= ?1 AND available_amount > 0 GROUP BY tenant_id ORDER BY MIN(expires_at) ASC, tenant_id ASC LIMIT ?2",
+    ).bind(timestamp, tenantLimit).all();
+    const totals = { tenantsExamined: 0, lotsExamined: 0, expired: 0, replayed: 0, expiredAmount: 0, tenantLimit, limit };
+    for (const row of due?.results || []) {
+      const result = await expireGrantLots({ tenantId: row.tenant_id, limit });
+      totals.tenantsExamined += 1;
+      totals.lotsExamined += result.examined;
+      totals.expired += result.expired;
+      totals.replayed += result.replayed;
+      totals.expiredAmount += result.expiredAmount;
+    }
+    return totals;
+  }
+
   async function expire({ tenantId, limit = 100 } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
@@ -793,5 +819,5 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     };
   }
 
-  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, expireGrantLots, refund, getAccount, reconcile });
+  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, expireGrantLots, expireDueGrantLots, refund, getAccount, reconcile });
 }
