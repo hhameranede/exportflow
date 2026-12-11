@@ -61,6 +61,7 @@ BEGIN SELECT RAISE(ABORT, 'CREDIT_POLICY_IMMUTABLE'); END;
   }
   sqlite.exec(ledgerMigration);
   sqlite.exec(readFileSync(new URL("../migrations/0009_credit_policy_immutability_guards.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES ('credits-v1', 'draft', ?1, ?2)",
   ).run(effectiveAt, timestamp);
