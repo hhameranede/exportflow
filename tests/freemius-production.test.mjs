@@ -35,6 +35,13 @@ function seedOwner(fixture, tenantId = "tenant_alpha", userId = "user_owner") {
 function seedCreditPlan(fixture, planCode = "developer", monthlyAllowance = planCode === "pro" ? 25000 : 5000) {
   const policyVersion = "test-production-" + planCode;
   const effectiveAt = "2020-01-01T00:00:00.000Z";
+  // credit_plan_grants.plan_code references plan_policies; the fixture seeds
+  // Developer by default, so add the Pro policy before its grant row.
+  fixture.sqlite.prepare(
+    "INSERT OR IGNORE INTO plan_policies " +
+    "(plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+    "VALUES (?, 'daily', 10, 'test-v1', 'active', ?, ?)",
+  ).run(planCode, NOW, NOW);
   fixture.sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', NULL, ?)",
   ).run(policyVersion, NOW);
