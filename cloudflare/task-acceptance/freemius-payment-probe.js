@@ -252,24 +252,32 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     assert(triggers.length === 2, "Append-only payment event guards are missing.");
     const receipt = await first(db,
       "SELECT payload_sha256 FROM freemius_payment_events WHERE tenant_id = ?1 LIMIT 1", tenantId);
+    assert(typeof receipt?.payload_sha256 === "string" && /^[a-f0-9]{64}$/.test(receipt.payload_sha256),
+      "Payment event payload digest was not retained for the append-only probe.");
     let updateRejected = false;
+    let updateError = null;
     try {
       await run(db,
         "UPDATE freemius_payment_events SET processing_status = 'manual_review' WHERE payload_sha256 = ?1",
         receipt.payload_sha256);
     } catch (error) {
-      updateRejected = String(error?.message || error).includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
+      updateError = String(error?.message || error);
+      updateRejected = updateError.includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
     }
-    assert(updateRejected, "Payment event UPDATE was not blocked by its append-only trigger.");
+    assert(updateRejected,
+      "Payment event UPDATE was not blocked by its append-only trigger; received: " + String(updateError));
     let deleteRejected = false;
+    let deleteError = null;
     try {
       await run(db,
         "DELETE FROM freemius_payment_events WHERE payload_sha256 = ?1",
         receipt.payload_sha256);
     } catch (error) {
-      deleteRejected = String(error?.message || error).includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
+      deleteError = String(error?.message || error);
+      deleteRejected = deleteError.includes("FREMIUS_PAYMENT_EVENT_APPEND_ONLY");
     }
-    assert(deleteRejected, "Payment event DELETE was not blocked by its append-only trigger.");
+    assert(deleteRejected,
+      "Payment event DELETE was not blocked by its append-only trigger; received: " + String(deleteError));
 
     const accountAfter = await first(db,
       "SELECT available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id = ?1",
