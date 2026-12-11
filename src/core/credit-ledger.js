@@ -586,15 +586,16 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       reservationsExamined: 0, reservationsExpired: 0, releasedAmount: 0, tenantLimit, limit,
     };
     for (const row of due?.results || []) {
-      const result = await expire({ tenantId: row.tenant_id, limit });
+      const grantLots = await expireGrantLots({ tenantId: row.tenant_id, limit });
+      const reservations = await expire({ tenantId: row.tenant_id, limit });
       totals.tenantsExamined += 1;
-      totals.lotsExamined += result.grantLots.examined;
-      totals.expired += result.grantLots.expired;
-      totals.replayed += result.grantLots.replayed + result.replayed;
-      totals.expiredAmount += result.grantLots.expiredAmount;
-      totals.reservationsExamined += result.examined;
-      totals.reservationsExpired += result.expired;
-      totals.releasedAmount += result.releasedAmount;
+      totals.lotsExamined += grantLots.examined;
+      totals.expired += grantLots.expired;
+      totals.replayed += grantLots.replayed + reservations.replayed;
+      totals.expiredAmount += grantLots.expiredAmount;
+      totals.reservationsExamined += reservations.examined;
+      totals.reservationsExpired += reservations.expired;
+      totals.releasedAmount += reservations.releasedAmount;
     }
     return totals;
   }
@@ -711,7 +712,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       }
     }
 
-    return { examined: reservations.length, expired, replayed, releasedAmount, grantLots, limit };
+    return { examined: reservations.length, expired, replayed, releasedAmount, limit };
   }
 
   async function refund({ tenantId, reservationId, amount, idempotencyKey, reasonCode = "OWNER_REFUND", actorType = "owner", metadata = {} } = {}) {
