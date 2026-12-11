@@ -85,6 +85,12 @@ BEGIN
   SELECT RAISE(ABORT, 'CREDIT_GRANT_LOT_IDENTITY_IMMUTABLE');
 END;
 
+CREATE TRIGGER guard_credit_grant_lot_delete
+BEFORE DELETE ON credit_grant_lots
+BEGIN
+  SELECT RAISE(ABORT, 'CREDIT_GRANT_LOT_APPEND_ONLY');
+END;
+
 CREATE TRIGGER guard_credit_grant_lot_counters
 BEFORE UPDATE ON credit_grant_lots
 WHEN NEW.expired_amount < OLD.expired_amount
