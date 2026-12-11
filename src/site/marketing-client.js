@@ -1186,6 +1186,89 @@ export const MARKETING_JS = `(function () {
     }
   }
 
+  var freemiusCheckoutScriptPromise = null;
+
+  function loadFreemiusCheckoutScript() {
+    if (window.FS && typeof window.FS.Checkout === "function") return Promise.resolve();
+    if (freemiusCheckoutScriptPromise) return freemiusCheckoutScriptPromise;
+    freemiusCheckoutScriptPromise = new Promise(function (resolve, reject) {
+      var existing = document.querySelector("script[data-freemius-checkout]");
+      var script = existing || document.createElement("script");
+      if (!existing) {
+        script.src = "https://checkout.freemius.com/js/v1/";
+        script.async = true;
+        script.setAttribute("data-freemius-checkout", "true");
+      }
+      script.addEventListener("load", function () {
+        if (window.FS && typeof window.FS.Checkout === "function") resolve();
+        else reject(new Error("Freemius Checkout did not initialize."));
+      }, { once: true });
+      script.addEventListener("error", function () { reject(new Error("Freemius Checkout could not be loaded.")); }, { once: true });
+      if (!existing) document.head.appendChild(script);
+      else if (window.FS && typeof window.FS.Checkout === "function") resolve();
+    }).catch(function (error) {
+      freemiusCheckoutScriptPromise = null;
+      throw error;
+    });
+    return freemiusCheckoutScriptPromise;
+  }
+
+  function bindFreemiusSandboxCheckout() {
+    document.querySelectorAll("[data-freemius-sandbox-plan]").forEach(function (button) {
+      if (button.dataset.freemiusBound === "true") return;
+      button.dataset.freemiusBound = "true";
+      button.addEventListener("click", async function (event) {
+        event.preventDefault();
+        var status = button.parentElement && button.parentElement.querySelector("[data-freemius-status]");
+        var plan = button.getAttribute("data-freemius-sandbox-plan");
+        if (!currentAuthUser || !currentAuthUser.id) {
+          var next = window.location.pathname + window.location.search;
+          window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
+          return;
+        }
+        if (currentAuthUser.emailVerified !== true) {
+          if (status) status.textContent = tx("Verify your ExportFlow email before testing Checkout.", "أكد بريد ExportFlow قبل اختبار الدفع.");
+          return;
+        }
+
+        button.disabled = true;
+        if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
+        try {
+          var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
+          await loadFreemiusCheckoutScript();
+          var checkout = new window.FS.Checkout({
+            product_id: checkoutData.productId,
+            public_key: checkoutData.publicKey
+          });
+          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            purchaseCompleted: function () {
+              var message = tx(
+                "Sandbox purchase created. Entitlements remain inactive until a verified Freemius webhook is processed.",
+                "تم إنشاء عملية Sandbox. الصلاحيات وEF Credits تبقى غير مفعلة حتى التحقق من Freemius Webhook."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            },
+            success: function () {
+              var message = tx(
+                "Sandbox Checkout closed. No Production payment or entitlement was changed.",
+                "تم إغلاق Sandbox Checkout. لم تتغير أي دفعة أو صلاحية في Production."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            }
+          }));
+        } catch (error) {
+          if (status) status.textContent = error && error.message
+            ? error.message
+            : tx("Sandbox Checkout is unavailable.", "Sandbox Checkout غير متاح حالياً.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   function setAccountConfig(config) {
     var googleAllowed = Boolean(config && config.googleEnabled);
     document.querySelectorAll("[data-auth-google]").forEach(function (button) {
@@ -2982,6 +3065,7 @@ export const MARKETING_JS = `(function () {
     bindAccountControls();
     bindCommandPalette();
     await refreshAuthHeader();
+    bindFreemiusSandboxCheckout();
     try {
       authConfig = await authRequest("config");
       setAccountConfig(authConfig);

@@ -1,46 +1,45 @@
 # Freemius integration — ExportFlow
 
-This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius credentials stay server-side; never place API or secret keys in browser code, HTML, public variables, or Git.
+This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius API and product secret keys remain server-side and must never be placed in browser code, HTML, public variables, or Git.
 
-## Commercial plans
+## Plans and confirmed Sandbox identifiers
 
-- Free remains a native ExportFlow plan and is not sent to Freemius Checkout.
-- Developer and Pro are the only paid subscription plans.
-- The Developer allowance is 5,000 EF Credits. Do not infer a Pro allowance or pricing from this note; configure it from the approved Freemius plan.
+- Free remains a native ExportFlow plan; it does not open Freemius Checkout.
+- Developer and Pro are the only paid plans.
+- The owner confirmed the Developer Sandbox values: Product ID `2`, Plan ID `379`, Public Key `pk_de5cf8f11ea2d0037fb0c50ca1818`.
+- The Pro snippet supplied so far repeats Plan ID `379`. Pro is deliberately unavailable until a distinct Pro Plan ID is configured. The Worker rejects an ID collision.
+- Developer's 5,000 EF allowance and proposed plan prices are not activated by this Sandbox checkout. Checkout testing creates only Freemius Sandbox data.
 
 ## Cloudflare Worker configuration
 
-Required server-side values:
+Server-side values:
 
-- `FREEMIUS_PRODUCT_ID`
+- `FREEMIUS_SANDBOX_ENABLED=true` — Preview / local testing only. Never set this on the Production Worker.
+- `FREEMIUS_PRODUCT_ID` (defaults to the owner-confirmed Sandbox Product ID `2`)
+- `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
+- `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
+- `FREEMIUS_PLAN_PRO_ID` (required before Pro Sandbox; must differ from Developer)
 - `FREEMIUS_API_KEY` (secret)
-- `FREEMIUS_SECRET_KEY` (secret; webhook HMAC verification)
-- `FREEMIUS_PLAN_DEVELOPER_ID`
-- `FREEMIUS_PLAN_PRO_ID`
+- `FREEMIUS_SECRET_KEY` (secret)
 
-Never set credentials as client-visible `NEXT_PUBLIC_*` values. The integration uses Freemius Hosted Checkout and product-scoped REST API calls from the Worker.
+The backend route is `POST /api/auth/freemius/checkout-options`. It only responds on a non-Production Preview host, requires an authenticated email-verified Better Auth session and a same-origin JSON request, and accepts only a plan selector. Product ID, Plan ID, account email, public key, and Sandbox parameters are resolved server-side.
 
-## Freemius dashboard setup
+## Sandbox checkout flow
 
-1. Create/confirm the ExportFlow SaaS product.
-2. Configure Developer and Pro subscription plans; keep Free native to ExportFlow.
-3. Copy the Product ID and both paid Plan IDs from Settings → API & Keys / Plans.
-4. Set the successful-checkout redirect to `https://exportflow.me/account/billing/return` after the matching route is implemented.
-5. Register `https://exportflow.me/api/billing/webhook` and select the license lifecycle events: `license.created`, `license.extended`, `license.shortened`, `license.updated`, `license.cancelled`, `license.expired`, `license.plan.changed`, and `license.deleted`.
+- The Worker uses `@freemius/sdk` to generate a Sandbox context and returns only an allow-listed set of Checkout options.
+- The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
+- Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
+- Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
+- Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
-## Security and correctness
+## Production billing remains separate and unimplemented
 
-- Checkout must be created only for an authenticated, email-verified ExportFlow account.
-- Prefill the authenticated account email and set `readonly_user=true`.
-- A browser redirect is not proof of payment. Only a verified Freemius webhook followed by a server-side API read can update entitlements.
-- Verify `x-signature` as HMAC-SHA256 over the exact raw request body using the Freemius product secret key.
-- Handle license lifecycle events as the entitlement source of truth; do not use subscription events to synchronize entitlements.
-- Persist event IDs and license IDs with unique constraints so webhook retries cannot grant credits twice.
-- Map Freemius plan/pricing IDs to internal plan policies and EF Credit grants in server-side configuration. Unknown IDs must fail closed.
-- Do not enable checkout until plan IDs, allowance values, migrations, webhook handling, and the EF Credits ledger are verified together.
+This Sandbox integration does not implement a Production Checkout, webhook-to-entitlement synchronization, customer portal, payment reconciliation, EF Credits grants, or a D1 billing migration. Production activation requires a separately reviewed implementation, configured webhook signature verification and idempotent event processing, approved plan/pricing mappings, and explicit release approval.
 
 ## References
 
 - [Freemius SaaS integration](https://freemius.com/help/documentation/saas/saas-integration/)
+- [Freemius JS SDK installation](https://freemius.com/help/documentation/saas-sdk/js-sdk/installation/)
+- [Freemius Checkout Overlay](https://freemius.com/help/documentation/checkout/integration/overlay-checkout/)
+- [Freemius Sandbox testing](https://freemius.com/help/documentation/checkout/integration/testing/)
 - [Freemius webhook signature verification](https://freemius.com/help/documentation/saas/events-webhooks/)
-- [Freemius prepaid credits](https://freemius.com/help/documentation/saas/usage-based-billing-credits/)

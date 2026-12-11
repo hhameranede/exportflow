@@ -1,0 +1,102 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleFreemiusCheckoutOptions } from "../src/core/freemius-checkout.js";
+
+const ENV = Object.freeze({
+  BETTER_AUTH_URL: "https://preview-exportflow.hhameranede.workers.dev",
+  FREEMIUS_SANDBOX_ENABLED: "true",
+  FREEMIUS_API_KEY: "sandbox-api-key-not-real",
+  FREEMIUS_SECRET_KEY: "sandbox-secret-key-not-real",
+  FREEMIUS_PRODUCT_ID: "2",
+  FREEMIUS_PLAN_DEVELOPER_ID: "379",
+  FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+});
+
+function authFor(user = {
+  id: "user_123", email: "verified@example.test", emailVerified: true, name: "Verified Tester",
+}) {
+  return { api: { async getSession() { return { user, session: { id: "session_123" } }; } } };
+}
+
+function checkoutRequest(body = { plan: "developer" }, origin = ENV.BETTER_AUTH_URL) {
+  return new Request(ENV.BETTER_AUTH_URL + "/api/auth/freemius/checkout-options", {
+    method: "POST",
+    headers: { origin, "sec-fetch-site": "same-origin", "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+test("Developer Sandbox options come from the verified ExportFlow session", async () => {
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.productId, "2");
+  assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
+  assert.equal(result.checkoutOptions.plan_id, "379");
+  assert.equal(result.checkoutOptions.user_email, "verified@example.test");
+  assert.equal(result.checkoutOptions.readonly_user, true);
+  assert.equal(result.checkoutOptions.billing_cycle, "monthly");
+  assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
+  assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
+  assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+});
+
+test("browser-supplied email, Product ID, and Plan ID are rejected", async () => {
+  const response = await handleFreemiusCheckoutOptions(
+    checkoutRequest({ plan: "developer", email: "attacker@example.test", productId: "99", planId: "999" }),
+    ENV,
+    authFor(),
+  );
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error.code, "INVALID_CHECKOUT_REQUEST");
+});
+
+test("Pro Sandbox remains unavailable until a distinct Pro Plan ID is set", async () => {
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), ENV, authFor());
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_NOT_CONFIGURED");
+});
+
+test("Pro cannot reuse the Developer Plan ID", async () => {
+  const response = await handleFreemiusCheckoutOptions(
+    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "379" }, authFor(),
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_ID_COLLISION");
+});
+
+test("Production never exposes Sandbox Checkout", async () => {
+  let sessionLookups = 0;
+  const productionAuth = { api: { async getSession() { sessionLookups += 1; return null; } } };
+  const request = new Request("https://exportflow.me/api/auth/freemius/checkout-options", {
+    method: "POST",
+    headers: { origin: "https://exportflow.me", "content-type": "application/json" },
+    body: JSON.stringify({ plan: "developer" }),
+  });
+  const response = await handleFreemiusCheckoutOptions(request, { ...ENV, BETTER_AUTH_URL: "https://exportflow.me" }, productionAuth);
+  assert.equal(response.status, 404);
+  assert.equal(sessionLookups, 0);
+});
+
+test("email verification is required before Sandbox Checkout", async () => {
+  const response = await handleFreemiusCheckoutOptions(
+    checkoutRequest(), ENV, authFor({ id: "user_123", email: "unverified@example.test", emailVerified: false }),
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error.code, "EMAIL_VERIFICATION_REQUIRED");
+});
+
+test("cross-origin and non-JSON Checkout requests fail closed", async () => {
+  const crossOrigin = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "developer" }, "https://attacker.example"), ENV, authFor());
+  assert.equal(crossOrigin.status, 403);
+  const noJson = await handleFreemiusCheckoutOptions(
+    new Request(ENV.BETTER_AUTH_URL + "/api/auth/freemius/checkout-options", {
+      method: "POST",
+      headers: { origin: ENV.BETTER_AUTH_URL, "content-type": "text/plain" },
+      body: "plan=developer",
+    }),
+    ENV,
+    authFor(),
+  );
+  assert.equal(noJson.status, 415);
+});

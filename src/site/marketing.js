@@ -31,6 +31,15 @@ const COPY = {
   ja: { product: "プロダクト", platform: "プラットフォーム", useCases: "ユースケース", demo: "プレビュー", solutions: "ソリューション", developers: "開発者", pricing: "料金", resources: "リソース", about: "会社概要", contact: "お問い合わせ", signIn: "サインイン", start: "始める", eyebrow: "AIエージェント実行基盤", hero: "AIに実行する力を。", lead: "Webインテリジェンスから直接HTTP実行まで、ExportFlowは範囲の定まった要求を検証可能な結果へ変えます。", explore: "プラットフォームを見る", available: "本番環境で検証済み", development: "開発中", planned: "計画中", capabilities: "境界のある実行。", capabilitiesLead: "現在利用可能な機能と開発中の機能を明確に区別します。", how: "意図から証拠まで。", steps: ["AIがタスクを定義します。", "ExportFlowが検証し実行を調整します。", "専用エンジンが許可された操作を行います。", "結果を収集して検証します。", "構造化された出力と証拠を返します。"], developersTitle: "開発者のために構築し、エージェントのために設計。", developersLead: "予測可能な統合、構造化された結果、可観測な実行のための契約中心の基盤です。", illustrative: "参考例 · 実際のAPI契約ではありません", trust: "制御された実行のために設計。", trustLead: "信頼できる基盤は明確な境界と透明な結果から始まります。", finalTitle: "AIの推論を超えて、実行へ。", finalCta: "ExportFlowで開発を始める", learn: "詳しく見る", footer: "AIの実行レイヤー。", footerLegal: "法的情報", footerBottomNote: "明確で境界のある実行のために構築。", footerSocialNote: "公式リンクは確認後に公開します。", legendTitle: "ステータス凡例", legendAvailable: "記載された範囲で本番環境にて検証済み", legendDev: "アーキテクチャおよび契約を開発中", legendPlanned: "設計済みパス（未有効化）", notFoundTitle: "この実行ルートは存在しません。", notFoundDesc: "リクエストされたパスは ExportFlow サイトまたは API にはありません。", returnHome: "ホームに戻る", placeholder: "このページは構造化された出発点です。機能の提供状況に応じて詳細を更新します。", contactIntro: "ExportFlowプロジェクトにお問い合わせください。フォームはメールアプリに下書きを作成し、サイトはメッセージを送信・保存しません。", formName: "氏名", formEmail: "メールアドレス", formSubject: "件名", formMessage: "メッセージ", send: "メッセージを準備", consent: "このフォームはメールの下書きを作成するだけで、サイトはメッセージを送信・保存しないことを理解しました。", legalReview: "公開前に確認: 法人、管轄、連絡先、法的拘束力のある条件。", locale: "言語", exploreDocs: "開発者向けリソースを見る" },
 };
 
+export function isFreemiusSandboxPreviewHost(value) {
+  let hostname = "";
+  try { hostname = new URL(value).hostname.toLowerCase(); }
+  catch { hostname = String(value || "").toLowerCase(); }
+  if (hostname === "exportflow.me" || hostname.endsWith(".exportflow.me")) return false;
+  return hostname.endsWith(".workers.dev") || hostname === "localhost" ||
+    hostname === "127.0.0.1" || hostname === "exportflow.test";
+}
+
 const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
@@ -686,9 +695,12 @@ function genericBody(route, path, t, locale, oauthDetails = {}) {
     const details = isAr
       ? [["ما هو متاح الآن؟", "يمكنك استكشاف المنصة والتوثيق والمعاينة. لا يوجد اشتراك مدفوع أو Checkout عام حالياً."], ["ما الذي سيُنشر قبل الدفع؟", "سيتم توضيح السعر وحدود الاستخدام والحصص والزيادات والإلغاء والاسترداد والدعم قبل إتاحة أي خطة مدفوعة."], ["هل يمكن طلب معلومات؟", "يمكنك التواصل عبر بريد الدعم؛ النموذج يجهّز مسودة في تطبيق البريد ولا يرسلها من الموقع."]]
       : [["What is available now?", "Explore the platform, documentation, and preview. There is currently no public paid subscription or checkout."], ["What will be published before billing?", "Pricing, usage limits, quotas, overage behavior, cancellation, refunds, and support expectations will be documented before any paid plan opens."], ["Can I ask a question?", "Contact the project through the support address. The form prepares an email draft and does not send it from the website."]];
+    const sandboxSection = isFreemiusSandboxPreviewHost(requestUrl)
+      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختبار الدفع — Sandbox فقط" : "Checkout testing — Sandbox only"}</h2><p class="ef-section-lead">${isAr ? "معاينة اختبار على بيئة Preview فقط. لا تُجرى دفعة حقيقية ولا تُفعّل أي صلاحية أو EF Credits." : "Preview-environment testing only. No real payment is processed and no plan entitlement or EF Credits are activated."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer Sandbox</h3><p>${isAr ? "اختبر Overlay Checkout لخطة Developer باستعمال بيانات Freemius التجريبية." : "Open the Developer Overlay Checkout using Freemius Sandbox test data."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-sandbox-plan="developer">${isAr ? "اختبار Developer Checkout" : "Test Developer Checkout"}</button><p class="ef-section-lead ef-mt-20" data-freemius-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro Sandbox</h3><p>${isAr ? "يتطلب Plan ID منفصلاً عن Developer قبل تفعيل الاختبار." : "A distinct Pro Plan ID is required before Pro Sandbox testing can be enabled."}</p><button type="button" class="ef-btn ef-btn-secondary" disabled>${isAr ? "غير مهيأ بعد" : "Not configured yet"}</button></article></div></div></section>`
+      : "";
     return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(titleText)}</h1><p class="ef-page-lead">${escapeHtml(lead)}</p><div class="ef-hero-meta ef-mt-20"><span class="ef-badge ef-badge-planned">${escapeHtml(statusText)}</span></div></div></section>
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${details.map(([heading, body]) => `<article class="ef-info-card"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
-      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>`;
+      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>${sandboxSection}`;
   }
 
   if (type === "contact") {
