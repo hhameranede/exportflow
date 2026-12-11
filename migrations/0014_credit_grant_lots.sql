@@ -82,11 +82,10 @@ END;
 
 CREATE TRIGGER guard_credit_grant_lot_counters
 BEFORE UPDATE ON credit_grant_lots
-WHEN NEW.available_amount < OLD.available_amount
-  AND NEW.expired_amount = OLD.expired_amount
-  AND NEW.reversed_amount = OLD.reversed_amount
-  AND NEW.reserved_amount = OLD.reserved_amount
-  AND NEW.consumed_amount = OLD.consumed_amount
+WHEN NEW.expired_amount < OLD.expired_amount
+  OR NEW.reversed_amount < OLD.reversed_amount
+  OR (OLD.status = 'expired' AND NEW.status <> 'expired')
+  OR (OLD.status = 'depleted' AND NEW.status <> 'depleted')
 BEGIN
   SELECT RAISE(ABORT, 'CREDIT_GRANT_LOT_COUNTER_TRANSITION_INVALID');
 END;
@@ -112,4 +111,23 @@ CREATE TRIGGER guard_credit_reservation_allocation_delete
 BEFORE DELETE ON credit_reservation_allocations
 BEGIN
   SELECT RAISE(ABORT, 'CREDIT_RESERVATION_ALLOCATION_APPEND_ONLY');
+END;
+
+CREATE TRIGGER guard_credit_reservation_allocation_insert_bounds
+BEFORE INSERT ON credit_reservation_allocations
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (
+    SELECT 1 FROM credit_reservations
+    WHERE reservation_id = NEW.reservation_id
+      AND tenant_id = (SELECT tenant_id FROM credit_grant_lots WHERE grant_entry_id = NEW.grant_entry_id)
+      AND status = 'reserved'
+  ) THEN RAISE(ABORT, 'CREDIT_RESERVATION_ALLOCATION_SCOPE_INVALID') END;
+
+  SELECT CASE WHEN COALESCE((
+    SELECT SUM(reserved_amount) FROM credit_reservation_allocations
+    WHERE reservation_id = NEW.reservation_id
+  ), 0) + NEW.reserved_amount > (
+    SELECT reserved_amount FROM credit_reservations
+    WHERE reservation_id = NEW.reservation_id
+  ) THEN RAISE(ABORT, 'CREDIT_RESERVATION_ALLOCATION_EXCEEDS_RESERVATION') END;
 END;
