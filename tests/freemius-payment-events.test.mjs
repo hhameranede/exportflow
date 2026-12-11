@@ -187,7 +187,18 @@ test("each successful monthly renewal grants one Pro allowance per Freemius paym
     seedEntitlement(fixture, "123", { planId: "85902", planCode: "pro" });
     seedMonthlyCreditPolicy(fixture, "pro", 25000);
     const paymentData = payment({ plan_id: "85902", is_renewal: true });
-    const fetchImpl = paymentAndSubscriptionFetch(paymentData, subscription({ plan_id: "85902" }));
+    let subscriptionFetches = 0;
+    const fetchImpl = async (url) => {
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(paymentData), { status: 200 });
+      if (String(url).includes("/subscriptions/")) {
+        subscriptionFetches += 1;
+        return new Response(JSON.stringify(subscription({
+          plan_id: "85902",
+          next_payment: subscriptionFetches === 1 ? "2027-01-11 21:15:00" : "2027-02-11 21:15:00",
+        })), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
     const event = { id: "event-renewal-9001", type: "payment.created", objects: { payment: { id: 9001 } } };
     const first = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), { fetchImpl, now: () => NOW });
     assert.deepEqual(await first.json(), { ok: true, creditGranted: true, credits: 25000, replayed: false });
@@ -199,6 +210,9 @@ test("each successful monthly renewal grants one Pro allowance per Freemius paym
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1);
+    assert.equal(subscriptionFetches, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id='9001'").get().paid_period_ends_at, "2027-01-11T21:15:00.000Z");
+    assert.equal(fixture.sqlite.prepare("SELECT expires_at FROM credit_grant_lots WHERE source_type='ledger_grant'").get().expires_at, "2027-01-11T21:15:00.000Z");
   } finally {
     fixture.close();
   }
