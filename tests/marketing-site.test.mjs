@@ -105,7 +105,7 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   const productionAliasPage = getWebsiteResponse("/pricing", wronglyConfiguredProductionEnv, productionAliasOrigin);
   const productionAliasHtml = await productionAliasPage.text();
   assert.doesNotMatch(productionAliasHtml, /data-freemius-sandbox-plan=/);
-  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\\.com/);
 
 });
 
