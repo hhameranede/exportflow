@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS freemius_entitlements (
   plan_code TEXT NOT NULL CHECK (plan_code IN ('developer', 'pro')),
   pricing_id TEXT NOT NULL,
   freemius_user_id TEXT NOT NULL,
-  entitlement_type TEXT NOT NULL CHECK (entitlement_type IN ('subscription', 'oneoff')),
+  entitlement_type TEXT NOT NULL CHECK (entitlement_type IN ('subscription', 'lifetime')),
   expiration TEXT,
   is_canceled INTEGER NOT NULL CHECK (is_canceled IN (0, 1)),
   created_at TEXT NOT NULL,
