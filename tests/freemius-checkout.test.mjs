@@ -138,7 +138,7 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
   assert.equal(options.user_email, "verified@example.test");
   assert.equal(options.readonly_user, true);
   assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
-  assert.match(options.sandbox.ctx, /^\\d{9,12}$/);
+  assert.match(options.sandbox.ctx, /^\d{9,12}$/);
 });
 
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
