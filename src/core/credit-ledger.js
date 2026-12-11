@@ -683,25 +683,63 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new Error("CREDIT_REFUND_EXCEEDS_SETTLED_AMOUNT");
     }
     const timestamp = now();
-    const result = await executeIdempotentBatch([
+    const allocationResult = await db.prepare(
+      "SELECT a.grant_entry_id, a.settled_amount, a.refunded_amount, l.expires_at " +
+      "FROM credit_reservation_allocations AS a JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
+      "WHERE a.reservation_id = ?1 ORDER BY CASE WHEN l.expires_at IS NULL THEN 1 ELSE 0 END, " +
+      "l.expires_at ASC, l.created_at ASC, a.grant_entry_id ASC",
+    ).bind(reservationId).all();
+    let remainingRefund = amount;
+    const refundPlan = [];
+    for (const row of allocationResult?.results || []) {
+      if (remainingRefund <= 0) break;
+      const refundable = Number(row.settled_amount) - Number(row.refunded_amount);
+      const refundAmount = Math.min(remainingRefund, refundable);
+      if (refundAmount <= 0) continue;
+      const expired = row.expires_at !== null && row.expires_at <= timestamp ? refundAmount : 0;
+      refundPlan.push({
+        grantEntryId: row.grant_entry_id,
+        amount: refundAmount,
+        availableAmount: refundAmount - expired,
+        expiredAmount: expired,
+      });
+      remainingRefund -= refundAmount;
+    }
+    if (remainingRefund !== 0) throw new Error("CREDIT_REFUND_ALLOCATION_MISMATCH");
+    const availableRefund = refundPlan.reduce((sum, item) => sum + item.availableAmount, 0);
+    const statements = [
       stmt(db,
         "UPDATE credit_reservations SET refunded_amount = refunded_amount + ?1 " +
         "WHERE tenant_id = ?2 AND reservation_id = ?3 AND status = 'settled' AND settled_amount - refunded_amount >= ?1",
         [amount, tenantId, reservationId]),
       stmt(db,
-        "UPDATE tenant_credit_accounts SET available_balance = available_balance + ?1, consumed_lifetime = consumed_lifetime - ?1, " +
-        "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND consumed_lifetime >= ?1 " +
-        "AND available_balance <= ?4 AND changes() = 1",
-        [amount, timestamp, tenantId, MAX - amount]),
-      stmt(db,
-        "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
-        "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
-        "SELECT ?1, ?2, 'refund', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?3, 0, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13",
-        [idFactory(), tenantId, amount, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
-          reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]),
-    ], { tenantId, key: idempotencyKey, hash, expectedTypes: ["refund"] });
+        "UPDATE tenant_credit_accounts SET available_balance = available_balance + ?1, consumed_lifetime = consumed_lifetime - ?2, " +
+        "version = version + 1, updated_at = ?3 WHERE tenant_id = ?4 AND consumed_lifetime >= ?2 " +
+        "AND available_balance <= ?5 AND changes() = 1",
+        [availableRefund, amount, timestamp, tenantId, MAX - availableRefund]),
+    ];
+    for (const item of refundPlan) {
+      statements.push(stmt(db,
+        "UPDATE credit_grant_lots SET consumed_amount = consumed_amount - ?1, " +
+        "available_amount = available_amount + ?2, expired_amount = expired_amount + ?3, " +
+        "status = CASE WHEN expires_at IS NOT NULL AND expires_at <= ?4 THEN 'expired' " +
+        "WHEN available_amount + ?2 = 0 AND reserved_amount = 0 THEN 'depleted' ELSE status END " +
+        "WHERE grant_entry_id = ?5 AND tenant_id = ?6 AND consumed_amount >= ?1",
+        [item.amount, item.availableAmount, item.expiredAmount, timestamp, item.grantEntryId, tenantId]));
+      statements.push(stmt(db,
+        "UPDATE credit_reservation_allocations SET refunded_amount = refunded_amount + ?1 " +
+        "WHERE reservation_id = ?2 AND grant_entry_id = ?3 AND settled_amount - refunded_amount >= ?1",
+        [item.amount, reservationId, item.grantEntryId]));
+    }
+    statements.push(stmt(db,
+      "INSERT INTO credit_ledger_entries (entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta, consumed_delta, " +
+      "task_id, reservation_id, idempotency_key, operation_fingerprint, pricing_policy_version, reason_code, actor_type, created_at, metadata_json) " +
+      "SELECT ?1, ?2, 'refund', CASE WHEN changes() = 1 THEN ?3 ELSE 0 END, ?4, 0, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14",
+      [idFactory(), tenantId, amount, availableRefund, -amount, reservation.task_id, reservationId, idempotencyKey, hash,
+        reservation.pricing_policy_version, reasonCode, actorType, timestamp, meta]));
+    const result = await executeIdempotentBatch(statements, { tenantId, key: idempotencyKey, hash, expectedTypes: ["refund"] });
     if (result.replayed) return result;
-    return { replayed: false, reservationId, refundedAmount: amount };
+    return { replayed: false, reservationId, refundedAmount: amount, restoredAvailableAmount: availableRefund, expiredRefundAmount: amount - availableRefund };
   }
 
   async function getAccount(tenantId) {
