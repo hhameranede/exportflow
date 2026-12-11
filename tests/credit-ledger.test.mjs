@@ -565,6 +565,42 @@ test("monthly grant lot expiry removes only unused available credits and is idem
   }
 });
 
+test("bounded cross-tenant expiry sweep processes due tenants in expiry order", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-multi-expiry-" + (++nextId) });
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) VALUES ('tenant_second','developer','active',?1,?1)",
+    ).run(currentTime);
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 10, idempotencyKey: "grant-due-tenant-one",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    await ledger.grant({
+      tenantId: "tenant_second", amount: 20, idempotencyKey: "grant-due-tenant-two",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:03:00.000Z",
+    });
+    currentTime = "2026-12-10T10:04:00.000Z";
+    const first = await ledger.expireDueGrantLots({ tenantLimit: 1, limit: 100 });
+    assert.equal(first.tenantsExamined, 1);
+    assert.equal(first.expired, 1);
+    assert.equal(first.expiredAmount, 10);
+    assert.equal((await ledger.getAccount("tenant_test")).available_balance, 0);
+    assert.equal((await ledger.getAccount("tenant_second")).available_balance, 20);
+    const second = await ledger.expireDueGrantLots({ tenantLimit: 1, limit: 100 });
+    assert.equal(second.tenantsExamined, 1);
+    assert.equal(second.expired, 1);
+    assert.equal(second.expiredAmount, 20);
+    assert.equal((await ledger.getAccount("tenant_second")).available_balance, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.equal((await ledger.reconcile("tenant_second")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("a Task reserved before grant expiry may settle after expiry but its unused reservation is forfeited", async () => {
   const fixture = createDb();
   let currentTime = "2026-12-10T10:01:00.000Z";
