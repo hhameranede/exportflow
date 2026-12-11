@@ -156,7 +156,8 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
 
 /**
  * Captures authenticated Freemius payment events as append-only receipts.
- * It deliberately does not grant/reverse EF Credits or change tenant plans.
+ * Only verified monthly payment.created events can grant their approved EF allowance;
+ * refunds and disputes remain manual review and never change tenant plans here.
  */
 export async function handleFreemiusPaymentWebhook(
   request,
