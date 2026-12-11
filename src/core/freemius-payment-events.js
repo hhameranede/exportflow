@@ -201,7 +201,7 @@ export async function handleFreemiusPaymentWebhook(
 
     return json({
       ok: true,
-      ...(processingStatus === "manual_review" ? { manualReview: true } : {}),
+      ...(processingStatus === "manual_review" || creditActionStatus === "manual_review" ? { manualReview: true } : {}),
       ...(creditActionStatus === "pending_policy" ? { creditActionPending: true } : {}),
     }, 200);
   } catch {
