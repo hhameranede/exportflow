@@ -98,7 +98,7 @@ function getPurchaseRecord(purchase, eventLicenseId) {
       !/^[1-9][0-9]{0,19}$/.test(pricingId) ||
       !/^[1-9][0-9]{0,19}$/.test(freemiusUserId) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-      !["subscription", "oneoff"].includes(type) ||
+      !["subscription", "lifetime"].includes(type) ||
       expiration === undefined || !createdAt ||
       typeof record.isCanceled !== "boolean") return null;
   return {
