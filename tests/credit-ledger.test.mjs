@@ -1333,6 +1333,9 @@ test("grant lot schema rejects identity edits and counter changes that break lot
     assert.throws(() => fixture.sqlite.prepare(
       "UPDATE credit_grant_lots SET available_amount=9 WHERE grant_entry_id='grant-lot-1'",
     ).run(), /CHECK constraint failed/);
+    assert.throws(() => fixture.sqlite.prepare(
+      "DELETE FROM credit_grant_lots WHERE grant_entry_id='grant-lot-1'",
+    ).run(), /CREDIT_GRANT_LOT_APPEND_ONLY/);
   } finally {
     fixture.close();
   }
