@@ -248,7 +248,7 @@ export async function handleFreemiusPaymentWebhook(
     }
 
     const entitlement = await db.prepare(
-      "SELECT tenant_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type " +
+      "SELECT tenant_id, license_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type " +
       "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
     ).bind(source.licenseId).first();
 
