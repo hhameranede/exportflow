@@ -1,6 +1,13 @@
 name: Deploy isolated Freemius Preview Platform
 
 on:
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: Explicitly deploy only the isolated Freemius Preview Worker
+        type: boolean
+        required: true
+        default: false
   push:
     branches:
       - feat/freemius-preview-platform-20261212
@@ -15,9 +22,12 @@ concurrency:
 jobs:
   deploy-preview:
     if: >-
-      ${{ github.event_name == 'push' &&
-          github.ref == 'refs/heads/feat/freemius-preview-platform-20261212' &&
-          startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker') }}
+      ${{ ((github.event_name == 'push' &&
+            github.ref == 'refs/heads/feat/freemius-preview-platform-20261212' &&
+            startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker')) ||
+          (github.event_name == 'workflow_dispatch' &&
+            inputs.deploy_preview == true &&
+            github.ref == 'refs/heads/feat/freemius-preview-platform-20261212')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
