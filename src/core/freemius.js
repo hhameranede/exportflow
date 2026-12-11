@@ -7,6 +7,7 @@ const LICENSE_EVENTS = new Set([
   "license.expired",
   "license.extended",
   "license.ownership.changed",
+  "license.plan.changed",
   "license.quota.changed",
   "license.shortened",
   "license.updated",
