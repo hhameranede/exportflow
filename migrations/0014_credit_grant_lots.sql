@@ -51,14 +51,14 @@ SELECT
   'legacy:' || account.tenant_id,
   account.tenant_id,
   'legacy_pool',
-  account.available_balance + account.reserved_balance,
+  account.available_balance + account.reserved_balance + account.consumed_lifetime,
   account.available_balance,
   account.reserved_balance,
-  0, 0, 0, NULL,
+  account.consumed_lifetime, 0, 0, NULL,
   'active',
   account.updated_at
 FROM tenant_credit_accounts AS account
-WHERE account.available_balance + account.reserved_balance > 0;
+WHERE account.available_balance + account.reserved_balance + account.consumed_lifetime > 0;
 
 -- Existing open reservations are assigned to the legacy pool until they settle.
 INSERT INTO credit_reservation_allocations (
