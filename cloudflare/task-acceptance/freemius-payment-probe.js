@@ -179,7 +179,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       const resource = String(url);
       assert(init?.headers?.authorization === "Bearer " + API_KEY,
         "Handler did not use the configured product-scoped API token.");
-      const subscriptionMatch = /\\/subscriptions\\/([0-9]+)\\.json$/.exec(resource);
+      const subscriptionMatch = /\/subscriptions\/([0-9]+)\.json$/.exec(resource);
       if (subscriptionMatch) {
         subscriptionCalls.push(subscriptionMatch[1]);
         return new Response(JSON.stringify({
@@ -193,7 +193,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
           next_payment: "2027-01-11 00:00:00",
         }), { status: 200 });
       }
-      const match = /\\/payments\\/([0-9]+)\\.json$/.exec(resource);
+      const match = /\/payments\/([0-9]+)\.json$/.exec(resource);
       assert(match, "Handler requested an unexpected Freemius API resource.");
       fetchCalls.push(match[1]);
       const value = payments.get(match[1]);
