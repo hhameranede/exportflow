@@ -336,12 +336,12 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
         [idFactory(), tenantId, amount, -amount, taskId, reservationId, idempotencyKey, hash, policyVersion, timestamp, meta]));
       result = await executeIdempotentBatch(statements, { tenantId, key: idempotencyKey, hash, expectedTypes: ["reserve"] });
     } catch (error) {
-      if (error?.message === "CREDIT_BATCH_CONFLICT") {
-        const currentPolicy = await db.prepare(
-          "SELECT policy_version FROM credit_rate_policies " +
-          "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
-        ).bind(policyVersion, timestamp).first();
-        if (!currentPolicy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
+      const currentPolicy = await db.prepare(
+        "SELECT policy_version FROM credit_rate_policies " +
+        "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
+      ).bind(policyVersion, timestamp).first();
+      if (!currentPolicy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
+      if (error?.message === "CREDIT_BATCH_CONFLICT" || /constraint failed/i.test(String(error?.message || ""))) {
         throw new Error("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
       }
       throw error;
