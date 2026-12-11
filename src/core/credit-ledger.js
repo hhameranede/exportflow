@@ -589,27 +589,53 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       }
 
       try {
-        const batch = await executeIdempotentBatch([
+        const allocationResult = await db.prepare(
+          "SELECT a.grant_entry_id, a.reserved_amount, l.expires_at FROM credit_reservation_allocations AS a " +
+          "JOIN credit_grant_lots AS l ON l.grant_entry_id = a.grant_entry_id " +
+          "WHERE a.reservation_id = ?1 ORDER BY CASE WHEN l.expires_at IS NULL THEN 1 ELSE 0 END, " +
+          "l.expires_at ASC, l.created_at ASC, a.grant_entry_id ASC",
+        ).bind(reservationId).all();
+        const allocationPlan = planReservationAllocations(allocationResult?.results || [], 0, timestamp);
+        if (allocationPlan.reduce((sum, item) => sum + item.reservedAmount, 0) !== amount) {
+          throw new Error("CREDIT_RESERVATION_ALLOCATION_MISMATCH");
+        }
+        const availableRelease = allocationPlan.reduce((sum, item) => sum + item.availableRelease, 0);
+        const expiredAmount = allocationPlan.reduce((sum, item) => sum + item.expiredAmount, 0);
+        const statements = [
           stmt(db,
             "UPDATE credit_reservations SET released_amount=reserved_amount,status='expired' " +
             "WHERE tenant_id=?1 AND reservation_id=?2 AND status='reserved' AND expires_at<=?3",
             [tenantId, reservationId, timestamp]),
           stmt(db,
             "UPDATE tenant_credit_accounts SET reserved_balance=reserved_balance-?1, " +
-            "available_balance=available_balance+?1, version=version+1, updated_at=?2 " +
-            "WHERE tenant_id=?3 AND reserved_balance>=?1 AND available_balance<=?4 AND changes()=1",
-            [amount, timestamp, tenantId, MAX - amount]),
-          // If either conditional UPDATE changes zero rows, the zero ledger amount violates
-          // the table CHECK constraint and aborts the entire D1 batch, including the reservation update.
-          stmt(db,
-            "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta, " +
-            "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
-            "SELECT ?1,?2,'expiry',CASE WHEN changes()=1 THEN ?3 ELSE 0 END, " +
-            "CASE WHEN changes()=1 THEN ?3 ELSE 0 END,CASE WHEN changes()=1 THEN -?3 ELSE 0 END,0, " +
-            "?4,?5,?6,?7,?8,'RESERVATION_EXPIRED','system',?9,'{}'",
-            [idFactory(), tenantId, amount, reservation.task_id, reservationId, idempotencyKey, hash,
-              reservation.pricing_policy_version, timestamp]),
-        ], {
+            "available_balance=available_balance+?2, version=version+1, updated_at=?3 " +
+            "WHERE tenant_id=?4 AND reserved_balance>=?1 AND available_balance<=?5 AND changes()=1",
+            [amount, availableRelease, timestamp, tenantId, MAX - availableRelease]),
+        ];
+        for (const allocation of allocationPlan) {
+          statements.push(stmt(db,
+            "UPDATE credit_grant_lots SET reserved_amount=reserved_amount-?1, " +
+            "available_amount=available_amount+?2, expired_amount=expired_amount+?3, " +
+            "status=CASE WHEN expires_at IS NOT NULL AND expires_at<=?4 THEN 'expired' " +
+            "WHEN available_amount+?2=0 AND reserved_amount-?1=0 THEN 'depleted' ELSE status END " +
+            "WHERE grant_entry_id=?5 AND tenant_id=?6 AND reserved_amount>=?1",
+            [allocation.reservedAmount, allocation.availableRelease, allocation.expiredAmount,
+              timestamp, allocation.grantEntryId, tenantId]));
+          statements.push(stmt(db,
+            "UPDATE credit_reservation_allocations SET released_amount=?1, expired_amount=?2 " +
+            "WHERE reservation_id=?3 AND grant_entry_id=?4 AND reserved_amount=?5 " +
+            "AND settled_amount=0 AND released_amount=0 AND expired_amount=0",
+            [allocation.availableRelease, allocation.expiredAmount, reservationId,
+              allocation.grantEntryId, allocation.reservedAmount]));
+        }
+        statements.push(stmt(db,
+          "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta, " +
+          "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
+          "SELECT ?1,?2,'expiry',CASE WHEN changes()=1 THEN ?3 ELSE 0 END,?4,?5,0, " +
+          "?6,?7,?8,?9,?10,'RESERVATION_EXPIRED','system',?11,'{}'",
+          [idFactory(), tenantId, amount, availableRelease, -amount, reservation.task_id, reservationId,
+            idempotencyKey, hash, reservation.pricing_policy_version, timestamp]));
+        const batch = await executeIdempotentBatch(statements, {
           tenantId,
           key: idempotencyKey,
           hash,
@@ -619,7 +645,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           replayed += 1;
         } else {
           expired += 1;
-          releasedAmount += amount;
+          releasedAmount += availableRelease;
         }
       } catch (error) {
         // A second sweeper may have completed the same expiry after our replay read.
