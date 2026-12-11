@@ -172,18 +172,25 @@ export async function handleFreemiusPaymentWebhook(
     }
 
     const entitlement = await db.prepare(
-      "SELECT tenant_id FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
+      "SELECT tenant_id, product_id, plan_id, pricing_id, freemius_user_id " +
+      "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
     ).bind(source.licenseId).first();
 
     const inProduction = observed.environment === 0 && source.environment === 0;
-    const hasEntitlement = typeof entitlement?.tenant_id === "string" && entitlement.tenant_id.length > 0;
+    const hasEntitlement = typeof entitlement?.tenant_id === "string" &&
+      entitlement.tenant_id.length > 0 &&
+      entitlement.product_id === source.productId &&
+      entitlement.plan_id === source.planId &&
+      entitlement.pricing_id === source.pricingId &&
+      entitlement.freemius_user_id === source.userId;
     const isPaymentCreated = parsed.type === "payment.created";
     const processingStatus = inProduction && hasEntitlement ? "verified" : "manual_review";
     const creditActionStatus = isPaymentCreated && processingStatus === "verified"
       ? "pending_policy"
       : "manual_review";
     const failureCode = processingStatus === "manual_review"
-      ? (!inProduction ? "NON_PRODUCTION_PAYMENT_ENVIRONMENT" : "ENTITLEMENT_MAPPING_NOT_FOUND")
+      ? (!inProduction ? "NON_PRODUCTION_PAYMENT_ENVIRONMENT" :
+        (entitlement?.tenant_id ? "ENTITLEMENT_PAYMENT_MISMATCH" : "ENTITLEMENT_MAPPING_NOT_FOUND"))
       : (isPaymentCreated ? "CREDIT_GRANT_POLICY_NOT_ENABLED" : "CREDIT_REVERSAL_MAPPING_NOT_ENABLED");
 
     await db.prepare(
