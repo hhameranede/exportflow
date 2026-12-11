@@ -1269,6 +1269,62 @@ export const MARKETING_JS = `(function () {
     });
   }
 
+  function bindFreemiusProductionCheckout() {
+    document.querySelectorAll("[data-freemius-production-plan]").forEach(function (button) {
+      if (button.dataset.freemiusProductionBound === "true") return;
+      button.dataset.freemiusProductionBound = "true";
+      button.addEventListener("click", async function (event) {
+        event.preventDefault();
+        var status = button.parentElement && button.parentElement.querySelector("[data-freemius-production-status]");
+        var plan = button.getAttribute("data-freemius-production-plan");
+        if (!currentAuthUser || !currentAuthUser.id) {
+          var next = window.location.pathname + window.location.search;
+          window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
+          return;
+        }
+        if (currentAuthUser.emailVerified !== true) {
+          if (status) status.textContent = tx("Verify your ExportFlow email before Checkout.", "أكد بريد ExportFlow قبل الدفع.");
+          return;
+        }
+
+        button.disabled = true;
+        if (status) status.textContent = tx("Preparing secure Production Checkout…", "نحضّر Production Checkout بأمان…");
+        try {
+          var checkoutData = await authRequest("freemius/production-checkout-options", "POST", { plan: plan });
+          await loadFreemiusCheckoutScript();
+          var checkout = new window.FS.Checkout({
+            product_id: checkoutData.productId,
+            public_key: checkoutData.publicKey
+          });
+          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            purchaseCompleted: function () {
+              var message = tx(
+                "Checkout submitted. ExportFlow will confirm the subscription after a verified server webhook.",
+                "تم إرسال Checkout. سيتم تأكيد الاشتراك بعد التحقق من Webhook على الخادم."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            },
+            success: function () {
+              var message = tx(
+                "Checkout closed. Subscription access remains pending server-side verification.",
+                "تم إغلاق Checkout. صلاحية الاشتراك ما زالت تنتظر التحقق من الخادم."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            }
+          }));
+        } catch (error) {
+          if (status) status.textContent = error && error.message
+            ? error.message
+            : tx("Production Checkout is unavailable.", "Production Checkout غير متاح حالياً.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   function setAccountConfig(config) {
     var googleAllowed = Boolean(config && config.googleEnabled);
     document.querySelectorAll("[data-auth-google]").forEach(function (button) {
@@ -3066,6 +3122,7 @@ export const MARKETING_JS = `(function () {
     bindCommandPalette();
     await refreshAuthHeader();
     bindFreemiusSandboxCheckout();
+    bindFreemiusProductionCheckout();
     try {
       authConfig = await authRequest("config");
       setAccountConfig(authConfig);
