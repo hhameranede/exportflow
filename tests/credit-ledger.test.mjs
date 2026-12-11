@@ -540,6 +540,109 @@ test("grant, reserve, settle and release reconcile exactly; replays are idempote
   }
 });
 
+test("monthly grant lot expiry removes only unused available credits and is idempotent", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-lot-expiry-test" });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-monthly-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    currentTime = "2026-12-10T10:02:00.000Z";
+    const expired = await ledger.expireGrantLots({ tenantId: "tenant_test" });
+    assert.deepEqual(expired, { examined: 1, expired: 1, replayed: 0, expiredAmount: 50, limit: 100 });
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.expired_amount, 50);
+    assert.equal(lot.status, "expired");
+    assert.equal((await ledger.getAccount("tenant_test")).available_balance, 0);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+    assert.equal((await ledger.expireGrantLots({ tenantId: "tenant_test" })).expired, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='expiry'").get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("a Task reserved before grant expiry may settle after expiry but its unused reservation is forfeited", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-settle-expiry-" + (++nextId) });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-reserved-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-before-period-end",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    currentTime = "2026-12-10T10:03:00.000Z";
+    await ledger.expireGrantLots({ tenantId: "tenant_test" });
+    const settled = await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "settle-after-period-end",
+    });
+    assert.equal(settled.settledAmount, 10);
+    assert.equal(settled.releasedAmount, 0);
+    assert.equal(settled.expiredAmount, 10);
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.reserved_amount, 0);
+    assert.equal(lot.consumed_amount, 10);
+    assert.equal(lot.expired_amount, 40);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("refunds after the grant period ends are recorded without restoring expired credits", async () => {
+  const fixture = createDb();
+  let currentTime = "2026-12-10T10:01:00.000Z";
+  let nextId = 0;
+  const ledger = createCreditLedger({ db: fixture.db, now: () => currentTime, idFactory: () => "grant-refund-expiry-" + (++nextId) });
+  try {
+    await ledger.grant({
+      tenantId: "tenant_test", amount: 50, idempotencyKey: "grant-refund-expiry",
+      reasonCode: "PLAN_ALLOWANCE", actorType: "payment", expiresAt: "2026-12-10T10:02:00.000Z",
+    });
+    const reservation = await ledger.reserve({
+      tenantId: "tenant_test", operation: "fetch", units: 2, unitCode: "page",
+      policyVersion: "credits-v1", idempotencyKey: "reserve-refund-expiry",
+      expiresAt: "2026-12-10T11:00:00.000Z",
+    });
+    await ledger.settle({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 20, idempotencyKey: "settle-refund-expiry",
+    });
+    currentTime = "2026-12-10T10:03:00.000Z";
+    const refund = await ledger.refund({
+      tenantId: "tenant_test", reservationId: reservation.reservationId,
+      amount: 10, idempotencyKey: "refund-after-period-end",
+    });
+    assert.equal(refund.restoredAvailableAmount, 0);
+    assert.equal(refund.expiredRefundAmount, 10);
+    const lot = fixture.sqlite.prepare("SELECT * FROM credit_grant_lots WHERE source_type='ledger_grant'").get();
+    assert.equal(lot.available_amount, 0);
+    assert.equal(lot.consumed_amount, 10);
+    assert.equal(lot.expired_amount, 40);
+    const account = await ledger.getAccount("tenant_test");
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.consumed_lifetime, 10);
+    assert.equal((await ledger.reconcile("tenant_test")).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("insufficient balance and concurrent final-credit reservations never overdraw", async () => {
   const fixture = createDb();
   try {
