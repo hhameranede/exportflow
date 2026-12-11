@@ -364,6 +364,14 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     if (!Number.isSafeInteger(Number(grant?.monthly_allowance)) || Number(grant.monthly_allowance) < 1) {
       return json({ error: "credit_plan_grant_not_ready" }, 503);
     }
+    const rateCoverage = await db.prepare(
+      "SELECT COUNT(DISTINCT operation) AS count FROM credit_rate_rules " +
+      "WHERE policy_version = (SELECT policy_version FROM credit_plan_grants " +
+      "WHERE plan_code = ?1 AND status = 'active' LIMIT 1) AND status = 'active'",
+    ).bind(planCode).first();
+    if (Number(rateCoverage?.count) !== 5) {
+      return json({ error: "credit_rate_policy_not_ready" }, 503);
+    }
 
     const active = await db.prepare(
       "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 AND is_canceled = 0 " +
