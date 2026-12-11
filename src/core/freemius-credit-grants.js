@@ -60,14 +60,26 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       payment?.billingCycle !== 1 || typeof payment?.isRenewal !== "boolean") {
     return { status: "manual_review", failureCode: "MONTHLY_PAYMENT_EVENT_NOT_ELIGIBLE" };
   }
-  if (entitlement?.entitlement_type !== "subscription" ||
-      !["developer", "pro"].includes(planCode) ||
-      entitlement.license_id !== licenseId ||
-      entitlement.product_id !== productId ||
-      entitlement.plan_id !== planId ||
-      entitlement.freemius_user_id !== userId ||
-      !entitlement.tenant_id) {
-    return { status: "manual_review", failureCode: "MONTHLY_PAYMENT_ENTITLEMENT_MISMATCH" };
+  if (entitlement?.entitlement_type !== "subscription") {
+    return { status: "manual_review", failureCode: "MONTHLY_ENTITLEMENT_TYPE_MISMATCH" };
+  }
+  if (!["developer", "pro"].includes(planCode)) {
+    return { status: "manual_review", failureCode: "MONTHLY_PLAN_CODE_UNSUPPORTED" };
+  }
+  if (entitlement.license_id !== licenseId) {
+    return { status: "manual_review", failureCode: "MONTHLY_LICENSE_ID_MISMATCH" };
+  }
+  if (entitlement.product_id !== productId) {
+    return { status: "manual_review", failureCode: "MONTHLY_PRODUCT_ID_MISMATCH" };
+  }
+  if (entitlement.plan_id !== planId) {
+    return { status: "manual_review", failureCode: "MONTHLY_PLAN_ID_MISMATCH" };
+  }
+  if (entitlement.freemius_user_id !== userId) {
+    return { status: "manual_review", failureCode: "MONTHLY_USER_ID_MISMATCH" };
+  }
+  if (!entitlement.tenant_id) {
+    return { status: "manual_review", failureCode: "MONTHLY_TENANT_MISSING" };
   }
 
   const idempotencyKey = "freemius-payment-" + paymentId;
