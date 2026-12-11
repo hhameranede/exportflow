@@ -32,7 +32,7 @@ function seedOwner(fixture, tenantId = "tenant_alpha", userId = "user_owner") {
   ).run("membership_" + tenantId + "_" + userId, userId, tenantId, userId, NOW, NOW);
 }
 
-function seedCreditPlan(fixture, planCode = "developer") {
+function seedCreditPlan(fixture, planCode = "developer", monthlyAllowance = planCode === "pro" ? 25000 : 5000) {
   const policyVersion = "test-production-" + planCode;
   const effectiveAt = "2020-01-01T00:00:00.000Z";
   fixture.sqlite.prepare(
@@ -40,8 +40,8 @@ function seedCreditPlan(fixture, planCode = "developer") {
   ).run(policyVersion, NOW);
   fixture.sqlite.prepare(
     "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
-    "VALUES (?, ?, 5000, ?, 'draft')",
-  ).run(planCode, policyVersion, effectiveAt);
+    "VALUES (?, ?, ?, ?, 'draft')",
+  ).run(planCode, policyVersion, monthlyAllowance, effectiveAt);
   const operations = [
     ["fetch", "successful_resource"],
     ["map", "successful_map"],
@@ -260,6 +260,32 @@ test("Production checkout options require the exact live origin, verified owner 
       readonly_user: true,
       licenses: 1,
     });
+
+    // The approved Pro allowance is 25,000 EF/month and must be represented by
+    // the active plan grant before its Production checkout options are issued.
+    seedCreditPlan(fixture, "pro", 25000);
+    const proResponse = await handleFreemiusProductionCheckoutOptions(
+      new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+        method: "POST",
+        headers: {
+          origin: "https://exportflow.me",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ plan: "pro" }),
+      }),
+      env,
+      auth,
+    );
+    assert.equal(proResponse.status, 200);
+    const proBody = await proResponse.json();
+    assert.equal(proBody.planId, "85902");
+    assert.equal(
+      fixture.sqlite.prepare(
+        "SELECT monthly_allowance FROM credit_plan_grants WHERE plan_code = 'pro' AND status = 'active'",
+      ).get().monthly_allowance,
+      25000,
+    );
 
     const wrongOrigin = new Request("https://exportflow-platform.example.workers.dev/api/auth/freemius/production-checkout-options", {
       method: "POST",
