@@ -52,15 +52,15 @@ Draft code on `feat/freemius-production-billing-20261211` adds:
 
 - `POST /api/webhooks/freemius`: exact raw-body `x-signature` HMAC-SHA256 verification, product-scoped purchase re-fetch through the Freemius SDK, license-event idempotency, and a D1 entitlement record.
 - `POST /api/auth/freemius/production-checkout-options`: authenticated, email-verified, same-origin, exact `https://exportflow.me` checkout options; only an active owner with exactly one active owner tenant can proceed.
-- Production Pricing buttons are hidden unless both `FREEMIUS_PRODUCTION_ENABLED=true` and `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED=true` are set. Checkout additionally requires `EF_CREDITS_BILLING_ENABLED=true`, distinct plan IDs, active Developer/Pro `plan_policies`, and active `credit_plan_grants` under an effective active credit policy.
+- Production Pricing buttons are hidden unless both `FREEMIUS_PRODUCTION_ENABLED=true` and `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED=true` are set. Checkout additionally requires `EF_CREDITS_BILLING_ENABLED=true`, distinct plan IDs, active Developer/Pro `plan_policies`, an active monthly `credit_plan_grants` row, and all five active operation-rate rules under an effective active credit policy. These gates intentionally keep checkout closed while allowances/rates are unapproved.
 - Migration `0010_freemius_entitlements.sql` adds webhook receipt, entitlement, and deleted-license tombstone tables. It is not applied to any remote D1 database.
 - Unknown plan/account mappings are recorded as manual-review events and do not grant access. Browser callbacks never grant entitlements or EF Credits.
 
 Important limitations / release gates:
 
-- The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances and plan quotas have not been approved.
+- The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances and operation rates have not been approved; checkout is therefore expected to remain blocked.
 - Automatic Task debit/settlement is in PR #309, still Draft/Open/Unmerged; this Production billing branch depends on that work before checkout can be enabled.
-- No Customer Portal, refunds/disputes reconciliation, recurring payment grant automation, or manual-review operator workflow is implemented yet.
+- No Customer Portal, refunds/disputes reconciliation, recurring payment grant automation, or manual-review operator workflow is implemented yet. Manual-review event rows are append-only and require a future operator reconciliation path.
 - Production checkout remains disabled by default. Do not set either Production flag, configure secrets, register the webhook, apply migration 0010, merge, or deploy until pricing/allowances, legal copy, PR #309, and full end-to-end tests are approved.
 - No Production Worker, D1, secret, DNS, permission, billing setting, merge, or deployment was changed.
 
