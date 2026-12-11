@@ -32,6 +32,38 @@ function seedOwner(fixture, tenantId = "tenant_alpha", userId = "user_owner") {
   ).run("membership_" + tenantId + "_" + userId, userId, tenantId, userId, NOW, NOW);
 }
 
+function seedCreditPlan(fixture, planCode = "developer") {
+  const policyVersion = "test-production-" + planCode;
+  const effectiveAt = "2020-01-01T00:00:00.000Z";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', NULL, ?)",
+  ).run(policyVersion, NOW);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
+    "VALUES (?, ?, 5000, ?, 'draft')",
+  ).run(planCode, policyVersion, effectiveAt);
+  const operations = [
+    ["fetch", "successful_resource"],
+    ["map", "successful_map"],
+    ["crawl", "successful_crawl_page"],
+    ["extract", "successful_document"],
+    ["search", "successful_search_request"],
+  ];
+  for (const [operation, unitCode] of operations) {
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules " +
+      "(policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status) " +
+      "VALUES (?, ?, ?, 1, 'exact', 0, 100, 'active')",
+    ).run(policyVersion, operation, unitCode);
+  }
+  fixture.sqlite.prepare(
+    "UPDATE credit_plan_grants SET status = 'active' WHERE plan_code = ? AND policy_version = ?",
+  ).run(planCode, policyVersion);
+  fixture.sqlite.prepare(
+    "UPDATE credit_rate_policies SET status = 'active', effective_at = ? WHERE policy_version = ?",
+  ).run(effectiveAt, policyVersion);
+}
+
 function signedRequest(event, secret = SECRET) {
   const body = JSON.stringify(event);
   const signature = createHmac("sha256", secret).update(body).digest("hex");
@@ -194,8 +226,10 @@ test("Production checkout options require the exact live origin, verified owner 
     seedOwner(fixture);
     const env = envFor(fixture, {
       FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
       BETTER_AUTH_URL: "https://exportflow.me",
     });
+    seedCreditPlan(fixture, "developer");
     const auth = { api: { async getSession() {
       return {
         user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
@@ -243,8 +277,10 @@ test("Production checkout remains blocked without an active paid plan policy or 
     seedOwner(fixture);
     const env = envFor(fixture, {
       FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
       BETTER_AUTH_URL: "https://exportflow.me",
     });
+    seedCreditPlan(fixture, "developer");
     const auth = { api: { async getSession() {
       return {
         user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
