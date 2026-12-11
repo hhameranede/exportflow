@@ -7,14 +7,24 @@ import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 const SECRET = "payment-webhook-test-secret";
 const NOW = "2026-12-11T21:15:00.000Z";
 
-function seedEntitlement(fixture, licenseId = "123") {
+function seedEntitlement(fixture, licenseId = "123", overrides = {}) {
+  const identity = {
+    tenantId: "tenant_alpha",
+    userId: "user_owner",
+    productId: "48408",
+    planId: "85616",
+    planCode: "developer",
+    pricingId: "501",
+    freemiusUserId: "7001",
+    ...overrides,
+  };
   fixture.sqlite.prepare(
     "INSERT INTO freemius_entitlements " +
     "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
     "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-    "VALUES (?, 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
-    "'subscription', NULL, 0, ?, ?)",
-  ).run(licenseId, NOW, NOW);
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'subscription', NULL, 0, ?, ?)",
+  ).run(licenseId, identity.tenantId, identity.userId, identity.productId, identity.planId,
+    identity.planCode, identity.pricingId, identity.freemiusUserId, NOW, NOW);
 }
 
 function envFor(fixture) {
@@ -202,6 +212,32 @@ test("payment receipts are append-only", () => {
     assert.throws(() => fixture.sqlite.prepare(
       "DELETE FROM freemius_payment_events WHERE payload_sha256=?",
     ).run(hash), /FREEMIUS_PAYMENT_EVENT_APPEND_ONLY/);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("payment must match the complete stored entitlement identity before it is verified", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture, "123", { pricingId: "999" });
+    const fetchImpl = async () => new Response(JSON.stringify(payment()), { status: 200 });
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    const row = fixture.sqlite.prepare(
+      "SELECT tenant_id, processing_status, credit_action_status, failure_code FROM freemius_payment_events",
+    ).get();
+    assert.deepEqual({ ...row }, {
+      tenant_id: null,
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "ENTITLEMENT_PAYMENT_MISMATCH",
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 0);
   } finally {
     fixture.close();
   }
