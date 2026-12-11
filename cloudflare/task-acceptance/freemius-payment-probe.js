@@ -305,10 +305,56 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       await run(db, "DELETE FROM freemius_entitlements WHERE license_id = ?1", licenseId);
     }
     if (tenantCreated) {
+      const cleanupAt = new Date().toISOString();
+      const account = await first(db,
+        "SELECT available_balance, reserved_balance FROM tenant_credit_accounts WHERE tenant_id = ?1",
+        tenantId);
+      if (account && account.available_balance === 0 && account.reserved_balance === 0) {
+        await run(db,
+          "UPDATE tenant_credit_accounts SET account_status = 'closed', version = version + 1, updated_at = ?1 " +
+          "WHERE tenant_id = ?2 AND available_balance = 0 AND reserved_balance = 0",
+          cleanupAt, tenantId);
+      }
       await run(db,
         "UPDATE tenants SET status = 'closed', updated_at = ?1 WHERE tenant_id = ?2",
-        new Date().toISOString(), tenantId);
+        cleanupAt, tenantId);
     }
   }
-  return report;
+
+  const finalTenant = tenantCreated
+    ? await first(db, "SELECT status FROM tenants WHERE tenant_id = ?1", tenantId)
+    : null;
+  const finalAccount = tenantCreated
+    ? await first(db,
+      "SELECT available_balance, reserved_balance, consumed_lifetime, account_status " +
+      "FROM tenant_credit_accounts WHERE tenant_id = ?1", tenantId)
+    : null;
+  const remainingEntitlements = await first(db,
+    "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = ?1", licenseId);
+  const tenantReceipts = await first(db,
+    "SELECT COUNT(*) AS count FROM freemius_payment_events WHERE tenant_id = ?1", tenantId);
+  const finalPassed = report?.passed === true &&
+    finalTenant?.status === "closed" &&
+    finalAccount?.account_status === "closed" &&
+    finalAccount?.available_balance === 0 &&
+    finalAccount?.reserved_balance === 0 &&
+    finalAccount?.consumed_lifetime === 0 &&
+    Number(remainingEntitlements?.count) === 0 &&
+    Number(tenantReceipts?.count) === 6;
+  return {
+    ...report,
+    passed: finalPassed,
+    retainedReceipts: Number(tenantReceipts?.count || 0) + 1,
+    final: {
+      tenantStatus: finalTenant?.status ?? null,
+      accountStatus: finalAccount?.account_status ?? null,
+      availableBalance: finalAccount?.available_balance ?? null,
+      reservedBalance: finalAccount?.reserved_balance ?? null,
+      consumedLifetime: finalAccount?.consumed_lifetime ?? null,
+      remainingEntitlements: Number(remainingEntitlements?.count || 0),
+      tenantPaymentReceipts: Number(tenantReceipts?.count || 0),
+      ledgerEntriesBefore: report?.ledgerEntriesBefore ?? null,
+      ledgerEntriesAfter: report?.ledgerEntriesAfter ?? null,
+    },
+  };
 }
