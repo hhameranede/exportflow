@@ -134,6 +134,8 @@ jobs:
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/auth-lab" --config cloudflare/auth-lab/wrangler.toml
    - name: Build Platform Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/platform" --config wrangler.toml
+   - name: Build isolated Freemius Preview Platform bundle (dry-run only)
+     run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/freemius-preview" --config cloudflare/freemius-preview/wrangler.toml
    - name: Build MCP Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-worker-bundles/mcp-preview" --config cloudflare/mcp/wrangler.toml
    - name: Build tenant Platform Acceptance bundle (dry-run only)
