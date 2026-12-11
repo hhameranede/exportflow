@@ -610,7 +610,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
       throw new Error("CREDIT_EXPIRY_TIMESTAMP_INVALID");
     }
-    const grantLots = await expireGrantLots({ tenantId, limit });
+    await expireGrantLots({ tenantId, limit });
     const result = await db.prepare(
       "SELECT reservation_id,task_id,reserved_amount,pricing_policy_version FROM credit_reservations " +
       "WHERE tenant_id=?1 AND status='reserved' AND expires_at<=?2 " +
