@@ -709,7 +709,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
       ? (isAr ? "الخطط المدفوعة — السعر النهائي يظهر في Freemius Checkout" : "Paid plans — final price is shown in Freemius Checkout")
       : (isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available");
     const lead = productionCheckout
-      ? (isAr ? "اختر Developer أو Pro. سيعرض Freemius السعر ودورة الفوترة قبل تأكيد الدفع. لا تُفعّل الصلاحيات إلا بعد التحقق من Webhook على الخادم." : "Choose Developer or Pro. Freemius displays the price and billing cycle before you confirm payment. Entitlements are not activated until the server verifies the webhook.")
+      ? (isAr ? "اختر Developer أو Pro. سيعرض Freemius السعر ودورة الفوترة قبل تأكيد الدفع. لا تُفعّل الصلاحيات أو EF Credits إلا بعد اعتماد السياسات والتحقق من Webhook." : "Choose Developer or Pro. Freemius displays the price and billing cycle before you confirm payment. Access and EF Credits remain disabled until policies are approved and the webhook is verified.")
       : (isAr ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية." : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.");
     const details = productionCheckout
       ? (isAr
