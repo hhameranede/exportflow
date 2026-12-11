@@ -40,3 +40,27 @@ CREATE INDEX IF NOT EXISTS idx_freemius_entitlements_tenant
   ON freemius_entitlements (tenant_id, is_canceled, expiration);
 CREATE INDEX IF NOT EXISTS idx_freemius_entitlements_user
   ON freemius_entitlements (user_id, is_canceled, expiration);
+
+CREATE TRIGGER IF NOT EXISTS guard_freemius_webhook_event_update
+BEFORE UPDATE ON freemius_webhook_events
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_WEBHOOK_EVENT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_freemius_webhook_event_delete
+BEFORE DELETE ON freemius_webhook_events
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_WEBHOOK_EVENT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_freemius_deleted_license_update
+BEFORE UPDATE ON freemius_deleted_licenses
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_DELETED_LICENSE_IMMUTABLE');
+END;
+
+CREATE TRIGGER IF NOT EXISTS guard_freemius_deleted_license_delete
+BEFORE DELETE ON freemius_deleted_licenses
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_DELETED_LICENSE_IMMUTABLE');
+END;
