@@ -15,7 +15,9 @@ This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius AP
 Server-side values:
 
 - `FREEMIUS_SANDBOX_ENABLED=true` — Preview / local testing only. Never set this on the Production Worker.
-- `BETTER_AUTH_URL` must equal the exact Preview origin receiving the Checkout request; the page and API both fail closed on any other host, including a Production `workers.dev` alias.
+- `FREEMIUS_PREVIEW_ORIGIN` — required exact Preview origin allowlist, including scheme and host, with no path, query, or fragment.
+- `BETTER_AUTH_URL` must resolve to the same exact origin as `FREEMIUS_PREVIEW_ORIGIN`. Both the Pricing page and checkout endpoint require this three-way match: request origin, configured auth origin, and explicit Preview origin.
+- The known Production Worker aliases (`exportflow-platform.*.workers.dev` and `exportflow-mcp-preview.*.workers.dev`) are reserved and rejected even if these Preview variables are accidentally set to them.
 - `FREEMIUS_PRODUCT_ID` (defaults to the owner-confirmed Sandbox Product ID `2`)
 - `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
 - `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
