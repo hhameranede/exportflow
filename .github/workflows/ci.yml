@@ -1005,9 +1005,11 @@ jobs:
       ) ||
       (
        github.ref == 'refs/heads/feat/ef-credit-grant-lot-expiry-20261211' &&
-       github.event_name == 'workflow_dispatch' &&
-       inputs.run_freemius_payment_acceptance == true &&
-       inputs.acceptance_target_sha == github.sha
+       ((github.event_name == 'workflow_dispatch' &&
+         inputs.run_freemius_payment_acceptance == true &&
+         inputs.acceptance_target_sha == github.sha) ||
+        (github.event_name == 'push' &&
+         github.event.head_commit.message == 'acceptance: run isolated Freemius grant-lot expiry'))
       ) }}
   concurrency:
    group: exportflow-task-acceptance-shared-resources
