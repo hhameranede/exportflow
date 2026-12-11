@@ -48,6 +48,7 @@ export function isFreemiusSandboxPreviewHost(value, env = {}) {
 export function isFreemiusProductionHost(value, env = {}) {
   if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
       env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true" ||
       env.BETTER_AUTH_URL !== "https://exportflow.me") return false;
   try {
     return new URL(value).origin === "https://exportflow.me";
