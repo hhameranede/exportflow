@@ -37,7 +37,7 @@ function seedMonthlyCreditPolicy(fixture, planCode = "developer", allowance = 50
   const version = "freemius-monthly-v1";
   fixture.sqlite.prepare(
     "INSERT INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) " +
-    "VALUES ('tenant_alpha', 0, 0, 0, 'active', 0, ?)",
+    "VALUES ('tenant_alpha', 0, 0, 0, 'active', 0, ?) ON CONFLICT(tenant_id) DO NOTHING",
   ).run(NOW);
   fixture.sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
