@@ -268,31 +268,42 @@ test("Production checkout options require the exact live origin, verified owner 
       licenses: 1,
     });
 
-    // The approved Pro allowance is 25,000 EF/month and must be represented by
-    // the active plan grant before its Production checkout options are issued.
-    seedCreditPlan(fixture, "pro", 25000);
-    const proResponse = await handleFreemiusProductionCheckoutOptions(
-      new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
-        method: "POST",
-        headers: {
-          origin: "https://exportflow.me",
-          "sec-fetch-site": "same-origin",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ plan: "pro" }),
-      }),
-      env,
-      auth,
-    );
-    assert.equal(proResponse.status, 200);
-    const proBody = await proResponse.json();
-    assert.equal(proBody.planId, "85902");
-    assert.equal(
-      fixture.sqlite.prepare(
-        "SELECT monthly_allowance FROM credit_plan_grants WHERE plan_code = 'pro' AND status = 'active'",
-      ).get().monthly_allowance,
-      25000,
-    );
+    // Use a separate fixture because production policy invariants allow only
+    // one active credit-rate policy version at a time.
+    const proFixture = createDurableTaskD1();
+    try {
+      seedOwner(proFixture);
+      const proEnv = envFor(proFixture, {
+        FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+        EF_CREDITS_BILLING_ENABLED: "true",
+        BETTER_AUTH_URL: "https://exportflow.me",
+      });
+      seedCreditPlan(proFixture, "pro", 25000);
+      const proResponse = await handleFreemiusProductionCheckoutOptions(
+        new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+          method: "POST",
+          headers: {
+            origin: "https://exportflow.me",
+            "sec-fetch-site": "same-origin",
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ plan: "pro" }),
+        }),
+        proEnv,
+        auth,
+      );
+      assert.equal(proResponse.status, 200);
+      const proBody = await proResponse.json();
+      assert.equal(proBody.planId, "85902");
+      assert.equal(
+        proFixture.sqlite.prepare(
+          "SELECT monthly_allowance FROM credit_plan_grants WHERE plan_code = 'pro' AND status = 'active'",
+        ).get().monthly_allowance,
+        25000,
+      );
+    } finally {
+      proFixture.close();
+    }
 
     const wrongOrigin = new Request("https://exportflow-platform.example.workers.dev/api/auth/freemius/production-checkout-options", {
       method: "POST",
