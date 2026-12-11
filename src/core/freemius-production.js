@@ -262,16 +262,17 @@ export async function handleFreemiusProductionWebhook(
       ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
       db.prepare(
         "INSERT INTO freemius_entitlements " +
-        "(license_id, tenant_id, user_id, product_id, plan_id, pricing_id, freemius_user_id, " +
+        "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
         "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE changes() = 1 " +
+        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1 " +
         "ON CONFLICT(license_id) DO UPDATE SET " +
-        "product_id = excluded.product_id, plan_id = excluded.plan_id, pricing_id = excluded.pricing_id, " +
-        "freemius_user_id = excluded.freemius_user_id, entitlement_type = excluded.entitlement_type, " +
-        "expiration = excluded.expiration, is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
+        "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
+        "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
+        "entitlement_type = excluded.entitlement_type, expiration = excluded.expiration, " +
+        "is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
         "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
       ).bind(
-        record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId,
+        record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId, plan,
         record.pricingId, record.freemiusUserId, record.type, record.expiration,
         record.isCanceled, record.createdAt, timestamp,
       ),
