@@ -446,6 +446,12 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
+        if (url.pathname === "/api/webhooks/freemius") {
+          const { handleFreemiusProductionWebhook } = await import("./core/freemius-production.js");
+          const webhookResponse = await handleFreemiusProductionWebhook(request, env, options.freemiusWebhookOptions);
+          if (webhookResponse) return webhookResponse;
+        }
+
         const usesLocalizedOAuthBrowserPage =
           /^\/(?:en|ar|fr|es|de|pt|zh|ja)\/oauth\/(?:consent|select-tenant)$/.test(url.pathname);
         const usesAuthApp = url.pathname.startsWith("/api/auth/") ||

@@ -493,3 +493,32 @@ test("each legal route renders its own substantive English policy while remainin
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
 });
+
+test("Production Freemius Checkout UI is visible only on the exact enabled ExportFlow origin", async () => {
+  const productionEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const production = getWebsiteResponse("/pricing", productionEnv, "https://exportflow.me");
+  assert.ok(production);
+  const productionHtml = await production.text();
+  assert.match(productionHtml, /data-freemius-production-plan="developer"/);
+  assert.match(productionHtml, /data-freemius-production-plan="pro"/);
+  assert.match(production.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+
+  const defaultPage = getWebsiteResponse("/pricing", {}, "https://exportflow.me");
+  const defaultHtml = await defaultPage.text();
+  assert.doesNotMatch(defaultHtml, /data-freemius-production-plan=/);
+  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+
+  const workerAlias = getWebsiteResponse(
+    "/pricing",
+    productionEnv,
+    "https://exportflow-platform.hhameranede.workers.dev",
+  );
+  const aliasHtml = await workerAlias.text();
+  assert.doesNotMatch(aliasHtml, /data-freemius-production-plan=/);
+  assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+});

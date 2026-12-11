@@ -8,7 +8,7 @@ This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius AP
 - Developer and Pro are the only paid plans.
 - The owner confirmed the Developer Sandbox values: Product ID `2`, Plan ID `379`, Public Key `pk_de5cf8f11ea2d0037fb0c50ca1818`.
 - The Pro snippet supplied so far repeats Plan ID `379`. Pro is deliberately unavailable until a distinct Pro Plan ID is configured. The Worker rejects an ID collision.
-- Developer's 5,000 EF allowance and proposed plan prices are not activated by this Sandbox checkout. Checkout testing creates only Freemius Sandbox data.
+- Owner-approved monthly EF allowances (11 December 2026): Developer = 5,000 EF; Pro = 25,000 EF. These are policy decisions, not yet active D1 grants or Production balances. Sandbox checkout creates only Freemius Sandbox data.
 
 ## Cloudflare Worker configuration
 
@@ -37,9 +37,32 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
 - Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
-## Production billing remains separate and unimplemented
+## Production integration — draft implementation, not activated
 
-This Sandbox integration does not implement a Production Checkout, webhook-to-entitlement synchronization, customer portal, payment reconciliation, EF Credits grants, or a D1 billing migration. Production activation requires a separately reviewed implementation, configured webhook signature verification and idempotent event processing, approved plan/pricing mappings, and explicit release approval.
+Owner-supplied Production identifiers (11 December 2026):
+
+- Product ID: `48408`
+- Developer Plan ID: `85616`
+- Pro Plan ID: `85902`
+- Public Key: `pk_b1775069258c362dfe6550f191b4d`
+
+These values are distinct from the Sandbox identifiers above. Production API and Product Secret keys are not present in source and must be configured only as Cloudflare Worker secrets after explicit approval.
+
+Draft code on `feat/freemius-production-billing-20261211` adds:
+
+- `POST /api/webhooks/freemius`: exact raw-body `x-signature` HMAC-SHA256 verification, product-scoped purchase re-fetch through the Freemius SDK, license-event idempotency, and a D1 entitlement record.
+- `POST /api/auth/freemius/production-checkout-options`: authenticated, email-verified, same-origin, exact `https://exportflow.me` checkout options; only an active owner with exactly one active owner tenant can proceed.
+- Production Pricing buttons are hidden unless both `FREEMIUS_PRODUCTION_ENABLED=true` and `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED=true` are set. Checkout additionally requires `EF_CREDITS_BILLING_ENABLED=true`, distinct plan IDs, active Developer/Pro `plan_policies`, an active monthly `credit_plan_grants` row, and all five active operation-rate rules under an effective active credit policy. These gates intentionally keep checkout closed while allowances/rates are unapproved.
+- Migration `0010_freemius_entitlements.sql` adds webhook receipt, entitlement, and deleted-license tombstone tables. It is not applied to any remote D1 database.
+- Unknown plan/account mappings are recorded as manual-review events and do not grant access. Browser callbacks never grant entitlements or EF Credits.
+
+Important limitations / release gates:
+
+- The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances are approved (Developer 5,000 EF/month; Pro 25,000 EF/month), but no active D1 grant rows or complete end-to-end billing activation exist yet; checkout remains blocked until the required grant/rate policies and PR #309 task billing are validated.
+- Automatic Task debit/settlement is in PR #309, still Draft/Open/Unmerged; this Production billing branch depends on that work before checkout can be enabled.
+- No Customer Portal, refunds/disputes reconciliation, recurring payment grant automation, or manual-review operator workflow is implemented yet. Manual-review event rows are append-only and require a future operator reconciliation path.
+- Production checkout remains disabled by default. Do not set either Production flag, configure secrets, register the webhook, apply migration 0010, merge, or deploy until pricing/allowances, legal copy, PR #309, and full end-to-end tests are approved.
+- No Production Worker, D1, secret, DNS, permission, billing setting, merge, or deployment was changed.
 
 ## References
 
@@ -48,3 +71,22 @@ This Sandbox integration does not implement a Production Checkout, webhook-to-en
 - [Freemius Checkout Overlay](https://freemius.com/help/documentation/checkout/integration/overlay-checkout/)
 - [Freemius Sandbox testing](https://freemius.com/help/documentation/checkout/integration/testing/)
 - [Freemius webhook signature verification](https://freemius.com/help/documentation/saas/events-webhooks/)
+
+## Official Freemius references
+
+- [SaaS integration guide](https://freemius.com/help/documentation/saas/saas-integration/)
+- [Events & Webhooks](https://freemius.com/help/documentation/saas/events-webhooks/)
+- [JavaScript SDK webhook listeners](https://freemius.com/help/documentation/saas-sdk/js-sdk/webhooks/)
+
+The Production webhook uses the documented `x-signature` HMAC-SHA256 over the exact raw request body and the Product Secret Key. Invalid signatures receive a generic HTTP 200 acknowledgement without processing or revealing validation details, matching Freemius guidance. The current license lifecycle allowlist includes `license.plan.changed`; `license.deleted` is handled separately because the license can no longer be retrieved from the API.
+
+Freemius' documented JS SDK entitlement types are `subscription` and `lifetime`; the local schema and parser use those exact values.
+
+
+## Owner-approved monthly EF Credits allowances — 11 December 2026
+
+- Developer: **5,000 EF Credits per month**.
+- Pro: **25,000 EF Credits per month**.
+- Free remains as separately defined by the Free-plan policy; this decision does not change it.
+- These monthly amounts are approved commercial policy inputs. They are not active grants until the versioned credit policy and `credit_plan_grants` rows are implemented, reviewed, and activated through the approved release process.
+- No rollover or paid overage is introduced by this decision. Existing request quotas and operation unit rates remain separate decisions.
