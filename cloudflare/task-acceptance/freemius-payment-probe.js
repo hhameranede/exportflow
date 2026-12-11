@@ -170,7 +170,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const createdEvent = {
       id: "qa-payment-created-" + runId,
       type: "payment.created",
-      objects: { payment: { id: Number(idFor(paymentBase, 1)) } },
+      objects: { payment: { id: idFor(paymentBase, 1) } },
     };
     const createdResponse = await invoke(createdEvent);
     assert(createdResponse?.status === 200, "payment.created did not return HTTP 200.");
@@ -188,7 +188,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const invalidResponse = await invoke({
       id: "qa-invalid-signature-" + runId,
       type: "payment.created",
-      objects: { payment: { id: Number(idFor(paymentBase, 1)) } },
+      objects: { payment: { id: idFor(paymentBase, 1) } },
     }, false);
     assert(JSON.stringify(await invalidResponse.json()) === JSON.stringify({ ok: true }),
       "Invalid signature response did not fail closed.");
@@ -200,7 +200,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
       const response = await invoke({
         id: "qa-" + item.eventType.replaceAll(".", "-") + "-" + runId,
         type: item.eventType,
-        objects: { payment: { id: Number(id) } },
+        objects: { payment: { id: id } },
       });
       assert(response?.status === 200, item.eventType + " did not return HTTP 200.");
       const body = await response.json();
@@ -211,7 +211,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const sandboxResponse = await invoke({
       id: "qa-sandbox-payment-" + runId,
       type: "payment.created",
-      objects: { payment: { id: Number(sandboxId) } },
+      objects: { payment: { id: sandboxId } },
     });
     assert(JSON.stringify(await sandboxResponse.json()) === JSON.stringify({
       ok: true, manualReview: true,
