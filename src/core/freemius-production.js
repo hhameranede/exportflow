@@ -154,6 +154,19 @@ export async function handleFreemiusProductionWebhook(
       return json({ ok: true, duplicate: true }, 200);
     }
 
+    if (!parsed.deleted) {
+      const tombstone = await db.prepare(
+        "SELECT license_id FROM freemius_deleted_licenses WHERE license_id = ?1 LIMIT 1",
+      ).bind(parsed.licenseId).first();
+      if (tombstone) {
+        await recordManualReview(db, {
+          payloadHash, eventType: parsed.type, licenseId: parsed.licenseId,
+          failureCode: "LICENSE_ALREADY_DELETED", timestamp,
+        });
+        return json({ ok: true, manualReview: true }, 200);
+      }
+    }
+
     if (parsed.deleted) {
       await db.batch([
         db.prepare(
@@ -162,7 +175,12 @@ export async function handleFreemiusProductionWebhook(
           "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
         ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
         db.prepare(
-          "DELETE FROM freemius_entitlements WHERE license_id = ?1 AND changes() = 1",
+          "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
+          "SELECT ?1, ?2 WHERE changes() = 1",
+        ).bind(parsed.licenseId, timestamp),
+        db.prepare(
+          "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
+          "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
         ).bind(parsed.licenseId),
       ]);
       return json({ ok: true }, 200);
