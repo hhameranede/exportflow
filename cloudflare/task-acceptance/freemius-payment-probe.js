@@ -258,7 +258,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     let updateError = null;
     try {
       await run(db,
-        "UPDATE freemius_payment_events SET processing_status = 'manual_review' WHERE payload_sha256 = ?1",
+        "UPDATE freemius_payment_events SET processing_status = 'manual_review' WHERE payload_sha256 = ?",
         receipt.payload_sha256);
     } catch (error) {
       updateError = String(error?.message || error);
@@ -270,7 +270,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     let deleteError = null;
     try {
       await run(db,
-        "DELETE FROM freemius_payment_events WHERE payload_sha256 = ?1",
+        "DELETE FROM freemius_payment_events WHERE payload_sha256 = ?",
         receipt.payload_sha256);
     } catch (error) {
       deleteError = String(error?.message || error);
