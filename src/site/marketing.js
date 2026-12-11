@@ -6,6 +6,7 @@ import { renderUnifiedRichRoute } from "./marketing-pages.js";
 import { renderBrandCatSvg, renderFeatureIcon } from "./icons.js";
 import { getLocaleData } from "./i18n.js";
 import { renderLegalDocument } from "./legal-documents.js";
+import { getFreemiusPreviewOrigin } from "../core/freemius-preview-origin.js";
 
 const LANGUAGES = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
 
@@ -32,21 +33,13 @@ const COPY = {
 };
 
 export function isFreemiusSandboxPreviewHost(value, env = {}) {
-  if (env.FREEMIUS_SANDBOX_ENABLED !== "true" ||
-      typeof env.BETTER_AUTH_URL !== "string" ||
-      env.BETTER_AUTH_URL.trim().length === 0) return false;
+  if (env.FREEMIUS_SANDBOX_ENABLED !== "true") return false;
+  const previewOrigin = getFreemiusPreviewOrigin(env.FREEMIUS_PREVIEW_ORIGIN);
+  const configuredAuthOrigin = getFreemiusPreviewOrigin(env.BETTER_AUTH_URL);
+  if (!previewOrigin || previewOrigin !== configuredAuthOrigin) return false;
   try {
-    const requestUrl = new URL(value);
-    const configuredAuthUrl = new URL(env.BETTER_AUTH_URL.trim());
-    const hostname = configuredAuthUrl.hostname.toLowerCase();
-    const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1";
-    const isPreviewHost = hostname.endsWith(".workers.dev") ||
-      isLocalHost || hostname === "exportflow.test";
-    const isSecureOrigin = configuredAuthUrl.protocol === "https:" ||
-      (configuredAuthUrl.protocol === "http:" && isLocalHost);
-    if (hostname === "exportflow.me" || hostname.endsWith(".exportflow.me")) return false;
-    return isPreviewHost && isSecureOrigin &&
-      requestUrl.origin === configuredAuthUrl.origin;
+    const requestOrigin = getFreemiusPreviewOrigin(new URL(value).origin);
+    return requestOrigin === previewOrigin;
   } catch {
     return false;
   }
