@@ -9,6 +9,7 @@ keep_vars = false
 
 [vars]
 BETTER_AUTH_URL = "https://exportflow-auth-acceptance-20261122.hhameranede.workers.dev"
+FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-auth-acceptance-20261122.hhameranede.workers.dev"
 MCP_RESOURCE_URL = "https://exportflow-mcp-acceptance-20261122.hhameranede.workers.dev/mcp"
 EXPORTFLOW_ACCEPTANCE_MODE = "true"
 
