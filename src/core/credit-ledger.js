@@ -711,7 +711,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       }
     }
 
-    return { examined: reservations.length, expired, replayed, releasedAmount, limit };
+    return { examined: reservations.length, expired, replayed, releasedAmount, grantLots, limit };
   }
 
   async function refund({ tenantId, reservationId, amount, idempotencyKey, reasonCode = "OWNER_REFUND", actorType = "owner", metadata = {} } = {}) {
