@@ -72,6 +72,7 @@ test("contact page publishes the verified contact address while keeping unverifi
 test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
+    FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
     BETTER_AUTH_URL: ORIGIN,
   };
   const preview = getWebsiteResponse("/pricing", previewEnv);
@@ -94,6 +95,18 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   const otherWorkersDevHtml = await otherWorkersDevPage.text();
   assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
   assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+  
+  const productionAliasOrigin = "https://exportflow-platform.hhameranede.workers.dev";
+  const wronglyConfiguredProductionEnv = {
+    FREEMIUS_SANDBOX_ENABLED: "true",
+    FREEMIUS_PREVIEW_ORIGIN: productionAliasOrigin,
+    BETTER_AUTH_URL: productionAliasOrigin,
+  };
+  const productionAliasPage = getWebsiteResponse("/pricing", wronglyConfiguredProductionEnv, productionAliasOrigin);
+  const productionAliasHtml = await productionAliasPage.text();
+  assert.doesNotMatch(productionAliasHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+
 });
 
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
