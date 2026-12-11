@@ -1,3 +1,5 @@
+# UI-independent fallback: the guarded Preview push path can execute when GitHub's
+# workflow_dispatch control is unavailable on the default branch.
 name: Deploy isolated Freemius Preview Platform
 
 on:
