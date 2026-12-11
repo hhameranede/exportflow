@@ -520,5 +520,5 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     };
   }
 
-  return Object.freeze({ grant, reserve, settle, release, expire, refund, getAccount, reconcile });
+  return Object.freeze({ grant, reverseGrant, reserve, settle, release, expire, refund, getAccount, reconcile });
 }
