@@ -64,7 +64,7 @@ const PAGE_ROUTES = Object.freeze({
   "/faq": renderFaqPage,
 });
 
-export function handleWebsiteRequest(request, url) {
+export function handleWebsiteRequest(request, url, env = {}) {
   const rawPath = url.pathname;
   const pathname = rawPath.length > 1 && rawPath.endsWith("/")
     ? rawPath.slice(0, -1)
@@ -115,13 +115,13 @@ export function handleWebsiteRequest(request, url) {
   const marketingRoute = resolveMarketingRoute(pathname === "/index.html" ? "/" : pathname);
   if (marketingRoute) {
     const privateAccountRoute = AUTH_ROUTES.some(([authPath]) => authPath === marketingRoute.path);
-    const checkoutCsp = marketingRoute.path === "/pricing" && isFreemiusSandboxPreviewHost(request.url)
+    const checkoutCsp = marketingRoute.path === "/pricing" && isFreemiusSandboxPreviewHost(request.url, env)
       ? {
           "content-security-policy": "default-src 'self'; script-src 'self' https://checkout.freemius.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://checkout.freemius.com https://*.freemius.com; connect-src 'self' https://checkout.freemius.com https://api.freemius.com https://*.freemius.com; frame-src https://checkout.freemius.com https://*.freemius.com; base-uri 'none'; form-action 'self' https://checkout.freemius.com",
         }
       : {};
     return htmlResponse(
-      renderMarketingPage(request.url, marketingRoute.path, marketingRoute.locale),
+      renderMarketingPage(request.url, marketingRoute.path, marketingRoute.locale, {}, env),
       request.method,
       privateAccountRoute,
       checkoutCsp,

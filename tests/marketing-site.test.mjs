@@ -9,9 +9,9 @@ import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 const ORIGIN = "https://exportflow.test";
 const LOCALIZED_PATH = /^\/(en|ar|fr|es|de|pt|zh|ja)\//;
 
-function getWebsiteResponse(path) {
-  const request = new Request(new URL(path, ORIGIN));
-  return handleWebsiteRequest(request, new URL(request.url));
+function getWebsiteResponse(path, env = {}, origin = ORIGIN) {
+  const request = new Request(new URL(path, origin));
+  return handleWebsiteRequest(request, new URL(request.url), env);
 }
 
 
@@ -67,6 +67,33 @@ test("contact page publishes the verified contact address while keeping unverifi
   const french = await getWebsiteResponse("/fr/contact").text();
   assert.match(french, /le site n’envoie ni ne stocke le message/i);
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
+});
+
+test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
+  const previewEnv = {
+    FREEMIUS_SANDBOX_ENABLED: "true",
+    BETTER_AUTH_URL: ORIGIN,
+  };
+  const preview = getWebsiteResponse("/pricing", previewEnv);
+  assert.ok(preview);
+  const previewHtml = await preview.text();
+  assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
+  assert.match(previewHtml, /Pro Sandbox/);
+  assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+
+  const defaultPage = getWebsiteResponse("/pricing");
+  const defaultHtml = await defaultPage.text();
+  assert.doesNotMatch(defaultHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+
+  const otherWorkersDevPage = getWebsiteResponse(
+    "/pricing",
+    previewEnv,
+    "https://exportflow-platform.hhameranede.workers.dev",
+  );
+  const otherWorkersDevHtml = await otherWorkersDevPage.text();
+  assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 });
 
 test("about and pricing pages accurately describe the individually operated preview project", async () => {

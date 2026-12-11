@@ -10,7 +10,7 @@ const ENV = Object.freeze({
   BETTER_AUTH_URL: "https://preview-exportflow.hhameranede.workers.dev",
   FREEMIUS_SANDBOX_ENABLED: "true",
   FREEMIUS_API_KEY: "sandbox-api-key-not-real",
-  FREEMIUS_SECRET_KEY: "sandbox-secret-key-not-real",
+  FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
   FREEMIUS_PRODUCT_ID: "2",
   FREEMIUS_PLAN_DEVELOPER_ID: "379",
   FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
@@ -104,6 +104,19 @@ test("cross-origin and non-JSON Checkout requests fail closed", async () => {
     authFor(),
   );
   assert.equal(noJson.status, 415);
+});
+
+test("another workers.dev alias cannot use this Preview Sandbox endpoint", async () => {
+  let sessionLookups = 0;
+  const observedAuth = { api: { async getSession() { sessionLookups += 1; return null; } } };
+  const request = new Request("https://exportflow-platform.hhameranede.workers.dev/api/auth/freemius/checkout-options", {
+    method: "POST",
+    headers: { origin: ENV.BETTER_AUTH_URL, "content-type": "application/json" },
+    body: JSON.stringify({ plan: "developer" }),
+  });
+  const response = await handleFreemiusCheckoutOptions(request, ENV, observedAuth);
+  assert.equal(response.status, 404);
+  assert.equal(sessionLookups, 0);
 });
 
 test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () => {

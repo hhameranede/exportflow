@@ -123,13 +123,20 @@ export async function handleFreemiusCheckoutOptions(request, env = {}, auth) {
   if (request.method !== "POST") {
     return jsonResponse({ error: { code: "METHOD_NOT_ALLOWED", message: "Use POST for Sandbox Checkout." } }, 405);
   }
-  if (env.FREEMIUS_SANDBOX_ENABLED !== "true" || !previewHostname(url.hostname)) {
+  if (env.FREEMIUS_SANDBOX_ENABLED !== "true" || !previewHostname(url.hostname) ||
+      !nonEmpty(env.BETTER_AUTH_URL)) {
     return jsonResponse({ error: { code: "NOT_FOUND", message: "Sandbox Checkout is not available on this host." } }, 404);
   }
 
   let expectedOrigin;
   try {
-    expectedOrigin = new URL(nonEmpty(env.BETTER_AUTH_URL) ? env.BETTER_AUTH_URL.trim() : url.origin).origin;
+    const configuredAuthUrl = new URL(env.BETTER_AUTH_URL.trim());
+    expectedOrigin = configuredAuthUrl.origin;
+    // The Preview Worker must only serve its own explicitly configured auth origin.
+    // This prevents a production workers.dev alias from being mistaken for a Preview URL.
+    if (!previewHostname(configuredAuthUrl.hostname) || configuredAuthUrl.origin !== url.origin) {
+      return jsonResponse({ error: { code: "NOT_FOUND", message: "Sandbox Checkout is not configured for this host." } }, 404);
+    }
   } catch {
     return jsonResponse({ error: { code: "AUTH_ORIGIN_INVALID", message: "Account origin configuration is invalid." } }, 503);
   }

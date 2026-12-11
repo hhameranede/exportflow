@@ -849,7 +849,7 @@ export function createWorker(options = {}) {
           });
         }
 
-        const websiteResponse = handleWebsiteRequest(request, url);
+        const websiteResponse = handleWebsiteRequest(request, url, env);
         if (websiteResponse) {
           return websiteResponse;
         }

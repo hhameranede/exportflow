@@ -15,6 +15,7 @@ This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius AP
 Server-side values:
 
 - `FREEMIUS_SANDBOX_ENABLED=true` — Preview / local testing only. Never set this on the Production Worker.
+- `BETTER_AUTH_URL` must equal the exact Preview origin receiving the Checkout request; the page and API both fail closed on any other host, including a Production `workers.dev` alias.
 - `FREEMIUS_PRODUCT_ID` (defaults to the owner-confirmed Sandbox Product ID `2`)
 - `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
 - `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
