@@ -17,6 +17,8 @@ function createFixture() {
   ]) {
     sqlite.exec(readFileSync(new URL(file, import.meta.url), "utf8"));
   }
+  sqlite.exec("CREATE TABLE freemius_credit_grant_claims (payment_id TEXT PRIMARY KEY)");
+  sqlite.exec(readFileSync(new URL("../migrations/0014_credit_grant_lots.sql", import.meta.url), "utf8"));
   sqlite.prepare(
     "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
     "VALUES ('developer','monthly',100,'quota-v1','active',?1,?1)",
