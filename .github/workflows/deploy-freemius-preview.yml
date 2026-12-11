@@ -1,0 +1,110 @@
+name: Deploy isolated Freemius Preview Platform
+
+on:
+  push:
+    branches:
+      - feat/freemius-preview-platform-20261212
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freemius-preview-platform
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    if: >-
+      ${{ github.event_name == 'push' &&
+          github.ref == 'refs/heads/feat/freemius-preview-platform-20261212' &&
+          startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
+      WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify isolated Preview configuration and deployment credentials
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+            exit 1
+          }
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const config = readFileSync(process.env.WRANGLER_CONFIG, "utf8");
+          assert.match(config, /name = "exportflow-freemius-preview"/);
+          assert.match(config, /FREEMIUS_SANDBOX_ENABLED = "false"/);
+          assert.match(config, /37f647cf-b299-44cd-bdf2-f8f2526e0e6d/);
+          assert.match(config, /098ca97a-443e-46ea-a6a4-59d00dd18b32/);
+          assert.match(config, /0891ddaf703842ed9877fa63aaf4b35e/);
+          assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|exportflow\.me/);
+          console.log("Preview isolation assertions passed; Sandbox Checkout remains disabled.");
+          NODE
+      - name: Run repository tests and type/syntax checks
+        run: |
+          npm test
+          npm run check
+      - name: Build the isolated Preview Worker bundle without deployment
+        run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/freemius-preview-bundle" --config "$WRANGLER_CONFIG"
+      - name: Apply tenant schema to the dedicated Preview D1 only
+        run: npx --yes wrangler@4 d1 migrations apply exportflow-tenant-freemius-preview-20261212 --remote --config "$WRANGLER_CONFIG"
+      - name: Deploy the isolated Freemius Preview Worker
+        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
+      - name: Configure dedicated Preview auth secrets and initialize its auth D1
+        if: ${{ secrets.FREEMIUS_PREVIEW_BETTER_AUTH_SECRET != '' && secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN != '' }}
+        env:
+          PREVIEW_AUTH_SECRET: ${{ secrets.FREEMIUS_PREVIEW_BETTER_AUTH_SECRET }}
+          PREVIEW_MIGRATION_TOKEN: ${{ secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PREVIEW_AUTH_SECRET" | npx --yes wrangler@4 secret put BETTER_AUTH_SECRET --config "$WRANGLER_CONFIG"
+          printf '%s' "$PREVIEW_MIGRATION_TOKEN" | npx --yes wrangler@4 secret put AUTH_MIGRATION_TOKEN --config "$WRANGLER_CONFIG"
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const response = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
+            method: "POST",
+            headers: { authorization: "Bearer " + process.env.PREVIEW_MIGRATION_TOKEN },
+            signal: AbortSignal.timeout(30_000),
+          });
+          const body = await response.json().catch(() => ({}));
+          assert.equal(response.status, 200, "Preview auth migration failed with HTTP " + response.status);
+          assert.equal(body.ok, true);
+          console.log("Dedicated Preview Better Auth D1 initialized.");
+          NODE
+      - name: Verify Preview health and report disabled Sandbox gate
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          let response;
+          let lastError;
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            try {
+              response = await fetch(process.env.PREVIEW_URL + "/api/v1/health", { signal: AbortSignal.timeout(5_000) });
+              if (response.ok) break;
+              lastError = new Error("HTTP " + response.status);
+            } catch (error) {
+              lastError = error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 2_000));
+          }
+          assert.ok(response?.ok, "Preview Worker did not become healthy: " + String(lastError));
+          const body = await response.json();
+          assert.equal(body.status, "ok");
+          assert.equal(body.service, "exportflow");
+          console.log("Isolated Preview Worker health: PASS.");
+          console.log("Freemius Sandbox Checkout remains disabled pending dedicated sandbox credentials and explicit enablement.");
+          NODE
