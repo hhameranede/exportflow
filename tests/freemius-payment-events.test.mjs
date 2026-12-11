@@ -204,6 +204,66 @@ test("each successful monthly renewal grants one Pro allowance per Freemius paym
   }
 });
 
+test("cancelled monthly subscription uses the verified Freemius license expiration as paid-period end", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    seedMonthlyCreditPolicy(fixture);
+    const calls = [];
+    const fetchImpl = async (url) => {
+      calls.push(String(url));
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(payment()), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscription({ next_payment: null })), { status: 200 });
+      if (String(url).includes("/licenses/")) return new Response(JSON.stringify({
+        id: "123", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+        environment: 0, expiration: "2027-01-05 12:00:00",
+      }), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), { ok: true, creditGranted: true, credits: 5000, replayed: false });
+    assert.deepEqual(calls, [
+      "https://api.freemius.com/v1/products/48408/payments/9001.json",
+      "https://api.freemius.com/v1/products/48408/subscriptions/8001.json",
+      "https://api.freemius.com/v1/products/48408/licenses/123.json",
+    ]);
+    assert.equal(fixture.sqlite.prepare("SELECT expires_at FROM credit_grant_lots WHERE source_type='ledger_grant'").get().expires_at, "2027-01-05T12:00:00.000Z");
+  } finally {
+    fixture.close();
+  }
+});
+
+test("cancelled subscription with a lifetime or missing license expiration is not granted monthly credits", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    seedMonthlyCreditPolicy(fixture);
+    const fetchImpl = async (url) => {
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(payment()), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscription({ next_payment: null })), { status: 200 });
+      if (String(url).includes("/licenses/")) return new Response(JSON.stringify({
+        id: "123", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+        environment: 0, expiration: null,
+      }), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_grant_lots WHERE source_type='ledger_grant'").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("annual payments cannot receive the monthly subscription allowance", async () => {
   const fixture = createDurableTaskD1();
   try {
