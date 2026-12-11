@@ -255,11 +255,10 @@ test("Production checkout options require the exact live origin, verified owner 
     assert.equal(body.publicKey, "pk_public_test");
     assert.deepEqual(body.checkoutOptions, {
       plan_id: "85616",
+      name: "ExportFlow",
       user_email: "owner@example.com",
       readonly_user: true,
-      billing_cycle: "monthly",
       licenses: 1,
-      title: "ExportFlow Developer",
     });
 
     const wrongOrigin = new Request("https://exportflow-platform.example.workers.dev/api/auth/freemius/production-checkout-options", {
