@@ -31,6 +31,11 @@ CREATE TABLE IF NOT EXISTS freemius_entitlements (
   FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id)
 );
 
+CREATE TABLE IF NOT EXISTS freemius_deleted_licenses (
+  license_id TEXT PRIMARY KEY CHECK (length(license_id) BETWEEN 1 AND 32),
+  deleted_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_freemius_entitlements_tenant
   ON freemius_entitlements (tenant_id, is_canceled, expiration);
 CREATE INDEX IF NOT EXISTS idx_freemius_entitlements_user
