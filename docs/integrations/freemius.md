@@ -71,3 +71,11 @@ Important limitations / release gates:
 - [Freemius Checkout Overlay](https://freemius.com/help/documentation/checkout/integration/overlay-checkout/)
 - [Freemius Sandbox testing](https://freemius.com/help/documentation/checkout/integration/testing/)
 - [Freemius webhook signature verification](https://freemius.com/help/documentation/saas/events-webhooks/)
+
+## Official Freemius references
+
+- [SaaS integration guide](https://freemius.com/help/documentation/saas/saas-integration/)
+- [Events & Webhooks](https://freemius.com/help/documentation/saas/events-webhooks/)
+- [JavaScript SDK webhook listeners](https://freemius.com/help/documentation/saas-sdk/js-sdk/webhooks/)
+
+The Production webhook uses the documented `x-signature` HMAC-SHA256 over the exact raw request body and the Product Secret Key. Invalid signatures receive a generic HTTP 200 acknowledgement without processing or revealing validation details, matching Freemius guidance. The current license lifecycle allowlist includes `license.plan.changed`; `license.deleted` is handled separately because the license can no longer be retrieved from the API.
