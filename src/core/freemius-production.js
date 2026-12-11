@@ -32,7 +32,8 @@ function isoOrNull(value) {
 }
 
 async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
@@ -126,20 +127,20 @@ export async function handleFreemiusProductionWebhook(
 
   const declaredLength = Number(request.headers.get("content-length") || 0);
   if (declaredLength > MAX_WEBHOOK_BYTES) return json({ error: "payload_too_large" }, 413);
+  let rawBytes;
   let rawBody;
   try {
-    rawBody = await request.text();
+    rawBytes = new Uint8Array(await request.arrayBuffer());
+    if (rawBytes.byteLength > MAX_WEBHOOK_BYTES) return json({ error: "payload_too_large" }, 413);
+    rawBody = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
   } catch {
     return json({ error: "invalid_payload" }, 400);
-  }
-  if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_BYTES) {
-    return json({ error: "payload_too_large" }, 413);
   }
 
   const signature = request.headers.get("x-signature") || "";
   let verified = false;
   try {
-    verified = await verifyFreemiusWebhookSignature(rawBody, signature, config.secretKey);
+    verified = await verifyFreemiusWebhookSignature(rawBytes, signature, config.secretKey);
   } catch {
     verified = false;
   }
@@ -156,7 +157,7 @@ export async function handleFreemiusProductionWebhook(
 
   const timestamp = now();
   if (!isoOrNull(timestamp)) return json({ error: "clock_unavailable" }, 503);
-  const payloadHash = await sha256Hex(rawBody);
+  const payloadHash = await sha256Hex(rawBytes);
   const db = env.EXPORTFLOW_AUTH_DB;
   try {
     const prior = await db.prepare(
