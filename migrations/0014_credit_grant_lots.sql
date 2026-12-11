@@ -55,23 +55,25 @@ SELECT
   account.available_balance,
   account.reserved_balance,
   account.consumed_lifetime, 0, 0, NULL,
-  'active',
+  CASE WHEN account.available_balance + account.reserved_balance > 0 THEN 'active' ELSE 'depleted' END,
   account.updated_at
 FROM tenant_credit_accounts AS account
 WHERE account.available_balance + account.reserved_balance + account.consumed_lifetime > 0;
 
 -- Existing open reservations are assigned to the legacy pool until they settle.
 INSERT INTO credit_reservation_allocations (
-  reservation_id, grant_entry_id, reserved_amount
+  reservation_id, grant_entry_id, reserved_amount, settled_amount, released_amount, refunded_amount
 )
 SELECT
   reservation.reservation_id,
   'legacy:' || reservation.tenant_id,
-  reservation.reserved_amount
+  reservation.reserved_amount,
+  reservation.settled_amount,
+  reservation.released_amount,
+  reservation.refunded_amount
 FROM credit_reservations AS reservation
 JOIN credit_grant_lots AS lot
-  ON lot.grant_entry_id = 'legacy:' || reservation.tenant_id
-WHERE reservation.status = 'reserved';
+  ON lot.grant_entry_id = 'legacy:' || reservation.tenant_id;
 
 CREATE TRIGGER guard_credit_grant_lot_identity
 BEFORE UPDATE OF grant_entry_id, tenant_id, source_type, amount, expires_at, created_at
@@ -119,7 +121,6 @@ BEGIN
     SELECT 1 FROM credit_reservations
     WHERE reservation_id = NEW.reservation_id
       AND tenant_id = (SELECT tenant_id FROM credit_grant_lots WHERE grant_entry_id = NEW.grant_entry_id)
-      AND status = 'reserved'
   ) THEN RAISE(ABORT, 'CREDIT_RESERVATION_ALLOCATION_SCOPE_INVALID') END;
 
   SELECT CASE WHEN COALESCE((
