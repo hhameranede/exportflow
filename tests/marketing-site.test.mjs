@@ -506,12 +506,12 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   const productionHtml = await production.text();
   assert.match(productionHtml, /data-freemius-production-plan="developer"/);
   assert.match(productionHtml, /data-freemius-production-plan="pro"/);
-  assert.match(production.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+  assert.match(production.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 
   const defaultPage = getWebsiteResponse("/pricing", {}, "https://exportflow.me");
   const defaultHtml = await defaultPage.text();
   assert.doesNotMatch(defaultHtml, /data-freemius-production-plan=/);
-  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+  assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 
   const workerAlias = getWebsiteResponse(
     "/pricing",
@@ -520,5 +520,5 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   );
   const aliasHtml = await workerAlias.text();
   assert.doesNotMatch(aliasHtml, /data-freemius-production-plan=/);
-  assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+  assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 });
