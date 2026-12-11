@@ -1171,6 +1171,8 @@ jobs:
         "SELECT name FROM sqlite_master WHERE type='table'");
       assert.equal(productionTables.some(row => row.name.startsWith("freemius_")), false,
         "Production D1 already contains Freemius tables; stop and review before Acceptance.");
+      assert.equal(productionTables.some(row => row.name === "credit_grant_lots" || row.name === "credit_reservation_allocations"), false,
+        "Production D1 already contains grant-lot tables; stop and review before Acceptance.");
 
       appendFileSync(process.env.GITHUB_OUTPUT,
         "platform_version=" + platformVersion + "\n" +
