@@ -171,13 +171,13 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
 
   async function reverseGrant({ tenantId, grantIdempotencyKey, amount, idempotencyKey, reasonCode, actorType = "payment", metadata = {} } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
-    await expireGrantLots({ tenantId, limit: 100 });
     textValue(grantIdempotencyKey, "grantIdempotencyKey", 8, 160);
     positiveInteger(amount, "amount");
     textValue(idempotencyKey, "idempotencyKey", 8, 160);
     if (!REASONS.test(reasonCode || "") || !["payment", "admin"].includes(actorType)) {
       throw new TypeError("Grant reversal provenance is invalid.");
     }
+    await expireGrantLots({ tenantId, limit: 100 });
     const grantEntry = await findEntry(tenantId, grantIdempotencyKey);
     if (!grantEntry || grantEntry.entry_type !== "grant" || grantEntry.amount <= 0 ||
         grantEntry.available_delta !== grantEntry.amount || grantEntry.reserved_delta !== 0 ||
