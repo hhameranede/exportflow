@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { handleFreemiusProductionWebhook } from "../src/core/freemius-production.js";
+import { handleFreemiusProductionCheckoutOptions, handleFreemiusProductionWebhook } from "../src/core/freemius-production.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 
 const SECRET = "production-webhook-test-secret";
@@ -9,6 +9,7 @@ const NOW = "2026-12-11T20:00:00.000Z";
 
 function authDbFor(email = "owner@example.com", users = [{ id: "user_owner" }]) {
   return {
+    async batch() { return []; },
     prepare() {
       return {
         bind(value) {
@@ -181,6 +182,100 @@ test("Unmapped plan and ambiguous account mapping are recorded for manual review
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_webhook_events WHERE processing_status = 'manual_review'",
     ).get().count, 2);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("Production checkout options require the exact live origin, verified owner session, and active plan policy", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    const env = envFor(fixture, {
+      FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      BETTER_AUTH_URL: "https://exportflow.me",
+    });
+    const auth = { api: { async getSession() {
+      return {
+        user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
+        session: { id: "session_owner" },
+      };
+    } } };
+    const request = new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+      method: "POST",
+      headers: {
+        origin: "https://exportflow.me",
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ plan: "developer" }),
+    });
+    const response = await handleFreemiusProductionCheckoutOptions(request, env, auth);
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.productId, "48408");
+    assert.equal(body.publicKey, "pk_public_test");
+    assert.deepEqual(body.checkoutOptions, {
+      plan_id: "85616",
+      user_email: "owner@example.com",
+      readonly_user: true,
+      billing_cycle: "monthly",
+      licenses: 1,
+      title: "ExportFlow Developer",
+    });
+
+    const wrongOrigin = new Request("https://exportflow-platform.example.workers.dev/api/auth/freemius/production-checkout-options", {
+      method: "POST",
+      headers: { origin: "https://exportflow-platform.example.workers.dev", "content-type": "application/json" },
+      body: JSON.stringify({ plan: "developer" }),
+    });
+    const denied = await handleFreemiusProductionCheckoutOptions(wrongOrigin, env, auth);
+    assert.equal(denied.status, 404);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Production checkout remains blocked without an active paid plan policy or with an active subscription", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    const env = envFor(fixture, {
+      FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      BETTER_AUTH_URL: "https://exportflow.me",
+    });
+    const auth = { api: { async getSession() {
+      return {
+        user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
+        session: { id: "session_owner" },
+      };
+    } } };
+    const request = new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+      method: "POST",
+      headers: { origin: "https://exportflow.me", "content-type": "application/json" },
+      body: JSON.stringify({ plan: "pro" }),
+    });
+    const missingPro = await handleFreemiusProductionCheckoutOptions(request, env, auth);
+    assert.equal(missingPro.status, 503);
+    assert.equal((await missingPro.json()).error, "paid_plan_policy_not_ready");
+
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, pricing_id, freemius_user_id, entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('active-license', 'tenant_alpha', 'user_owner', '48408', '85616', '501', '7001', 'subscription', NULL, 0, ?, ?)",
+    ).run(NOW, NOW);
+    const activeDeveloper = await handleFreemiusProductionCheckoutOptions(
+      new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+        method: "POST",
+        headers: { origin: "https://exportflow.me", "content-type": "application/json" },
+        body: JSON.stringify({ plan: "developer" }),
+      }),
+      env,
+      auth,
+    );
+    assert.equal(activeDeveloper.status, 409);
+    assert.equal((await activeDeveloper.json()).error, "active_subscription_exists");
   } finally {
     fixture.close();
   }
