@@ -991,6 +991,7 @@ jobs:
         plan.action + ". No Production Worker was targeted.");
       NODE
  # One-shot push fallback: exact commit subject below is the sole push-based Acceptance authorization.
+ # Retry after POST redirect and trailing-slash fix; still exact-branch and exact-message gated.
  freemius-payment-acceptance:
   needs: test
   if: >-
