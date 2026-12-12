@@ -1239,7 +1239,7 @@ export const MARKETING_JS = `(function () {
           if (!checkoutData || !checkoutData.productId || !checkoutData.publicKey ||
               !checkoutData.checkoutOptions || !sandbox ||
               typeof sandbox.token !== "string" || !/^[a-f0-9]{32}$/i.test(sandbox.token) ||
-              !/^\\d{9,12}$/.test(String(sandbox.ctx || ""))) {
+              !/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
             throw new Error(tx("Freemius returned incomplete Sandbox Checkout options.", "لم يُرجع Freemius إعدادات Sandbox Checkout كاملة."));
           }
           await loadFreemiusCheckoutScript();
