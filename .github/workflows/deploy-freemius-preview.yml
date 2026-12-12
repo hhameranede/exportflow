@@ -74,6 +74,20 @@ jobs:
           assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|custom_domain/);
           console.log("Preview isolation assertions passed; Sandbox Checkout remains disabled.");
           NODE
+      - name: Validate Preview auth secret lengths without exposing values
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          for (const [name, value] of [
+            ["FREEMIUS_PREVIEW_BETTER_AUTH_SECRET", process.env.PREVIEW_AUTH_SECRET],
+            ["FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN", process.env.PREVIEW_MIGRATION_TOKEN],
+          ]) {
+            const length = typeof value === "string" ? value.length : 0;
+            console.log(name + " length: " + length);
+            assert.ok(length >= 32, name + " must contain at least 32 characters.");
+          }
+          NODE
       - name: Run repository tests and type/syntax checks
         run: |
           npm test
@@ -92,6 +106,19 @@ jobs:
           printf '%s' "$PREVIEW_MIGRATION_TOKEN" | npx --yes wrangler@4 secret put AUTH_MIGRATION_TOKEN --config "$WRANGLER_CONFIG"
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
+          const configResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(configResponse.status, 200, "Preview Auth config probe failed with HTTP " + configResponse.status);
+          const config = await configResponse.json();
+          assert.equal(config.authConfigured, true, "Preview Auth is not configured; schema migration must not proceed.");
+          const routeProbe = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
+            method: "GET",
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(routeProbe.status, 405, "Preview Auth migration route is not mounted.");
+          console.log("Preview Auth configuration and migration route: PASS; schema not yet initialized.");
           const response = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
             method: "POST",
             headers: { authorization: "Bearer " + process.env.PREVIEW_MIGRATION_TOKEN },
