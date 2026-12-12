@@ -86,12 +86,17 @@ export async function createFreemiusSandboxCheckoutOptions({
       title: "ExportFlow " + PLAN_NAMES[plan],
       withRecommendation: false,
     });
-    checkout.setBillingCycle("monthly");
-    const generated = checkout.getOptions();
-    const sandbox = generated?.sandbox;
-    if (!sandbox || !/^[a-f0-9]{32}$/i.test(sandbox.token || "") || !/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
+    // Generate Sandbox credentials explicitly. Do not rely on getOptions()
+    // implicitly including them when isSandbox is enabled.
+    const sandboxParams = await freemius.checkout.getSandboxParams();
+    if (!sandboxParams || !/^[a-f0-9]{32}$/i.test(sandboxParams.token || "") ||
+        !/^\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
       throw new Error("Freemius SDK did not return valid Sandbox parameters.");
     }
+    checkout.setSandbox(sandboxParams);
+    checkout.setBillingCycle("monthly");
+    const generated = checkout.getOptions();
+    const sandbox = generated?.sandbox || sandboxParams;
 
     // Return only the server-generated options needed by Freemius' official
     // embedded Overlay Checkout. Never send the browser to Hosted Checkout.
