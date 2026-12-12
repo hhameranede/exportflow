@@ -78,6 +78,7 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   const preview = getWebsiteResponse("/pricing", previewEnv);
   assert.ok(preview);
   const previewHtml = await preview.text();
+  assert.ok(previewHtml.includes("/assets/marketing.js?v=4"), "Preview must load the cache-busted marketing bundle");
   assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
   assert.match(previewHtml, /Developer payment overlay inside ExportFlow/);
   assert.ok(MARKETING_JS.includes("new window.FS.Checkout"));
