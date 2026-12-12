@@ -16,8 +16,9 @@ AUTH_ISSUER_URL = "https://exportflow-freemius-preview.hhameranede.workers.dev/a
 MCP_RESOURCE_URL = "https://exportflow-freemius-preview.hhameranede.workers.dev/mcp"
 FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.workers.dev"
 FREEMIUS_SANDBOX_ENABLED = "true"
-FREEMIUS_PRODUCT_ID = "2"
-FREEMIUS_PLAN_DEVELOPER_ID = "379"
+FREEMIUS_PRODUCT_ID = "48408"
+FREEMIUS_PLAN_DEVELOPER_ID = "85616"
+FREEMIUS_PUBLIC_KEY = "pk_b1775069258c362dfe6550f191b4d"
 AUTH_EMAIL_FROM = "support@exportflow.me"
 
 [browser]
