@@ -154,6 +154,10 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
     user: { email: "verified@example.test", name: "Verified Tester" },
     withRecommendation: false,
   });
+  const sandboxParams = await freemius.checkout.getSandboxParams();
+  assert.match(sandboxParams.token, /^[a-f0-9]{32}$/i);
+  assert.match(sandboxParams.ctx, /^\d{9,12}$/);
+  checkout.setSandbox(sandboxParams);
   checkout.setBillingCycle("monthly");
   const options = checkout.getOptions();
   assert.equal(options.plan_id, "85616");
@@ -167,12 +171,18 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
   class StubFreemiusClient {
     constructor() {
       this.checkout = {
+        async getSandboxParams() {
+          return { token: "a".repeat(32), ctx: "1765579200" };
+        },
         async create() {
           return {
+            setSandbox(params) {
+              assert.equal(params.token, "a".repeat(32));
+              assert.equal(params.ctx, "1765579200");
+            },
             setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
             getOptions() {
               return {
-                sandbox: { token: "a".repeat(32), ctx: "1765579200" },
                 plan_id: "85616",
                 user_email: "verified@example.test",
                 readonly_user: true,
