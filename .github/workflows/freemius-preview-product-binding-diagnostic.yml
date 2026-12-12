@@ -1,0 +1,86 @@
+name: Diagnose Freemius Preview product binding
+
+on:
+  push:
+    branches:
+      - diagnose/freemius-preview-product-binding-20261212
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freemius-preview-product-binding-diagnostic
+  cancel-in-progress: false
+
+jobs:
+  read-only-product-binding:
+    if: >-
+      ${{ github.event_name == 'push' &&
+            github.ref == 'refs/heads/diagnose/freemius-preview-product-binding-20261212' &&
+            startsWith(github.event.head_commit.message, 'diagnose: verify Freemius Preview product binding') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check only the two recorded Product / Plan pairs
+        env:
+          FREEMIUS_PREVIEW_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+
+          const token = process.env.FREEMIUS_PREVIEW_API_KEY;
+          assert.ok(token && token.trim(), "FREEMIUS_PREVIEW_API_KEY is not configured.");
+
+          const candidates = [
+            { label: "recorded_sandbox_pair", productId: "2", planId: "379" },
+            { label: "recorded_current_product_pair", productId: "48408", planId: "85616" },
+          ];
+          const matches = [];
+
+          for (const candidate of candidates) {
+            const url = "https://api.freemius.com/v1/products/" +
+              candidate.productId + "/plans/" + candidate.planId + ".json";
+            let response;
+            let body = {};
+            try {
+              response = await fetch(url, {
+                headers: {
+                  authorization: "Bearer " + token,
+                  accept: "application/json",
+                },
+                signal: AbortSignal.timeout(15000),
+              });
+              body = await response.json().catch(() => ({}));
+            } catch (error) {
+              console.log(JSON.stringify({
+                candidate: candidate.label,
+                transport: "failed",
+                errorName: error?.name || "Error",
+              }));
+              continue;
+            }
+
+            const plan = body?.plan ?? body;
+            const planMatches =
+              response.status === 200 &&
+              String(plan?.id ?? "") === candidate.planId &&
+              (plan?.plugin_id === undefined || String(plan.plugin_id) === candidate.productId);
+
+            console.log(JSON.stringify({
+              candidate: candidate.label,
+              httpStatus: response.status,
+              planMatches,
+              apiErrorCode: body?.error?.code ?? body?.code ?? null,
+            }));
+
+            if (planMatches) matches.push(candidate.label);
+          }
+
+          assert.equal(
+            matches.length,
+            1,
+            "The Preview API token did not uniquely match one recorded Product / Plan pair. Review the matching product's Freemius Settings > API & Keys; no configuration was changed.",
+          );
+          console.log("Unique Product / Plan pair match confirmed. This diagnostic performed metadata-only GET requests; it created no checkout, payment, or configuration changes.");
+          NODE
