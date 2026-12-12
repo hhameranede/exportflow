@@ -525,6 +525,7 @@ test("payment.created received before its license is reconciled once the verifie
       ...envFor(fixture),
       FREEMIUS_PUBLIC_KEY: "pk_payment_test",
       AUTH_DB: {
+        async batch() { return []; },
         prepare() {
           return {
             bind(email) {
