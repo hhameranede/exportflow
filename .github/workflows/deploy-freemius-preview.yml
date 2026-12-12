@@ -40,6 +40,8 @@ jobs:
       PREVIEW_MIGRATION_TOKEN: ${{ secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN }}
       PREVIEW_FREEMIUS_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
       PREVIEW_FREEMIUS_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
+      PREVIEW_GOOGLE_CLIENT_ID: ${{ secrets.FREEMIUS_PREVIEW_GOOGLE_CLIENT_ID }}
+      PREVIEW_GOOGLE_CLIENT_SECRET: ${{ secrets.FREEMIUS_PREVIEW_GOOGLE_CLIENT_SECRET }}
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +62,14 @@ jobs:
           if [[ -n "$PREVIEW_FREEMIUS_API_KEY" && -z "$PREVIEW_FREEMIUS_SECRET_KEY" ]] ||
              [[ -z "$PREVIEW_FREEMIUS_API_KEY" && -n "$PREVIEW_FREEMIUS_SECRET_KEY" ]]; then
             echo "::error::Configure both FREEMIUS_PREVIEW_API_KEY and FREEMIUS_PREVIEW_SECRET_KEY, or neither."
+            exit 1
+          fi
+          if [[ -z "$PREVIEW_GOOGLE_CLIENT_ID" || -z "$PREVIEW_GOOGLE_CLIENT_SECRET" ]]; then
+            echo "::error::Missing FREEMIUS_PREVIEW_GOOGLE_CLIENT_ID and/or FREEMIUS_PREVIEW_GOOGLE_CLIENT_SECRET GitHub Actions secrets; Google sign-in cannot be enabled on Preview."
+            exit 1
+          fi
+          if [[ ${#PREVIEW_GOOGLE_CLIENT_ID} -lt 10 || ${#PREVIEW_GOOGLE_CLIENT_SECRET} -lt 10 ]]; then
+            echo "::error::Preview Google OAuth credentials are unexpectedly short."
             exit 1
           fi
           node --input-type=module <<'NODE'
@@ -130,6 +140,12 @@ jobs:
           assert.equal(body.ok, true);
           console.log("Dedicated Preview Better Auth D1 initialized.");
           NODE
+      - name: Configure Google OAuth credentials on Preview only
+        run: |
+          set -euo pipefail
+          printf '%s' "$PREVIEW_GOOGLE_CLIENT_ID" | npx --yes wrangler@4 secret put GOOGLE_CLIENT_ID --config "$WRANGLER_CONFIG"
+          printf '%s' "$PREVIEW_GOOGLE_CLIENT_SECRET" | npx --yes wrangler@4 secret put GOOGLE_CLIENT_SECRET --config "$WRANGLER_CONFIG"
+          echo "Google OAuth credentials configured as Preview Worker secrets; values were not printed."
       - name: Configure standard Freemius product credentials on Preview only
         if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         run: |
@@ -269,7 +285,14 @@ jobs:
           const body = await response.json();
           assert.equal(body.status, "ok");
           assert.equal(body.service, "exportflow");
+          const authResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", { signal: AbortSignal.timeout(10_000) });
+          assert.equal(authResponse.status, 200, "Preview auth config probe failed.");
+          const auth = await authResponse.json();
+          assert.equal(auth.authReady, true, "Preview Better Auth is not ready.");
+          assert.equal(auth.googleEnabled, true, "Google sign-in is not enabled on Preview; verify Preview-only Google secrets.");
           console.log("Isolated Preview Worker health: PASS.");
+          console.log("Preview Better Auth + Google OAuth configuration: PASS.");
+          console.log("Google OAuth callback URI to authorize in Google Cloud Console: " + process.env.PREVIEW_URL + "/api/auth/callback/google");
           console.log("Freemius Sandbox Checkout is enabled only on the isolated Preview Worker; Production remains disabled.");
           NODE
       - name: Smoke-test Preview checkout route authentication gate
