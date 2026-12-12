@@ -80,10 +80,10 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   const previewHtml = await preview.text();
   assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
   assert.match(previewHtml, /Developer payment overlay inside ExportFlow/);
-  assert.match(MARKETING_JS, /new window\\.FS\\.Checkout/);
-  assert.match(MARKETING_JS, /checkout\\.open\\(Object\\.assign/);
-  assert.doesNotMatch(MARKETING_JS, /window\\.location\\.assign\\(hostedCheckoutUrl/);
-  assert.match(MARKETING_JS, /sandbox\\.ctx/);
+  assert.ok(MARKETING_JS.includes("new window.FS.Checkout"));
+  assert.ok(MARKETING_JS.includes("checkout.open(Object.assign"));
+  assert.ok(!MARKETING_JS.includes("window.location.assign(hostedCheckoutUrl"));
+  assert.ok(MARKETING_JS.includes("sandbox.ctx"));
   assert.match(previewHtml, /Pro Sandbox/);
   assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
