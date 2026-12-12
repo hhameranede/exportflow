@@ -1004,6 +1004,12 @@ jobs:
          github.event.head_commit.message == 'acceptance: run isolated Freemius payment journal'))
       ) ||
       (
+       github.ref == 'refs/heads/fix/freemius-payment-entitlement-reconciliation-20261212' &&
+       github.event_name == 'workflow_dispatch' &&
+       inputs.run_freemius_payment_acceptance == true &&
+       inputs.acceptance_target_sha == github.sha
+      ) ||
+      (
        github.ref == 'refs/heads/feat/ef-credit-grant-lot-expiry-20261211' &&
        ((github.event_name == 'workflow_dispatch' &&
          inputs.run_freemius_payment_acceptance == true &&
