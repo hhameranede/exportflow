@@ -180,7 +180,7 @@ export function getAuthFeatureStatus(env = {}) {
   const googleCredentialsPresent =
     isNonEmptyString(env.GOOGLE_CLIENT_ID) &&
     isNonEmptyString(env.GOOGLE_CLIENT_SECRET);
-  const localMailboxReady = env.LOCAL_DEV_MAILBOX === true &&
+  const localMailboxReady = env.LOCAL_DEV_RUNTIME === true &&
     env.EMAIL && typeof env.EMAIL.send === "function";
   const resendEmailReady = isNonEmptyString(env.RESEND_API_KEY) &&
     isNonEmptyString(env.AUTH_EMAIL_FROM);
@@ -213,7 +213,7 @@ function createEmailSender(env) {
     ].join("");
     const text = heading + "\n\n" + message + "\n\n" + actionLabel + ": " + actionUrl;
 
-    if (env.LOCAL_DEV_MAILBOX === true && env.EMAIL && typeof env.EMAIL.send === "function") {
+    if (env.LOCAL_DEV_RUNTIME === true && env.EMAIL && typeof env.EMAIL.send === "function") {
       await env.EMAIL.send({ from: from || "accounts@exportflow.local", to, subject, html, text });
       return;
     }
