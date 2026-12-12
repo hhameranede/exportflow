@@ -180,10 +180,11 @@ export function getAuthFeatureStatus(env = {}) {
   const googleCredentialsPresent =
     isNonEmptyString(env.GOOGLE_CLIENT_ID) &&
     isNonEmptyString(env.GOOGLE_CLIENT_SECRET);
-  const emailServiceReady =
-    env.EMAIL &&
-    typeof env.EMAIL.send === "function" &&
+  const localMailboxReady = env.LOCAL_DEV_MAILBOX === true &&
+    env.EMAIL && typeof env.EMAIL.send === "function";
+  const resendEmailReady = isNonEmptyString(env.RESEND_API_KEY) &&
     isNonEmptyString(env.AUTH_EMAIL_FROM);
+  const emailServiceReady = Boolean(localMailboxReady || resendEmailReady);
   const acceptanceRuntime = isAcceptanceRuntime(env);
   return Object.freeze({
     authConfigured,
@@ -195,25 +196,56 @@ export function getAuthFeatureStatus(env = {}) {
 
 function createEmailSender(env) {
   const from = isNonEmptyString(env.AUTH_EMAIL_FROM) ? env.AUTH_EMAIL_FROM.trim() : "";
+  const replyTo = isNonEmptyString(env.AUTH_EMAIL_REPLY_TO) ? env.AUTH_EMAIL_REPLY_TO.trim() : "";
   return async function sendAccountEmail({ to, subject, heading, message, actionUrl, actionLabel }) {
-    if (!env.EMAIL || typeof env.EMAIL.send !== "function" || !from) {
-      throw new Error("Account email delivery is not configured.");
-    }
     const safeHeading = htmlEscape(heading);
     const safeMessage = htmlEscape(message);
     const safeUrl = htmlEscape(actionUrl);
     const safeLabel = htmlEscape(actionLabel);
     const html = [
       "<!doctype html><html><body>",
-      "<main style=\"font-family:Arial,sans-serif;max-width:560px;margin:32px auto;padding:24px;color:#0b1220\">",
-      "<h1 style=\"font-size:22px\">" + safeHeading + "</h1>",
-      "<p style=\"line-height:1.6\">" + safeMessage + "</p>",
-      "<p style=\"margin:28px 0\"><a href=\"" + safeUrl + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none\">" + safeLabel + "</a></p>",
-      "<p style=\"font-size:12px;color:#64748b\">If you did not request this, you can ignore this email.</p>",
+      "<main style=\\"font-family:Arial,sans-serif;max-width:560px;margin:32px auto;padding:24px;color:#0b1220\\">",
+      "<h1 style=\\"font-size:22px\\">" + safeHeading + "</h1>",
+      "<p style=\\"line-height:1.6\\">" + safeMessage + "</p>",
+      "<p style=\\"margin:28px 0\\"><a href=\\""+safeUrl+"\\" style=\\"display:inline-block;padding:12px 18px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none\\">" + safeLabel + "</a></p>",
+      "<p style=\\"font-size:12px;color:#64748b\\">If you did not request this, you can ignore this email.</p>",
       "</main></body></html>",
     ].join("");
-    const text = heading + "\n\n" + message + "\n\n" + actionLabel + ": " + actionUrl;
-    await env.EMAIL.send({ from, to, subject, html, text });
+    const text = heading + "\\n\\n" + message + "\\n\\n" + actionLabel + ": " + actionUrl;
+
+    if (env.LOCAL_DEV_MAILBOX === true && env.EMAIL && typeof env.EMAIL.send === "function") {
+      await env.EMAIL.send({ from: from || "accounts@exportflow.local", to, subject, html, text });
+      return;
+    }
+
+    const apiKey = isNonEmptyString(env.RESEND_API_KEY) ? env.RESEND_API_KEY.trim() : "";
+    if (!apiKey || !from) {
+      throw new Error("Account email delivery is not configured.");
+    }
+    const payload = { from, to, subject, html, text };
+    if (replyTo) payload.reply_to = replyTo;
+    let response;
+    try {
+      response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + apiKey,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new Error("Account email provider request failed.");
+    }
+    if (!response.ok) {
+      throw new Error("Account email provider rejected the request (HTTP " + response.status + ").");
+    }
+    const result = await response.json().catch(() => null);
+    if (!result || typeof result.id !== "string" || !result.id) {
+      throw new Error("Account email provider returned an invalid response.");
+    }
   };
 }
 
