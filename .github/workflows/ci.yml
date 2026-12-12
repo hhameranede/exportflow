@@ -441,6 +441,7 @@ jobs:
    cancel-in-progress: false
   needs: test
   # Explicit one-time opt-in; tests use the dedicated Acceptance D1 and Workers only.
+  # The combined integration retry is authorized only by its exact one-shot commit subject.
   if: >-
    ${{ (github.event_name == 'push' &&
         github.ref == 'refs/heads/integration/ef-credits-freemius-20261212' &&
