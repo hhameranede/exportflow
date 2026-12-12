@@ -179,6 +179,103 @@ test("Production webhook verifies signature, stores a verified entitlement once,
   }
 });
 
+test("verified license event reconciles an earlier payment-created manual-review receipt exactly once", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    seedCreditPlan(fixture, "developer", 5000);
+    fixture.sqlite.prepare(
+      "INSERT INTO tenant_credit_accounts " +
+      "(tenant_id,available_balance,reserved_balance,consumed_lifetime,account_status,version,updated_at) " +
+      "VALUES ('tenant_alpha',0,0,0,'active',0,?)",
+    ).run(NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_payment_events " +
+      "(payload_sha256,event_type,payment_id,license_id,payment_type,gross_amount,currency,environment," +
+      "processing_status,credit_action_status,failure_code,received_at,processed_at) " +
+      "VALUES (?,'payment.created','9001','123','payment','19','usd',0,'manual_review','manual_review'," +
+      "'ENTITLEMENT_MAPPING_NOT_FOUND',?,?)",
+    ).run("a".repeat(64), NOW, NOW);
+
+    let purchaseLookups = 0;
+    let paymentLookups = 0;
+    const fake = fakeFreemius();
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.endsWith("/payments/9001.json")) {
+        paymentLookups += 1;
+        return new Response(JSON.stringify({
+          id: "9001", plugin_id: "48408", license_id: "123", plan_id: "85616",
+          pricing_id: "501", user_id: "7001", gross: 19, currency: "usd",
+          environment: 0, type: "payment", subscription_id: "8001",
+          billing_cycle: 1, is_renewal: false, created: "2026-12-11 20:00:00",
+        }), { status: 200 });
+      }
+      if (value.endsWith("/subscriptions/8001.json")) {
+        return new Response(JSON.stringify({
+          id: "8001", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+          license_id: "123", billing_cycle: 1, environment: 0,
+          next_payment: "2027-01-11 20:00:00",
+        }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    class CountingFreemius extends fake.FakeFreemius {
+      constructor(config) {
+        super(config);
+        const original = this.purchase.retrievePurchase;
+        this.purchase.retrievePurchase = async (...args) => {
+          purchaseLookups += 1;
+          return original(...args);
+        };
+      }
+    }
+
+    const env = envFor(fixture);
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+    const first = await handleFreemiusProductionWebhook(signedRequest(event), env, {
+      FreemiusClient: CountingFreemius, fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await first.json(), { ok: true });
+    assert.equal(purchaseLookups, 1);
+    assert.equal(paymentLookups, 1);
+
+    const originalEvent = fixture.sqlite.prepare(
+      "SELECT processing_status,credit_action_status,failure_code FROM freemius_payment_events " +
+      "WHERE payload_sha256=?",
+    ).get("a".repeat(64));
+    assert.deepEqual({ ...originalEvent }, {
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "ENTITLEMENT_MAPPING_NOT_FOUND",
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 5000);
+
+    const replay = await handleFreemiusProductionWebhook(signedRequest(event), env, {
+      FreemiusClient: CountingFreemius, fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
+    assert.equal(purchaseLookups, 1);
+    assert.equal(paymentLookups, 2);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 5000);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("Production webhook rejects invalid signatures and remains disabled by default", async () => {
   const fixture = createDurableTaskD1();
   try {

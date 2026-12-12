@@ -155,6 +155,88 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
 }
 
 /**
+ * Retry payment.created receipts that were retained only because the matching
+ * verified license entitlement had not arrived yet. The original payment event
+ * stays append-only; its payment ID is reconciled through the existing
+ * idempotent grant claim and immutable grant receipt.
+ */
+export async function reconcilePendingFreemiusPaymentsForLicense({
+  db,
+  licenseId,
+  env = {},
+  fetchImpl = fetch,
+  now = () => new Date().toISOString(),
+} = {}) {
+  const normalizedLicenseId = numericId(licenseId);
+  if (!normalizedLicenseId || !db || typeof db.prepare !== "function" ||
+      typeof db.batch !== "function" || env.FREEMIUS_PRODUCTION_ENABLED !== "true") {
+    return { examined: 0, granted: 0, replayed: 0, deferred: 0 };
+  }
+
+  const config = getFreemiusConfig(env);
+  if (!config.configured) return { examined: 0, granted: 0, replayed: 0, deferred: 0 };
+
+  const entitlement = await db.prepare(
+    "SELECT tenant_id, license_id, product_id, plan_id, plan_code, pricing_id, " +
+    "freemius_user_id, entitlement_type FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
+  ).bind(normalizedLicenseId).first();
+  if (!entitlement?.tenant_id) return { examined: 0, granted: 0, replayed: 0, deferred: 0 };
+
+  const pending = await db.prepare(
+    "SELECT payment_id FROM freemius_payment_events " +
+    "WHERE license_id = ?1 AND event_type = 'payment.created' " +
+    "AND processing_status = 'manual_review' " +
+    "AND failure_code = 'ENTITLEMENT_MAPPING_NOT_FOUND' " +
+    "ORDER BY received_at ASC, payload_sha256 ASC LIMIT 50",
+  ).bind(normalizedLicenseId).all();
+
+  const summary = { examined: 0, granted: 0, replayed: 0, deferred: 0 };
+  for (const row of pending?.results || []) {
+    summary.examined += 1;
+    try {
+      const payment = await fetchPayment({ config, paymentId: row.payment_id, fetchImpl });
+      const matchesEntitlement = payment &&
+        payment.id === row.payment_id &&
+        payment.licenseId === normalizedLicenseId &&
+        payment.productId === config.productId &&
+        payment.productId === entitlement.product_id &&
+        payment.planId === entitlement.plan_id &&
+        payment.pricingId === entitlement.pricing_id &&
+        payment.userId === entitlement.freemius_user_id &&
+        payment.environment === 0 &&
+        payment.type === "payment" &&
+        payment.billingCycle === 1 &&
+        entitlement.entitlement_type === "subscription";
+      if (!matchesEntitlement) {
+        summary.deferred += 1;
+        continue;
+      }
+
+      const priorClaim = await db.prepare(
+        "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
+      ).bind(payment.id).first();
+      const paidPeriodEndsAt = priorClaim?.paid_period_ends_at ??
+        await fetchMonthlyPeriodEnd({ config, payment, fetchImpl });
+      const result = await grantMonthlyCreditsForVerifiedPayment({
+        db, payment, entitlement, paidPeriodEndsAt, now,
+      });
+      if (result.status !== "granted") {
+        summary.deferred += 1;
+      } else if (result.replayed === true) {
+        summary.replayed += 1;
+      } else {
+        summary.granted += 1;
+      }
+    } catch {
+      // Keep the immutable intake row for a later bounded retry. Never surface
+      // provider responses, credentials, or raw exceptions to webhook callers.
+      summary.deferred += 1;
+    }
+  }
+  return summary;
+}
+
+/**
  * Captures authenticated Freemius payment events as append-only receipts.
  * Only verified monthly payment.created events can grant their approved EF allowance;
  * refunds and disputes remain manual review and never change tenant plans here.
@@ -213,9 +295,17 @@ export async function handleFreemiusPaymentWebhook(
 
   try {
     const prior = await db.prepare(
-      "SELECT processing_status FROM freemius_payment_events WHERE payload_sha256 = ?1 LIMIT 1",
+      "SELECT processing_status, failure_code, license_id FROM freemius_payment_events " +
+      "WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
-    if (prior) return json({ ok: true, duplicate: true }, 200);
+    if (prior) {
+      if (prior.failure_code === "ENTITLEMENT_MAPPING_NOT_FOUND" && prior.license_id) {
+        await reconcilePendingFreemiusPaymentsForLicense({
+          db, licenseId: prior.license_id, env, fetchImpl, now,
+        });
+      }
+      return json({ ok: true, duplicate: true }, 200);
+    }
 
     let observed;
     try {
@@ -312,6 +402,14 @@ export async function handleFreemiusPaymentWebhook(
       observed.type, observed.grossAmount, observed.currency, observed.environment,
       processingStatus, creditActionStatus, failureCode, timestamp,
     ).run();
+
+    if (failureCode === "ENTITLEMENT_MAPPING_NOT_FOUND" && source.licenseId) {
+      // Close the race where the license event commits immediately after this
+      // payment's initial entitlement lookup.
+      await reconcilePendingFreemiusPaymentsForLicense({
+        db, licenseId: source.licenseId, env, fetchImpl, now,
+      });
+    }
 
     return json({
       ok: true,
