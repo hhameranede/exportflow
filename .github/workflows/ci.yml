@@ -455,6 +455,10 @@ jobs:
         inputs.run_acceptance == true &&
         inputs.acceptance_target_sha == github.sha &&
         github.ref == 'refs/heads/fix/ef-credits-crawl-clock-stability-20261212') ||
+        (github.event_name == 'workflow_dispatch' &&
+         inputs.run_acceptance == true &&
+         inputs.acceptance_target_sha == github.sha &&
+         github.ref == 'refs/heads/integration/ef-credits-freemius-20261212') ||
        (github.event_name == 'workflow_dispatch' &&
         inputs.run_crawl_acceptance == true &&
         inputs.acceptance_target_sha == github.sha &&
@@ -512,6 +516,10 @@ jobs:
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "ef_credits=true" >> "$GITHUB_OUTPUT"
        echo "Exact-head EF Credits Task Acceptance explicitly enabled for the test-fix branch; dedicated Acceptance D1 and Workers only."
+       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" && "$ACCEPTANCE_TARGET_SHA" == "$GITHUB_SHA" && "$GITHUB_REF" == "refs/heads/integration/ef-credits-freemius-20261212" ]]; then
+        echo "run=true" >> "$GITHUB_OUTPUT"
+        echo "ef_credits=true" >> "$GITHUB_OUTPUT"
+        echo "Exact-head combined EF Credits Task Acceptance enabled; dedicated Acceptance D1 and Workers only."
       elif [[ "$EVENT_NAME" == "workflow_dispatch" && "$RUN_ACCEPTANCE" == "true" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "Manual isolated Acceptance run explicitly enabled."
@@ -1025,7 +1033,13 @@ jobs:
          inputs.acceptance_target_sha == github.sha) ||
         (github.event_name == 'push' &&
          github.event.head_commit.message == 'acceptance: run isolated Freemius grant-lot expiry'))
-      ) }}
+      ) ||
+       (
+        github.ref == 'refs/heads/integration/ef-credits-freemius-20261212' &&
+        github.event_name == 'workflow_dispatch' &&
+        inputs.run_freemius_payment_acceptance == true &&
+        inputs.acceptance_target_sha == github.sha
+       ) }}
   concurrency:
    group: exportflow-task-acceptance-shared-resources
    cancel-in-progress: false
