@@ -150,20 +150,53 @@ jobs:
 
           const productId = "2";
           const developerPlanId = "379";
-          const apiResponse = await fetch(
-            "https://api.freemius.com/v1/products/" + productId + "/plans/" + developerPlanId + ".json",
-            {
-              headers: {
-                authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
-                accept: "application/json",
-              },
-              signal: AbortSignal.timeout(20_000),
-            },
-          );
+          const apiHeaders = {
+            authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
+            accept: "application/json",
+          };
+          const apiRoot = "https://api.freemius.com/v1/products/" + productId;
+          const apiResponse = await fetch(apiRoot + "/plans/" + developerPlanId + ".json", {
+            headers: apiHeaders,
+            signal: AbortSignal.timeout(20_000),
+          });
           const apiBody = await apiResponse.json().catch(() => ({}));
-          assert.equal(apiResponse.status, 200,
-            "Freemius product API credential/Developer Plan check failed with HTTP " + apiResponse.status);
-          const plan = apiBody.plan ?? apiBody;
+          let plan = apiBody.plan ?? apiBody;
+          if (apiResponse.status !== 200) {
+            const [listResponse, productResponse] = await Promise.all([
+              fetch(apiRoot + "/plans.json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+              fetch(apiRoot + "/info.json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+            ]);
+            const [listBody, productBody] = await Promise.all([
+              listResponse.json().catch(() => ({})),
+              productResponse.json().catch(() => ({})),
+            ]);
+            const listedPlans = Array.isArray(listBody.plans) ? listBody.plans : [];
+            const safePlans = listedPlans.map((item) => ({
+              id: String(item.id ?? ""),
+              title: typeof item.title === "string" ? item.title : "",
+            }));
+            console.log("Freemius diagnostic (no credentials): " + JSON.stringify({
+              requestedProductId: productId,
+              requestedDeveloperPlanId: developerPlanId,
+              retrievePlanHttp: apiResponse.status,
+              listPlansHttp: listResponse.status,
+              productInfoHttp: productResponse.status,
+              returnedPlanIds: safePlans,
+              apiErrorCode: apiBody?.error?.code ?? apiBody?.code ?? null,
+              apiErrorMessage: apiBody?.error?.message ?? apiBody?.message ?? null,
+              productInfoAvailable: Boolean(productBody?.product ?? productBody?.id),
+            }));
+            if (listResponse.status === 200) {
+              plan = listedPlans.find((item) => String(item.id) === developerPlanId);
+              assert.ok(plan,
+                "Freemius API token can access Product " + productId +
+                ", but Developer Plan " + developerPlanId + " is not in its plans collection.");
+            } else {
+              assert.equal(apiResponse.status, 200,
+                "Freemius API could not retrieve Product " + productId +
+                " / Developer Plan " + developerPlanId + "; see safe endpoint diagnostics above.");
+            }
+          }
           assert.equal(String(plan.id), developerPlanId, "Freemius returned a different Developer Plan.");
           if (plan.plugin_id !== undefined) {
             assert.equal(String(plan.plugin_id), productId, "Developer Plan belongs to a different product.");
