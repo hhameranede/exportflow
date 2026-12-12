@@ -330,7 +330,26 @@ export async function releaseExpiredTaskCredits({ db, tenantId, taskId, now = ()
   }
   const reservation = await findTaskReservation(db, tenantId, taskId);
   if (!reservation || reservation.status !== "reserved") return { released: false };
+
   const ledger = createCreditLedger({ db, now });
+  const timestamp = now();
+  const expiresAt = Date.parse(reservation.expires_at);
+  const nowAt = Date.parse(timestamp);
+  if (Number.isFinite(expiresAt) && Number.isFinite(nowAt) && expiresAt <= nowAt) {
+    // The ledger's expiry sweep records an immutable expiry entry and releases
+    // any still-live grant allocation. Calling release() here would itself run
+    // the expiry sweep first, then reject the now-expired reservation.
+    const expiry = await ledger.expire({ tenantId, limit: 100 });
+    const readback = await findTaskReservation(db, tenantId, taskId);
+    if (readback?.status === "expired" || readback?.status === "released") {
+      return { released: true, expired: readback.status === "expired", replayed: Number(expiry.replayed) > 0 };
+    }
+    if (readback?.status === "reserved") {
+      throw lifecycleError("CREDIT_RESERVATION_EXPIRY_PENDING");
+    }
+    return { released: false };
+  }
+
   const result = await ledger.release({
     tenantId,
     reservationId: reservation.reservation_id,

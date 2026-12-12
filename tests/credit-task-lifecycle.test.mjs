@@ -410,7 +410,7 @@ test("retention cleanup releases expired Task reservations before deleting Task 
     const reservation = fixture.sqlite.prepare(
       "SELECT status,reserved_amount,released_amount,settled_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, expiredTaskId);
-    assert.equal(reservation.status, "released");
+    assert.equal(reservation.status, "expired");
     assert.equal(reservation.reserved_amount, 3);
     assert.equal(reservation.released_amount, 3);
     assert.equal(reservation.settled_amount, 0);
