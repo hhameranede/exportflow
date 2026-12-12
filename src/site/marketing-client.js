@@ -1235,30 +1235,17 @@ export const MARKETING_JS = `(function () {
         if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
         try {
           var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
-          await loadFreemiusCheckoutScript();
-          var checkout = new window.FS.Checkout({
-            product_id: checkoutData.productId,
-            plan_id: checkoutData.planId,
-            public_key: checkoutData.publicKey
-          });
-          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
-            purchaseCompleted: function () {
-              var message = tx(
-                "Sandbox purchase created. Entitlements remain inactive until a verified Freemius webhook is processed.",
-                "تم إنشاء عملية Sandbox. الصلاحيات وEF Credits تبقى غير مفعلة حتى التحقق من Freemius Webhook."
-              );
-              if (status) status.textContent = message;
-              showToast(message);
-            },
-            success: function () {
-              var message = tx(
-                "Sandbox Checkout closed. No Production payment or entitlement was changed.",
-                "تم إغلاق Sandbox Checkout. لم تتغير أي دفعة أو صلاحية في Production."
-              );
-              if (status) status.textContent = message;
-              showToast(message);
-            }
-          }));
+          var hostedCheckoutUrl;
+          try {
+            hostedCheckoutUrl = new URL(checkoutData && checkoutData.checkoutUrl);
+          } catch (_error) {
+            throw new Error(tx("Freemius returned an invalid checkout page.", "أعاد Freemius رابط دفع غير صالح."));
+          }
+          if (hostedCheckoutUrl.protocol !== "https:" || hostedCheckoutUrl.hostname !== "checkout.freemius.com") {
+            throw new Error(tx("Freemius returned an untrusted checkout page.", "رابط صفحة الدفع غير موثوق."));
+          }
+          if (status) status.textContent = tx("Redirecting to Freemius Sandbox Checkout…", "جارٍ تحويلك إلى صفحة Freemius Sandbox…");
+          window.location.assign(hostedCheckoutUrl.href);
         } catch (error) {
           if (status) status.textContent = error && error.message
             ? error.message
