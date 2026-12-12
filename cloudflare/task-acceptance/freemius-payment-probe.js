@@ -316,7 +316,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     const expiryLedger = createCreditLedger({
       db,
       now: () => expiryNow,
-      idFactory: () => "freemius-expiry-acceptance-" + (++expiryId),
+      idFactory: () => "freemius-expiry-acceptance-" + runId + "-" + (++expiryId),
     });
     await expiryLedger.grant({
       tenantId,
