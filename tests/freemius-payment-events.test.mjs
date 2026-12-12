@@ -362,6 +362,71 @@ test("refund and dispute events retrieve the bound original payment and fail clo
   }
 });
 
+test("duplicate payment.created replay reconciles after the entitlement appears without repeated provider reads", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedMonthlyCreditPolicy(fixture);
+    let paymentLookups = 0;
+    let subscriptionLookups = 0;
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.includes("/payments/")) {
+        paymentLookups += 1;
+        return new Response(JSON.stringify(payment()), { status: 200 });
+      }
+      if (value.includes("/subscriptions/")) {
+        subscriptionLookups += 1;
+        return new Response(JSON.stringify(subscription()), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    const event = { id: "event-before-license", type: "payment.created", objects: { payment: { id: 9001 } } };
+    const first = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await first.json(), { ok: true, manualReview: true });
+    assert.equal(paymentLookups, 1);
+    assert.equal(subscriptionLookups, 0);
+
+    seedEntitlement(fixture);
+    const replay = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
+    assert.equal(paymentLookups, 2);
+    assert.equal(subscriptionLookups, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'",
+    ).get().count, 1);
+    const originalEvent = fixture.sqlite.prepare(
+      "SELECT processing_status,credit_action_status,failure_code FROM freemius_payment_events LIMIT 1",
+    ).get();
+    assert.deepEqual({ ...originalEvent }, {
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "ENTITLEMENT_MAPPING_NOT_FOUND",
+    });
+
+    const duplicate = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+    assert.equal(paymentLookups, 2);
+    assert.equal(subscriptionLookups, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 5000);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("unmapped entitlements and sandbox payments are retained for manual review", async () => {
   const fixture = createDurableTaskD1();
   try {
