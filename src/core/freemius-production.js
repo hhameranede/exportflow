@@ -1,4 +1,5 @@
 import { Freemius } from "@freemius/sdk";
+import { reconcilePendingFreemiusPaymentsForLicense } from "./freemius-payment-events.js";
 import {
   getFreemiusConfig,
   parseFreemiusLicenseEvent,
@@ -113,7 +114,7 @@ function getPurchaseRecord(purchase, eventLicenseId) {
 export async function handleFreemiusProductionWebhook(
   request,
   env = {},
-  { FreemiusClient = Freemius, now = () => new Date().toISOString() } = {},
+  { FreemiusClient = Freemius, fetchImpl = fetch, now = () => new Date().toISOString() } = {},
 ) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/webhooks/freemius") return null;
@@ -166,6 +167,11 @@ export async function handleFreemiusProductionWebhook(
       "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
     if (prior?.processing_status === "processed" || prior?.processing_status === "manual_review") {
+      if (!parsed.deleted) {
+        await reconcilePendingFreemiusPaymentsForLicense({
+          db, licenseId: parsed.licenseId, env, fetchImpl, now,
+        });
+      }
       return json({ ok: true, duplicate: true }, 200);
     }
 
@@ -280,6 +286,13 @@ export async function handleFreemiusProductionWebhook(
         record.isCanceled, record.createdAt, timestamp,
       ),
     ]);
+
+    // Freemius license and payment events arrive as separate webhooks. Once
+    // the verified entitlement is persisted, retry only payment receipts whose
+    // sole intake blocker was the entitlement not existing yet.
+    await reconcilePendingFreemiusPaymentsForLicense({
+      db, licenseId: record.licenseId, env, fetchImpl, now,
+    });
     return json({ ok: true }, 200);
   } catch {
     return json({ error: "webhook_processing_unavailable" }, 503);

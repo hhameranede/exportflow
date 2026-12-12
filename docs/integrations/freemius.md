@@ -56,6 +56,12 @@ Draft code on `feat/freemius-production-billing-20261211` adds:
 - Migration `0010_freemius_entitlements.sql` adds webhook receipt, entitlement, and deleted-license tombstone tables. It is not applied to any remote D1 database.
 - Unknown plan/account mappings are recorded as manual-review events and do not grant access. Browser callbacks never grant entitlements or EF Credits.
 
+Production payment/entitlement ordering:
+- A signed monthly `payment.created` event that arrives before its matching verified license entitlement is retained as an immutable intake event with `ENTITLEMENT_MAPPING_NOT_FOUND`.
+- After a later verified license event upserts that entitlement, ExportFlow performs a bounded reconciliation of the matching pending payment IDs. It re-fetches the authoritative Freemius payment, checks product/license/plan/pricing/user/environment identity, and uses the existing payment-ID grant claim and immutable grant receipt to prevent duplicate EF Credits.
+- Reconciliation never edits or deletes the original payment event. The intake row remains immutable; its resolution is evidenced by the linked monthly grant claim/receipt. Non-monthly events, identity mismatches, expired paid periods, missing policies, and provider failures remain deferred/manual-review and do not grant credits.
+- This is a technical implementation gate; do not enable Production flags or run live payments before exact-head tests, isolated Acceptance, commercial policy, and legal review pass.
+
 Important limitations / release gates:
 
 - The webhook records verified Freemius purchase entitlements but does not yet change tenant plan codes or grant monthly EF Credits. Monthly allowances are approved (Developer 5,000 EF/month; Pro 25,000 EF/month), but no active D1 grant rows or complete end-to-end billing activation exist yet; checkout remains blocked until the required grant/rate policies and PR #309 task billing are validated.
