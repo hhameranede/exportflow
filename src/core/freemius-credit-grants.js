@@ -138,7 +138,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
       "WHERE g.plan_code = ?1 AND g.status IN ('active', 'retired') " +
       "AND p.status IN ('active', 'retired') AND g.effective_at <= ?2 AND p.effective_at <= ?2 " +
-      "ORDER BY g.effective_at DESC LIMIT 1",
+      "ORDER BY g.effective_at DESC, p.created_at DESC, g.rowid DESC LIMIT 1",
     ).bind(planCode, paymentCreatedAt).first();
 
   if (!policy || Number(policy.monthly_allowance) !== expectedAmount) {
