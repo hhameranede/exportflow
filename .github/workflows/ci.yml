@@ -49,7 +49,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211, feat/ef-credits-task-lifecycle-20261210]
  pull_request:
 
 jobs:
@@ -443,6 +443,9 @@ jobs:
   # Explicit one-time opt-in; tests use the dedicated Acceptance D1 and Workers only.
   if: >-
    ${{ (github.event_name == 'push' &&
+        github.ref == 'refs/heads/feat/ef-credits-task-lifecycle-20261210' &&
+        github.event.head_commit.message == 'acceptance: run isolated EF Credits task lifecycle acceptance for PR #309') ||
+       (github.event_name == 'push' &&
         github.ref == 'refs/heads/fix/extract-html-compatibility-diagnostics-20261206' &&
         startsWith(github.event.head_commit.message, 'acceptance: run isolated HTML Extract acceptance for PR #253')) ||
        (github.event_name == 'workflow_dispatch' &&
@@ -489,7 +492,11 @@ jobs:
       echo "csv=false" >> "$GITHUB_OUTPUT"
       echo "html=false" >> "$GITHUB_OUTPUT"
       echo "ef_credits=false" >> "$GITHUB_OUTPUT"
-      if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
+      if [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/feat/ef-credits-task-lifecycle-20261210" && "$subject" == "acceptance: run isolated EF Credits task lifecycle acceptance for PR #309" ]]; then
+       echo "run=true" >> "$GITHUB_OUTPUT"
+       echo "ef_credits=true" >> "$GITHUB_OUTPUT"
+       echo "One-time EF Credits Task lifecycle Acceptance approved on the isolated feature branch; dedicated Acceptance D1 and Workers only."
+      elif [[ "$EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/fix/extract-html-compatibility-diagnostics-20261206" && "$subject" == "acceptance: run isolated HTML Extract acceptance for PR #253" ]]; then
        echo "run=true" >> "$GITHUB_OUTPUT"
        echo "html=true" >> "$GITHUB_OUTPUT"
        echo "One-time PR #253 HTML Extract Acceptance opted in on the isolated feature branch."
@@ -704,7 +711,7 @@ jobs:
       log="$RUNNER_TEMP/crawl-platform-upload.log"
       if [[ "$EF_CREDITS_ACCEPTANCE" == "true" ]]; then
        test -n "$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256"
-       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256:$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256" --message "PR #305 isolated EF Credits ledger Acceptance" --tag "pr305-ef-credits-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
+       npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --var "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256:$EF_CREDITS_ACCEPTANCE_TOKEN_SHA256" --message "PR #309 isolated EF Credits task lifecycle Acceptance" --tag "pr309-ef-credits-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       else
        npx --yes wrangler@4 versions upload --config cloudflare/task-acceptance/platform.wrangler.toml --message "PR #194 isolated Durable Object Crawl startup measurement" --tag "pr194-crawl-platform-$GITHUB_RUN_ID" 2>&1 | tee "$log"
       fi
@@ -796,12 +803,12 @@ jobs:
      id: seed-acceptance
      if: steps.acceptance-gate.outputs.run == 'true'
      env:
-      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
+      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs seed
    - name: Run real Cloudflare REST and MCP DOCX/XLSX Acceptance
      if: steps.acceptance-gate.outputs.run == 'true' && steps.acceptance-gate.outputs.crawl != 'true' && steps.acceptance-gate.outputs.csv != 'true' && steps.acceptance-gate.outputs.html != 'true'
      env:
-      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha }}
+      EXPORTFLOW_ACCEPTANCE_FIXTURE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
      run: node scripts/acceptance/durable-task-runtime.mjs office-smoke
    - name: Run real Worker-bound EF Credits Ledger Acceptance
      if: steps.acceptance-gate.outputs.ef_credits == 'true'

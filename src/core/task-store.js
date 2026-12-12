@@ -1,4 +1,5 @@
 import { getQuotaWindow } from "./plan-quota.js";
+import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
 export const TASK_RESULT_RETENTION_MS = 24 * 60 * 60 * 1000;
@@ -126,6 +127,10 @@ function taskFromRow(row, events = []) {
         result: null,
       };
 
+  const persistedUsage = safeJson(row.usage_json);
+  if (persistedUsage && typeof persistedUsage === "object" && !Array.isArray(persistedUsage)) {
+    task.usage = persistedUsage;
+  }
   task.id = row.task_id;
   task.state = row.state;
   task.timestamps = {
@@ -176,6 +181,11 @@ async function readEvents(db, tenantId, taskId) {
 
 async function markExpired(db, row, timestamp, reason = "TASK_EXECUTION_LEASE_EXPIRED") {
   if (row.state === "accepted" || row.state === "running") {
+    // Release first: if the ledger write fails, the Task remains retryable and
+    // the lease-expiry path will attempt the release again.
+    await releaseExpiredTaskCredits({
+      db, tenantId: row.tenant_id, taskId: row.task_id, now: () => timestamp,
+    });
     await db.prepare(
       "UPDATE tasks SET state = 'expired', completed_at = ?1, updated_at = ?1, " +
       "lease_expires_at = NULL, response_json = NULL, result_available = 0, " +
@@ -214,6 +224,7 @@ export async function getDurableTask({ db, tenantId, taskId, now = () => new Dat
 
   if (Date.parse(row.expires_at) <= Date.parse(timestamp)) {
     try {
+      await releaseExpiredTaskCredits({ db, tenantId, taskId, now });
       await db.prepare(
         "DELETE FROM tasks WHERE tenant_id = ?1 AND task_id = ?2 AND expires_at <= ?3",
       ).bind(tenantId, taskId, timestamp).run();
@@ -453,6 +464,7 @@ export async function executeDurableTask({
   taskTimeoutMs,
   resultMaxBytes = TASK_RESULT_MAX_BYTES,
   executeOptions = {},
+  creditEnv = {},
 } = {}) {
   try { db = requireDatabase(db); }
   catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
@@ -501,7 +513,17 @@ export async function executeDurableTask({
   const leaseExpiresAt = input.operation === "crawl" ? expiresAt : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
 
   try {
-    // Expired records are removed only for the authenticated tenant; their event rows cascade.
+    // Release outstanding EF reservations before retention cleanup deletes their Task rows.
+    // Keep the same bounded tenant-only window so an expired Task cannot orphan a credit hold.
+    const expiredTasks = await db.prepare(
+      "SELECT task_id FROM tasks WHERE tenant_id = ?1 AND expires_at <= ?2 " +
+      "ORDER BY expires_at ASC LIMIT 100",
+    ).bind(identity.tenantId, timestamp).all();
+    for (const expiredTask of expiredTasks?.results || []) {
+      await releaseExpiredTaskCredits({
+        db, tenantId: identity.tenantId, taskId: expiredTask.task_id, now,
+      });
+    }
     await db.prepare(
       "DELETE FROM tasks WHERE rowid IN (" +
       "SELECT rowid FROM tasks WHERE tenant_id = ?1 AND expires_at <= ?2 " +
@@ -564,6 +586,9 @@ export async function executeDurableTask({
 
   if (Date.parse(row.expires_at) <= Date.parse(timestamp)) {
     try {
+      await releaseExpiredTaskCredits({
+        db, tenantId: identity.tenantId, taskId: row.task_id, now,
+      });
       await db.prepare(
         "DELETE FROM tasks WHERE tenant_id = ?1 AND task_id = ?2 AND expires_at <= ?3",
       ).bind(identity.tenantId, row.task_id, timestamp).run();
@@ -587,10 +612,32 @@ export async function executeDurableTask({
   }
 
   if (TERMINAL_STATES.has(row.state)) {
+    try {
+      await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation. Retry with the same Idempotency-Key." };
+    }
     const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return saved.ok
       ? { ok: true, task: saved.task, quota: saved.task.quota, replayed: true, httpStatus: 200 }
       : saved;
+  }
+
+  if (row.state === "accepted" && creditEnv?.EF_CREDITS_BILLING_ENABLED === "true") {
+    try {
+      await reserveTaskCredits({
+        env: creditEnv, db, tenantId: identity.tenantId, taskId: row.task_id,
+        operation: row.operation, input, expiresAt: row.expires_at, now,
+      });
+    } catch (error) {
+      const code = typeof error?.code === "string" ? error.code
+        : typeof error?.message === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.message)
+          ? error.message : "CREDIT_RESERVATION_FAILED";
+      const status = code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE" ? 402 : 503;
+      return { ok: false, httpStatus: status, code, message: status === 402
+        ? "The tenant does not have enough available EF Credits for this Task."
+        : "EF Credits could not be safely reserved; the Task was not executed. Retry with the same Idempotency-Key." };
+    }
   }
 
   if (row.operation === "crawl") {
@@ -726,12 +773,15 @@ export async function executeDurableTask({
   if (responseTask.usage?.billableOutput) {
     const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
     if (persistedOutputReceipt) {
+      const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
       responseTask.usage = {
         ...responseTask.usage,
         billableOutput: {
           ...responseTask.usage.billableOutput,
           billingStatus: "candidate_not_billable",
           sourceReceiptIds: [persistedOutputReceipt.receiptId],
+          receiptCount: 1,
+          receiptSetSha256,
         },
       };
     } else {
@@ -790,6 +840,21 @@ export async function executeDurableTask({
     }
   } catch {
     return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result or output provenance could not be persisted. Check the task status before retrying." };
+  }
+
+  try {
+    const settlement = await settleTaskCredits({
+      env: creditEnv, db, tenantId: identity.tenantId, taskId: row.task_id, now,
+    });
+    if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
+      responseTask.usage.billableOutput = {
+        ...responseTask.usage.billableOutput,
+        receiptCount: settlement.successfulUnits,
+        receiptSetSha256: settlement.receiptSetSha256,
+      };
+    }
+  } catch {
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation. Retry with the same Idempotency-Key." };
   }
 
   return {

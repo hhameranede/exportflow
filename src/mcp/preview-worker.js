@@ -599,6 +599,7 @@ export function createExportFlowPreviewWorker({
     const outcome = await executeDurableTask({
       db: env?.EXPORTFLOW_AUTH_DB,
       identity: auth.identity,
+      creditEnv: env,
       input,
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,

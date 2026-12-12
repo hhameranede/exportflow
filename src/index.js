@@ -737,6 +737,7 @@ export function createWorker(options = {}) {
           const outcome = await executeDurableTask({
             db: env?.EXPORTFLOW_AUTH_DB,
             identity: auth.identity,
+            creditEnv: env,
             input: contract,
             idempotencyKey: request.headers.get("idempotency-key") || undefined,
             signal: request.signal,

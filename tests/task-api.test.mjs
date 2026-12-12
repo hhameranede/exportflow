@@ -308,15 +308,15 @@ test("REST task execution is persisted and an idempotent retry returns the origi
     const first = await firstResponse.json();
     assert.equal(firstResponse.status, 200);
     assert.equal(first.state, "succeeded");
-    assert.deepEqual(first.usage.billableOutput, {
-      schemaVersion: 1,
-      billingStatus: "candidate_not_billable",
-      reasonCode: "NO_APPROVED_RATE_POLICY",
-      operation: "fetch",
-      unitCode: "successful_resource",
-      successfulUnits: 1,
-      sourceReceiptIds: [first.id + ":fetch:source:1"],
-    });
+    assert.equal(first.usage.billableOutput.schemaVersion, 1);
+    assert.equal(first.usage.billableOutput.billingStatus, "candidate_not_billable");
+    assert.equal(first.usage.billableOutput.reasonCode, "NO_APPROVED_RATE_POLICY");
+    assert.equal(first.usage.billableOutput.operation, "fetch");
+    assert.equal(first.usage.billableOutput.unitCode, "successful_resource");
+    assert.equal(first.usage.billableOutput.successfulUnits, 1);
+    assert.deepEqual(first.usage.billableOutput.sourceReceiptIds, [first.id + ":fetch:source:1"]);
+    assert.equal(first.usage.billableOutput.receiptCount, 1);
+    assert.match(first.usage.billableOutput.receiptSetSha256, /^[a-f0-9]{64}$/);
     const fetchReceipt = fixture.sqlite.prepare(
       "SELECT receipt_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
       "FROM task_output_receipts WHERE tenant_id='tenant_alpha' AND task_id=?1",
