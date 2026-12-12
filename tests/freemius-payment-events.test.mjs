@@ -188,10 +188,6 @@ test("same-effective-time monthly policies select the newest immutable revision"
   const fixture = createDurableTaskD1();
   try {
     seedEntitlement(fixture);
-    fixture.sqlite.prepare(
-      "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
-      "VALUES ('developer', 'monthly', 100, 'quota-prior', 'active', ?, ?)",
-    ).run(NOW, NOW);
     const priorVersion = "freemius-monthly-prior-v0";
     fixture.sqlite.prepare(
       "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
