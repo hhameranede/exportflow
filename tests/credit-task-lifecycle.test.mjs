@@ -400,7 +400,7 @@ test("retention cleanup releases expired Task reservations before deleting Task 
       idFactory: () => "task_lifecycle_retention_new",
       creditEnv: {},
     });
-    assert.equal(nextTask.ok, true);
+    assert.equal(nextTask.ok, true, JSON.stringify(nextTask));
     assert.equal(nextTask.task.state, "failed");
 
     const oldTask = fixture.sqlite.prepare(
