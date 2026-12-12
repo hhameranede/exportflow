@@ -1,4 +1,5 @@
 import { Freemius } from "@freemius/sdk";
+import { reconcilePendingFreemiusPaymentsForLicense } from "./freemius-payment-events.js";
 import {
   getFreemiusConfig,
   parseFreemiusLicenseEvent,
@@ -113,7 +114,7 @@ function getPurchaseRecord(purchase, eventLicenseId) {
 export async function handleFreemiusProductionWebhook(
   request,
   env = {},
-  { FreemiusClient = Freemius, now = () => new Date().toISOString() } = {},
+  { FreemiusClient = Freemius, fetchImpl = fetch, now = () => new Date().toISOString() } = {},
 ) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/webhooks/freemius") return null;
@@ -257,29 +258,36 @@ export async function handleFreemiusProductionWebhook(
       return json({ ok: true, manualReview: true }, 200);
     }
 
-    await db.batch([
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_webhook_events " +
-        "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
-      ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
-      db.prepare(
-        "INSERT INTO freemius_entitlements " +
-        "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
-        "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE changes() = 1 " +
-        "ON CONFLICT(license_id) DO UPDATE SET " +
-        "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
-        "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
-        "entitlement_type = excluded.entitlement_type, expiration = excluded.expiration, " +
-        "is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
-        "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
-      ).bind(
-        record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId, plan,
-        record.pricingId, record.freemiusUserId, record.type, record.expiration,
-        record.isCanceled, record.createdAt, timestamp,
-      ),
-    ]);
+    await db.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
+      "ON CONFLICT(license_id) DO UPDATE SET " +
+      "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
+      "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
+      "entitlement_type = excluded.entitlement_type, expiration = excluded.expiration, " +
+      "is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
+      "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
+    ).bind(
+      record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId, plan,
+      record.pricingId, record.freemiusUserId, record.type, record.expiration,
+      record.isCanceled, record.createdAt, timestamp,
+    ).run();
+
+    // The entitlement is committed before reconciliation so a payment.created
+    // receipt that arrived first can now be safely re-verified and granted.
+    await reconcilePendingFreemiusPaymentsForLicense({
+      db, licenseId: record.licenseId, config, fetchImpl, now,
+    });
+
+    // Store the license webhook receipt last. If payment verification or its
+    // grant policy is temporarily unavailable, a replay can retry reconciliation.
+    await db.prepare(
+      "INSERT OR IGNORE INTO freemius_webhook_events " +
+      "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+      "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+    ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp).run();
     return json({ ok: true }, 200);
   } catch {
     return json({ error: "webhook_processing_unavailable" }, 503);
