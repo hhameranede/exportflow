@@ -15,6 +15,7 @@ on:
 permissions:
   contents: read
 
+# Owner confirmed RESEND_API_KEY is configured; this run is isolated to Freemius Preview.
 concurrency:
   group: resend-email-preview
   cancel-in-progress: false
