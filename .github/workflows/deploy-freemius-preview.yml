@@ -164,8 +164,8 @@ jobs:
           import assert from "node:assert/strict";
           import { createFreemiusSandboxCheckoutOptions } from "./src/core/freemius-checkout.js";
 
-          const productId = "2";
-          const developerPlanId = "379";
+          const productId = "48408";
+          const developerPlanId = "85616";
           const apiHeaders = {
             authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
             accept: "application/json",
@@ -224,7 +224,7 @@ jobs:
               FREEMIUS_SANDBOX_ENABLED: "true",
               FREEMIUS_PRODUCT_ID: productId,
               FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
-              FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+              FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
               FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
               FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
             },
@@ -259,7 +259,7 @@ jobs:
           assert.equal(proGate?.code, "FREEMIUS_PLAN_NOT_CONFIGURED",
             "Pro must remain closed until a distinct Pro Sandbox Plan ID is supplied.");
 
-          console.log("Freemius API Bearer Token: PASS (Product 2 / Developer Plan 379).");
+          console.log("Freemius API Bearer Token: PASS (verified Product / Developer Plan pair).");
           console.log("Freemius SDK Sandbox option generation: PASS (monthly Developer; token/context shape valid).");
           console.log("Pro Sandbox gate: PASS (closed pending a distinct Pro Plan ID).");
           console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
