@@ -93,9 +93,28 @@ export async function createFreemiusSandboxCheckoutOptions({
       throw new Error("Freemius SDK did not return valid Sandbox parameters.");
     }
 
+    // Hosted Checkout avoids browser popup/overlay blockers after the authenticated
+    // server request and sends the customer to Freemius' dedicated checkout page.
+    const generatedLink = checkout.getLink();
+    let hostedCheckoutUrl;
+    try {
+      hostedCheckoutUrl = new URL(generatedLink);
+    } catch {
+      throw new Error("Freemius SDK did not return a valid Hosted Checkout URL.");
+    }
+    if (hostedCheckoutUrl.protocol !== "https:" || hostedCheckoutUrl.hostname !== "checkout.freemius.com") {
+      throw new Error("Freemius SDK returned an untrusted Hosted Checkout URL.");
+    }
+    hostedCheckoutUrl.searchParams.set("sandbox", sandbox.token);
+    hostedCheckoutUrl.searchParams.set("s_ctx_ts", String(sandbox.ctx));
+    hostedCheckoutUrl.searchParams.set("user_email", email);
+    hostedCheckoutUrl.searchParams.set("readonly_user", "true");
+    hostedCheckoutUrl.searchParams.set("billing_cycle", "monthly");
+
     return Object.freeze({
       productId,
       publicKey,
+      checkoutUrl: hostedCheckoutUrl.toString(),
       checkoutOptions: Object.freeze({
         plan_id: planId,
         user_email: email,
