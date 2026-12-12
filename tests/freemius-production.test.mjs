@@ -264,7 +264,7 @@ test("verified license event reconciles an earlier payment-created manual-review
     });
     assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
     assert.equal(purchaseLookups, 1);
-    assert.equal(paymentLookups, 2);
+    assert.equal(paymentLookups, 1);
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
     ).get().count, 1);

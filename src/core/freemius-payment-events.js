@@ -187,6 +187,8 @@ export async function reconcilePendingFreemiusPaymentsForLicense({
     "WHERE license_id = ?1 AND event_type = 'payment.created' " +
     "AND processing_status = 'manual_review' " +
     "AND failure_code = 'ENTITLEMENT_MAPPING_NOT_FOUND' " +
+    "AND NOT EXISTS (SELECT 1 FROM freemius_credit_grant_receipts AS r " +
+    "WHERE r.payment_id = freemius_payment_events.payment_id) " +
     "ORDER BY received_at ASC, payload_sha256 ASC LIMIT 50",
   ).bind(normalizedLicenseId).all();
 
