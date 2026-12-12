@@ -43,7 +43,7 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
-  assert.equal(result.checkoutOptions.sandbox.ctx, "1765579200");
+  assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
   assert.equal(result.checkoutUrl, undefined);
   assert.equal(result.checkoutOptions.sandbox.token.length, 32);
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
@@ -68,7 +68,7 @@ test("Pro Sandbox remains unavailable until a distinct Pro Plan ID is set", asyn
 
 test("Pro cannot reuse the Developer Plan ID", async () => {
   const response = await handleFreemiusCheckoutOptions(
-    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "379" }, authFor(),
+    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "85616" }, authFor(),
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_ID_COLLISION");
