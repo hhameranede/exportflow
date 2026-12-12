@@ -323,7 +323,8 @@ test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm
   const fixture = createDurableTaskD1();
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
-  const ledgerNow = () => FIXED_TIME;
+  const billingTestTime = new Date().toISOString();
+  const ledgerNow = () => billingTestTime;
   fixture.sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('crawl-billing-v1','draft','2026-12-01T09:00:00.000Z',?1)",
   ).run(FIXED_TIME);
