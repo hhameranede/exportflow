@@ -12,8 +12,8 @@ const ENV = Object.freeze({
   FREEMIUS_SANDBOX_ENABLED: "true",
   FREEMIUS_API_KEY: "sandbox-api-key-not-real",
   FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
-  FREEMIUS_PRODUCT_ID: "2",
-  FREEMIUS_PLAN_DEVELOPER_ID: "379",
+  FREEMIUS_PRODUCT_ID: "48408",
+  FREEMIUS_PLAN_DEVELOPER_ID: "85616",
   FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
 });
 
@@ -36,21 +36,18 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   const responseBody = await response.json();
   assert.equal(response.status, 200, JSON.stringify(responseBody));
   const result = responseBody;
-  assert.equal(result.productId, "2");
+  assert.equal(result.productId, "48408");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
-  assert.equal(result.checkoutOptions.plan_id, "379");
+  assert.equal(result.checkoutOptions.plan_id, "85616");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
-  const hostedUrl = new URL(result.checkoutUrl);
-  assert.equal(hostedUrl.origin, "https://checkout.freemius.com");
-  assert.equal(hostedUrl.searchParams.get("sandbox"), result.checkoutOptions.sandbox.token);
-  assert.equal(hostedUrl.searchParams.get("s_ctx_ts"), result.checkoutOptions.sandbox.ctx);
-  assert.equal(hostedUrl.searchParams.get("user_email"), "verified@example.test");
-  assert.equal(hostedUrl.searchParams.get("readonly_user"), "true");
-  assert.equal(hostedUrl.searchParams.get("billing_cycle"), "monthly");
+  assert.equal(result.checkoutUrl, undefined);
+  assert.equal(result.checkoutOptions.sandbox.token.length, 32);
+  assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
+  assert.match(result.checkoutOptions.sandbox.ctx, /^\\d{9,12}$/);
   assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
 });
 
@@ -160,14 +157,14 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
   });
   checkout.setBillingCycle("monthly");
   const options = checkout.getOptions();
-  assert.equal(options.plan_id, "379");
+  assert.equal(options.plan_id, "85616");
   assert.equal(options.user_email, "verified@example.test");
   assert.equal(options.readonly_user, true);
   assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(options.sandbox.ctx, /^\d{9,12}$/);
 });
 
-test("Hosted Sandbox checkout URL is restricted to Freemius and carries locked Sandbox identity", async () => {
+test("Sandbox checkout options are suitable for the embedded Freemius Overlay", async () => {
   class StubFreemiusClient {
     constructor() {
       this.checkout = {
@@ -175,10 +172,12 @@ test("Hosted Sandbox checkout URL is restricted to Freemius and carries locked S
           return {
             setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
             getOptions() {
-              return { sandbox: { token: "a".repeat(32), ctx: "1765579200" } };
-            },
-            getLink() {
-              return "https://checkout.freemius.com/app/2/plan/379/";
+              return {
+                sandbox: { token: "a".repeat(32), ctx: "1765579200" },
+                plan_id: "85616",
+                user_email: "verified@example.test",
+                readonly_user: true,
+              };
             },
           };
         },
@@ -192,13 +191,15 @@ test("Hosted Sandbox checkout URL is restricted to Freemius and carries locked S
     user: { email: "verified@example.test" },
     FreemiusClient: StubFreemiusClient,
   });
-  const url = new URL(result.checkoutUrl);
-  assert.equal(url.origin, "https://checkout.freemius.com");
-  assert.equal(url.pathname, "/app/2/plan/379/");
-  assert.equal(url.searchParams.get("sandbox"), "a".repeat(32));
-  assert.equal(url.searchParams.get("s_ctx_ts"), "1765579200");
-  assert.equal(url.searchParams.get("user_email"), "verified@example.test");
-  assert.equal(url.searchParams.get("readonly_user"), "true");
+  assert.equal(result.productId, "48408");
+  assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
+  assert.equal(result.checkoutUrl, undefined);
+  assert.equal(result.checkoutOptions.plan_id, "85616");
+  assert.equal(result.checkoutOptions.user_email, "verified@example.test");
+  assert.equal(result.checkoutOptions.readonly_user, true);
+  assert.equal(result.checkoutOptions.billing_cycle, "monthly");
+  assert.equal(result.checkoutOptions.sandbox.token, "a".repeat(32));
+  assert.equal(result.checkoutOptions.sandbox.ctx, "1765579200");
 });
 
 test("Hosted Sandbox checkout rejects any SDK URL outside the Freemius checkout origin", async () => {
