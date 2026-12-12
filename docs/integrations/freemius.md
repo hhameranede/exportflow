@@ -6,8 +6,8 @@ This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius AP
 
 - Free remains a native ExportFlow plan; it does not open Freemius Checkout.
 - Developer and Pro are the only paid plans.
-- The owner confirmed the Developer Sandbox values: Product ID `2`, Plan ID `379`, Public Key `pk_de5cf8f11ea2d0037fb0c50ca1818`.
-- The Pro snippet supplied so far repeats Plan ID `379`. Pro is deliberately unavailable until a distinct Pro Plan ID is configured. The Worker rejects an ID collision.
+- The Preview API token was verified with a metadata-only Freemius API GET: Product ID `48408` / Developer Plan ID `85616` returned HTTP 200. The same token returns HTTP 404 `plugin_not_found` for the older recorded pair Product `2` / Plan `379`. The Preview Sandbox configuration must use the verified product pair.
+- A separate Pro Plan ID `85902` is recorded for Product `48408`, but Pro Sandbox remains disabled until its plan metadata is independently verified against the same Preview API token.
 - Owner-approved monthly EF allowances (11 December 2026): Developer = 5,000 EF; Pro = 25,000 EF. These are policy decisions, not yet active D1 grants or Production balances. Sandbox checkout creates only Freemius Sandbox data.
 
 ## Cloudflare Worker configuration
@@ -20,9 +20,9 @@ Server-side values:
 - This Acceptance Worker uses the dedicated `exportflow-auth-acceptance-20261122` and `exportflow-tenant-acceptance-20261122` D1 databases, not either Production database. Do not repoint it to Production storage.
 - `BETTER_AUTH_URL` must resolve to the same exact origin as `FREEMIUS_PREVIEW_ORIGIN`. Both the Pricing page and checkout endpoint require this three-way match: request origin, configured auth origin, and explicit Preview origin.
 - The known Production Worker aliases (`exportflow-platform.*.workers.dev` and `exportflow-mcp-preview.*.workers.dev`) are reserved and rejected even if these Preview variables are accidentally set to them.
-- `FREEMIUS_PRODUCT_ID` (defaults to the owner-confirmed Sandbox Product ID `2`)
-- `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
-- `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
+- `FREEMIUS_PRODUCT_ID` (Preview defaults to the API-verified Product ID `48408`)
+- `FREEMIUS_PUBLIC_KEY` (Preview defaults to the verified public key for Product `48408`: `pk_b1775069258c362dfe6550f191b4d`)
+- `FREEMIUS_PLAN_DEVELOPER_ID` (Preview defaults to the API-verified Developer Plan ID `85616`)
 - `FREEMIUS_PLAN_PRO_ID` (required before Pro Sandbox; must differ from Developer)
 - `FREEMIUS_API_KEY` (the standard product-level API bearer key required by the server-side `@freemius/sdk`; it is not a Sandbox-specific API key)
 - `FREEMIUS_SECRET_KEY` (the standard product-level Secret Key used by the server-side SDK; it is not a separate Sandbox secret)
@@ -33,7 +33,7 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 
 - The Worker uses `@freemius/sdk` with `isSandbox: true` to generate the Sandbox context and returns only an allow-listed set of Checkout options. Sandbox is a Checkout mode, not a separate API product or separate Sandbox credential set. The SDK still requires the normal product-level API Key, Secret Key, and Public Key on the server; these are never exposed to the browser.
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
-- Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
+- Developer Sandbox uses Product ID `48408` and Plan ID `85616`; Pro remains closed until its Plan ID `85902` is verified with the same product-scoped API token.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
 - Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
