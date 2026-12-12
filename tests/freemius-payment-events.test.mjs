@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { handleFreemiusPaymentWebhook } from "../src/core/freemius-payment-events.js";
+import { handleFreemiusProductionWebhook } from "../src/core/freemius-production.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 
 const SECRET = "payment-webhook-test-secret";
@@ -499,6 +500,115 @@ test("preserves int64 payment IDs as strings and rejects unsafe numeric IDs", as
       fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count,
       1,
     );
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("payment.created received before its license is reconciled once the verified entitlement arrives", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedMonthlyCreditPolicy(fixture);
+    fixture.sqlite.prepare(
+      "INSERT INTO tenant_memberships " +
+      "(membership_id, user_id, tenant_id, role, status, created_by, created_at, updated_at) " +
+      "VALUES (?, ?, ?, 'owner', 'active', ?, ?, ?)",
+    ).run("membership_tenant_alpha_user_owner", "user_owner", "tenant_alpha", "user_owner", NOW, NOW);
+
+    const apiFetch = async (url) => {
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(payment()), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscription()), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const env = {
+      ...envFor(fixture),
+      FREEMIUS_PUBLIC_KEY: "pk_payment_test",
+      AUTH_DB: {
+        prepare() {
+          return {
+            bind(email) {
+              return {
+                async all() {
+                  return { results: email === "owner@example.com" ? [{ id: "user_owner" }] : [] };
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+
+    const paymentEvent = { id: "payment-before-license", type: "payment.created", objects: { payment: { id: "9001" } } };
+    const earlyPayment = await handleFreemiusPaymentWebhook(
+      signedRequest(paymentEvent), env, { fetchImpl: apiFetch, now: () => NOW },
+    );
+    assert.deepEqual(await earlyPayment.json(), { ok: true, manualReview: true });
+    const earlyReceipt = fixture.sqlite.prepare(
+      "SELECT processing_status, credit_action_status, failure_code FROM freemius_payment_events WHERE payment_id = '9001'",
+    ).get();
+    assert.deepEqual({ ...earlyReceipt }, {
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "ENTITLEMENT_MAPPING_NOT_FOUND",
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+
+    class FakeFreemius {
+      constructor(config) {
+        assert.equal(config.productId, "48408");
+        this.purchase = {
+          async retrievePurchase(licenseId) {
+            return {
+              toData() {
+                return { licenseId, email: "owner@example.com", planId: "85616", pricingId: "501", userId: "7001" };
+              },
+              toEntitlementRecord() {
+                return {
+                  fsLicenseId: licenseId,
+                  fsPlanId: "85616",
+                  fsPricingId: "501",
+                  fsUserId: "7001",
+                  type: "subscription",
+                  expiration: "2027-01-11T21:15:00.000Z",
+                  isCanceled: false,
+                  createdAt: NOW,
+                };
+              },
+            };
+          },
+        };
+      }
+    }
+
+    const licenseEvent = { id: "license-after-payment", type: "license.created", objects: { license: { id: "123" } } };
+    const licenseResponse = await handleFreemiusProductionWebhook(
+      signedRequest(licenseEvent), env,
+      { FreemiusClient: FakeFreemius, fetchImpl: apiFetch, now: () => NOW },
+    );
+    assert.deepEqual(await licenseResponse.json(), { ok: true });
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '123' AND tenant_id = 'tenant_alpha'").get().count,
+      1,
+    );
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'").get().count, 1);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance,
+      5000,
+    );
+
+    const paymentReplay = await handleFreemiusPaymentWebhook(
+      signedRequest(paymentEvent), env, { fetchImpl: apiFetch, now: () => NOW },
+    );
+    assert.deepEqual(await paymentReplay.json(), { ok: true, duplicate: true });
+    const licenseReplay = await handleFreemiusProductionWebhook(
+      signedRequest(licenseEvent), env,
+      { FreemiusClient: FakeFreemius, fetchImpl: apiFetch, now: () => NOW },
+    );
+    assert.deepEqual(await licenseReplay.json(), { ok: true, duplicate: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1);
   } finally {
     fixture.close();
   }
