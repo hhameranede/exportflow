@@ -44,6 +44,13 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
+  const hostedUrl = new URL(result.checkoutUrl);
+  assert.equal(hostedUrl.origin, "https://checkout.freemius.com");
+  assert.equal(hostedUrl.searchParams.get("sandbox"), result.checkoutOptions.sandbox.token);
+  assert.equal(hostedUrl.searchParams.get("s_ctx_ts"), result.checkoutOptions.sandbox.ctx);
+  assert.equal(hostedUrl.searchParams.get("user_email"), "verified@example.test");
+  assert.equal(hostedUrl.searchParams.get("readonly_user"), "true");
+  assert.equal(hostedUrl.searchParams.get("billing_cycle"), "monthly");
   assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
 });
 
@@ -158,6 +165,70 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
   assert.equal(options.readonly_user, true);
   assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(options.sandbox.ctx, /^\d{9,12}$/);
+});
+
+test("Hosted Sandbox checkout URL is restricted to Freemius and carries locked Sandbox identity", async () => {
+  class StubFreemiusClient {
+    constructor() {
+      this.checkout = {
+        async create() {
+          return {
+            setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
+            getOptions() {
+              return { sandbox: { token: "a".repeat(32), ctx: "1765579200" } };
+            },
+            getLink() {
+              return "https://checkout.freemius.com/app/2/plan/379/";
+            },
+          };
+        },
+      };
+    }
+  }
+
+  const result = await createFreemiusSandboxCheckoutOptions({
+    env: ENV,
+    plan: "developer",
+    user: { email: "verified@example.test" },
+    FreemiusClient: StubFreemiusClient,
+  });
+  const url = new URL(result.checkoutUrl);
+  assert.equal(url.origin, "https://checkout.freemius.com");
+  assert.equal(url.pathname, "/app/2/plan/379/");
+  assert.equal(url.searchParams.get("sandbox"), "a".repeat(32));
+  assert.equal(url.searchParams.get("s_ctx_ts"), "1765579200");
+  assert.equal(url.searchParams.get("user_email"), "verified@example.test");
+  assert.equal(url.searchParams.get("readonly_user"), "true");
+});
+
+test("Hosted Sandbox checkout rejects any SDK URL outside the Freemius checkout origin", async () => {
+  class UntrustedLinkFreemiusClient {
+    constructor() {
+      this.checkout = {
+        async create() {
+          return {
+            setBillingCycle() {},
+            getOptions() {
+              return { sandbox: { token: "b".repeat(32), ctx: "1765579200" } };
+            },
+            getLink() {
+              return "https://attacker.example/collect";
+            },
+          };
+        },
+      };
+    }
+  }
+
+  await assert.rejects(
+    createFreemiusSandboxCheckoutOptions({
+      env: ENV,
+      plan: "developer",
+      user: { email: "verified@example.test" },
+      FreemiusClient: UntrustedLinkFreemiusClient,
+    }),
+    (error) => error.code === "FREEMIUS_CHECKOUT_UNAVAILABLE" && error.status === 503,
+  );
 });
 
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
