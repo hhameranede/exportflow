@@ -44,6 +44,7 @@ Email/password registration, verification, and password reset are enabled only w
 The isolated Freemius Preview uses `ExportFlow <accounts@send.exportflow.me>` with replies directed to `support@exportflow.me`. The Resend API key is read only by the Worker; it must never be committed, exposed to the browser, or printed in logs. Provider failures are surfaced as sanitized errors and do not include the API key or verification URL.
 
 Local development retains its in-memory/local mailbox adapter for automated tests only. It does not enable an external email provider. Production must receive its own reviewed Resend secret and sender configuration only after a separate explicit release approval.
+
 ## Account management
 
 - Google sign-in requires Google's verified-email signal. Same-email accounts are never implicitly linked; an existing user must authenticate first and deliberately connect Google from Account settings. Linking/unlinking uses Better Auth server endpoints.
@@ -61,7 +62,7 @@ Local development retains its in-memory/local mailbox adapter for automated test
 3. Apply the Better Auth schema on the test D1 using the protected migration route.
 4. Verify Google sign-up, callback state handling, sign-in, sign-out, verified-email enforcement, rejection of implicit same-email linking, and explicit link/unlink from an authenticated account with a controlled test Google account.
 5. Verify session persistence, single-session revoke, revoke-all, profile update, CSRF/origin rejection, expired/invalid sessions, and user isolation.
-6. If Email Service is configured, verify email verification, password reset, token expiry and non-enumerating responses.
+6. On the isolated Preview, verify Resend email verification, password reset, token expiry and non-enumerating responses using a controlled test inbox.
 7. Run real Worker-runtime and browser tests before enabling the Production binding or credentials.
 
 ## Current limitations
