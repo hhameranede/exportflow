@@ -95,8 +95,8 @@ export async function createFreemiusSandboxCheckoutOptions({
     }
     checkout.setSandbox(sandboxParams);
     checkout.setBillingCycle("monthly");
-    const generated = checkout.getOptions();
-    const sandbox = generated?.sandbox || sandboxParams;
+    // Keep the independently validated SDK-generated parameters authoritative.
+    // A truthy but partial builder payload must not override a complete Sandbox object.
 
     // Return only the server-generated options needed by Freemius' official
     // embedded Overlay Checkout. Never send the browser to Hosted Checkout.
@@ -109,7 +109,7 @@ export async function createFreemiusSandboxCheckoutOptions({
         readonly_user: true,
         billing_cycle: "monthly",
         title: "ExportFlow " + PLAN_NAMES[plan],
-        sandbox: Object.freeze({ token: sandbox.token, ctx: String(sandbox.ctx) }),
+        sandbox: Object.freeze({ token: sandboxParams.token, ctx: String(sandboxParams.ctx) }),
       }),
     });
   } catch (error) {

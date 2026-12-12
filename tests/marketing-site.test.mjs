@@ -84,6 +84,8 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   assert.ok(MARKETING_JS.includes("checkout.open(Object.assign"));
   assert.ok(!MARKETING_JS.includes("window.location.assign(hostedCheckoutUrl"));
   assert.ok(MARKETING_JS.includes("sandbox.ctx"));
+  assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.token")'));
+  assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.ctx")'));
   assert.match(previewHtml, /Pro Sandbox/);
   assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 

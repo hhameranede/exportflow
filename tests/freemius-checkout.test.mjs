@@ -211,6 +211,40 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
   assert.equal(result.checkoutOptions.sandbox.ctx, "1765579200");
 });
 
+test("validated Sandbox params win over a truthy but incomplete SDK builder payload", async () => {
+  const expectedSandbox = { token: "a".repeat(32), ctx: "1765579200" };
+  class StubFreemiusClient {
+    constructor() {
+      this.checkout = {
+        async getSandboxParams() {
+          return expectedSandbox;
+        },
+        async create() {
+          return {
+            setSandbox(params) {
+              assert.deepEqual(params, expectedSandbox);
+            },
+            setBillingCycle(cycle) {
+              assert.equal(cycle, "monthly");
+            },
+            getOptions() {
+              return { sandbox: { token: "partial-token-without-context" } };
+            },
+          };
+        },
+      };
+    }
+  }
+
+  const result = await createFreemiusSandboxCheckoutOptions({
+    env: ENV,
+    plan: "developer",
+    user: { email: "verified@example.test" },
+    FreemiusClient: StubFreemiusClient,
+  });
+  assert.deepEqual(result.checkoutOptions.sandbox, expectedSandbox);
+});
+
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
   const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
   const body = await response.json();

@@ -1236,11 +1236,26 @@ export const MARKETING_JS = `(function () {
         try {
           var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
           var sandbox = checkoutData && checkoutData.checkoutOptions && checkoutData.checkoutOptions.sandbox;
-          if (!checkoutData || !checkoutData.productId || !checkoutData.publicKey ||
-              !checkoutData.checkoutOptions || !sandbox ||
-              typeof sandbox.token !== "string" || !/^[a-f0-9]{32}$/i.test(sandbox.token) ||
-              !/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
-            throw new Error(tx("Freemius returned incomplete Sandbox Checkout options.", "لم يُرجع Freemius إعدادات Sandbox Checkout كاملة."));
+          var missingOptions = [];
+          if (!checkoutData || !checkoutData.productId) missingOptions.push("productId");
+          if (!checkoutData || !checkoutData.publicKey) missingOptions.push("publicKey");
+          if (!checkoutData || !checkoutData.checkoutOptions) missingOptions.push("checkoutOptions");
+          if (!sandbox) {
+            missingOptions.push("checkoutOptions.sandbox");
+          } else {
+            if (typeof sandbox.token !== "string" || !/^[a-f0-9]{32}$/i.test(sandbox.token)) {
+              missingOptions.push("checkoutOptions.sandbox.token");
+            }
+            if (!/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
+              missingOptions.push("checkoutOptions.sandbox.ctx");
+            }
+          }
+          if (missingOptions.length) {
+            var missingFields = missingOptions.join(", ");
+            throw new Error(tx(
+              "Freemius returned incomplete Sandbox Checkout options: " + missingFields,
+              "إعدادات Freemius Sandbox Checkout ناقصة: " + missingFields
+            ));
           }
           await loadFreemiusCheckoutScript();
           var checkout = new window.FS.Checkout({
