@@ -276,7 +276,7 @@ test("email/password requires a Resend API key and verified sender; local mailbo
   }).emailPasswordEnabled, true);
   assert.equal(getAuthFeatureStatus({
     ...base,
-    LOCAL_DEV_MAILBOX: true,
+    LOCAL_DEV_RUNTIME: true,
     EMAIL: { send() {} },
   }).emailPasswordEnabled, true);
   assert.equal(getAuthFeatureStatus({
@@ -663,7 +663,7 @@ test("email/password is enabled without email delivery only on the isolated acce
 });
 
 
-test("Google OAuth and email/password can be enabled together and dispatch auth messages through the Email binding", async () => {
+test("Google OAuth and email/password can be enabled together with the local-only email adapter", async () => {
   const sent = [];
   const env = {
     AUTH_DB: createD1BindingStub(),
@@ -671,6 +671,7 @@ test("Google OAuth and email/password can be enabled together and dispatch auth 
     BETTER_AUTH_URL: "https://exportflow.me",
     GOOGLE_CLIENT_ID: "synthetic-google-client-id",
     GOOGLE_CLIENT_SECRET: "synthetic-google-client-secret",
+    LOCAL_DEV_RUNTIME: true,
     EMAIL: {
       async send(message) {
         sent.push(message);
