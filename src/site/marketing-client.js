@@ -1235,8 +1235,11 @@ export const MARKETING_JS = `(function () {
         if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
         try {
           var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
+          var sandbox = checkoutData && checkoutData.checkoutOptions && checkoutData.checkoutOptions.sandbox;
           if (!checkoutData || !checkoutData.productId || !checkoutData.publicKey ||
-              !checkoutData.checkoutOptions || !checkoutData.checkoutOptions.sandbox) {
+              !checkoutData.checkoutOptions || !sandbox ||
+              typeof sandbox.token !== "string" || !/^[a-f0-9]{32}$/i.test(sandbox.token) ||
+              !/^\\d{9,12}$/.test(String(sandbox.ctx || ""))) {
             throw new Error(tx("Freemius returned incomplete Sandbox Checkout options.", "لم يُرجع Freemius إعدادات Sandbox Checkout كاملة."));
           }
           await loadFreemiusCheckoutScript();
