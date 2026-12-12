@@ -1,0 +1,106 @@
+name: Deploy isolated Resend email Preview
+
+on:
+  push:
+    branches:
+      - feat/resend-auth-email-preview-20261212
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: Explicitly deploy only the isolated Freemius Preview Worker with Resend
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: resend-email-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    if: >-
+      ${{ (github.event_name == 'push' &&
+            startsWith(github.event.head_commit.message, 'resend-preview: deploy')) ||
+          (github.event_name == 'workflow_dispatch' &&
+            inputs.deploy_preview == true &&
+            github.ref == 'refs/heads/feat/resend-auth-email-preview-20261212') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
+      WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install pinned project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Validate isolated Preview settings and required secrets
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+            exit 1
+          }
+          test -n "$RESEND_API_KEY" || {
+            echo "::error::Missing RESEND_API_KEY GitHub Actions secret. Add a restricted Resend send-only key; never commit it."
+            exit 1
+          }
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const config = readFileSync(process.env.WRANGLER_CONFIG, "utf8");
+          assert.match(config, /name = "exportflow-freemius-preview"/);
+          assert.match(config, /AUTH_EMAIL_FROM = "ExportFlow <accounts@send\.exportflow\.me>"/);
+          assert.match(config, /AUTH_EMAIL_REPLY_TO = "support@exportflow\.me"/);
+          assert.doesNotMatch(config, /\[\[send_email\]\]|name = "EMAIL"/);
+          assert.match(config, /7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c/);
+          assert.match(config, /1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058/);
+          console.log("Dedicated Preview Resend configuration validated; secret values are not printed.");
+          NODE
+      - name: Run repository tests and checks
+        run: |
+          npm test
+          npm run check
+      - name: Build isolated Preview Worker without deployment
+        run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/resend-preview-bundle" --config "$WRANGLER_CONFIG"
+      - name: Install Resend API key as an isolated Preview Worker secret
+        run: printf '%s' "$RESEND_API_KEY" | npx --yes wrangler@4 secret put RESEND_API_KEY --config "$WRANGLER_CONFIG"
+      - name: Deploy the isolated Freemius Preview Worker
+        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
+      - name: Verify Preview health and Resend email capability
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          let health;
+          for (let attempt = 0; attempt < 30; attempt += 1) {
+            try {
+              health = await fetch(process.env.PREVIEW_URL + "/api/v1/health", { signal: AbortSignal.timeout(5000) });
+              if (health.ok) break;
+            } catch {}
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+          assert.ok(health?.ok, "Preview Worker health check failed.");
+          const healthBody = await health.json();
+          assert.equal(healthBody.status, "ok");
+          const response = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(10000),
+          });
+          assert.equal(response.status, 200, "Preview Auth config probe failed.");
+          const config = await response.json();
+          assert.equal(config.authConfigured, true, "Preview Better Auth is not configured.");
+          assert.equal(config.emailPasswordEnabled, true, "Resend email/password capability is not enabled on Preview.");
+          console.log("Isolated Preview health and Resend configuration: PASS.");
+          console.log("No email was sent and no customer/payment transaction was created.");
+          NODE
