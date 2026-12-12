@@ -137,6 +137,83 @@ jobs:
           printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
           printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
           echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
+      - name: Verify the real Developer Sandbox credentials and SDK output
+        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
+        env:
+          FREEMIUS_API_KEY: ${{ env.PREVIEW_FREEMIUS_API_KEY }}
+          FREEMIUS_SECRET_KEY: ${{ env.PREVIEW_FREEMIUS_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { createFreemiusSandboxCheckoutOptions } from "./src/core/freemius-checkout.js";
+
+          const productId = "2";
+          const developerPlanId = "379";
+          const apiResponse = await fetch(
+            "https://api.freemius.com/v1/products/" + productId + "/plans/" + developerPlanId + ".json",
+            {
+              headers: {
+                authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
+                accept: "application/json",
+              },
+              signal: AbortSignal.timeout(20_000),
+            },
+          );
+          const apiBody = await apiResponse.json().catch(() => ({}));
+          assert.equal(apiResponse.status, 200,
+            "Freemius product API credential/Developer Plan check failed with HTTP " + apiResponse.status);
+          const plan = apiBody.plan ?? apiBody;
+          assert.equal(String(plan.id), developerPlanId, "Freemius returned a different Developer Plan.");
+          if (plan.plugin_id !== undefined) {
+            assert.equal(String(plan.plugin_id), productId, "Developer Plan belongs to a different product.");
+          }
+
+          const result = await createFreemiusSandboxCheckoutOptions({
+            env: {
+              FREEMIUS_SANDBOX_ENABLED: "true",
+              FREEMIUS_PRODUCT_ID: productId,
+              FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
+              FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+              FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
+              FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
+            },
+            plan: "developer",
+            user: { email: "sandbox-acceptance@example.invalid", name: "Preview Acceptance" },
+          });
+          assert.equal(result.productId, productId);
+          assert.equal(result.checkoutOptions.plan_id, developerPlanId);
+          assert.equal(result.checkoutOptions.user_email, "sandbox-acceptance@example.invalid");
+          assert.equal(result.checkoutOptions.readonly_user, true);
+          assert.equal(result.checkoutOptions.billing_cycle, "monthly");
+          assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
+          assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
+          assert.doesNotMatch(JSON.stringify(result), /FREEMIUS_API_KEY|FREEMIUS_SECRET_KEY/);
+
+          let proGate;
+          try {
+            await createFreemiusSandboxCheckoutOptions({
+              env: {
+                FREEMIUS_SANDBOX_ENABLED: "true",
+                FREEMIUS_PRODUCT_ID: productId,
+                FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
+                FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
+                FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
+              },
+              plan: "pro",
+              user: { email: "sandbox-acceptance@example.invalid" },
+            });
+          } catch (error) {
+            proGate = error;
+          }
+          assert.equal(proGate?.code, "FREEMIUS_PLAN_NOT_CONFIGURED",
+            "Pro must remain closed until a distinct Pro Sandbox Plan ID is supplied.");
+
+          console.log("Freemius API Bearer Token: PASS (Product 2 / Developer Plan 379).");
+          console.log("Freemius SDK Sandbox option generation: PASS (monthly Developer; token/context shape valid).");
+          console.log("Pro Sandbox gate: PASS (closed pending a distinct Pro Plan ID).");
+          console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
+          NODE
       - name: Verify Preview health and report Preview-only Sandbox mode
         run: |
           set -euo pipefail
