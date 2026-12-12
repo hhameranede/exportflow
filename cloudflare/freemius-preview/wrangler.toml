@@ -18,7 +18,8 @@ FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.worke
 FREEMIUS_SANDBOX_ENABLED = "true"
 FREEMIUS_PRODUCT_ID = "48408"
 FREEMIUS_PLAN_DEVELOPER_ID = "85616"
-AUTH_EMAIL_FROM = "support@exportflow.me"
+AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
+AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 
 [browser]
 binding = "BROWSER"
@@ -38,8 +39,6 @@ database_name = "exportflow-tenant-freemius-preview-20261212"
 database_id = "1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058"
 migrations_dir = "../../migrations"
 
-[[send_email]]
-name = "EMAIL"
 
 [[durable_objects.bindings]]
 name = "TENANT_BURST_LIMITER"
