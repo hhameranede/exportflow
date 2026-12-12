@@ -164,7 +164,13 @@ async function grantVerifiedMonthlyPayment({ db, config, payment, entitlement, f
     if (priorClaim) {
       paidPeriodEndsAt = priorClaim.paid_period_ends_at;
     } else {
-      paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment, fetchImpl });
+      try {
+        paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment, fetchImpl });
+      } catch {
+        const error = new Error("SUBSCRIPTION_PERIOD_VERIFICATION_UNAVAILABLE");
+        error.code = "SUBSCRIPTION_PERIOD_VERIFICATION_UNAVAILABLE";
+        throw error;
+      }
     }
   }
   return await grantMonthlyCreditsForVerifiedPayment({
@@ -210,9 +216,11 @@ export async function reconcilePendingFreemiusPaymentsForLicense({
     if (receipt) continue;
 
     const observed = await fetchPayment({ config, paymentId: event.payment_id, fetchImpl });
-    if (!observed || observed.id !== event.payment_id ||
-        observed.productId !== config.productId || observed.licenseId !== licenseId ||
-        observed.environment !== 0 || observed.type !== "payment") {
+    if (!observed) {
+      throw new Error("PAYMENT_RECONCILIATION_DATA_UNAVAILABLE");
+    }
+    if (observed.id !== event.payment_id || observed.productId !== config.productId ||
+        observed.licenseId !== licenseId || observed.environment !== 0 || observed.type !== "payment") {
       continue;
     }
 
@@ -357,8 +365,11 @@ export async function handleFreemiusPaymentWebhook(
         grantResult = await grantVerifiedMonthlyPayment({
           db, config, payment: observed, entitlement, fetchImpl, now,
         });
-      } catch {
-        return json({ error: "subscription_period_verification_unavailable" }, 503);
+      } catch (error) {
+        if (error?.code === "SUBSCRIPTION_PERIOD_VERIFICATION_UNAVAILABLE") {
+          return json({ error: "subscription_period_verification_unavailable" }, 503);
+        }
+        throw error;
       }
       if (grantResult.status === "pending_policy") {
         // Return a retryable response without recording a terminal journal row.
