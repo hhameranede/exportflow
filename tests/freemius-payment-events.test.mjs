@@ -184,6 +184,46 @@ test("verified monthly payment.created grants the Developer allowance once", asy
 });
 
 
+test("same-effective-time monthly policies select the newest immutable revision", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    const priorVersion = "freemius-monthly-prior-v0";
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
+    ).run(priorVersion, NOW, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
+      "VALUES ('developer', ?, 4000, ?, 'draft')",
+    ).run(priorVersion, NOW);
+    fixture.sqlite.prepare(
+      "UPDATE credit_plan_grants SET status = 'active' WHERE plan_code = 'developer' AND policy_version = ?",
+    ).run(priorVersion);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status = 'active' WHERE policy_version = ?",
+    ).run(priorVersion);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status = 'retired' WHERE policy_version = ?",
+    ).run(priorVersion);
+
+    seedMonthlyCreditPolicy(fixture);
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ id: "event-policy-tie", type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl: paymentAndSubscriptionFetch(), now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), {
+      ok: true, creditGranted: true, credits: 5000, replayed: false,
+    });
+    const claim = fixture.sqlite.prepare(
+      "SELECT policy_version FROM freemius_credit_grant_claims WHERE payment_id = '9001'",
+    ).get();
+    assert.equal(claim.policy_version, "freemius-monthly-v1");
+  } finally {
+    fixture.close();
+  }
+});
+
 test("each successful monthly renewal grants one Pro allowance per Freemius payment ID", async () => {
   const fixture = createDurableTaskD1();
   try {
@@ -357,6 +397,71 @@ test("refund and dispute events retrieve the bound original payment and fail clo
       failure_code: "CREDIT_REVERSAL_MAPPING_NOT_ENABLED",
     });
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("duplicate payment.created replay reconciles after the entitlement appears without repeated provider reads", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedMonthlyCreditPolicy(fixture);
+    let paymentLookups = 0;
+    let subscriptionLookups = 0;
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.includes("/payments/")) {
+        paymentLookups += 1;
+        return new Response(JSON.stringify(payment()), { status: 200 });
+      }
+      if (value.includes("/subscriptions/")) {
+        subscriptionLookups += 1;
+        return new Response(JSON.stringify(subscription()), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    const event = { id: "event-before-license", type: "payment.created", objects: { payment: { id: 9001 } } };
+    const first = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await first.json(), { ok: true, manualReview: true });
+    assert.equal(paymentLookups, 1);
+    assert.equal(subscriptionLookups, 0);
+
+    seedEntitlement(fixture);
+    const replay = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
+    assert.equal(paymentLookups, 2);
+    assert.equal(subscriptionLookups, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'",
+    ).get().count, 1);
+    const originalEvent = fixture.sqlite.prepare(
+      "SELECT processing_status,credit_action_status,failure_code FROM freemius_payment_events LIMIT 1",
+    ).get();
+    assert.deepEqual({ ...originalEvent }, {
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "ENTITLEMENT_MAPPING_NOT_FOUND",
+    });
+
+    const duplicate = await handleFreemiusPaymentWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+    assert.equal(paymentLookups, 2);
+    assert.equal(subscriptionLookups, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 5000);
   } finally {
     fixture.close();
   }
