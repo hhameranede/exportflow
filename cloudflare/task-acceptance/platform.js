@@ -57,7 +57,15 @@ async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, fai
   try {
     const report = await runner({ db: env?.EXPORTFLOW_AUTH_DB, runId: input.runId });
     return jsonResponse(report, report?.passed === true ? 200 : 500);
-  } catch {
+  } catch (error) {
+    const detail = String(error?.message || "unknown error")
+      .replace(/\\b(token|secret|authorization|api[_-]?key)\\b[^,\\s]*/gi, "$1=[redacted]")
+      .slice(0, 200);
+    console.error("Acceptance probe failed", {
+      failureCode,
+      errorName: typeof error?.name === "string" ? error.name : "Error",
+      detail,
+    });
     return jsonResponse({ error: failureCode }, 500);
   }
 }
