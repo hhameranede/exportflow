@@ -184,6 +184,50 @@ test("verified monthly payment.created grants the Developer allowance once", asy
 });
 
 
+test("same-effective-time monthly policies select the newest immutable revision", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    fixture.sqlite.prepare(
+      "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+      "VALUES ('developer', 'monthly', 100, 'quota-prior', 'active', ?, ?)",
+    ).run(NOW, NOW);
+    const priorVersion = "freemius-monthly-prior-v0";
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
+    ).run(priorVersion, NOW, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) " +
+      "VALUES ('developer', ?, 4000, ?, 'draft')",
+    ).run(priorVersion, NOW);
+    fixture.sqlite.prepare(
+      "UPDATE credit_plan_grants SET status = 'active' WHERE plan_code = 'developer' AND policy_version = ?",
+    ).run(priorVersion);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status = 'active' WHERE policy_version = ?",
+    ).run(priorVersion);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status = 'retired' WHERE policy_version = ?",
+    ).run(priorVersion);
+
+    seedMonthlyCreditPolicy(fixture);
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ id: "event-policy-tie", type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl: paymentAndSubscriptionFetch(), now: () => NOW },
+    );
+    assert.deepEqual(await response.json(), {
+      ok: true, creditGranted: true, credits: 5000, replayed: false,
+    });
+    const claim = fixture.sqlite.prepare(
+      "SELECT policy_version FROM freemius_credit_grant_claims WHERE payment_id = '9001'",
+    ).get();
+    assert.equal(claim.policy_version, "freemius-monthly-v1");
+  } finally {
+    fixture.close();
+  }
+});
+
 test("each successful monthly renewal grants one Pro allowance per Freemius payment ID", async () => {
   const fixture = createDurableTaskD1();
   try {
