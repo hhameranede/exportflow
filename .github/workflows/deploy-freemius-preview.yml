@@ -171,6 +171,7 @@ jobs:
               productResponse.json().catch(() => ({})),
             ]);
             const listedPlans = Array.isArray(listBody.plans) ? listBody.plans : [];
+            console.log("Freemius lookup diagnostics enabled: checking product info and plan collection without exposing tokens.");
             const safePlans = listedPlans.map((item) => ({
               id: String(item.id ?? ""),
               title: typeof item.title === "string" ? item.title : "",
