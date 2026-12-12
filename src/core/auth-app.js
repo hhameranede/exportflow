@@ -204,14 +204,14 @@ function createEmailSender(env) {
     const safeLabel = htmlEscape(actionLabel);
     const html = [
       "<!doctype html><html><body>",
-      "<main style=\\"font-family:Arial,sans-serif;max-width:560px;margin:32px auto;padding:24px;color:#0b1220\\">",
-      "<h1 style=\\"font-size:22px\\">" + safeHeading + "</h1>",
-      "<p style=\\"line-height:1.6\\">" + safeMessage + "</p>",
-      "<p style=\\"margin:28px 0\\"><a href=\\""+safeUrl+"\\" style=\\"display:inline-block;padding:12px 18px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none\\">" + safeLabel + "</a></p>",
-      "<p style=\\"font-size:12px;color:#64748b\\">If you did not request this, you can ignore this email.</p>",
+      "<main style=\"font-family:Arial,sans-serif;max-width:560px;margin:32px auto;padding:24px;color:#0b1220\">",
+      "<h1 style=\"font-size:22px\">" + safeHeading + "</h1>",
+      "<p style=\"line-height:1.6\">" + safeMessage + "</p>",
+      "<p style=\"margin:28px 0\"><a href=\"" + safeUrl + "\" style=\"display:inline-block;padding:12px 18px;border-radius:8px;background:#1d4ed8;color:#fff;text-decoration:none\">" + safeLabel + "</a></p>",
+      "<p style=\"font-size:12px;color:#64748b\">If you did not request this, you can ignore this email.</p>",
       "</main></body></html>",
     ].join("");
-    const text = heading + "\\n\\n" + message + "\\n\\n" + actionLabel + ": " + actionUrl;
+    const text = heading + "\n\n" + message + "\n\n" + actionLabel + ": " + actionUrl;
 
     if (env.LOCAL_DEV_MAILBOX === true && env.EMAIL && typeof env.EMAIL.send === "function") {
       await env.EMAIL.send({ from: from || "accounts@exportflow.local", to, subject, html, text });
