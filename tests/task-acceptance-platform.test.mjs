@@ -78,3 +78,16 @@ test("POST JSON refuses a cross-origin redirect rather than forwarding its beare
     /cross-origin redirect/i,
   );
 });
+
+test("Freemius Acceptance readiness identifies the live POST-only probe on the deployed Worker", async () => {
+  const response = await platform.fetch(
+    new Request(PLATFORM_URL + "/__acceptance/freemius-payment-events", { method: "GET" }),
+    {},
+    {},
+  );
+
+  assert.equal(response.status, 405);
+  assert.deepEqual(await response.json(), { error: "method_not_allowed" });
+  assert.equal(response.headers.get("allow"), "POST");
+  assert.equal(response.headers.get("x-exportflow-acceptance-probe"), "freemius-payment-events");
+});
