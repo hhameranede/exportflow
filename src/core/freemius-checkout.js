@@ -1,9 +1,9 @@
 import { Freemius } from "@freemius/sdk";
 import { getFreemiusPreviewOrigin } from "./freemius-preview-origin.js";
 
-const DEFAULT_PRODUCT_ID = "2";
-const DEFAULT_DEVELOPER_PLAN_ID = "379";
-const DEFAULT_PUBLIC_KEY = "pk_de5cf8f11ea2d0037fb0c50ca1818";
+const DEFAULT_PRODUCT_ID = "48408";
+const DEFAULT_DEVELOPER_PLAN_ID = "85616";
+const DEFAULT_PUBLIC_KEY = "pk_b1775069258c362dfe6550f191b4d";
 const PLAN_NAMES = Object.freeze({ developer: "Developer", pro: "Pro" });
 const POSITIVE_ID = /^[1-9][0-9]{0,19}$/;
 
