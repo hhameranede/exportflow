@@ -84,7 +84,7 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   assert.ok(MARKETING_JS.includes("checkout.open(Object.assign"));
   assert.ok(!MARKETING_JS.includes("window.location.assign(hostedCheckoutUrl"));
   assert.ok(MARKETING_JS.includes("sandbox.ctx"));
-  assert.ok(MARKETING_JS.includes('if (!/^\d{9,12}$/.test(String(sandbox.ctx || "")))'), "generated client bundle must preserve the digit escape in ctx validation");
+  assert.ok(MARKETING_JS.includes('if (!/^\\d{9,12}$/.test(String(sandbox.ctx || "")))'), "generated client bundle must preserve the digit escape in ctx validation");
   assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.token")'));
   assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.ctx")'));
   assert.match(previewHtml, /Pro Sandbox/);
