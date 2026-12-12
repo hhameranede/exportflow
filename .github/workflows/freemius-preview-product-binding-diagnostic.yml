@@ -34,7 +34,8 @@ jobs:
 
           const candidates = [
             { label: "recorded_sandbox_pair", productId: "2", planId: "379" },
-            { label: "recorded_current_product_pair", productId: "48408", planId: "85616" },
+            { label: "verified_developer_pair", productId: "48408", planId: "85616" },
+            { label: "candidate_pro_pair", productId: "48408", planId: "85902" },
           ];
           const matches = [];
 
@@ -77,10 +78,13 @@ jobs:
             if (planMatches) matches.push(candidate.label);
           }
 
-          assert.equal(
-            matches.length,
-            1,
-            "The Preview API token did not uniquely match one recorded Product / Plan pair. Review the matching product's Freemius Settings > API & Keys; no configuration was changed.",
+          assert.ok(
+            matches.includes("verified_developer_pair"),
+            "The Preview API token did not match the verified Developer Product / Plan pair; no configuration was changed.",
           );
-          console.log("Unique Product / Plan pair match confirmed. This diagnostic performed metadata-only GET requests; it created no checkout, payment, or configuration changes.");
+          console.log(JSON.stringify({
+            developerPlanVerified: true,
+            proPlanVerified: matches.includes("candidate_pro_pair"),
+          }));
+          console.log("Metadata-only GET requests completed. No checkout, payment, or configuration changes were made.");
           NODE
