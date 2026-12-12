@@ -137,7 +137,7 @@ jobs:
           printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
           printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
           echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
-      - name: Verify Preview health and report disabled Sandbox gate
+      - name: Verify Preview health and report Preview-only Sandbox mode
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
@@ -160,4 +160,25 @@ jobs:
           assert.equal(body.service, "exportflow");
           console.log("Isolated Preview Worker health: PASS.");
           console.log("Freemius Sandbox Checkout is enabled only on the isolated Preview Worker; Production remains disabled.");
+          NODE
+      - name: Smoke-test Preview checkout route authentication gate
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const origin = process.env.PREVIEW_URL;
+          const response = await fetch(origin + "/api/auth/freemius/checkout-options", {
+            method: "POST",
+            headers: {
+              origin,
+              "content-type": "application/json",
+              "sec-fetch-site": "same-origin",
+            },
+            body: JSON.stringify({ plan: "developer" }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          const body = await response.json().catch(() => ({}));
+          assert.equal(response.status, 401, "Unauthenticated Preview checkout must be rejected before calling Freemius.");
+          assert.equal(body?.error?.code, "UNAUTHORIZED");
+          console.log("Preview Sandbox checkout route: reachable; unauthenticated request safely rejected (401).");
           NODE
