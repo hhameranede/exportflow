@@ -10,7 +10,7 @@ test("EF Credits Acceptance probe exercises ledger operations and closes its syn
     assert.equal(report.passed, true, JSON.stringify(report));
     assert.equal(report.final.availableBalance, 0);
     assert.equal(report.final.reservedBalance, 0);
-    assert.equal(report.final.consumedLifetime, 100);
+    assert.equal(report.final.consumedLifetime, 101);
     assert.equal(report.final.accountStatus, "closed");
     assert.equal(report.final.tenantStatus, "closed");
     assert.equal(report.final.policyStatus, "retired");

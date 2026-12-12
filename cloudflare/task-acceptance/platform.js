@@ -11,19 +11,25 @@ const platformWorker = createWorker({
   acceptanceDnsRebindingProbe: true,
 });
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
+      ...extraHeaders,
     },
   });
 }
 
-async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, failureCode) {
-  if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
+async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, failureCode, probeName) {
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "method_not_allowed" }, 405, {
+      allow: "POST",
+      "x-exportflow-acceptance-probe": probeName,
+    });
+  }
   const expectedHash = env?.[tokenHashBinding];
   if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
     return jsonResponse({ error: "not_found" }, 404);
@@ -57,7 +63,15 @@ async function handleAcceptanceProbe(request, env, tokenHashBinding, runner, fai
   try {
     const report = await runner({ db: env?.EXPORTFLOW_AUTH_DB, runId: input.runId });
     return jsonResponse(report, report?.passed === true ? 200 : 500);
-  } catch {
+  } catch (error) {
+    const detail = String(error?.message || "unknown error")
+      .replace(/\\b(token|secret|authorization|api[_-]?key)\\b[^,\\s]*/gi, "$1=[redacted]")
+      .slice(0, 200);
+    console.error("Acceptance probe failed", {
+      failureCode,
+      errorName: typeof error?.name === "string" ? error.name : "Error",
+      detail,
+    });
     return jsonResponse({ error: failureCode }, 500);
   }
 }
@@ -69,13 +83,13 @@ export default {
     if (acceptancePath === "/__acceptance/ef-credits-ledger") {
       return handleAcceptanceProbe(
         request, env, "EF_CREDITS_ACCEPTANCE_TOKEN_SHA256",
-        runEfCreditsLedgerAcceptance, "ef_credits_acceptance_failed",
+        runEfCreditsLedgerAcceptance, "ef_credits_acceptance_failed", "ef-credits-ledger",
       );
     }
     if (acceptancePath === "/__acceptance/freemius-payment-events") {
       return handleAcceptanceProbe(
         request, env, "FREMIUS_PAYMENT_ACCEPTANCE_TOKEN_SHA256",
-        runFreemiusPaymentAcceptance, "freemius_payment_acceptance_failed",
+        runFreemiusPaymentAcceptance, "freemius_payment_acceptance_failed", "freemius-payment-events",
       );
     }
     return platformWorker.fetch(request, env, ctx);
