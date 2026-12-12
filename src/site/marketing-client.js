@@ -1235,17 +1235,32 @@ export const MARKETING_JS = `(function () {
         if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
         try {
           var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
-          var hostedCheckoutUrl;
-          try {
-            hostedCheckoutUrl = new URL(checkoutData && checkoutData.checkoutUrl);
-          } catch (_error) {
-            throw new Error(tx("Freemius returned an invalid checkout page.", "أعاد Freemius رابط دفع غير صالح."));
+          if (!checkoutData || !checkoutData.productId || !checkoutData.publicKey ||
+              !checkoutData.checkoutOptions || !checkoutData.checkoutOptions.sandbox) {
+            throw new Error(tx("Freemius returned incomplete Sandbox Checkout options.", "لم يُرجع Freemius إعدادات Sandbox Checkout كاملة."));
           }
-          if (hostedCheckoutUrl.protocol !== "https:" || hostedCheckoutUrl.hostname !== "checkout.freemius.com") {
-            throw new Error(tx("Freemius returned an untrusted checkout page.", "رابط صفحة الدفع غير موثوق."));
-          }
-          if (status) status.textContent = tx("Redirecting to Freemius Sandbox Checkout…", "جارٍ تحويلك إلى صفحة Freemius Sandbox…");
-          window.location.assign(hostedCheckoutUrl.href);
+          await loadFreemiusCheckoutScript();
+          var checkout = new window.FS.Checkout({
+            product_id: checkoutData.productId,
+            public_key: checkoutData.publicKey
+          });
+          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            purchaseCompleted: function () {
+              var message = tx(
+                "Sandbox checkout completed. This test does not activate a subscription or EF Credits.",
+                "اكتمل اختبار Sandbox Checkout. هذا الاختبار لا يفعّل اشتراكاً أو EF Credits."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            },
+            success: function () {
+              var message = tx(
+                "Sandbox Checkout closed. No Production subscription or EF Credits were changed.",
+                "تم إغلاق Sandbox Checkout. لم يتم تغيير أي اشتراك أو EF Credits في Production."
+              );
+              if (status) status.textContent = message;
+            }
+          }));
         } catch (error) {
           if (status) status.textContent = error && error.message
             ? error.message
