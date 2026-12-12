@@ -258,7 +258,7 @@ test("Google OAuth requires a verified provider email and explicit account linki
   assert.equal(options.plugins.some((plugin) => plugin.id === "two-factor"), true);
 });
 
-test("email/password remains disabled until a Cloudflare Email binding and sender address exist", () => {
+test("email/password requires a Resend API key and verified sender; local mailbox remains test-only", () => {
   const base = {
     AUTH_DB: createD1BindingStub(),
     BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
@@ -267,11 +267,17 @@ test("email/password remains disabled until a Cloudflare Email binding and sende
   assert.equal(getAuthFeatureStatus({
     ...base,
     EMAIL: { send() {} },
+    AUTH_EMAIL_FROM: "accounts@send.exportflow.me",
   }).emailPasswordEnabled, false);
   assert.equal(getAuthFeatureStatus({
     ...base,
+    RESEND_API_KEY: "re_test_key",
+    AUTH_EMAIL_FROM: "ExportFlow <accounts@send.exportflow.me>",
+  }).emailPasswordEnabled, true);
+  assert.equal(getAuthFeatureStatus({
+    ...base,
+    LOCAL_DEV_MAILBOX: true,
     EMAIL: { send() {} },
-    AUTH_EMAIL_FROM: "accounts@exportflow.me",
   }).emailPasswordEnabled, true);
   assert.equal(getAuthFeatureStatus({
     ...base,
@@ -289,6 +295,82 @@ test("email/password remains disabled until a Cloudflare Email binding and sende
     ...base,
     BETTER_AUTH_URL: "http://localhost:8787/",
   }).authConfigured, true);
+});
+
+test("Resend delivers verification and password-reset messages server-side with the configured reply-to", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, init, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ id: "resend-message-" + calls.length }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const options = getAuthOptions({
+      AUTH_DB: createD1BindingStub(),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      BETTER_AUTH_URL: "https://exportflow-freemius-preview.hhameranede.workers.dev",
+      RESEND_API_KEY: "re_test_secret_value",
+      AUTH_EMAIL_FROM: "ExportFlow <accounts@send.exportflow.me>",
+      AUTH_EMAIL_REPLY_TO: "support@exportflow.me",
+    });
+    assert.equal(options.emailAndPassword.enabled, true);
+    await options.emailVerification.sendVerificationEmail({
+      user: { email: "test@example.invalid" },
+      url: "https://exportflow-freemius-preview.hhameranede.workers.dev/verify?token=verification-token",
+    });
+    await options.emailAndPassword.sendResetPassword({
+      user: { email: "test@example.invalid" },
+      url: "https://exportflow-freemius-preview.hhameranede.workers.dev/reset?token=reset-token",
+    });
+    assert.equal(calls.length, 2);
+    for (const call of calls) {
+      assert.equal(call.url, "https://api.resend.com/emails");
+      assert.equal(call.init.method, "POST");
+      assert.equal(call.init.headers.authorization, "Bearer re_test_secret_value");
+      assert.equal(call.body.from, "ExportFlow <accounts@send.exportflow.me>");
+      assert.equal(call.body.reply_to, "support@exportflow.me");
+      assert.equal(call.body.to, "test@example.invalid");
+      assert.match(call.body.text, /https:\/\/exportflow-freemius-preview/);
+    }
+    assert.match(calls[0].body.subject, /Verify/);
+    assert.match(calls[1].body.subject, /Reset/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Resend failures return sanitized errors without exposing the API key or verification URL", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({ message: "re_test_secret_value https://private.invalid/token=secret" }),
+    { status: 422, headers: { "content-type": "application/json" } },
+  );
+  try {
+    const options = getAuthOptions({
+      AUTH_DB: createD1BindingStub(),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      BETTER_AUTH_URL: "https://exportflow-freemius-preview.hhameranede.workers.dev",
+      RESEND_API_KEY: "re_test_secret_value",
+      AUTH_EMAIL_FROM: "ExportFlow <accounts@send.exportflow.me>",
+    });
+    await assert.rejects(
+      options.emailVerification.sendVerificationEmail({
+        user: { email: "test@example.invalid" },
+        url: "https://private.invalid/token=secret",
+      }),
+      (error) => {
+        assert.equal(error.message, "Account email provider rejected the request (HTTP 422).");
+        assert.equal(error.message.includes("re_test_secret_value"), false);
+        assert.equal(error.message.includes("private.invalid"), false);
+        return true;
+      },
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("public auth config returns capability booleans only and never returns credentials", async () => {
