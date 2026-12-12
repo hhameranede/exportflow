@@ -10,7 +10,61 @@ assert.ok(typeof token === "string" && token.length >= 40,
 assert.match(runId, /^[A-Za-z0-9_-]{1,24}$/,
   "Freemius payment Acceptance run identifier is invalid.");
 
-const response = await postJsonPreservingSameOriginRedirects(platformUrl + "/__acceptance/freemius-payment-events", {
+const endpoint = platformUrl + "/__acceptance/freemius-payment-events";
+
+// A 100% version assignment in Cloudflare's control plane can precede edge
+// propagation. Poll the unauthenticated GET-only readiness response until the
+// exact Freemius probe marker is served, then send the state-changing POST once.
+const endpointUrl = new URL(endpoint);
+const redirectStatuses = new Set([301, 302, 303, 307, 308]);
+
+async function getReadinessResponse() {
+  let targetUrl = endpointUrl;
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const response = await fetch(targetUrl.toString(), {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!redirectStatuses.has(response.status)) return response;
+
+    const location = response.headers.get("location");
+    if (!location) return response;
+    const nextUrl = new URL(location, targetUrl);
+    if (nextUrl.origin !== endpointUrl.origin || nextUrl.protocol !== "https:" ||
+        nextUrl.username || nextUrl.password) {
+      await response.body?.cancel();
+      throw new Error("Refusing cross-origin redirect for the Freemius readiness probe.");
+    }
+    await response.body?.cancel();
+    targetUrl = nextUrl;
+  }
+  throw new Error("Freemius readiness probe exceeded the same-origin redirect limit.");
+}
+
+const readinessDeadline = Date.now() + 30_000;
+let ready = false;
+let lastReadiness = "no response";
+do {
+  const readiness = await getReadinessResponse();
+  const readinessBody = await readiness.text();
+  const isReady = readiness.status === 405 &&
+    readiness.headers.get("allow")?.toUpperCase() === "POST" &&
+    readiness.headers.get("x-exportflow-acceptance-probe") === "freemius-payment-events" &&
+    readinessBody === JSON.stringify({ error: "method_not_allowed" });
+  if (isReady) {
+    ready = true;
+    break;
+  }
+  lastReadiness = "HTTP " + readiness.status + " body=" + readinessBody.slice(0, 160);
+  await new Promise(resolve => setTimeout(resolve, 500));
+} while (Date.now() < readinessDeadline);
+
+assert.equal(ready, true,
+  "The deployed Freemius Acceptance probe did not become ready on the edge within 30 seconds: " + lastReadiness);
+console.log("Freemius Acceptance probe is confirmed live on the deployed Cloudflare edge.");
+
+const response = await postJsonPreservingSameOriginRedirects(endpoint, {
   method: "POST",
   headers: { authorization: "Bearer " + token, "content-type": "application/json" },
   body: JSON.stringify({ runId }),
