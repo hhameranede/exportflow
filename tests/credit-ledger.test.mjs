@@ -537,6 +537,10 @@ test("grant, reserve, settle and release reconcile exactly; replays are idempote
     assert.equal(account.available_balance, 90);
     assert.equal(account.reserved_balance, 0);
     assert.equal(account.consumed_lifetime, 10);
+    const settlementMetadata = JSON.parse(fixture.sqlite.prepare(
+      "SELECT metadata_json FROM credit_ledger_entries WHERE tenant_id='tenant_test' AND entry_type='settle' AND idempotency_key='settle-task-01'",
+    ).get().metadata_json);
+    assert.deepEqual(settlementMetadata.sourceReceiptIds, ["receipt-01"]);
     assert.equal((await ledger.reconcile("tenant_test")).ok, true);
   } finally {
     fixture.close();

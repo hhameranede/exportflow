@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { CrawlCoordinator } from "../src/core/crawl-coordinator.js";
 import { executeDurableTask } from "../src/core/task-store.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed } from "../src/core/map-crawl.js";
 
@@ -312,6 +313,123 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(terminalReplay.replayed, true);
     assert.equal(terminalReplay.task.id, accepted.task.id);
     assert.equal(fetcher.calls.filter(url => new URL(url).pathname.startsWith("/page-")).length, 9);
+  } finally {
+    fixture.close();
+    storage.close();
+  }
+});
+
+test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm replay", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const ledgerNow = () => new Date().toISOString();
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('crawl-billing-v1','draft','2026-12-01T09:00:00.000Z',?1)",
+  ).run(FIXED_TIME);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('crawl-billing-v1','crawl','successful_crawl_page',2,'exact',0,1000,'active')",
+  ).run();
+  fixture.sqlite.prepare(
+    "UPDATE credit_rate_policies SET status='active' WHERE policy_version='crawl-billing-v1'",
+  ).run();
+  const ledger = createCreditLedger({ db: fixture.db, now: ledgerNow });
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    CRAWL_FETCH_RESOURCE: fetcher.fetch,
+    EF_CREDITS_BILLING_ENABLED: "true",
+  };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+  const input = {
+    goal: "Crawl with receipt-backed credits",
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 10,
+    maxDepth: 1,
+    cacheMode: "default",
+  };
+  const options = {
+    db: fixture.db,
+    identity,
+    input,
+    creditEnv: env,
+    idempotencyKey: "crawl-credit-retry-0001",
+    now: ledgerNow,
+    idFactory: () => "task_crawl_credit_01",
+    executeTask: async () => {
+      throw new Error("Crawl must be dispatched to the Durable Object.");
+    },
+    startCrawl: async payload => {
+      const response = await coordinator.fetch(doRequest("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+
+  try {
+    await ledger.grant({
+      tenantId: identity.tenantId,
+      amount: 1000,
+      idempotencyKey: "crawl-credit-grant-001",
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+    });
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true);
+    const initialReservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount FROM credit_reservations WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(initialReservation.status, "reserved");
+    assert.equal(initialReservation.reserved_amount, 20);
+
+    await coordinator.alarm();
+    await coordinator.alarm();
+
+    let settlementBatches = 0;
+    env.EXPORTFLOW_AUTH_DB = {
+      prepare: query => fixture.db.prepare(query),
+      batch: async statements => {
+        settlementBatches += 1;
+        if (settlementBatches === 2) throw new Error("simulated transient D1 credit settlement failure");
+        return fixture.db.batch(statements);
+      },
+    };
+    await coordinator.alarm();
+
+    const terminalTask = fixture.sqlite.prepare(
+      "SELECT state,usage_json FROM tasks WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(terminalTask.state, "succeeded");
+    const pendingUsage = JSON.parse(terminalTask.usage_json);
+    assert.equal(pendingUsage.billableOutput.receiptCount, 10);
+    assert.match(pendingUsage.billableOutput.receiptSetSha256, /^[a-f0-9]{64}$/);
+    const pendingReservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(pendingReservation.status, "reserved");
+    assert.equal(pendingReservation.settled_amount, 0);
+    let account = await ledger.getAccount(identity.tenantId);
+    assert.equal(account.available_balance, 980);
+    assert.equal(account.reserved_balance, 20);
+    assert.equal(account.consumed_lifetime, 0);
+
+    env.EXPORTFLOW_AUTH_DB = fixture.db;
+    await coordinator.alarm();
+    const settledReservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(settledReservation.status, "settled");
+    assert.equal(settledReservation.settled_amount, 20);
+    assert.equal(settledReservation.released_amount, 0);
+    account = await ledger.getAccount(identity.tenantId);
+    assert.equal(account.available_balance, 980);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 20);
+    const replayUsage = JSON.parse(fixture.sqlite.prepare(
+      "SELECT usage_json FROM tasks WHERE task_id=?",
+    ).get(accepted.task.id).usage_json);
+    assert.equal(replayUsage.billableOutput.receiptSetSha256, pendingUsage.billableOutput.receiptSetSha256);
   } finally {
     fixture.close();
     storage.close();

@@ -1,4 +1,5 @@
 import { CONTENT_INSPECTION_LIMITS, createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
+import { settleTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -784,11 +785,13 @@ export class CrawlCoordinator {
           !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
           typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) continue;
       const receiptId = taskId + ":crawl:page:" + Number(page.seq);
+      const createdAt = page.retrieved_at || state.completed_at || state.updated_at;
       receipts.push({
         receiptId,
         digest,
         status,
         responseBytes,
+        createdAt,
       });
       statements.push(db.prepare(
         "INSERT OR IGNORE INTO task_output_receipts " +
@@ -801,7 +804,7 @@ export class CrawlCoordinator {
         digest,
         status,
         responseBytes,
-        page.retrieved_at || state.completed_at || state.updated_at,
+        createdAt,
       ));
     }
     // D1 batches are chunked so large Crawls stay below per-batch statement
@@ -814,7 +817,7 @@ export class CrawlCoordinator {
       // Keep readback within D1's 100-bound-parameter limit: tenant plus
       // the receipt ID list are passed as two parameters via json_each().
       const stored = await db.prepare(
-        "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+        "SELECT receipt_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
         "FROM task_output_receipts WHERE tenant_id=?1 " +
         "AND receipt_id IN (SELECT value FROM json_each(?2))",
       ).bind(state.tenant_id, JSON.stringify(receiptChunk.map(receipt => receipt.receiptId))).all();
@@ -825,12 +828,13 @@ export class CrawlCoordinator {
             persisted.unit_code !== "successful_crawl_page" || Number(persisted.successful_units) !== 1 ||
             persisted.source_digest !== receipt.digest || Number(persisted.source_status) !== receipt.status ||
             Number(persisted.response_bytes) !== receipt.responseBytes ||
-            persisted.billing_status !== "candidate_not_billable") {
+            persisted.billing_status !== "candidate_not_billable" ||
+            persisted.created_at !== receipt.createdAt) {
           throw new Error("CRAWL_OUTPUT_RECEIPT_RECONCILIATION_CONFLICT");
         }
       }
     }
-    return receipts.map(receipt => receipt.receiptId);
+    return receipts;
   }
 
   async persistTerminal(taskId, state) {
@@ -839,15 +843,27 @@ export class CrawlCoordinator {
       throw new Error("Crawl terminal Task storage is unavailable.");
     }
     const task = await db.prepare(
-      "SELECT created_at,started_at,expires_at FROM tasks WHERE tenant_id=?1 AND task_id=?2 AND state='running' LIMIT 1",
+      "SELECT created_at,started_at,expires_at,state,usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
     ).bind(state.tenant_id, taskId).first();
     if (!task) return;
+    if (task.state !== "running") {
+      if (task.state === state.status) {
+        await settleTaskCredits({
+          env: this.env, db, tenantId: state.tenant_id, taskId, now: () => state.completed_at || new Date().toISOString(),
+        });
+      }
+      return;
+    }
 
     const completedAt = state.completed_at || new Date().toISOString();
-    const sourceReceiptIds = await this.persistPageOutputReceipts(taskId, {
+    const sourceReceipts = await this.persistPageOutputReceipts(taskId, {
       ...state,
       completed_at: completedAt,
     }, db);
+    const sourceReceiptIds = sourceReceipts.map(receipt => receipt.receiptId);
+    const receiptSetSha256 = sourceReceipts.length > 0
+      ? await createTaskReceiptSetDigest(sourceReceipts)
+      : null;
     const started = Date.parse(task.started_at || task.created_at);
     const ended = Date.parse(completedAt);
     const stateValue = state.status;
@@ -877,6 +893,8 @@ export class CrawlCoordinator {
           unitCode: "successful_crawl_page",
           successfulUnits: sourceReceiptIds.length,
           sourceReceiptIds,
+          receiptCount: sourceReceiptIds.length,
+          receiptSetSha256,
         },
       } : {}),
     };
@@ -952,5 +970,8 @@ export class CrawlCoordinator {
         JSON.stringify(persistedResponse?.usage?.billableOutput?.sourceReceiptIds || []) !== JSON.stringify(sourceReceiptIds)) {
       throw new Error("CRAWL_TERMINAL_TASK_RECEIPT_READBACK_CONFLICT");
     }
+    await settleTaskCredits({
+      env: this.env, db, tenantId: state.tenant_id, taskId, now: () => completedAt,
+    });
   }
 }
