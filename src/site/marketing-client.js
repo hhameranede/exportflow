@@ -1246,7 +1246,7 @@ export const MARKETING_JS = `(function () {
             if (typeof sandbox.token !== "string" || !/^[a-f0-9]{32}$/i.test(sandbox.token)) {
               missingOptions.push("checkoutOptions.sandbox.token");
             }
-            if (!/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
+            if (!/^\\d{9,12}$/.test(String(sandbox.ctx || ""))) {
               missingOptions.push("checkoutOptions.sandbox.ctx");
             }
           }
