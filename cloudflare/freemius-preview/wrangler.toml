@@ -109,3 +109,5 @@ globs = [
 # Dedicated, isolated Preview target; no Production route or bindings.
 
 # Freemius identifiers verified against the owner's product settings on 2026-12-12.
+
+# Preview-only public key fixture synchronized with the verified product key.
