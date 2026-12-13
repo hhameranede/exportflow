@@ -113,7 +113,7 @@ jobs:
           });
           const sandbox = await freemius.checkout.getSandboxParams();
           assert.match(sandbox.token, /^[a-f0-9]{32}$/i);
-          assert.match(String(sandbox.ctx), /^\\d{9,12}$/);
+          assert.match(String(sandbox.ctx), /^\d{9,12}$/);
           console.log("Freemius Sandbox API credential scope: PASS (Product 2 / Developer Plan 379).");
           console.log("SDK Sandbox token/context generation: PASS; credential values were not printed.");
           console.log("No customer, Checkout session, payment, or transaction was created.");
