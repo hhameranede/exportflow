@@ -74,6 +74,9 @@ async function findPreviewOwner({ authDb, tenantDb, email }) {
     "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
   ).bind(rows[0].id).all();
   const ownerRows = owners?.results || [];
+  if (ownerRows.length === 0) {
+    return { ok: false, code: "OWNER_TENANT_NOT_FOUND" };
+  }
   if (ownerRows.length !== 1 || typeof ownerRows[0]?.tenant_id !== "string" || !ownerRows[0].tenant_id) {
     return { ok: false, code: "OWNER_TENANT_NOT_UNIQUE" };
   }

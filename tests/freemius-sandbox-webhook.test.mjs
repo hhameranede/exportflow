@@ -211,6 +211,44 @@ test("Unknown or unverified ExportFlow customers stay in manual review", async (
   }
 });
 
+test("Verified account with no active owner tenant is classified as missing, not ambiguous", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const fake = sandboxFetch();
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+    const response = await handleFreemiusSandboxWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await response.json(), { ok: true, sandbox: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT failure_code FROM freemius_webhook_events",
+    ).get().failure_code, "OWNER_TENANT_NOT_FOUND");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_entitlements").get().n, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Verified account mapped to multiple active owner tenants remains ambiguous", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
+  try {
+    seedOwner(fixture, "tenant_alpha");
+    seedOwner(fixture, "tenant_beta");
+    const fake = sandboxFetch();
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+    const response = await handleFreemiusSandboxWebhook(signedRequest(event), envFor(fixture), {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await response.json(), { ok: true, sandbox: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT failure_code FROM freemius_webhook_events",
+    ).get().failure_code, "OWNER_TENANT_NOT_UNIQUE");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_entitlements").get().n, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("Only the dedicated Preview origin can receive Sandbox webhooks", async () => {
   const fixture = createDurableTaskD1();
   try {
