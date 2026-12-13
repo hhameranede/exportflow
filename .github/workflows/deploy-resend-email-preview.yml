@@ -75,10 +75,11 @@ jobs:
           assert.match(config, /AUTH_EMAIL_REPLY_TO = "support@exportflow\.me"/);
           assert.doesNotMatch(config, /\[\[send_email\]\]|name = "EMAIL"/);
           assert.match(config, /FREEMIUS_PUBLIC_KEY = "pk_[A-Za-z0-9]+"/);
-          assert.match(config, /^FREEMIUS_PRODUCT_ID = "2"$/m);
-          assert.match(config, /^FREEMIUS_PLAN_DEVELOPER_ID = "379"$/m);
-          assert.match(config, /^FREEMIUS_PUBLIC_KEY = "pk_de5cf8f11ea2d0037fb0c50ca1818"$/m);
-          assert.doesNotMatch(config, /^FREEMIUS_PRODUCT_ID = "48408"$/m);
+          assert.match(config, /^FREEMIUS_PRODUCT_ID = "48408"$/m);
+          assert.match(config, /^FREEMIUS_PLAN_DEVELOPER_ID = "85616"$/m);
+          assert.match(config, /^FREEMIUS_PLAN_PRO_ID = "85902"$/m);
+          assert.match(config, /^FREEMIUS_PUBLIC_KEY = "pk_b1775069258c362dfe6550f191b4d"$/m);
+          assert.doesNotMatch(config, /^FREEMIUS_PRODUCT_ID = "2"$/m);
           assert.match(config, /7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c/);
           assert.match(config, /1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058/);
           console.log("Dedicated Preview Resend configuration validated; secret values are not printed.");
