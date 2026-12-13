@@ -39,8 +39,8 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
       { operation: "extract", unit_code: "successful_document", credits_per_unit: 1, status: "active" },
       { operation: "fetch", unit_code: "successful_resource", credits_per_unit: 1, status: "active" },
       { operation: "map", unit_code: "successful_map", credits_per_unit: 1, status: "active" },
+      { operation: "search", unit_code: "successful_search_request", credits_per_unit: 2, status: "active" },
     ]);
-    assert.equal(rules.some((rule) => rule.operation === "search"), false);
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE policy_version = ?1",
     ).get(POLICY).count, 0);
@@ -69,7 +69,7 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
   }
 });
 
-test("Search remains non-billable even if the incomplete candidate policy is activated in a local test", async () => {
+test("Search candidate rate resolves only in an isolated test that activates the draft policy", async () => {
   const fixture = createDurableTaskD1();
   try {
     fixture.sqlite.exec(readFileSync(
@@ -86,12 +86,12 @@ test("Search remains non-billable even if the incomplete candidate policy is act
     assert.equal(fetch.policyVersion, POLICY);
     assert.equal(fetch.rule.creditsPerUnit, 1);
 
-    await assert.rejects(
-      resolveCreditPricingRule({
-        db: fixture.db, operation: "search", unitCode: "successful_search_request", now: NOW,
-      }),
-      (error) => error.code === "CREDIT_RATE_RULE_NOT_ACTIVE",
-    );
+    const search = await resolveCreditPricingRule({
+      db: fixture.db, operation: "search", unitCode: "successful_search_request", now: NOW,
+    });
+    assert.equal(search.policyVersion, POLICY);
+    assert.equal(search.rule.creditsPerUnit, 2);
+    assert.equal(search.rule.maxUnits, 1);
   } finally {
     fixture.close();
   }
