@@ -104,7 +104,10 @@ export async function createFreemiusSandboxCheckoutOptions({
       productId,
       publicKey,
       checkoutOptions: Object.freeze({
-        plan_id: planId,
+        // The browser Overlay contract defines plan_id as a number.
+        // Keep the backend SDK input as its string ID, but serialize the
+        // public Overlay option as a safe integer.
+        plan_id: Number(planId),
         user_email: email,
         readonly_user: true,
         billing_cycle: "monthly",
