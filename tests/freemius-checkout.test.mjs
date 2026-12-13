@@ -12,9 +12,9 @@ const ENV = Object.freeze({
   FREEMIUS_SANDBOX_ENABLED: "true",
   FREEMIUS_API_KEY: "sandbox-api-key-not-real",
   FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
-  FREEMIUS_PRODUCT_ID: "48408",
-  FREEMIUS_PLAN_DEVELOPER_ID: "85616",
-  FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
+  FREEMIUS_PRODUCT_ID: "2",
+  FREEMIUS_PLAN_DEVELOPER_ID: "379",
+  FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
 });
 
 function authFor(user = {
@@ -36,9 +36,9 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   const responseBody = await response.json();
   assert.equal(response.status, 200, JSON.stringify(responseBody));
   const result = responseBody;
-  assert.equal(result.productId, "48408");
+  assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
-  assert.equal(result.checkoutOptions.plan_id, "85616");
+  assert.equal(result.checkoutOptions.plan_id, "379");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
@@ -68,7 +68,7 @@ test("Pro Sandbox remains unavailable until a distinct Pro Plan ID is set", asyn
 
 test("Pro cannot reuse the Developer Plan ID", async () => {
   const response = await handleFreemiusCheckoutOptions(
-    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "85616" }, authFor(),
+    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "379" }, authFor(),
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_ID_COLLISION");
@@ -167,7 +167,7 @@ test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () =>
   checkout.setSandbox(sandboxParams);
   checkout.setBillingCycle("monthly");
   const options = checkout.getOptions();
-  assert.equal(options.plan_id, "85616");
+  assert.equal(options.plan_id, "379");
   assert.equal(options.user_email, "verified@example.test");
   assert.equal(options.readonly_user, true);
   assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
@@ -190,7 +190,7 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
             setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
             getOptions() {
               return {
-                plan_id: "85616",
+                plan_id: "379",
                 user_email: "verified@example.test",
                 readonly_user: true,
               };
@@ -207,10 +207,10 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
     user: { email: "verified@example.test" },
     FreemiusClient: StubFreemiusClient,
   });
-  assert.equal(result.productId, "48408");
+  assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutUrl, undefined);
-  assert.equal(result.checkoutOptions.plan_id, "85616");
+  assert.equal(result.checkoutOptions.plan_id, "379");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
