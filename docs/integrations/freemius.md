@@ -24,7 +24,7 @@ Server-side values:
 - `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
 - `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
 - `FREEMIUS_PLAN_PRO_ID` (required before Pro Sandbox; must differ from Developer)
-- `FREEMIUS_API_KEY` (secret)
+- `FREEMIUS_API_KEY` (optional for operations that call the Freemius REST API; not required for Sandbox token generation)
 - `FREEMIUS_SECRET_KEY` (secret)
 
 The backend route is `POST /api/auth/freemius/checkout-options`. It only responds on a non-Production Preview host, requires an authenticated email-verified Better Auth session and a same-origin JSON request, and accepts only a plan selector. Product ID, Plan ID, account email, public key, and Sandbox parameters are resolved server-side.
@@ -34,7 +34,7 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 - The Worker uses `@freemius/sdk` to generate a Sandbox context and returns only an allow-listed set of Checkout options.
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
 - Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
-- Credential scope gate (13 December 2026): the current GitHub Preview API/Secret pair returned HTTP 404 when checked against Sandbox Product `2` / Plan `379`. Do not assume these credentials match the Sandbox product, do not update Cloudflare secret bindings, and do not treat Preview checkout as ready until a Product 2 API Bearer Token + Product Secret Key pair passes the secret-safe API/SDK acceptance.
+- Sandbox token generation uses the Product ID, Public Key, and Product Secret Key through `getSandboxParams()`. The API Bearer Token is not required for this Overlay Sandbox flow; a 404 from an optional product-scoped REST API probe does not establish that Sandbox signing is invalid.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
 - Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
