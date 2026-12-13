@@ -63,54 +63,41 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 
   const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : "";
-  // Sandbox token generation uses Product ID + Product Secret Key + Public Key.
-  // The API Bearer Token is not needed for getSandboxParams() or the Overlay flow.
+  // Match Freemius' official Sandbox (JS) backend example. All product
+  // credentials remain server-side and are never returned to the browser.
+  const apiKey = nonEmpty(env.FREEMIUS_API_KEY) ? env.FREEMIUS_API_KEY.trim() : "";
   const secretKey = nonEmpty(env.FREEMIUS_SECRET_KEY) ? env.FREEMIUS_SECRET_KEY.trim() : "";
-  if (!publicKey || !secretKey) {
+  if (!publicKey || !apiKey || !secretKey) {
     throw new FreemiusCheckoutError("FREEMIUS_CREDENTIALS_MISSING", "Freemius Sandbox signing credentials are not configured.", 503);
   }
 
   const email = String(user?.email || "").trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
     throw new FreemiusCheckoutError("VERIFIED_ACCOUNT_EMAIL_REQUIRED", "A verified ExportFlow account email is required.", 403);
   }
 
   try {
-    const freemius = new FreemiusClient({ productId, apiKey: "", secretKey, publicKey });
-    const checkout = await freemius.checkout.create({
-      isSandbox: true,
-      user: { email, ...(nonEmpty(user?.name) ? { name: user.name.trim() } : {}) },
-      planId,
-      title: "ExportFlow " + PLAN_NAMES[plan],
-      withRecommendation: false,
-    });
-    // Generate Sandbox credentials explicitly. Do not rely on getOptions()
-    // implicitly including them when isSandbox is enabled.
+    const freemius = new FreemiusClient({ productId, apiKey, secretKey, publicKey });
+    // Freemius' official Sandbox (JS) sample returns the SDK's options object.
     const sandboxParams = await freemius.checkout.getSandboxParams();
-    if (!sandboxParams || !/^[a-f0-9]{32}$/i.test(sandboxParams.token || "") ||
-        !/^\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
-      throw new Error("Freemius SDK did not return valid Sandbox parameters.");
+    const sandboxOptions = sandboxParams && typeof sandboxParams.getOptions === "function"
+      ? sandboxParams.getOptions()
+      : null;
+    if (!sandboxOptions || !/^[a-f0-9]{32}$/i.test(sandboxOptions.token || "") ||
+        !/^\\d{9,12}$/.test(String(sandboxOptions.ctx || ""))) {
+      throw new Error("Freemius SDK did not return valid Sandbox options.");
     }
-    checkout.setSandbox(sandboxParams);
-    checkout.setBillingCycle("monthly");
-    // Keep the independently validated SDK-generated parameters authoritative.
-    // A truthy but partial builder payload must not override a complete Sandbox object.
 
-    // Return only the server-generated options needed by Freemius' official
-    // embedded Overlay Checkout. Never send the browser to Hosted Checkout.
     return Object.freeze({
       productId,
       publicKey,
       checkoutOptions: Object.freeze({
-        // The browser Overlay contract defines plan_id as a number.
-        // Keep the backend SDK input as its string ID, but serialize the
-        // public Overlay option as a safe integer.
         plan_id: Number(planId),
         user_email: email,
         readonly_user: true,
         billing_cycle: "monthly",
         title: "ExportFlow " + PLAN_NAMES[plan],
-        sandbox: Object.freeze({ token: sandboxParams.token, ctx: String(sandboxParams.ctx) }),
+        sandbox: Object.freeze({ token: sandboxOptions.token, ctx: String(sandboxOptions.ctx) }),
       }),
     });
   } catch (error) {
