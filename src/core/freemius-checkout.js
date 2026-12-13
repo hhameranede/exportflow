@@ -87,7 +87,7 @@ export async function createFreemiusSandboxCheckoutOptions({
     });
     const sandboxParams = await freemius.checkout.getSandboxParams();
     if (!sandboxParams || !/^[a-f0-9]{32}$/i.test(sandboxParams.token || "") ||
-        !/^\\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
+        !/^\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
       throw new Error("Freemius SDK did not return valid Sandbox parameters.");
     }
     checkout.setSandbox(sandboxParams);
