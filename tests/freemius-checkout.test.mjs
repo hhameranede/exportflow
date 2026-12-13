@@ -179,7 +179,7 @@ test("Freemius JS SDK 0.5 returns Sandbox options through getOptions()", async (
   const sandboxParams = await freemius.checkout.getSandboxParams();
   const options = sandboxParams.getOptions();
   assert.match(options.token, /^[a-f0-9]{32}$/i);
-  assert.match(options.ctx, /^\\d{9,12}$/);
+  assert.match(options.ctx, /^\d{9,12}$/);
 });
 
 test("Sandbox checkout options are suitable for the embedded Freemius Overlay", async () => {
