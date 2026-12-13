@@ -116,7 +116,7 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 }
 
-export async function handleFreemiusCheckoutOptions(request, env = {}, auth) {
+export async function handleFreemiusCheckoutOptions(request, env = {}, auth, FreemiusClient = Freemius) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/auth/freemius/checkout-options") return null;
   if (request.method !== "POST") {
@@ -179,6 +179,7 @@ export async function handleFreemiusCheckoutOptions(request, env = {}, auth) {
       env,
       plan: payload.plan,
       user: { email: session.user.email, name: session.user.name },
+      FreemiusClient,
     });
     return jsonResponse(result, 200);
   } catch (error) {
