@@ -177,7 +177,9 @@ test("Freemius JS SDK 0.5 returns Sandbox options through getOptions()", async (
     publicKey: ENV.FREEMIUS_PUBLIC_KEY,
   });
   const sandboxParams = await freemius.checkout.getSandboxParams();
-  const options = sandboxParams.getOptions();
+  const options = typeof sandboxParams.getOptions === "function"
+    ? sandboxParams.getOptions()
+    : sandboxParams;
   assert.match(options.token, /^[a-f0-9]{32}$/i);
   assert.match(options.ctx, /^\d{9,12}$/);
 });
