@@ -453,6 +453,16 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
+        if (url.pathname === "/api/webhooks/freemius/sandbox") {
+          const { handleFreemiusSandboxWebhook } = await import("./core/freemius-sandbox-webhook.js");
+          const sandboxResponse = await handleFreemiusSandboxWebhook(
+            request.clone(),
+            env,
+            options.freemiusSandboxWebhookOptions,
+          );
+          if (sandboxResponse) return sandboxResponse;
+        }
+
         if (url.pathname === "/api/webhooks/freemius") {
           const { handleFreemiusPaymentWebhook } = await import("./core/freemius-payment-events.js");
           const paymentResponse = await handleFreemiusPaymentWebhook(

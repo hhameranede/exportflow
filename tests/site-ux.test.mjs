@@ -82,7 +82,7 @@ test("unified design system serves /platform, /use-cases, /developers, /demo, an
   for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/demo", "/product", "/pricing", "/integrations", "/solutions", "/about"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
-    assert.match(html, /<script src="\/assets\/marketing\.js\?v=3" defer><\/script>/);
+    assert.match(html, /<script src="\/assets\/marketing\.js\?v=4" defer><\/script>/);
     assert.doesNotMatch(html, /\/assets\/site\.(?:css|js)/);
     assert.doesNotMatch(html, /EXPORTFLOW_API_TOKEN/);
   }

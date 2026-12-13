@@ -180,10 +180,11 @@ export function getAuthFeatureStatus(env = {}) {
   const googleCredentialsPresent =
     isNonEmptyString(env.GOOGLE_CLIENT_ID) &&
     isNonEmptyString(env.GOOGLE_CLIENT_SECRET);
-  const emailServiceReady =
-    env.EMAIL &&
-    typeof env.EMAIL.send === "function" &&
+  const localMailboxReady = env.LOCAL_DEV_RUNTIME === true &&
+    env.EMAIL && typeof env.EMAIL.send === "function";
+  const resendEmailReady = isNonEmptyString(env.RESEND_API_KEY) &&
     isNonEmptyString(env.AUTH_EMAIL_FROM);
+  const emailServiceReady = Boolean(localMailboxReady || resendEmailReady);
   const acceptanceRuntime = isAcceptanceRuntime(env);
   return Object.freeze({
     authConfigured,
@@ -195,10 +196,8 @@ export function getAuthFeatureStatus(env = {}) {
 
 function createEmailSender(env) {
   const from = isNonEmptyString(env.AUTH_EMAIL_FROM) ? env.AUTH_EMAIL_FROM.trim() : "";
+  const replyTo = isNonEmptyString(env.AUTH_EMAIL_REPLY_TO) ? env.AUTH_EMAIL_REPLY_TO.trim() : "";
   return async function sendAccountEmail({ to, subject, heading, message, actionUrl, actionLabel }) {
-    if (!env.EMAIL || typeof env.EMAIL.send !== "function" || !from) {
-      throw new Error("Account email delivery is not configured.");
-    }
     const safeHeading = htmlEscape(heading);
     const safeMessage = htmlEscape(message);
     const safeUrl = htmlEscape(actionUrl);
@@ -213,7 +212,40 @@ function createEmailSender(env) {
       "</main></body></html>",
     ].join("");
     const text = heading + "\n\n" + message + "\n\n" + actionLabel + ": " + actionUrl;
-    await env.EMAIL.send({ from, to, subject, html, text });
+
+    if (env.LOCAL_DEV_RUNTIME === true && env.EMAIL && typeof env.EMAIL.send === "function") {
+      await env.EMAIL.send({ from: from || "accounts@exportflow.local", to, subject, html, text });
+      return;
+    }
+
+    const apiKey = isNonEmptyString(env.RESEND_API_KEY) ? env.RESEND_API_KEY.trim() : "";
+    if (!apiKey || !from) {
+      throw new Error("Account email delivery is not configured.");
+    }
+    const payload = { from, to, subject, html, text };
+    if (replyTo) payload.reply_to = replyTo;
+    let response;
+    try {
+      response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + apiKey,
+          "content-type": "application/json",
+          accept: "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new Error("Account email provider request failed.");
+    }
+    if (!response.ok) {
+      throw new Error("Account email provider rejected the request (HTTP " + response.status + ").");
+    }
+    const result = await response.json().catch(() => null);
+    if (!result || typeof result.id !== "string" || !result.id) {
+      throw new Error("Account email provider returned an invalid response.");
+    }
   };
 }
 

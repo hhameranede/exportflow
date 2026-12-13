@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Freemius } from "@freemius/sdk";
 import {
   createFreemiusSandboxCheckoutOptions,
   handleFreemiusCheckoutOptions,
@@ -12,9 +11,10 @@ const ENV = Object.freeze({
   FREEMIUS_SANDBOX_ENABLED: "true",
   FREEMIUS_API_KEY: "sandbox-api-key-not-real",
   FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
-  FREEMIUS_PRODUCT_ID: "2",
-  FREEMIUS_PLAN_DEVELOPER_ID: "379",
-  FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+  FREEMIUS_PRODUCT_ID: "48408",
+  FREEMIUS_PLAN_DEVELOPER_ID: "85616",
+  FREEMIUS_PLAN_PRO_ID: "85902",
+  FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
 });
 
 function authFor(user = {
@@ -31,20 +31,66 @@ function checkoutRequest(body = { plan: "developer" }, origin = ENV.BETTER_AUTH_
   });
 }
 
+function sandboxFreemiusFor(expectedPlanId) {
+  return class StubFreemiusClient {
+    constructor(config) {
+      assert.equal(config.productId, ENV.FREEMIUS_PRODUCT_ID);
+      assert.equal(config.apiKey, ENV.FREEMIUS_API_KEY);
+      assert.equal(config.secretKey, ENV.FREEMIUS_SECRET_KEY);
+      assert.equal(config.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
+      this.checkout = {
+        async create(options) {
+          assert.equal(options.isSandbox, true);
+          assert.equal(options.planId, expectedPlanId);
+          assert.equal(options.user.email, "verified@example.test");
+          return {
+            setSandbox(params) {
+              assert.deepEqual(params, { token: "a".repeat(32), ctx: "1765579200" });
+            },
+            setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
+            getOptions() {
+              return {
+                plan_id: expectedPlanId,
+                user_email: "verified@example.test",
+                readonly_user: true,
+                billing_cycle: "monthly",
+                sandbox: { token: "a".repeat(32), ctx: "1765579200" },
+              };
+            },
+          };
+        },
+        async getSandboxParams() {
+          return { token: "a".repeat(32), ctx: "1765579200" };
+        },
+      };
+    }
+  };
+}
+
 test("Developer Sandbox options come from the verified ExportFlow session", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor(), sandboxFreemiusFor("85616"));
   const responseBody = await response.json();
   assert.equal(response.status, 200, JSON.stringify(responseBody));
   const result = responseBody;
-  assert.equal(result.productId, "2");
+  assert.equal(result.productId, "48408");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
-  assert.equal(result.checkoutOptions.plan_id, "379");
+  assert.equal(result.checkoutOptions.plan_id, "85616");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
   assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
+  assert.equal(result.checkoutUrl, undefined);
+  assert.equal(result.checkoutOptions.sandbox.token.length, 32);
+  assert.match(result.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+});
+
+test("Freemius Sandbox configuration requires the four credentials shown in its official JS example", async () => {
+  const { FREEMIUS_API_KEY: _unused, ...sandboxEnv } = ENV;
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), sandboxEnv, authFor());
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "FREEMIUS_CREDENTIALS_MISSING");
 });
 
 test("browser-supplied email, Product ID, and Plan ID are rejected", async () => {
@@ -58,14 +104,26 @@ test("browser-supplied email, Product ID, and Plan ID are rejected", async () =>
 });
 
 test("Pro Sandbox remains unavailable until a distinct Pro Plan ID is set", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), ENV, authFor());
+  const { FREEMIUS_PLAN_PRO_ID: _missing, ...withoutProPlan } = ENV;
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), withoutProPlan, authFor());
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_NOT_CONFIGURED");
+});
+test("Pro Sandbox options use the verified Pro plan ID", async () => {
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), ENV, authFor(), sandboxFreemiusFor("85902"));
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.productId, "48408");
+  assert.equal(body.checkoutOptions.plan_id, "85902");
+  assert.equal(body.checkoutOptions.user_email, "verified@example.test");
+  assert.equal(body.checkoutOptions.billing_cycle, "monthly");
+  assert.match(body.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
+  assert.match(body.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
 });
 
 test("Pro cannot reuse the Developer Plan ID", async () => {
   const response = await handleFreemiusCheckoutOptions(
-    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "379" }, authFor(),
+    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "85616" }, authFor(),
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_ID_COLLISION");
@@ -138,30 +196,44 @@ test("Production workers.dev alias stays blocked even if Preview variables are m
   assert.equal(sessionLookups, 0);
 });
 
-test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () => {
-  const freemius = new Freemius({
-    productId: ENV.FREEMIUS_PRODUCT_ID,
-    apiKey: ENV.FREEMIUS_API_KEY,
-    secretKey: ENV.FREEMIUS_SECRET_KEY,
-    publicKey: ENV.FREEMIUS_PUBLIC_KEY,
-  });
-  const checkout = await freemius.checkout.create({
-    isSandbox: true,
-    planId: ENV.FREEMIUS_PLAN_DEVELOPER_ID,
-    user: { email: "verified@example.test", name: "Verified Tester" },
-    withRecommendation: false,
-  });
-  checkout.setBillingCycle("monthly");
-  const options = checkout.getOptions();
-  assert.equal(options.plan_id, "379");
-  assert.equal(options.user_email, "verified@example.test");
-  assert.equal(options.readonly_user, true);
-  assert.match(options.sandbox.token, /^[a-f0-9]{32}$/i);
-  assert.match(options.sandbox.ctx, /^\d{9,12}$/);
+test("missing product Public Key fails closed instead of using a legacy fallback", async () => {
+  const { FREEMIUS_PUBLIC_KEY: _missing, ...envWithoutPublicKey } = ENV;
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), envWithoutPublicKey, authFor());
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "FREEMIUS_CREDENTIALS_MISSING");
 });
 
+
+test("Sandbox checkout options are suitable for the embedded Freemius Overlay", async () => {
+  const result = await createFreemiusSandboxCheckoutOptions({
+    env: ENV,
+    plan: "developer",
+    user: { email: "verified@example.test" },
+    FreemiusClient: sandboxFreemiusFor("85616"),
+  });
+  assert.equal(result.productId, "48408");
+  assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
+  assert.equal(result.checkoutUrl, undefined);
+  assert.equal(result.checkoutOptions.plan_id, "85616");
+  assert.equal(result.checkoutOptions.user_email, "verified@example.test");
+  assert.equal(result.checkoutOptions.readonly_user, true);
+  assert.equal(result.checkoutOptions.billing_cycle, "monthly");
+  assert.deepEqual(result.checkoutOptions.sandbox, { token: "a".repeat(32), ctx: "1765579200" });
+});
+
+
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  class FailingFreemiusClient {
+    constructor() {
+      this.checkout = {
+        async create() { throw new Error("sensitive provider detail"); },
+      };
+    }
+  }
+  const response = await handleFreemiusCheckoutOptions(
+    checkoutRequest(), ENV, authFor(), FailingFreemiusClient,
+  );
   const body = await response.json();
-  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real|sensitive provider detail/);
 });

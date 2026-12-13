@@ -1,9 +1,6 @@
 import { Freemius } from "@freemius/sdk";
 import { getFreemiusPreviewOrigin } from "./freemius-preview-origin.js";
 
-const DEFAULT_PRODUCT_ID = "2";
-const DEFAULT_DEVELOPER_PLAN_ID = "379";
-const DEFAULT_PUBLIC_KEY = "pk_de5cf8f11ea2d0037fb0c50ca1818";
 const PLAN_NAMES = Object.freeze({ developer: "Developer", pro: "Pro" });
 const POSITIVE_ID = /^[1-9][0-9]{0,19}$/;
 
@@ -51,8 +48,8 @@ export async function createFreemiusSandboxCheckoutOptions({
     throw new FreemiusCheckoutError("FREEMIUS_PLAN_INVALID", "Choose a supported ExportFlow paid plan.", 400);
   }
 
-  const productId = requiredId(env.FREEMIUS_PRODUCT_ID || DEFAULT_PRODUCT_ID, "FREEMIUS_PRODUCT_ID");
-  const developerPlanId = requiredId(env.FREEMIUS_PLAN_DEVELOPER_ID || DEFAULT_DEVELOPER_PLAN_ID, "FREEMIUS_PLAN_DEVELOPER_ID");
+  const productId = requiredId(env.FREEMIUS_PRODUCT_ID, "FREEMIUS_PRODUCT_ID");
+  const developerPlanId = requiredId(env.FREEMIUS_PLAN_DEVELOPER_ID, "FREEMIUS_PLAN_DEVELOPER_ID");
   const proPlanId = String(env.FREEMIUS_PLAN_PRO_ID || "").trim();
   let planId = developerPlanId;
   if (plan === "pro") {
@@ -65,11 +62,13 @@ export async function createFreemiusSandboxCheckoutOptions({
     planId = proPlanId;
   }
 
-  const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : DEFAULT_PUBLIC_KEY;
+  const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : "";
+  // Match Freemius' official Sandbox (JS) backend example. All product
+  // credentials remain server-side and are never returned to the browser.
   const apiKey = nonEmpty(env.FREEMIUS_API_KEY) ? env.FREEMIUS_API_KEY.trim() : "";
   const secretKey = nonEmpty(env.FREEMIUS_SECRET_KEY) ? env.FREEMIUS_SECRET_KEY.trim() : "";
   if (!publicKey || !apiKey || !secretKey) {
-    throw new FreemiusCheckoutError("FREEMIUS_CREDENTIALS_MISSING", "Freemius server credentials are not configured.", 503);
+    throw new FreemiusCheckoutError("FREEMIUS_CREDENTIALS_MISSING", "Freemius Sandbox signing credentials are not configured.", 503);
   }
 
   const email = String(user?.email || "").trim().toLowerCase();
@@ -86,11 +85,17 @@ export async function createFreemiusSandboxCheckoutOptions({
       title: "ExportFlow " + PLAN_NAMES[plan],
       withRecommendation: false,
     });
+    const sandboxParams = await freemius.checkout.getSandboxParams();
+    if (!sandboxParams || !/^[a-f0-9]{32}$/i.test(sandboxParams.token || "") ||
+        !/^\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
+      throw new Error("Freemius SDK did not return valid Sandbox parameters.");
+    }
+    checkout.setSandbox(sandboxParams);
     checkout.setBillingCycle("monthly");
     const generated = checkout.getOptions();
     const sandbox = generated?.sandbox;
-    if (!sandbox || !/^[a-f0-9]{32}$/i.test(sandbox.token || "") || !/^\d{9,12}$/.test(String(sandbox.ctx || ""))) {
-      throw new Error("Freemius SDK did not return valid Sandbox parameters.");
+    if (!sandbox || sandbox.token !== sandboxParams.token || String(sandbox.ctx) !== String(sandboxParams.ctx)) {
+      throw new Error("Freemius SDK did not preserve the generated Sandbox parameters.");
     }
 
     return Object.freeze({
@@ -111,7 +116,7 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 }
 
-export async function handleFreemiusCheckoutOptions(request, env = {}, auth) {
+export async function handleFreemiusCheckoutOptions(request, env = {}, auth, FreemiusClient = Freemius) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/auth/freemius/checkout-options") return null;
   if (request.method !== "POST") {
@@ -174,6 +179,7 @@ export async function handleFreemiusCheckoutOptions(request, env = {}, auth) {
       env,
       plan: payload.plan,
       user: { email: session.user.email, name: session.user.name },
+      FreemiusClient,
     });
     return jsonResponse(result, 200);
   } catch (error) {

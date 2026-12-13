@@ -24,7 +24,7 @@ Server-side values:
 - `FREEMIUS_PUBLIC_KEY` (public value; defaults to the owner-confirmed product key)
 - `FREEMIUS_PLAN_DEVELOPER_ID` (defaults to the owner-confirmed Sandbox Plan ID `379`)
 - `FREEMIUS_PLAN_PRO_ID` (required before Pro Sandbox; must differ from Developer)
-- `FREEMIUS_API_KEY` (secret)
+- `FREEMIUS_API_KEY` (optional for operations that call the Freemius REST API; not required for Sandbox token generation)
 - `FREEMIUS_SECRET_KEY` (secret)
 
 The backend route is `POST /api/auth/freemius/checkout-options`. It only responds on a non-Production Preview host, requires an authenticated email-verified Better Auth session and a same-origin JSON request, and accepts only a plan selector. Product ID, Plan ID, account email, public key, and Sandbox parameters are resolved server-side.
@@ -34,6 +34,7 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 - The Worker uses `@freemius/sdk` to generate a Sandbox context and returns only an allow-listed set of Checkout options.
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
 - Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
+- Sandbox token generation uses the Product ID, Public Key, and Product Secret Key through `getSandboxParams()`. The API Bearer Token is not required for this Overlay Sandbox flow; a 404 from an optional product-scoped REST API probe does not establish that Sandbox signing is invalid.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
 - Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
@@ -69,6 +70,17 @@ Important limitations / release gates:
 - No Customer Portal, refunds/disputes reconciliation, recurring payment grant automation, or manual-review operator workflow is implemented yet. Manual-review event rows are append-only and require a future operator reconciliation path.
 - Production checkout remains disabled by default. Do not set either Production flag, configure secrets, register the webhook, apply migration 0010, merge, or deploy until pricing/allowances, legal copy, PR #309, and full end-to-end tests are approved.
 - No Production Worker, D1, secret, DNS, permission, billing setting, merge, or deployment was changed.
+
+## Preview-only Sandbox Overlay and webhook
+
+- The dedicated Preview uses the verified ExportFlow Freemius product `48408` with Developer `85616` and Pro `85902`. Both are monthly recurring subscriptions. Preview Checkout opens the official Freemius Overlay in-page; the browser receives only the server-generated `{token, ctx}` Sandbox object and Product Public Key.
+- The Preview Worker signs Sandbox options with `@freemius/sdk` using the Product Secret Key. It fails closed when Product/Plan IDs or signing credentials are absent; there are no legacy sample-ID fallbacks.
+- The Preview implementation follows the Dashboard's **Sandbox (JS)** contract: instantiate the server SDK with Product ID, API Key, Product Secret Key, and Public Key; call `getSandboxParams()` and use its Sandbox options (via `getOptions()` when exposed, otherwise the returned `{ token, ctx }` object, as in the pinned SDK 0.5.0). Validate both fields server-side. The browser configures `plan_id` in the `FS.Checkout` constructor and passes the Sandbox object to `checkout.open()`. Do not move the plan ID exclusively into `open()`.
+- License lifecycle events are accepted only at `/api/webhooks/freemius/sandbox` on the exact `exportflow-freemius-preview.hhameranede.workers.dev` origin, with `FREEMIUS_SANDBOX_ENABLED=true` and `EXPORTFLOW_PREVIEW_MODE=freemius-sandbox`.
+- The Preview listener verifies the `x-signature` HMAC-SHA256 over the raw webhook body, then re-fetches the license, user, and subscription from the product-scoped Freemius API. Only matching `environment=1`, Product 48408, monthly Developer/Pro plans, and a uniquely mapped email-verified ExportFlow owner can create a Preview entitlement.
+- Non-Sandbox licenses, missing/unverified accounts, unknown plans, and identity mismatches are append-only `manual_review` receipts. License deletion writes a tombstone and removes only the Preview entitlement.
+- This Preview webhook does not invoke Production payment-event processing, tenant credit settlement, or EF Credits grants. The separate Production callback remains `/api/webhooks/freemius` and continues to require its Production flags and `https://exportflow.me` origin.
+- Register the Freemius listener only after the exact Preview deployment is healthy. Select license lifecycle events only; do not point the vendor listener at the Production route during Sandbox acceptance. A successful Sandbox checkout is not a live subscription or Production entitlement.
 
 ## References
 

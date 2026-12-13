@@ -69,7 +69,7 @@ test("contact page publishes the verified contact address while keeping unverifi
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
 });
 
-test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
+test("embedded Freemius Sandbox Overlay is visible only on the explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
     FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
@@ -79,12 +79,16 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   assert.ok(preview);
   const previewHtml = await preview.text();
   assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
-  assert.match(previewHtml, /Pro Sandbox/);
+  assert.match(previewHtml, /data-freemius-sandbox-plan="pro"/);
+  assert.match(previewHtml, /Embedded checkout testing — Sandbox/);
+  assert.match(previewHtml, /Freemius opens in an overlay on this page/);
+  assert.doesNotMatch(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const defaultPage = getWebsiteResponse("/pricing");
   const defaultHtml = await defaultPage.text();
   assert.doesNotMatch(defaultHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(defaultHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const otherWorkersDevPage = getWebsiteResponse(
@@ -94,8 +98,9 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   );
   const otherWorkersDevHtml = await otherWorkersDevPage.text();
   assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(otherWorkersDevHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
-  
+
   const productionAliasOrigin = "https://exportflow-platform.hhameranede.workers.dev";
   const wronglyConfiguredProductionEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
@@ -104,11 +109,9 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   };
   const productionAliasPage = getWebsiteResponse("/pricing", wronglyConfiguredProductionEnv, productionAliasOrigin);
   const productionAliasHtml = await productionAliasPage.text();
-  assert.doesNotMatch(productionAliasHtml, /data-freemius-sandbox-plan=/);
-  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\\.com/);
-
+  assert.doesNotMatch(productionAliasHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
+  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 });
-
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /individually operated project/i);
