@@ -69,7 +69,7 @@ test("contact page publishes the verified contact address while keeping unverifi
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
 });
 
-test("Freemius-hosted Sandbox checkout links are visible only on the explicitly configured Preview origin", async () => {
+test("embedded Freemius Sandbox Overlay is visible only on the explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
     FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
@@ -78,13 +78,16 @@ test("Freemius-hosted Sandbox checkout links are visible only on the explicitly 
   const preview = getWebsiteResponse("/pricing", previewEnv);
   assert.ok(preview);
   const previewHtml = await preview.text();
-  assert.match(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\/85616\/\?sandbox=true"/);
-  assert.match(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\/85902\/\?sandbox=true"/);
-  assert.match(previewHtml, /Freemius-hosted Sandbox links/);
-  assert.doesNotMatch(previewHtml, /data-freemius-sandbox-plan=/);
+  assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
+  assert.match(previewHtml, /data-freemius-sandbox-plan="pro"/);
+  assert.match(previewHtml, /Embedded checkout testing — Sandbox/);
+  assert.match(previewHtml, /Freemius opens in an overlay on this page/);
+  assert.doesNotMatch(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\//);
+  assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const defaultPage = getWebsiteResponse("/pricing");
   const defaultHtml = await defaultPage.text();
+  assert.doesNotMatch(defaultHtml, /data-freemius-sandbox-plan=/);
   assert.doesNotMatch(defaultHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
@@ -94,6 +97,7 @@ test("Freemius-hosted Sandbox checkout links are visible only on the explicitly 
     "https://exportflow-platform.hhameranede.workers.dev",
   );
   const otherWorkersDevHtml = await otherWorkersDevPage.text();
+  assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
   assert.doesNotMatch(otherWorkersDevHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
