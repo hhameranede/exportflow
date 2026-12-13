@@ -229,7 +229,11 @@ export async function handleFreemiusSandboxWebhook(
     const subscription = entity(subscriptionRaw, "subscription");
     const email = typeof freemiusUser?.email === "string"
       ? freemiusUser.email.trim().toLowerCase() : "";
-    const subscriptionMatches = numericId(subscription?.license_id) === licenseId &&
+    const freemiusUserRecordId = numericId(freemiusUser?.id);
+    const subscriptionId = numericId(subscription?.id);
+    const subscriptionMatches = Boolean(subscriptionId) &&
+      freemiusUserRecordId === freemiusUserId &&
+      numericId(subscription?.license_id) === licenseId &&
       numericId(subscription?.plugin_id ?? subscription?.product_id) === productId &&
       numericId(subscription?.plan_id) === planId &&
       numericId(subscription?.user_id) === freemiusUserId &&
@@ -264,7 +268,12 @@ export async function handleFreemiusSandboxWebhook(
       return json({ ok: true, sandbox: true, manualReview: true }, 200);
     }
 
-    const paidUntil = isoOrNull(subscription?.next_payment) ?? expiration;
+    const nextPayment = subscription?.next_payment == null
+      ? null : isoOrNull(subscription.next_payment);
+    if (nextPayment === undefined) {
+      return json({ error: "sandbox_subscription_period_invalid" }, 503);
+    }
+    const paidUntil = nextPayment ?? expiration;
     if (paidUntil === undefined) {
       return json({ error: "sandbox_subscription_period_invalid" }, 503);
     }
