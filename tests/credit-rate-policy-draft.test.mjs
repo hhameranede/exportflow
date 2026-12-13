@@ -12,10 +12,10 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
   try {
     const beforeQuota = fixture.sqlite.prepare(
       "SELECT plan_code, quota_period, request_limit, policy_version, status FROM plan_policies ORDER BY plan_code",
-    ).all();
+    ).all().map((row) => ({ ...row }));
     const beforeAccounts = fixture.sqlite.prepare(
       "SELECT tenant_id, available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts ORDER BY tenant_id",
-    ).all();
+    ).all().map((row) => ({ ...row }));
 
     fixture.sqlite.exec(readFileSync(
       new URL("../migrations/0015_draft_ef_credit_rate_policy.sql", import.meta.url),
@@ -25,7 +25,7 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
     const policy = fixture.sqlite.prepare(
       "SELECT policy_version, status, effective_at FROM credit_rate_policies WHERE policy_version = ?1",
     ).get(POLICY);
-    assert.deepEqual(policy, {
+    assert.deepEqual({ ...policy }, {
       policy_version: POLICY,
       status: "draft",
       effective_at: null,
@@ -33,7 +33,7 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
 
     const rules = fixture.sqlite.prepare(
       "SELECT operation, unit_code, credits_per_unit, status FROM credit_rate_rules WHERE policy_version = ?1 ORDER BY operation",
-    ).all(POLICY);
+    ).all(POLICY).map((row) => ({ ...row }));
     assert.deepEqual(rules, [
       { operation: "crawl", unit_code: "successful_crawl_page", credits_per_unit: 1, status: "active" },
       { operation: "extract", unit_code: "successful_document", credits_per_unit: 1, status: "active" },
@@ -48,13 +48,13 @@ test("candidate EF rate policy is draft-only and leaves request quotas and balan
     assert.deepEqual(
       fixture.sqlite.prepare(
         "SELECT plan_code, quota_period, request_limit, policy_version, status FROM plan_policies ORDER BY plan_code",
-      ).all(),
+      ).all().map((row) => ({ ...row })),
       beforeQuota,
     );
     assert.deepEqual(
       fixture.sqlite.prepare(
         "SELECT tenant_id, available_balance, reserved_balance, consumed_lifetime FROM tenant_credit_accounts ORDER BY tenant_id",
-      ).all(),
+      ).all().map((row) => ({ ...row })),
       beforeAccounts,
     );
 
