@@ -230,7 +230,7 @@ test("Verified account with no active owner tenant is classified as missing, not
 });
 
 test("Verified account mapped to multiple active owner tenants remains ambiguous", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   try {
     seedOwner(fixture, "tenant_alpha");
     seedOwner(fixture, "tenant_beta");
