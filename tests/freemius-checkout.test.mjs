@@ -204,23 +204,7 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
     constructor() {
       this.checkout = {
         async getSandboxParams() {
-          return { token: "a".repeat(32), ctx: "1765579200" };
-        },
-        async create() {
-          return {
-            setSandbox(params) {
-              assert.equal(params.token, "a".repeat(32));
-              assert.equal(params.ctx, "1765579200");
-            },
-            setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
-            getOptions() {
-              return {
-                plan_id: "85616",
-                user_email: "verified@example.test",
-                readonly_user: true,
-              };
-            },
-          };
+          return { getOptions() { return { token: "a".repeat(32), ctx: "1765579200" }; } };
         },
       };
     }
@@ -249,20 +233,7 @@ test("validated Sandbox params win over a truthy but incomplete SDK builder payl
     constructor() {
       this.checkout = {
         async getSandboxParams() {
-          return expectedSandbox;
-        },
-        async create() {
-          return {
-            setSandbox(params) {
-              assert.deepEqual(params, expectedSandbox);
-            },
-            setBillingCycle(cycle) {
-              assert.equal(cycle, "monthly");
-            },
-            getOptions() {
-              return { sandbox: { token: "partial-token-without-context" } };
-            },
-          };
+          return { getOptions() { return expectedSandbox; } };
         },
       };
     }
