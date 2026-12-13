@@ -50,6 +50,17 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.doesNotMatch(JSON.stringify(result), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
 });
 
+test("Sandbox Overlay parameters do not require a Freemius REST API Bearer Token", async () => {
+  const { FREEMIUS_API_KEY: _unused, ...sandboxEnv } = ENV;
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), sandboxEnv, authFor());
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.productId, "2");
+  assert.equal(body.checkoutOptions.plan_id, "379");
+  assert.match(body.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
+  assert.match(body.checkoutOptions.sandbox.ctx, /^\\d{9,12}$/);
+});
+
 test("browser-supplied email, Product ID, and Plan ID are rejected", async () => {
   const response = await handleFreemiusCheckoutOptions(
     checkoutRequest({ plan: "developer", email: "attacker@example.test", productId: "99", planId: "999" }),
