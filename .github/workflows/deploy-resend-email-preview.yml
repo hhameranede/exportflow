@@ -34,6 +34,8 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      FREEMIUS_PREVIEW_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
+      FREEMIUS_PREVIEW_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
     steps:
@@ -54,6 +56,14 @@ jobs:
           }
           test -n "$RESEND_API_KEY" || {
             echo "::error::Missing RESEND_API_KEY GitHub Actions secret. Add a restricted Resend send-only key; never commit it."
+            exit 1
+          }
+          test -n "$FREEMIUS_PREVIEW_API_KEY" || {
+            echo "::error::Missing FREEMIUS_PREVIEW_API_KEY. Use the API Bearer Token for Product 48408."
+            exit 1
+          }
+          test -n "$FREEMIUS_PREVIEW_SECRET_KEY" || {
+            echo "::error::Missing FREEMIUS_PREVIEW_SECRET_KEY. Use the Product Secret Key for Product 48408."
             exit 1
           }
           node --input-type=module <<'NODE'
@@ -77,6 +87,35 @@ jobs:
         run: |
           npm test
           npm run check
+      - name: Validate Product 48408 API access and both enabled plans
+        env:
+          FREEMIUS_API_KEY: ${{ env.FREEMIUS_PREVIEW_API_KEY }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          for (const [planId, expectedName] of [["85616", "Developer"], ["85902", "Pro"]]) {
+            const response = await fetch("https://api.freemius.com/v1/products/48408/plans/" + planId + ".json", {
+              headers: {
+                authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
+                accept: "application/json",
+              },
+              signal: AbortSignal.timeout(15000),
+            });
+            const body = await response.json().catch(() => ({}));
+            assert.equal(response.status, 200, "Freemius Product 48408 plan " + planId + " validation failed (HTTP " + response.status + ").");
+            assert.equal(String(body.id ?? body.plan?.id ?? ""), planId, "Freemius returned a different plan ID.");
+            const title = String(body.title ?? body.name ?? body.plan?.title ?? body.plan?.name ?? "");
+            assert.ok(title.toLowerCase().includes(expectedName.toLowerCase()), "Freemius plan " + planId + " name does not match " + expectedName + ".");
+          }
+          console.log("Freemius API key is scoped to Product 48408; Developer and Pro plan IDs validated. No key values printed.");
+          NODE
+      - name: Install Product 48408 Freemius credentials on isolated Preview Worker
+        run: |
+          set -euo pipefail
+          printf '%s' "$FREEMIUS_PREVIEW_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
+          printf '%s' "$FREEMIUS_PREVIEW_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
+          echo "Product 48408 API and Product Secret keys installed on Preview only; values were not printed."
       - name: Build isolated Preview Worker without deployment
         run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/resend-preview-bundle" --config "$WRANGLER_CONFIG"
       - name: Install Resend API key as an isolated Preview Worker secret
