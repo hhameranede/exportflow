@@ -72,7 +72,7 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 
   const email = String(user?.email || "").trim().toLowerCase();
-  if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(email)) {
     throw new FreemiusCheckoutError("VERIFIED_ACCOUNT_EMAIL_REQUIRED", "A verified ExportFlow account email is required.", 403);
   }
 
@@ -84,7 +84,7 @@ export async function createFreemiusSandboxCheckoutOptions({
       ? sandboxParams.getOptions()
       : null;
     if (!sandboxOptions || !/^[a-f0-9]{32}$/i.test(sandboxOptions.token || "") ||
-        !/^\\d{9,12}$/.test(String(sandboxOptions.ctx || ""))) {
+        !/^\d{9,12}$/.test(String(sandboxOptions.ctx || ""))) {
       throw new Error("Freemius SDK did not return valid Sandbox options.");
     }
 
