@@ -16,9 +16,10 @@ AUTH_ISSUER_URL = "https://exportflow-freemius-preview.hhameranede.workers.dev/a
 MCP_RESOURCE_URL = "https://exportflow-freemius-preview.hhameranede.workers.dev/mcp"
 FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.workers.dev"
 FREEMIUS_SANDBOX_ENABLED = "true"
-FREEMIUS_PRODUCT_ID = "2"
-FREEMIUS_PLAN_DEVELOPER_ID = "379"
-FREEMIUS_PUBLIC_KEY = "pk_de5cf8f11ea2d0037fb0c50ca1818"
+FREEMIUS_PRODUCT_ID = "48408"
+FREEMIUS_PLAN_DEVELOPER_ID = "85616"
+FREEMIUS_PLAN_PRO_ID = "85902"
+FREEMIUS_PUBLIC_KEY = "pk_b1775069258c362dfe6550f191b4d"
 AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
 AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 
@@ -107,4 +108,4 @@ globs = [
 
 # Dedicated, isolated Preview target; no Production route or bindings.
 
-# Sandbox identifiers confirmed by the owner from Freemius Dashboard on 2026-12-13; Production identifiers remain separate.
+# Preview uses Product 48408 with plans 85616/85902 and server-signed Sandbox tokens. Production remains isolated by runtime guards.
