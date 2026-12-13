@@ -1,5 +1,6 @@
 import { calculateCredits, createCreditLedger } from "./credit-ledger.js";
 import { resolveCreditBillingGate } from "./credit-billing-gate.js";
+import { SEARCH_LIMITS } from "./search.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
   fetch: "successful_resource",
@@ -92,7 +93,8 @@ function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
     return DIGEST.test(row.output_digest || "") && row.transport === "websocket" &&
       row.bytes_source === "websocket_message_utf8" &&
       Number.isSafeInteger(Number(row.response_bytes)) && Number(row.response_bytes) > 0 &&
-      Number.isSafeInteger(Number(row.grounded_result_count)) && Number(row.grounded_result_count) > 0;
+      Number.isSafeInteger(Number(row.grounded_result_count)) && Number(row.grounded_result_count) > 0 &&
+      Number(row.grounded_result_count) <= SEARCH_LIMITS.maxResults;
   }
   return DIGEST.test(row.source_digest || "") &&
     Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 &&
