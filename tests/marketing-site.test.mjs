@@ -69,7 +69,7 @@ test("contact page publishes the verified contact address while keeping unverifi
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
 });
 
-test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
+test("Freemius-hosted Sandbox checkout links are visible only on the explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
     FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
@@ -78,22 +78,14 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   const preview = getWebsiteResponse("/pricing", previewEnv);
   assert.ok(preview);
   const previewHtml = await preview.text();
-  assert.ok(previewHtml.includes("/assets/marketing.js?v=4"), "Preview must load the cache-busted marketing bundle");
-  assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
-  assert.match(previewHtml, /Developer payment overlay inside ExportFlow/);
-  assert.ok(MARKETING_JS.includes("new window.FS.Checkout"));
-  assert.ok(MARKETING_JS.includes("checkout.open(Object.assign"));
-  assert.ok(!MARKETING_JS.includes("window.location.assign(hostedCheckoutUrl"));
-  assert.ok(MARKETING_JS.includes("sandbox.ctx"));
-  assert.ok(MARKETING_JS.includes('if (!/^\\d{9,12}$/.test(String(sandbox.ctx || "")))'), "generated client bundle must preserve the digit escape in ctx validation");
-  assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.token")'));
-  assert.ok(MARKETING_JS.includes('missingOptions.push("checkoutOptions.sandbox.ctx")'));
-  assert.match(previewHtml, /Pro Sandbox/);
-  assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+  assert.match(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\/85616\/\?sandbox=true"/);
+  assert.match(previewHtml, /href="https:\/\/checkout\.freemius\.com\/product\/48408\/plan\/85902\/\?sandbox=true"/);
+  assert.match(previewHtml, /Freemius-hosted Sandbox links/);
+  assert.doesNotMatch(previewHtml, /data-freemius-sandbox-plan=/);
 
   const defaultPage = getWebsiteResponse("/pricing");
   const defaultHtml = await defaultPage.text();
-  assert.doesNotMatch(defaultHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(defaultHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(defaultPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const otherWorkersDevPage = getWebsiteResponse(
@@ -102,9 +94,9 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
     "https://exportflow-platform.hhameranede.workers.dev",
   );
   const otherWorkersDevHtml = await otherWorkersDevPage.text();
-  assert.doesNotMatch(otherWorkersDevHtml, /data-freemius-sandbox-plan=/);
+  assert.doesNotMatch(otherWorkersDevHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
   assert.doesNotMatch(otherWorkersDevPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
-  
+
   const productionAliasOrigin = "https://exportflow-platform.hhameranede.workers.dev";
   const wronglyConfiguredProductionEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
@@ -113,11 +105,9 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   };
   const productionAliasPage = getWebsiteResponse("/pricing", wronglyConfiguredProductionEnv, productionAliasOrigin);
   const productionAliasHtml = await productionAliasPage.text();
-  assert.doesNotMatch(productionAliasHtml, /data-freemius-sandbox-plan=/);
-  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\\.com/);
-
+  assert.doesNotMatch(productionAliasHtml, /checkout\.freemius\.com\/product\/48408\/plan\//);
+  assert.doesNotMatch(productionAliasPage.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 });
-
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /individually operated project/i);
