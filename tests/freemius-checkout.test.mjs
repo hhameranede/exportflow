@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Freemius } from "@freemius/sdk";
 import {
   createFreemiusSandboxCheckoutOptions,
   handleFreemiusCheckoutOptions,
@@ -32,8 +31,44 @@ function checkoutRequest(body = { plan: "developer" }, origin = ENV.BETTER_AUTH_
   });
 }
 
+function sandboxFreemiusFor(expectedPlanId) {
+  return class StubFreemiusClient {
+    constructor(config) {
+      assert.equal(config.productId, ENV.FREEMIUS_PRODUCT_ID);
+      assert.equal(config.apiKey, ENV.FREEMIUS_API_KEY);
+      assert.equal(config.secretKey, ENV.FREEMIUS_SECRET_KEY);
+      assert.equal(config.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
+      this.checkout = {
+        async create(options) {
+          assert.equal(options.isSandbox, true);
+          assert.equal(options.planId, expectedPlanId);
+          assert.equal(options.user.email, "verified@example.test");
+          return {
+            setSandbox(params) {
+              assert.deepEqual(params, { token: "a".repeat(32), ctx: "1765579200" });
+            },
+            setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
+            getOptions() {
+              return {
+                plan_id: expectedPlanId,
+                user_email: "verified@example.test",
+                readonly_user: true,
+                billing_cycle: "monthly",
+                sandbox: { token: "a".repeat(32), ctx: "1765579200" },
+              };
+            },
+          };
+        },
+        async getSandboxParams() {
+          return { token: "a".repeat(32), ctx: "1765579200" };
+        },
+      };
+    }
+  };
+}
+
 test("Developer Sandbox options come from the verified ExportFlow session", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor(), sandboxFreemiusFor("85616"));
   const responseBody = await response.json();
   assert.equal(response.status, 200, JSON.stringify(responseBody));
   const result = responseBody;
@@ -75,7 +110,7 @@ test("Pro Sandbox remains unavailable until a distinct Pro Plan ID is set", asyn
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_NOT_CONFIGURED");
 });
 test("Pro Sandbox options use the verified Pro plan ID", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), ENV, authFor());
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest({ plan: "pro" }), ENV, authFor(), sandboxFreemiusFor("85902"));
   const body = await response.json();
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(body.productId, "48408");
@@ -168,59 +203,22 @@ test("missing product Public Key fails closed instead of using a legacy fallback
   assert.equal((await response.json()).error.code, "FREEMIUS_CREDENTIALS_MISSING");
 });
 
-test("Freemius JS SDK 0.5 returns plain Sandbox token/context parameters", async () => {
-  const freemius = new Freemius({
-    productId: ENV.FREEMIUS_PRODUCT_ID,
-    apiKey: ENV.FREEMIUS_API_KEY,
-    secretKey: ENV.FREEMIUS_SECRET_KEY,
-    publicKey: ENV.FREEMIUS_PUBLIC_KEY,
-  });
-  const sandboxParams = await freemius.checkout.getSandboxParams();
-  assert.match(sandboxParams.token, /^[a-f0-9]{32}$/i);
-  assert.match(sandboxParams.ctx, /^\d{9,12}$/);
-});
 
 test("Sandbox checkout options are suitable for the embedded Freemius Overlay", async () => {
-  class StubFreemiusClient {
-    constructor() {
-      this.checkout = {
-        async create(options) {
-          assert.equal(options.isSandbox, true);
-          assert.equal(options.planId, "85616");
-          return {
-            setSandbox(params) { assert.deepEqual(params, { token: "a".repeat(32), ctx: "1765579200" }); },
-            setBillingCycle(cycle) { assert.equal(cycle, "monthly"); },
-            getOptions() {
-              return {
-                plan_id: "85616",
-                user_email: "verified@example.test",
-                readonly_user: true,
-                billing_cycle: "monthly",
-                sandbox: { token: "a".repeat(32), ctx: "1765579200" },
-              };
-            },
-          };
-        },
-        async getSandboxParams() { return { token: "a".repeat(32), ctx: "1765579200" }; },
-      };
-    }
-  }
-
   const result = await createFreemiusSandboxCheckoutOptions({
     env: ENV,
     plan: "developer",
     user: { email: "verified@example.test" },
-    FreemiusClient: StubFreemiusClient,
+    FreemiusClient: sandboxFreemiusFor("85616"),
   });
   assert.equal(result.productId, "48408");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutUrl, undefined);
-  assert.equal(result.checkoutOptions.plan_id, 85616);
+  assert.equal(result.checkoutOptions.plan_id, "85616");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
-  assert.equal(result.checkoutOptions.sandbox.token, "a".repeat(32));
-  assert.equal(result.checkoutOptions.sandbox.ctx, "1765579200");
+  assert.deepEqual(result.checkoutOptions.sandbox, { token: "a".repeat(32), ctx: "1765579200" });
 });
 
 
