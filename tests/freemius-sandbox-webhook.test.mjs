@@ -10,6 +10,7 @@ const NOW = "2026-12-13T16:00:00.000Z";
 
 function authDbFor(email = "owner@example.com") {
   return {
+    async batch() { return []; },
     prepare(sql) {
       return {
         bind(value) {
