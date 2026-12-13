@@ -78,26 +78,36 @@ export async function createFreemiusSandboxCheckoutOptions({
 
   try {
     const freemius = new FreemiusClient({ productId, apiKey, secretKey, publicKey });
-    // Freemius' official Sandbox (JS) sample returns the SDK's options object.
+    const checkout = await freemius.checkout.create({
+      isSandbox: true,
+      user: { email, ...(nonEmpty(user?.name) ? { name: user.name.trim() } : {}) },
+      planId,
+      title: "ExportFlow " + PLAN_NAMES[plan],
+      withRecommendation: false,
+    });
     const sandboxParams = await freemius.checkout.getSandboxParams();
-    const sandboxOptions = sandboxParams && typeof sandboxParams.getOptions === "function"
-      ? sandboxParams.getOptions()
-      : sandboxParams;
-    if (!sandboxOptions || !/^[a-f0-9]{32}$/i.test(sandboxOptions.token || "") ||
-        !/^\d{9,12}$/.test(String(sandboxOptions.ctx || ""))) {
-      throw new Error("Freemius SDK did not return valid Sandbox options.");
+    if (!sandboxParams || !/^[a-f0-9]{32}$/i.test(sandboxParams.token || "") ||
+        !/^\\d{9,12}$/.test(String(sandboxParams.ctx || ""))) {
+      throw new Error("Freemius SDK did not return valid Sandbox parameters.");
+    }
+    checkout.setSandbox(sandboxParams);
+    checkout.setBillingCycle("monthly");
+    const generated = checkout.getOptions();
+    const sandbox = generated?.sandbox;
+    if (!sandbox || sandbox.token !== sandboxParams.token || String(sandbox.ctx) !== String(sandboxParams.ctx)) {
+      throw new Error("Freemius SDK did not preserve the generated Sandbox parameters.");
     }
 
     return Object.freeze({
       productId,
       publicKey,
       checkoutOptions: Object.freeze({
-        plan_id: Number(planId),
+        plan_id: planId,
         user_email: email,
         readonly_user: true,
         billing_cycle: "monthly",
         title: "ExportFlow " + PLAN_NAMES[plan],
-        sandbox: Object.freeze({ token: sandboxOptions.token, ctx: String(sandboxOptions.ctx) }),
+        sandbox: Object.freeze({ token: sandbox.token, ctx: String(sandbox.ctx) }),
       }),
     });
   } catch (error) {
