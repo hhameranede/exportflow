@@ -1198,19 +1198,22 @@ export const MARKETING_JS = `(function () {
         script.src = "https://checkout.freemius.com/js/v1/";
         script.async = true;
         script.dataset.freemiusCheckoutSdk = "true";
-        document.head.appendChild(script);
       }
-      script.addEventListener("load", function () {
+      var onLoad = function () {
         if (window.FS && typeof window.FS.Checkout === "function") resolve();
         else {
           freemiusCheckoutScriptPromise = null;
           reject(new Error(tx("Freemius Checkout could not be initialized.", "تعذر تهيئة Freemius Checkout.")));
         }
-      }, { once: true });
-      script.addEventListener("error", function () {
+      };
+      var onError = function () {
+        script.removeEventListener("load", onLoad);
         freemiusCheckoutScriptPromise = null;
         reject(new Error(tx("Freemius Checkout could not be loaded.", "تعذر تحميل Freemius Checkout.")));
-      }, { once: true });
+      };
+      script.addEventListener("load", onLoad, { once: true });
+      script.addEventListener("error", onError, { once: true });
+      if (!script.isConnected) document.head.appendChild(script);
     });
     return freemiusCheckoutScriptPromise;
   }
