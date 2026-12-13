@@ -14,7 +14,7 @@ const ENV = Object.freeze({
   FREEMIUS_SECRET_KEY: "0123456789abcdef0123456789abcdef-sandbox-test",
   FREEMIUS_PRODUCT_ID: "48408",
   FREEMIUS_PLAN_DEVELOPER_ID: "85616",
-  FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+  FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
 });
 
 function authFor(user = {
@@ -139,6 +139,13 @@ test("Production workers.dev alias stays blocked even if Preview variables are m
   }, observedAuth);
   assert.equal(response.status, 404);
   assert.equal(sessionLookups, 0);
+});
+
+test("missing product Public Key fails closed instead of using a legacy fallback", async () => {
+  const { FREEMIUS_PUBLIC_KEY: _missing, ...envWithoutPublicKey } = ENV;
+  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), envWithoutPublicKey, authFor());
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error.code, "FREEMIUS_CREDENTIALS_MISSING");
 });
 
 test("Freemius JS SDK 0.5 generates server-side Sandbox parameters", async () => {
