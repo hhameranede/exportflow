@@ -34,6 +34,7 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 - The Worker uses `@freemius/sdk` to generate a Sandbox context and returns only an allow-listed set of Checkout options.
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
 - Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
+- Credential scope gate (13 December 2026): the current GitHub Preview API/Secret pair returned HTTP 404 when checked against Sandbox Product `2` / Plan `379`. Do not assume these credentials match the Sandbox product, do not update Cloudflare secret bindings, and do not treat Preview checkout as ready until a Product 2 API Bearer Token + Product Secret Key pair passes the secret-safe API/SDK acceptance.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
 - Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
 
