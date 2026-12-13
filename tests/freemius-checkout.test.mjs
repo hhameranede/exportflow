@@ -93,7 +93,7 @@ test("Pro Sandbox options use the verified Pro plan ID", async () => {
 
 test("Pro cannot reuse the Developer Plan ID", async () => {
   const response = await handleFreemiusCheckoutOptions(
-    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "379" }, authFor(),
+    checkoutRequest({ plan: "pro" }), { ...ENV, FREEMIUS_PLAN_PRO_ID: "85616" }, authFor(),
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error.code, "FREEMIUS_PLAN_ID_COLLISION");
