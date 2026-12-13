@@ -65,10 +65,11 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 
   const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : "";
-  const apiKey = nonEmpty(env.FREEMIUS_API_KEY) ? env.FREEMIUS_API_KEY.trim() : "";
+  // Sandbox token generation uses Product ID + Product Secret Key + Public Key.
+  // The API Bearer Token is not needed for getSandboxParams() or the Overlay flow.
   const secretKey = nonEmpty(env.FREEMIUS_SECRET_KEY) ? env.FREEMIUS_SECRET_KEY.trim() : "";
-  if (!publicKey || !apiKey || !secretKey) {
-    throw new FreemiusCheckoutError("FREEMIUS_CREDENTIALS_MISSING", "Freemius server credentials are not configured.", 503);
+  if (!publicKey || !secretKey) {
+    throw new FreemiusCheckoutError("FREEMIUS_CREDENTIALS_MISSING", "Freemius Sandbox signing credentials are not configured.", 503);
   }
 
   const email = String(user?.email || "").trim().toLowerCase();
@@ -77,7 +78,7 @@ export async function createFreemiusSandboxCheckoutOptions({
   }
 
   try {
-    const freemius = new FreemiusClient({ productId, apiKey, secretKey, publicKey });
+    const freemius = new FreemiusClient({ productId, apiKey: "", secretKey, publicKey });
     const checkout = await freemius.checkout.create({
       isSandbox: true,
       user: { email, ...(nonEmpty(user?.name) ? { name: user.name.trim() } : {}) },
