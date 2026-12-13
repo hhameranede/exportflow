@@ -14,13 +14,13 @@ The migration `0015_draft_ef_credit_rate_policy.sql` records these benchmark-der
 | Map | Successful Map call | 1 EF / call | Draft candidate; based on the endpoint-specific benchmark, not measured ExportFlow COGS |
 | Crawl | Successfully returned page | 1 EF / page | Draft candidate |
 | Extract | Successfully parsed source document | 1 EF / document | Draft candidate; no PDF surcharge |
-| Search | Current receipt is one successful Search request | — | Excluded; fail closed |
+| Search | Successful request returning 1–10 grounded results | 2 EF / request | Draft candidate; matches Firecrawl's 2 credits per 10 results under ExportFlow's current 10-result cap |
 
-The four candidate values are not measured ExportFlow cost recovery rates and are not approved for customer charging. They remain under a parent policy with `status='draft'` and `effective_at=NULL`; the runtime billing gate rejects a draft policy.
+The five candidate values are not measured ExportFlow cost recovery rates and are not approved for customer charging. They remain under a parent policy with `status='draft'` and `effective_at=NULL`; the runtime billing gate rejects a draft policy.
 
 ## Explicit exclusions
 
-- **Search:** the current immutable receipt records one successful Search request, but the benchmark candidate is 2 EF per 10 grounded results. The current unit model cannot safely apply that rate. Provider token and billable grounding-query costs are also not reconciled. No Search rate is seeded.
+- **Search:** the immutable receipt records one successful Search request and its grounded-result count. ExportFlow Search currently caps each request at 10 results (default 5), so 2 EF per successful request is equivalent to Firecrawl's 2 credits per 10 results with rounding up. Quote and settlement validation reject receipts above the 10-result cap. Provider token and billable grounding-query costs are still unreconciled, so this is a benchmark-only candidate behind the DRAFT policy.
 - **Browser / screenshots:** excluded from the current billable operation set.
 - **PDF surcharge:** no additional per-PDF-page rule is seeded.
 - **Research:** remains a composite operation; charge underlying billable receipts once, never a separate Research wrapper fee.
@@ -29,7 +29,7 @@ The four candidate values are not measured ExportFlow cost recovery rates and ar
 ## Activation gates
 
 1. Owner reviews and explicitly approves each operation rate and the unit definition.
-2. Search remains excluded until its receipt model supports the intended result-based unit and provider cost evidence is reconciled.
+2. Search remains non-billable while the parent policy is draft; before activation, preserve the 10-result cap, run quote/settlement acceptance, and reconcile provider token and grounding costs.
 3. The policy receives an approved effective timestamp and is activated through a separately reviewed migration/release.
 4. A separate plan policy supplies the API request-count quota; this document does not set or infer it.
 5. A separate approved monthly grant row is configured for the relevant plan.
