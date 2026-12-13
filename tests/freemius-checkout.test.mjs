@@ -38,7 +38,7 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   const result = responseBody;
   assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
-  assert.equal(result.checkoutOptions.plan_id, "379");
+  assert.equal(result.checkoutOptions.plan_id, 379);
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
@@ -56,7 +56,7 @@ test("Sandbox Overlay parameters do not require a Freemius REST API Bearer Token
   const body = await response.json();
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(body.productId, "2");
-  assert.equal(body.checkoutOptions.plan_id, "379");
+  assert.equal(body.checkoutOptions.plan_id, 379);
   assert.match(body.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
   assert.match(body.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
 });
@@ -221,7 +221,7 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
   assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutUrl, undefined);
-  assert.equal(result.checkoutOptions.plan_id, "379");
+  assert.equal(result.checkoutOptions.plan_id, 379);
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
