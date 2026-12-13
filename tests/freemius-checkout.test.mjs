@@ -223,7 +223,17 @@ test("Sandbox checkout options are suitable for the embedded Freemius Overlay", 
 
 
 test("SDK failures stay server-side and do not leak credentials in checkout responses", async () => {
-  const response = await handleFreemiusCheckoutOptions(checkoutRequest(), ENV, authFor());
+  class FailingFreemiusClient {
+    constructor() {
+      this.checkout = {
+        async create() { throw new Error("sensitive provider detail"); },
+      };
+    }
+  }
+  const response = await handleFreemiusCheckoutOptions(
+    checkoutRequest(), ENV, authFor(), FailingFreemiusClient,
+  );
   const body = await response.json();
-  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real/);
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(JSON.stringify(body), /sandbox-api-key-not-real|sandbox-secret-key-not-real|sensitive provider detail/);
 });
