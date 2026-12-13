@@ -39,6 +39,7 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.equal(result.productId, "2");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutOptions.plan_id, 379);
+  assert.equal(typeof result.checkoutOptions.plan_id, "number");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
   assert.equal(result.checkoutOptions.readonly_user, true);
   assert.equal(result.checkoutOptions.billing_cycle, "monthly");
