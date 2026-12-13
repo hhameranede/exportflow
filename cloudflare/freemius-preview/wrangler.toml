@@ -107,4 +107,4 @@ globs = [
 
 # Dedicated, isolated Preview target; no Production route or bindings.
 
-# Freemius identifiers verified against the owner's product settings on 2026-12-12.
+# Sandbox identifiers confirmed by the owner from Freemius Dashboard on 2026-12-13; Production identifiers remain separate.
