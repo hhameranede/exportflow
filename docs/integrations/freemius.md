@@ -71,6 +71,16 @@ Important limitations / release gates:
 - Production checkout remains disabled by default. Do not set either Production flag, configure secrets, register the webhook, apply migration 0010, merge, or deploy until pricing/allowances, legal copy, PR #309, and full end-to-end tests are approved.
 - No Production Worker, D1, secret, DNS, permission, billing setting, merge, or deployment was changed.
 
+## Preview-only Sandbox Overlay and webhook
+
+- The dedicated Preview uses the verified ExportFlow Freemius product `48408` with Developer `85616` and Pro `85902`. Both are monthly recurring subscriptions. Preview Checkout opens the official Freemius Overlay in-page; the browser receives only the server-generated `{token, ctx}` Sandbox object and Product Public Key.
+- The Preview Worker signs Sandbox options with `@freemius/sdk` using the Product Secret Key. It fails closed when Product/Plan IDs or signing credentials are absent; there are no legacy sample-ID fallbacks.
+- License lifecycle events are accepted only at `/api/webhooks/freemius/sandbox` on the exact `exportflow-freemius-preview.hhameranede.workers.dev` origin, with `FREEMIUS_SANDBOX_ENABLED=true` and `EXPORTFLOW_PREVIEW_MODE=freemius-sandbox`.
+- The Preview listener verifies the `x-signature` HMAC-SHA256 over the raw webhook body, then re-fetches the license, user, and subscription from the product-scoped Freemius API. Only matching `environment=1`, Product 48408, monthly Developer/Pro plans, and a uniquely mapped email-verified ExportFlow owner can create a Preview entitlement.
+- Non-Sandbox licenses, missing/unverified accounts, unknown plans, and identity mismatches are append-only `manual_review` receipts. License deletion writes a tombstone and removes only the Preview entitlement.
+- This Preview webhook does not invoke Production payment-event processing, tenant credit settlement, or EF Credits grants. The separate Production callback remains `/api/webhooks/freemius` and continues to require its Production flags and `https://exportflow.me` origin.
+- Register the Freemius listener only after the exact Preview deployment is healthy. Select license lifecycle events only; do not point the vendor listener at the Production route during Sandbox acceptance. A successful Sandbox checkout is not a live subscription or Production entitlement.
+
 ## References
 
 - [Freemius SaaS integration](https://freemius.com/help/documentation/saas/saas-integration/)
