@@ -58,7 +58,7 @@ test("Sandbox Overlay parameters do not require a Freemius REST API Bearer Token
   assert.equal(body.productId, "2");
   assert.equal(body.checkoutOptions.plan_id, "379");
   assert.match(body.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
-  assert.match(body.checkoutOptions.sandbox.ctx, /^\\d{9,12}$/);
+  assert.match(body.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
 });
 
 test("browser-supplied email, Product ID, and Plan ID are rejected", async () => {
