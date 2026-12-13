@@ -1186,6 +1186,91 @@ export const MARKETING_JS = `(function () {
     }
   }
 
+  var freemiusCheckoutScriptPromise = null;
+
+  function loadFreemiusCheckoutScript() {
+    if (window.FS && typeof window.FS.Checkout === "function") return Promise.resolve();
+    if (freemiusCheckoutScriptPromise) return freemiusCheckoutScriptPromise;
+    freemiusCheckoutScriptPromise = new Promise(function (resolve, reject) {
+      var script = document.querySelector('script[data-freemius-checkout-sdk="true"]');
+      if (!script) {
+        script = document.createElement("script");
+        script.src = "https://checkout.freemius.com/js/v1/";
+        script.async = true;
+        script.dataset.freemiusCheckoutSdk = "true";
+        document.head.appendChild(script);
+      }
+      script.addEventListener("load", function () {
+        if (window.FS && typeof window.FS.Checkout === "function") resolve();
+        else {
+          freemiusCheckoutScriptPromise = null;
+          reject(new Error(tx("Freemius Checkout could not be initialized.", "تعذر تهيئة Freemius Checkout.")));
+        }
+      }, { once: true });
+      script.addEventListener("error", function () {
+        freemiusCheckoutScriptPromise = null;
+        reject(new Error(tx("Freemius Checkout could not be loaded.", "تعذر تحميل Freemius Checkout.")));
+      }, { once: true });
+    });
+    return freemiusCheckoutScriptPromise;
+  }
+
+  function bindFreemiusSandboxCheckout() {
+    document.querySelectorAll("[data-freemius-sandbox-plan]").forEach(function (button) {
+      if (button.dataset.freemiusSandboxBound === "true") return;
+      button.dataset.freemiusSandboxBound = "true";
+      button.addEventListener("click", async function (event) {
+        event.preventDefault();
+        var status = button.parentElement && button.parentElement.querySelector("[data-freemius-sandbox-status]");
+        var plan = button.getAttribute("data-freemius-sandbox-plan");
+        if (!currentAuthUser || !currentAuthUser.id) {
+          var next = window.location.pathname + window.location.search;
+          window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
+          return;
+        }
+        if (currentAuthUser.emailVerified !== true) {
+          if (status) status.textContent = tx("Verify your ExportFlow email before Checkout.", "أكد بريد ExportFlow قبل الدفع.");
+          return;
+        }
+
+        button.disabled = true;
+        if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
+        try {
+          var checkoutData = await authRequest("freemius/checkout-options", "POST", { plan: plan });
+          await loadFreemiusCheckoutScript();
+          var checkout = new window.FS.Checkout({
+            product_id: checkoutData.productId,
+            public_key: checkoutData.publicKey
+          });
+          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            purchaseCompleted: function () {
+              var message = tx(
+                "Sandbox payment submitted. ExportFlow will sync access only after the signed Sandbox webhook is verified.",
+                "تم إرسال دفعة Sandbox. ستتزامن الصلاحية بعد التحقق من Sandbox Webhook الموقّع."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            },
+            success: function () {
+              var message = tx(
+                "Sandbox Checkout closed. Subscription access is still pending server-side verification.",
+                "أُغلقت نافذة Sandbox Checkout. الاشتراك ما زال ينتظر التحقق من الخادم."
+              );
+              if (status) status.textContent = message;
+              showToast(message);
+            }
+          }));
+        } catch (error) {
+          if (status) status.textContent = error && error.message
+            ? error.message
+            : tx("Sandbox Checkout is unavailable.", "Sandbox Checkout غير متاح حالياً.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   function bindFreemiusProductionCheckout() {
     document.querySelectorAll("[data-freemius-production-plan]").forEach(function (button) {
       if (button.dataset.freemiusProductionBound === "true") return;
@@ -3038,6 +3123,7 @@ export const MARKETING_JS = `(function () {
     bindAccountControls();
     bindCommandPalette();
     await refreshAuthHeader();
+    bindFreemiusSandboxCheckout();
     bindFreemiusProductionCheckout();
     try {
       authConfig = await authRequest("config");
