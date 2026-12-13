@@ -1243,9 +1243,10 @@ export const MARKETING_JS = `(function () {
           await loadFreemiusCheckoutScript();
           var checkout = new window.FS.Checkout({
             product_id: checkoutData.productId,
+            plan_id: checkoutData.checkoutOptions.plan_id,
             public_key: checkoutData.publicKey
           });
-          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+          var sandboxOpenOptions = Object.assign({}, checkoutData.checkoutOptions, {
             purchaseCompleted: function () {
               var message = tx(
                 "Sandbox payment submitted. ExportFlow will sync access only after the signed Sandbox webhook is verified.",
@@ -1262,7 +1263,11 @@ export const MARKETING_JS = `(function () {
               if (status) status.textContent = message;
               showToast(message);
             }
-          }));
+          });
+          // Freemius' Dashboard Sandbox (JS) sample configures plan_id in
+          // the constructor and passes only the sandbox object with open().
+          delete sandboxOpenOptions.plan_id;
+          await checkout.open(sandboxOpenOptions);
         } catch (error) {
           if (status) status.textContent = error && error.message
             ? error.message
