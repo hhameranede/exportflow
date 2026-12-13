@@ -10,9 +10,9 @@
 | --- | ---: | ---: | ---: |
 | Free | $0 | 1,000 (candidate; not approved) | $0 |
 | Developer | $9.99 | 5,000 (allowance owner-confirmed; price remains candidate) | $1.998 |
-| Pro | $24.99 | 25,000 (allowance owner-selected; price is the selected candidate) | $0.9996 (about $1.00) |
+| Pro | $24.99 | 25,000 (allowance owner-selected; price change owner-approved, Freemius read-back pending) | $0.9996 (about $1.00) |
 
-The owner selected **$24.99/month for Pro with 25,000 EF/month** as the current competitive pricing candidate. This replaces the earlier $29.99/month scenario in the internal comparison. It does not make the price a public offer or authorize creating/changing a Freemius price, activating checkout, charging a customer, merging this branch, or deploying Production.
+The owner explicitly approved changing the existing Freemius Pro monthly plan (Production Product 48408 / Pro Plan 85902) from **$29.99/month to $24.99/month for 25,000 EF/month**. The dashboard write and read-back are still pending authenticated access; until verified, Freemius remains at the previously observed $29.99/month. This approval is limited to the existing Pro plan's amount for future purchases. It does not authorize opening public checkout, enabling billing, charging customers, changing Developer, creating a new plan, merging this branch, or deploying Production.
 
 Developer remains a $9.99/month candidate. Its 5,000 EF/month allowance is owner-confirmed. The Free 1,000 EF/month allowance is still a candidate, not an approved commercial term.
 
@@ -75,7 +75,7 @@ These are arithmetic capacity examples, not throughput, concurrency, latency, CO
 
 ## 5. Release and activation gates
 
-1. Keep every rate policy draft until ExportFlow provider and infrastructure COGS are measured and the owner separately approves activation.
+1. Keep every EF rate policy draft until provider and infrastructure COGS are measured and separately approved. The Pro catalogue price change is owner-approved, but its Freemius dashboard write/read-back is pending; this does not activate checkout or prove positive unit economics.
 2. Reconcile Search provider tokens, grounding queries, and invoices before enabling the Search rate.
 3. Validate Extract's maximum document/page/byte sizes and parser costs; do not add a PDF surcharge without page-level receipts.
 4. Measure Browser session costs and define a customer-facing billable unit before pricing Browser execution.
@@ -89,7 +89,7 @@ These are arithmetic capacity examples, not throughput, concurrency, latency, CO
 - The public `/pricing` page remains preview-only and must not display prices or imply that paid plans are available.
 - The published Production page currently states that no public paid subscription or checkout is available.
 - Production `exportflow-platform` remains on the existing Worker version; read-only Cloudflare inspection found no `FREEMIUS_PRODUCTION_ENABLED`, `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED`, or `EF_CREDITS_BILLING_ENABLED` plain-text bindings.
-- The checkout integration obtains plan price and billing terms from Freemius; this source tree does not independently set the USD plan price.
+- The checkout integration obtains plan price and billing terms from Freemius; this source tree does not independently set the USD plan price. The approved Pro catalogue update is limited to Production Plan 85902 at Product 48408, from $29.99 to $24.99 monthly; it must be verified in Freemius before any website or launch claim changes.
 - PR #326 remains a separate draft EF Credit rate-policy change. This document is layered on its exact head and does not modify its migration or rate rules.
 - No Freemius catalogue, D1 migration, entitlement, credit grant, billing flag, webhook, Production Worker, DNS, secret, or permission was changed as part of this candidate.
 
