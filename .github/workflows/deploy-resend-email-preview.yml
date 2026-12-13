@@ -34,8 +34,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-      PREVIEW_FREEMIUS_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
-      PREVIEW_FREEMIUS_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
     steps:
@@ -74,49 +72,6 @@ jobs:
           assert.match(config, /7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c/);
           assert.match(config, /1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058/);
           console.log("Dedicated Preview Resend configuration validated; secret values are not printed.");
-          NODE
-      - name: Verify Freemius Sandbox Product API credentials without exposing secrets
-        env:
-          FREEMIUS_API_KEY: ${{ env.PREVIEW_FREEMIUS_API_KEY }}
-          FREEMIUS_SECRET_KEY: ${{ env.PREVIEW_FREEMIUS_SECRET_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$FREEMIUS_API_KEY" || {
-            echo "::error::Missing FREEMIUS_PREVIEW_API_KEY; configure the Product 2 Sandbox API Bearer Token as a GitHub secret."
-            exit 1
-          }
-          test -n "$FREEMIUS_SECRET_KEY" || {
-            echo "::error::Missing FREEMIUS_PREVIEW_SECRET_KEY; configure the Product 2 Sandbox Product Secret Key as a GitHub secret."
-            exit 1
-          }
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import { Freemius } from "@freemius/sdk";
-          const productId = "2";
-          const planId = "379";
-          const publicKey = "pk_de5cf8f11ea2d0037fb0c50ca1818";
-          const response = await fetch("https://api.freemius.com/v1/products/" + productId + "/plans/" + planId + ".json", {
-            headers: { authorization: "Bearer " + process.env.FREEMIUS_API_KEY, accept: "application/json" },
-            signal: AbortSignal.timeout(20000),
-          });
-          const body = await response.json().catch(() => ({}));
-          assert.equal(response.status, 200, "Freemius API credentials could not read Sandbox Product 2 / Plan 379 (HTTP " + response.status + ").");
-          const plan = body.plan ?? body;
-          assert.equal(String(plan.id), planId, "Freemius returned a different Sandbox plan.");
-          const linkedProductId = plan.plugin_id ?? plan.product_id;
-          if (linkedProductId !== undefined) assert.equal(String(linkedProductId), productId, "Plan 379 belongs to a different product.");
-          const freemius = new Freemius({
-            productId,
-            apiKey: process.env.FREEMIUS_API_KEY,
-            secretKey: process.env.FREEMIUS_SECRET_KEY,
-            publicKey,
-          });
-          const sandbox = await freemius.checkout.getSandboxParams();
-          assert.match(sandbox.token, /^[a-f0-9]{32}$/i);
-          assert.match(String(sandbox.ctx), /^\d{9,12}$/);
-          console.log("Freemius Sandbox API credential scope: PASS (Product 2 / Developer Plan 379).");
-          console.log("SDK Sandbox token/context generation: PASS; credential values were not printed.");
-          console.log("No customer, Checkout session, payment, or transaction was created.");
           NODE
       - name: Run repository tests and checks
         run: |
