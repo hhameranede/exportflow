@@ -88,7 +88,7 @@ test("Pro Sandbox options use the verified Pro plan ID", async () => {
   assert.equal(body.checkoutOptions.user_email, "verified@example.test");
   assert.equal(body.checkoutOptions.billing_cycle, "monthly");
   assert.match(body.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
-  assert.match(body.checkoutOptions.sandbox.ctx, /^\\d{9,12}$/);
+  assert.match(body.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
 });
 
 test("Pro cannot reuse the Developer Plan ID", async () => {
