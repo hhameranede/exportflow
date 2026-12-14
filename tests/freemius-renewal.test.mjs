@@ -5,7 +5,7 @@ import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 
 const NOW = "2026-12-14T12:00:00.000Z";
 
-function setup({ expiration = "2026-12-13T00:00:00.000Z", planCode = "developer" } = {}) {
+function setup({ expiration = "2026-12-13T00:00:00.000Z", planCode = "developer", isCanceled = 1 } = {}) {
   const fixture = createDurableTaskD1();
   fixture.sqlite.prepare(
     "INSERT INTO tenant_memberships (membership_id, user_id, tenant_id, role, status, created_by, created_at, updated_at) " +
@@ -15,8 +15,8 @@ function setup({ expiration = "2026-12-13T00:00:00.000Z", planCode = "developer"
     "INSERT INTO freemius_entitlements " +
     "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
     "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-    "VALUES ('987', 'tenant_alpha', 'user_owner', '48408', ?, ?, '501', '7001', 'subscription', ?, 1, ?, ?)",
-  ).run(planCode === "pro" ? "85902" : "85616", planCode, expiration, NOW, NOW);
+    "VALUES ('987', 'tenant_alpha', 'user_owner', '48408', ?, ?, '501', '7001', 'subscription', ?, ?, ?, ?)",
+  ).run(planCode === "pro" ? "85902" : "85616", planCode, expiration, isCanceled, NOW, NOW);
   const env = {
     FREEMIUS_PRODUCTION_ENABLED: "true",
     FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
@@ -70,7 +70,7 @@ test("renewal link keeps the expired Developer license and sends no plan-switch 
 });
 
 test("renewal link rejects an active subscription without calling Freemius", async () => {
-  const { fixture, env, auth, request } = setup({ expiration: "2026-12-15T00:00:00.000Z" });
+  const { fixture, env, auth, request } = setup({ expiration: "2026-12-15T00:00:00.000Z", isCanceled: 0 });
   try {
     let apiCalls = 0;
     const response = await handleFreemiusRenewalLink(request(), env, auth, {
