@@ -1374,9 +1374,12 @@ export const MARKETING_JS = `(function () {
           }
         }));
       } catch (error) {
-        var message = error && error.code === "expired_subscription_not_found"
-          ? tx("No eligible expired subscription was found for this owner workspace.", "لم نعثر على اشتراك منتهٍ مؤهل لهذا الـWorkspace.")
-          : (error && error.message ? error.message : tx("Renewal is temporarily unavailable. Try again later or contact support.", "التجديد غير متاح مؤقتاً. حاول لاحقاً أو تواصل مع الدعم."));
+        var errorCode = error && (error.code || error.message);
+        var message = errorCode === "expired_subscription_not_found" || errorCode === "active_subscription_exists"
+          ? tx("No expired subscription is eligible for renewal.", "لا يوجد اشتراك منتهٍ مؤهل للتجديد.")
+          : (errorCode === "expired_subscription_ambiguous" || errorCode === "one_active_owner_tenant_required"
+            ? tx("Your workspace has multiple or ambiguous subscription records. Contact support before renewing.", "سجلات الاشتراك أو ملكية الـWorkspace غير واضحة. تواصل مع الدعم قبل التجديد.")
+            : (error && error.message ? error.message : tx("Renewal is temporarily unavailable. Try again later or contact support.", "التجديد غير متاح مؤقتاً. حاول لاحقاً أو تواصل مع الدعم.")));
         if (status) status.textContent = message;
       } finally {
         button.disabled = false;
