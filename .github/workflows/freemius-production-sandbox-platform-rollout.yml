@@ -1,0 +1,202 @@
+name: Production Freemius Sandbox Platform Rollout
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_sandbox_rollout:
+        description: "Apply migrations to the dedicated Sandbox D1 and deploy only exportflow-platform"
+        type: boolean
+        required: true
+        default: false
+
+concurrency:
+  group: exportflow-production-freemius-sandbox-rollout
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  rollout:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.confirm_production_sandbox_rollout == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the explicitly selected main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run repository tests and static checks before Production changes
+        run: |
+          npm test
+          npm run check
+
+      - name: Verify Cloudflare credentials and required Sandbox secret bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare deployment credentials are required.");
+          const response = await fetch(
+            "https://api.cloudflare.com/client/v4/accounts/" + account +
+              "/workers/scripts/exportflow-platform/secrets",
+            { headers: { authorization: "Bearer " + token, accept: "application/json" } },
+          );
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true,
+            "Could not read Production Worker secret binding names.");
+          const names = new Set((payload.result || []).map((item) => item.name));
+          const required = [
+            "FREEMIUS_SANDBOX_PUBLIC_KEY",
+            "FREEMIUS_SANDBOX_API_KEY",
+            "FREEMIUS_SANDBOX_SECRET_KEY",
+          ];
+          const missing = required.filter((name) => !names.has(name));
+          assert.deepEqual(missing, [],
+            "Add the three Freemius Sandbox secrets through the Cloudflare Dashboard before dispatching this workflow.");
+          console.log("Required Freemius Sandbox secret bindings are present; values were not read or logged.");
+          NODE
+
+      - name: Dry-run the Platform Worker bundle with Sandbox-only runtime gates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          npx --yes wrangler@4.171.1 deploy --config wrangler.toml --dry-run \
+            --var FREEMIUS_PRODUCTION_SANDBOX_ENABLED:true \
+            --var FREEMIUS_SANDBOX_PRODUCT_ID:48408 \
+            --var FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID:85616 \
+            --var FREEMIUS_SANDBOX_PLAN_PRO_ID:85902 \
+            --var FREEMIUS_PRODUCTION_ENABLED:false \
+            --var FREEMIUS_PRODUCTION_CHECKOUT_ENABLED:false \
+            --var EF_CREDITS_BILLING_ENABLED:false
+
+      - name: Apply migrations to the dedicated Production Sandbox D1 only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          npx --yes wrangler@4.171.1 d1 migrations apply exportflow-freemius-sandbox-production --remote --config wrangler.toml --yes
+
+      - name: Verify the dedicated Sandbox D1 schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const database = "a1ff5b03-5db3-4568-994a-7a1e4920fb25";
+          async function query(sql) {
+            const response = await fetch(
+              "https://api.cloudflare.com/client/v4/accounts/" + account +
+                "/d1/database/" + database + "/query",
+              {
+                method: "POST",
+                headers: {
+                  authorization: "Bearer " + token,
+                  accept: "application/json",
+                  "content-type": "application/json",
+                },
+                body: JSON.stringify({ sql }),
+              },
+            );
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true,
+              "Sandbox D1 verification query failed.");
+            return payload.result?.[0]?.results || [];
+          }
+          const rows = await query("SELECT name FROM sqlite_master WHERE type='table'");
+          const tables = new Set(rows.map((row) => row.name));
+          const required = [
+            "tenants",
+            "tenant_memberships",
+            "tenant_credit_accounts",
+            "credit_ledger_entries",
+            "freemius_webhook_events",
+            "freemius_entitlements",
+            "freemius_deleted_licenses",
+            "freemius_payment_events",
+            "freemius_credit_grant_claims",
+            "freemius_credit_grant_receipts",
+            "freemius_topup_grant_claims",
+            "freemius_topup_grant_receipts",
+            "credit_grant_lots",
+            "credit_reservation_allocations",
+            "freemius_webhook_replay_receipts",
+            "freemius_sandbox_monthly_credit_grant_claims",
+            "freemius_sandbox_monthly_credit_grant_receipts",
+            "freemius_sandbox_topup_grant_claims",
+            "freemius_sandbox_topup_grant_receipts",
+          ];
+          const missing = required.filter((name) => !tables.has(name));
+          assert.deepEqual(missing, [], "Dedicated Sandbox D1 is missing required schema tables.");
+          console.log("Dedicated Production Sandbox D1 schema verified (" + required.length + " required tables).");
+          NODE
+
+      - name: Deploy only the official Platform Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          npx --yes wrangler@4.171.1 deploy --config wrangler.toml \
+            --var FREEMIUS_PRODUCTION_SANDBOX_ENABLED:true \
+            --var FREEMIUS_SANDBOX_PRODUCT_ID:48408 \
+            --var FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID:85616 \
+            --var FREEMIUS_SANDBOX_PLAN_PRO_ID:85902 \
+            --var FREEMIUS_PRODUCTION_ENABLED:false \
+            --var FREEMIUS_PRODUCTION_CHECKOUT_ENABLED:false \
+            --var EF_CREDITS_BILLING_ENABLED:false
+
+      - name: Verify Production Sandbox routes and isolated webhook configuration
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const origin = "https://exportflow.me";
+          const accountRoute = await fetch(origin + "/api/auth/freemius/sandbox/status", {
+            method: "POST",
+            headers: {
+              origin,
+              "sec-fetch-site": "same-origin",
+              "content-type": "application/json",
+            },
+            body: "{}",
+          });
+          const accountBody = await accountRoute.json();
+          assert.equal(accountRoute.status, 403,
+            "Sandbox account route must be enabled and reject this unauthenticated smoke request.");
+          assert.ok(
+            ["platform_owner_required", "verified_owner_session_required"].includes(accountBody.error),
+            "Sandbox account route returned an unexpected response.",
+          );
+
+          const webhookRoute = await fetch(origin + "/api/webhooks/freemius/sandbox", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          const webhookBody = await webhookRoute.json();
+          assert.equal(webhookRoute.status, 200,
+            "Sandbox webhook must be configured; an unsigned empty event should be acknowledged without side effects.");
+          assert.equal(webhookBody.ok, true);
+          console.log("Production Sandbox account route is active; webhook route is configured and rejects unsigned events safely.");
+          NODE
