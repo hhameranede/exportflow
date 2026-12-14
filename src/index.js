@@ -476,10 +476,10 @@ export function createWorker(options = {}) {
         if (url.pathname === "/api/auth/freemius/sandbox/checkout-options" ||
             url.pathname === "/api/auth/freemius/sandbox/topup-checkout-options" ||
             url.pathname === "/api/auth/freemius/sandbox/status") {
-          const { getAuthInstance, authorizePlatformOwner } = await import("./core/auth-app.js");
+          const { getAuthInstance } = await import("./core/auth-app.js");
           const { handleFreemiusProductionSandboxAccountRequest } = await import("./core/freemius-production-sandbox.js");
           const sandboxResponse = await handleFreemiusProductionSandboxAccountRequest(request, env, {
-            auth: getAuthInstance(env), authorizeOwner: authorizePlatformOwner,
+            auth: getAuthInstance(env),
             ...(options.freemiusSandboxCheckoutOptions || {}),
           });
           return sandboxResponse || json({ error: "not_found" }, 404);
