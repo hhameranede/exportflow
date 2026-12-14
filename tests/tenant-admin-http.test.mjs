@@ -449,6 +449,8 @@ test("Preview owner provisioning UI is isolated, no-store, and requires a fresh 
   assert.match(html, /requestLimit: 1000000000/);
   assert.match(html, /api\/v1\/admin\/step-up/);
   assert.match(html, /role: "owner"/);
+  assert.match(html, /membershipStorageKey/);
+  assert.match(html, /button\.disabled = button\.dataset\.completed === "true"/);
   assert.doesNotMatch(html, /synthetic-step-up-proof/);
   assert.equal(calls.authorization.length, 1);
   assert.equal(calls.authorization[0].request.method, "POST");
