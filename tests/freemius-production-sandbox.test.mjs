@@ -170,16 +170,13 @@ test("Production Sandbox webhook is restricted to the dedicated suffix and Produ
 test("Production-hosted Sandbox webhook verifies a license, grants Developer EF once, and isolates environment 1", async () => {
   const { fixture, env, auth, authorizeOwner, request } = setup();
   try {
-    env.AUTH_DB = {
-      prepare() {
-        return {
-          bind(email) {
-            assert.equal(email, "owner@example.test");
-            return { async all() { return { results: [{ id: "user_owner" }] }; } };
-          },
-        };
-      },
-    };
+    fixture.sqlite.exec(
+      "CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY, email TEXT NOT NULL, emailVerified INTEGER NOT NULL)",
+    );
+    fixture.sqlite.prepare(
+      "INSERT OR REPLACE INTO user (id, email, emailVerified) VALUES ('user_owner', 'owner@example.test', 1)",
+    ).run();
+    env.AUTH_DB = fixture.db;
 
     const checkout = await handleFreemiusProductionSandboxAccountRequest(
       request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
