@@ -247,3 +247,35 @@ test("Sandbox license deletion removes only the isolated Preview entitlement and
     fixture.close();
   }
 });
+
+test("A manual-review Sandbox event can be safely reprocessed after its owner tenant is provisioned", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const fake = sandboxFetch();
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+    const env = envFor(fixture);
+    const first = await handleFreemiusSandboxWebhook(signedRequest(event), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await first.json(), { ok: true, sandbox: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_webhook_events",
+    ).get().failure_code, "OWNER_TENANT_NOT_UNIQUE");
+
+    seedOwner(fixture);
+    const replay = await handleFreemiusSandboxWebhook(signedRequest(event), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await replay.json(), { ok: true, sandbox: true, entitlementSynced: true });
+    const eventRow = fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_webhook_events",
+    ).get();
+    assert.equal(eventRow.processing_status, "processed");
+    assert.equal(eventRow.failure_code, null);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_entitlements").get().n, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_webhook_events").get().n, 1);
+    assert.equal(fake.calls.length, 6);
+  } finally {
+    fixture.close();
+  }
+});

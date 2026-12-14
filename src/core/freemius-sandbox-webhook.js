@@ -52,9 +52,12 @@ function entity(value, key) {
 
 async function recordManualReview(db, { payloadHash, eventType, licenseId, failureCode, timestamp }) {
   await db.prepare(
-    "INSERT OR IGNORE INTO freemius_webhook_events " +
+    "INSERT INTO freemius_webhook_events " +
     "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-    "VALUES (?1, ?2, ?3, 'manual_review', ?4, ?5, ?5)",
+    "VALUES (?1, ?2, ?3, 'manual_review', ?4, ?5, ?5) " +
+    "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'manual_review', " +
+    "failure_code = excluded.failure_code, processed_at = excluded.processed_at " +
+    "WHERE freemius_webhook_events.processing_status = 'manual_review'",
   ).bind(payloadHash, eventType, licenseId, failureCode, timestamp).run();
 }
 
@@ -150,14 +153,19 @@ export async function handleFreemiusSandboxWebhook(
     const prior = await db.prepare(
       "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
-    if (prior) return json({ ok: true, duplicate: true }, 200);
+    if (prior && prior.processing_status !== "manual_review") {
+      return json({ ok: true, duplicate: true }, 200);
+    }
 
     if (parsed.deleted) {
       await db.batch([
         db.prepare(
-          "INSERT OR IGNORE INTO freemius_webhook_events " +
+          "INSERT INTO freemius_webhook_events " +
           "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-          "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+          "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4) " +
+          "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'processed', " +
+          "failure_code = NULL, processed_at = excluded.processed_at " +
+          "WHERE freemius_webhook_events.processing_status = 'manual_review'",
         ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
         db.prepare(
           "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
@@ -279,9 +287,12 @@ export async function handleFreemiusSandboxWebhook(
     }
     await db.batch([
       db.prepare(
-        "INSERT OR IGNORE INTO freemius_webhook_events " +
+        "INSERT INTO freemius_webhook_events " +
         "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4) " +
+          "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'processed', " +
+          "failure_code = NULL, processed_at = excluded.processed_at " +
+          "WHERE freemius_webhook_events.processing_status = 'manual_review'",
       ).bind(payloadHash, parsed.type, licenseId, timestamp),
       db.prepare(
         "INSERT INTO freemius_entitlements " +
