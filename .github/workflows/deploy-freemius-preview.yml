@@ -36,8 +36,6 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
-      PREVIEW_AUTH_SECRET: ${{ secrets.FREEMIUS_PREVIEW_BETTER_AUTH_SECRET }}
-      PREVIEW_MIGRATION_TOKEN: ${{ secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN }}
       PREVIEW_FREEMIUS_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
       PREVIEW_FREEMIUS_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
@@ -82,68 +80,12 @@ jobs:
           assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|custom_domain/);
           console.log("Preview isolation assertions passed; Sandbox Checkout is enabled only on this Preview Worker.");
           NODE
-      - name: Validate Preview auth secret lengths without exposing values
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          for (const [name, value] of [
-            ["FREEMIUS_PREVIEW_BETTER_AUTH_SECRET", process.env.PREVIEW_AUTH_SECRET],
-            ["FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN", process.env.PREVIEW_MIGRATION_TOKEN],
-          ]) {
-            const length = typeof value === "string" ? value.length : 0;
-            console.log(name + " length: " + length);
-            assert.ok(length >= 32, name + " must contain at least 32 characters.");
-          }
-          NODE
       - name: Run repository tests and type/syntax checks
         run: |
           npm test
           npm run check
       - name: Build the isolated Preview Worker bundle without deployment
         run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/freemius-preview-bundle" --config "$WRANGLER_CONFIG"
-      - name: Apply tenant schema to the dedicated Preview D1 only
-        run: npx --yes wrangler@4 d1 migrations apply exportflow-tenant-freemius-preview-20261212 --remote --config "$WRANGLER_CONFIG"
-      - name: Deploy the isolated Freemius Preview Worker
-        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
-      - name: Configure dedicated Preview auth secrets and initialize its auth D1
-        if: ${{ env.PREVIEW_AUTH_SECRET != '' && env.PREVIEW_MIGRATION_TOKEN != '' }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$PREVIEW_AUTH_SECRET" | npx --yes wrangler@4 secret put BETTER_AUTH_SECRET --config "$WRANGLER_CONFIG"
-          printf '%s' "$PREVIEW_MIGRATION_TOKEN" | npx --yes wrangler@4 secret put AUTH_MIGRATION_TOKEN --config "$WRANGLER_CONFIG"
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          const configResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
-            headers: { accept: "application/json" },
-            signal: AbortSignal.timeout(10_000),
-          });
-          assert.equal(configResponse.status, 200, "Preview Auth config probe failed with HTTP " + configResponse.status);
-          const config = await configResponse.json();
-          assert.equal(config.authConfigured, true, "Preview Auth is not configured; schema migration must not proceed.");
-          const routeProbe = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
-            method: "GET",
-            signal: AbortSignal.timeout(10_000),
-          });
-          assert.equal(routeProbe.status, 405, "Preview Auth migration route is not mounted.");
-          console.log("Preview Auth configuration and migration route: PASS; schema not yet initialized.");
-          const response = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
-            method: "POST",
-            headers: { authorization: "Bearer " + process.env.PREVIEW_MIGRATION_TOKEN },
-            signal: AbortSignal.timeout(30_000),
-          });
-          const body = await response.json().catch(() => ({}));
-          assert.equal(response.status, 200, "Preview auth migration failed with HTTP " + response.status);
-          assert.equal(body.ok, true);
-          console.log("Dedicated Preview Better Auth D1 initialized.");
-          NODE
-      - name: Configure standard Freemius product credentials on Preview only
-        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
-          printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
-          echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
       - name: Verify the real Developer Sandbox credentials and SDK output
         if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         env:
@@ -270,6 +212,50 @@ jobs:
           console.log("Freemius SDK Sandbox option generation: PASS (Developer and Pro; token/context shape valid).");
           console.log("Sandbox top-up plan lookup: PASS; test checkout remains gated by FREEMIUS_SANDBOX_TOPUPS_ENABLED=false.");
           console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
+          NODE
+      - name: Apply tenant schema to the dedicated Preview D1 only
+        run: npx --yes wrangler@4 d1 migrations apply exportflow-tenant-freemius-preview-20261212 --remote --config "$WRANGLER_CONFIG"
+      - name: Deploy the isolated Freemius Preview Worker
+        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
+      - name: Verify existing Preview bindings and Auth readiness without changing secrets
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const settingsResponse = await fetch(
+            "https://api.cloudflare.com/client/v4/accounts/" + account +
+              "/workers/scripts/exportflow-freemius-preview/settings",
+            { headers: { authorization: "Bearer " + token, accept: "application/json" }, signal: AbortSignal.timeout(15_000) },
+          );
+          assert.equal(settingsResponse.status, 200, "Could not read the deployed Preview Worker bindings.");
+          const settingsBody = await settingsResponse.json();
+          assert.equal(settingsBody.success, true);
+          const bindings = settingsBody.result?.bindings || [];
+          const byName = Object.fromEntries(bindings.map((binding) => [binding.name, binding]));
+          for (const name of ["BETTER_AUTH_SECRET", "AUTH_MIGRATION_TOKEN", "FREEMIUS_API_KEY", "FREEMIUS_SECRET_KEY", "RESEND_API_KEY"]) {
+            assert.equal(byName[name]?.type, "secret_text", "Existing Preview secret binding is missing: " + name);
+          }
+          assert.equal(byName.AUTH_DB?.database_id, "7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c");
+          assert.equal(byName.EXPORTFLOW_AUTH_DB?.database_id, "1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058");
+          assert.equal(byName.SCREENSHOT_CACHE?.namespace_id, "bb63145a68664993ac5cffd032f19a63");
+          const vars = Object.fromEntries(bindings.filter((item) => item.type === "plain_text").map((item) => [item.name, item.text]));
+          assert.equal(vars.FREEMIUS_SANDBOX_ENABLED, "true");
+          assert.equal(vars.FREEMIUS_SANDBOX_TOPUPS_ENABLED, "false");
+          assert.equal(vars.FREEMIUS_PRODUCT_ID, "48408");
+          assert.equal(vars.FREEMIUS_PLAN_DEVELOPER_ID, "85616");
+          assert.equal(vars.FREEMIUS_PLAN_PRO_ID, "85902");
+          assert.equal(vars.FREEMIUS_SANDBOX_TOPUP_PLAN_ID, "86546");
+
+          const authResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(authResponse.status, 200, "Preview Auth config probe failed.");
+          const authConfig = await authResponse.json();
+          assert.equal(authConfig.authConfigured, true, "Existing Preview Auth is not ready.");
+          console.log("Preview bindings and Auth readiness: PASS; secret values were neither read nor changed.");
           NODE
       - name: Verify Preview health and report Preview-only Sandbox mode
         run: |
