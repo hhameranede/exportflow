@@ -70,9 +70,7 @@ jobs:
           const listPayload = await listResponse.json();
           assert.equal(listResponse.ok && listPayload.success === true, true,
             "Could not inspect existing Cloudflare Worker secret bindings.");
-          const existing = new Set((listPayload.result || []).map((item) => item.name));
           for (const [name, value] of bindings) {
-            if (existing.has(name)) continue;
             const response = await fetch(endpoint, {
               method: "PUT",
               headers: {
