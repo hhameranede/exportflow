@@ -126,15 +126,28 @@ code{color:#dbeafe}
       setStatus(statusId, error instanceof Error ? error.message.slice(0, 240) : "The operation failed.", "error");
     } finally {
       codeInput.value = "";
-      button.disabled = false;
+      button.disabled = button.dataset.completed === "true";
     }
   };
 
+  const membershipStorageKey = tenantStorageKey + ".membership";
   if (tenantId) {
+    policyReady = true;
+    byId("policy-submit").dataset.completed = "true";
+    byId("policy-submit").disabled = true;
+    byId("tenant-submit").dataset.completed = "true";
+    byId("tenant-submit").disabled = true;
     byId("tenant-status").textContent = "Workspace already provisioned in this browser session: " + tenantId;
     byId("tenant-status").dataset.kind = "success";
-    byId("membership-submit").disabled = false;
-    byId("membership-status").textContent = "Ready to assign the verified owner membership.";
+    if (sessionStorage.getItem(membershipStorageKey) === "true") {
+      byId("membership-submit").dataset.completed = "true";
+      byId("membership-submit").disabled = true;
+      byId("membership-status").textContent = "Owner membership was already assigned in this browser session.";
+      byId("membership-status").dataset.kind = "success";
+    } else {
+      byId("membership-submit").disabled = false;
+      byId("membership-status").textContent = "Ready to assign the verified owner membership.";
+    }
   }
   byId("policy-submit").addEventListener("click", () => {
     submitProtected({
@@ -150,6 +163,7 @@ code{color:#dbeafe}
         status: "active"
       },
       onSuccess: () => {
+        byId("policy-submit").dataset.completed = "true";
         policyReady = true;
         byId("tenant-submit").disabled = false;
         setStatus("policy-status", "Owner policy is active in Preview.", "success");
@@ -173,6 +187,7 @@ code{color:#dbeafe}
         }
         tenantId = data.tenantId;
         sessionStorage.setItem(tenantStorageKey, tenantId);
+        byId("tenant-submit").dataset.completed = "true";
         byId("membership-submit").disabled = false;
         setStatus("tenant-status", "Workspace provisioned: " + tenantId, "success");
       }
@@ -190,6 +205,8 @@ code{color:#dbeafe}
       path: "/api/v1/admin/tenants/" + encodeURIComponent(tenantId) + "/memberships",
       payload: { userId: ownerUserId, role: "owner" },
       onSuccess: (data) => {
+        sessionStorage.setItem(membershipStorageKey, "true");
+        byId("membership-submit").dataset.completed = "true";
         setStatus("membership-status", "Owner membership is active for workspace " + data.tenantId + ".", "success");
         byId("membership-submit").disabled = true;
       }
