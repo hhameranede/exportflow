@@ -137,7 +137,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
-          npx --yes wrangler@4.171.1 d1 migrations apply exportflow-freemius-sandbox-production --remote --config wrangler.toml --yes
+          npx --yes wrangler@4.171.1 d1 migrations apply exportflow-freemius-sandbox-production --remote --config wrangler.toml --force
 
       - name: Verify the dedicated Sandbox D1 schema
         env:
