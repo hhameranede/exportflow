@@ -135,6 +135,8 @@ jobs:
             "freemius_payment_events",
             "freemius_credit_grant_claims",
             "freemius_credit_grant_receipts",
+            "freemius_topup_grant_claims",
+            "freemius_topup_grant_receipts",
             "credit_grant_lots",
             "credit_reservation_allocations",
             "freemius_webhook_replay_receipts",
