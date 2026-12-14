@@ -300,17 +300,18 @@ function paymentRecord(value) {
   const environment = Number(p.environment);
   const type = typeof p.type === "string" ? p.type : "";
   const billingCycle = Number(p.billing_cycle);
+  const createdAt = isoDate(typeof p.created === "string" ? p.created : "");
   if (!id || !productId || !licenseId || !planId || !pricingId || !userId ||
       !Number.isFinite(gross) || gross < 0 || !/^[a-z]{3}$/.test(currency) ||
       environment !== 1 || !["payment", "refund", "disputed", "won_dispute", "lost_dispute", "chargeback"].includes(type) ||
-      !Number.isInteger(billingCycle) ||
+      !Number.isInteger(billingCycle) || !createdAt ||
       (p.subscription_id != null && !subscriptionId) ||
       (p.bound_payment_id != null && !boundPaymentId)) return null;
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, subscriptionId, boundPaymentId,
     grossAmount: String(p.gross), currency, environment, type, billingCycle,
     isRenewal: typeof p.is_renewal === "boolean" ? p.is_renewal : null,
-    createdAt: isoDate(typeof p.created === "string" ? p.created : ""),
+    createdAt,
   });
 }
 
@@ -342,7 +343,8 @@ function purchaseRecord(purchase, rawLicense, expectedLicenseId) {
       !["85616", "85902"].includes(planId) ||
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
       record?.type !== "subscription" || !createdAt ||
-      typeof record?.isCanceled !== "boolean") return null;
+      typeof record?.isCanceled !== "boolean" ||
+      (rawLicense?.is_cancelled !== undefined && Boolean(rawLicense.is_cancelled) !== record.isCanceled)) return null;
   return {
     licenseId, planId, pricingId, userId, email, expiration,
     isCanceled: record.isCanceled ? 1 : 0, createdAt,
@@ -357,33 +359,64 @@ async function recordWebhookEvent(db, { hash, type, licenseId, status, failureCo
   ).bind(hash, type, licenseId, status, failureCode, timestamp).run();
 }
 
-async function handleSandboxLicense({ event, parsed, hash, config, env, db, authDb, FreemiusClient, fetchImpl, timestamp }) {
+async function persistSuccessfulSandboxLicenseEvent({ db, prior, hash, parsed, timestamp, extraStatements = [] }) {
+  const eventStatements = prior
+    ? [
+        db.prepare(
+          "INSERT OR IGNORE INTO freemius_sandbox_webhook_replay_receipts " +
+          "(payload_sha256,event_type,license_id,recovered_at) " +
+          "SELECT ?1,?2,?3,?4 WHERE EXISTS (" +
+          "SELECT 1 FROM freemius_sandbox_webhook_events WHERE payload_sha256=?1 AND processing_status='manual_review')",
+        ).bind(hash, parsed.type, parsed.licenseId, timestamp),
+      ]
+    : [
+        db.prepare(
+          "INSERT OR IGNORE INTO freemius_sandbox_webhook_events " +
+          "(payload_sha256,event_type,license_id,processing_status,failure_code,received_at,processed_at,environment) " +
+          "VALUES (?1,?2,?3,'processed',NULL,?4,?4,1)",
+        ).bind(hash, parsed.type, parsed.licenseId, timestamp),
+      ];
+  const results = await db.batch([...eventStatements, ...extraStatements]);
+  if (!results?.[0]?.meta?.changes) return false;
+  return true;
+}
+
+async function handleSandboxLicense({ parsed, hash, config, env, db, authDb, FreemiusClient, fetchImpl, timestamp }) {
   const prior = await db.prepare(
     "SELECT processing_status FROM freemius_sandbox_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
   ).bind(hash).first();
   if (prior?.processing_status === "processed") return json({ ok: true, duplicate: true });
+  if (prior) {
+    const receipt = await db.prepare(
+      "SELECT payload_sha256 FROM freemius_sandbox_webhook_replay_receipts WHERE payload_sha256=?1 LIMIT 1",
+    ).bind(hash).first();
+    if (receipt) return json({ ok: true, duplicate: true });
+  }
+
   if (parsed.deleted) {
     const existing = await db.prepare(
       "SELECT license_id, product_id, environment FROM freemius_sandbox_entitlements WHERE license_id = ?1 LIMIT 1",
     ).bind(parsed.licenseId).first();
     if (!existing || existing.product_id !== PRODUCT_ID || existing.environment !== 1) {
-      await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: "SANDBOX_LICENSE_NOT_MAPPED", timestamp });
+      if (!prior) await recordWebhookEvent(db, {
+        hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+        failureCode: "SANDBOX_LICENSE_NOT_MAPPED", timestamp,
+      });
       return json({ ok: true, manualReview: true });
     }
-    await db.batch([
+    const statements = [
       db.prepare(
-        "INSERT OR IGNORE INTO freemius_sandbox_deleted_licenses (license_id, deleted_at) VALUES (?1, ?2)",
+        "INSERT OR IGNORE INTO freemius_sandbox_deleted_licenses (license_id, deleted_at) " +
+        "SELECT ?1,?2 WHERE NOT EXISTS (SELECT 1 FROM freemius_sandbox_deleted_licenses WHERE license_id=?1)",
       ).bind(parsed.licenseId, timestamp),
       db.prepare(
-        "UPDATE freemius_sandbox_entitlements SET is_canceled = 1, updated_at = ?2 WHERE license_id = ?1 AND environment = 1",
+        "UPDATE freemius_sandbox_entitlements SET is_canceled=1, updated_at=?2 " +
+        "WHERE license_id=?1 AND environment=1 AND EXISTS (" +
+        "SELECT 1 FROM freemius_sandbox_deleted_licenses WHERE license_id=?1)",
       ).bind(parsed.licenseId, timestamp),
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_sandbox_webhook_events " +
-        "(payload_sha256,event_type,license_id,processing_status,failure_code,received_at,processed_at,environment) " +
-        "VALUES (?1,?2,?3,'processed',NULL,?4,?4,1)",
-      ).bind(hash, parsed.type, parsed.licenseId, timestamp),
-    ]);
-    return json({ ok: true });
+    ];
+    const saved = await persistSuccessfulSandboxLicenseEvent({ db, prior, hash, parsed, timestamp, extraStatements: statements });
+    return json({ ok: true, ...(saved ? {} : { duplicate: true }) });
   }
 
   let raw;
@@ -400,12 +433,16 @@ async function handleSandboxLicense({ event, parsed, hash, config, env, db, auth
       numericId(license?.plugin_id ?? license?.product_id) !== PRODUCT_ID ||
       Number(license?.environment) !== 1 ||
       ![...Object.values(PLANS), TOPUP_PLAN_ID].includes(numericId(license?.plan_id))) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: "SANDBOX_LICENSE_IDENTITY_INVALID", timestamp });
+    if (!prior) await recordWebhookEvent(db, {
+      hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+      failureCode: "SANDBOX_LICENSE_IDENTITY_INVALID", timestamp,
+    });
     return json({ ok: true, manualReview: true });
   }
+
   if (numericId(license?.plan_id) === TOPUP_PLAN_ID) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "processed", failureCode: null, timestamp });
-    return json({ ok: true, ignored: true });
+    const saved = await persistSuccessfulSandboxLicenseEvent({ db, prior, hash, parsed, timestamp });
+    return json({ ok: true, ignored: true, ...(saved ? {} : { duplicate: true }) });
   }
 
   let purchase;
@@ -419,9 +456,13 @@ async function handleSandboxLicense({ event, parsed, hash, config, env, db, auth
   }
   const record = purchaseRecord(purchase, license, parsed.licenseId);
   if (!record) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: "SANDBOX_PURCHASE_DATA_INVALID", timestamp });
+    if (!prior) await recordWebhookEvent(db, {
+      hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+      failureCode: "SANDBOX_PURCHASE_DATA_INVALID", timestamp,
+    });
     return json({ ok: true, manualReview: true });
   }
+
   const planCode = record.planId === PLANS.developer ? "developer" : "pro";
   let owner;
   try {
@@ -430,41 +471,49 @@ async function handleSandboxLicense({ event, parsed, hash, config, env, db, auth
     return json({ error: "sandbox_owner_mapping_unavailable" }, 503);
   }
   if (!owner.ok) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: owner.code, timestamp });
+    if (!prior) await recordWebhookEvent(db, {
+      hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+      failureCode: owner.code, timestamp,
+    });
     return json({ ok: true, manualReview: true });
   }
+
   const old = await db.prepare(
     "SELECT tenant_id, user_id FROM freemius_sandbox_entitlements WHERE license_id = ?1 LIMIT 1",
   ).bind(record.licenseId).first();
   if (old && (old.tenant_id !== owner.tenantId || old.user_id !== owner.userId)) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: "SANDBOX_LICENSE_OWNER_CHANGED", timestamp });
+    if (!prior) await recordWebhookEvent(db, {
+      hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+      failureCode: "SANDBOX_LICENSE_OWNER_CHANGED", timestamp,
+    });
     return json({ ok: true, manualReview: true });
   }
   const deleted = await db.prepare(
     "SELECT license_id FROM freemius_sandbox_deleted_licenses WHERE license_id = ?1 LIMIT 1",
   ).bind(record.licenseId).first();
   if (deleted) {
-    await recordWebhookEvent(db, { hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review", failureCode: "SANDBOX_LICENSE_ALREADY_DELETED", timestamp });
+    if (!prior) await recordWebhookEvent(db, {
+      hash, type: parsed.type, licenseId: parsed.licenseId, status: "manual_review",
+      failureCode: "SANDBOX_LICENSE_ALREADY_DELETED", timestamp,
+    });
     return json({ ok: true, manualReview: true });
   }
-  await db.batch([
-    db.prepare(
-      "INSERT INTO freemius_sandbox_entitlements " +
-      "(license_id,tenant_id,user_id,product_id,plan_id,plan_code,pricing_id,freemius_user_id,expiration,is_canceled,created_at,updated_at,environment) " +
-      "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,1) " +
-      "ON CONFLICT(license_id) DO UPDATE SET plan_id=excluded.plan_id,plan_code=excluded.plan_code," +
-      "pricing_id=excluded.pricing_id,freemius_user_id=excluded.freemius_user_id,expiration=excluded.expiration," +
-      "is_canceled=excluded.is_canceled,updated_at=excluded.updated_at " +
-      "WHERE freemius_sandbox_entitlements.tenant_id=excluded.tenant_id AND freemius_sandbox_entitlements.user_id=excluded.user_id",
-    ).bind(record.licenseId, owner.tenantId, owner.userId, PRODUCT_ID, record.planId, planCode, record.pricingId,
-      record.userId, record.expiration, record.isCanceled, record.createdAt, timestamp),
-    db.prepare(
-      "INSERT OR IGNORE INTO freemius_sandbox_webhook_events " +
-      "(payload_sha256,event_type,license_id,processing_status,failure_code,received_at,processed_at,environment) " +
-      "VALUES (?1,?2,?3,'processed',NULL,?4,?4,1)",
-    ).bind(hash, parsed.type, record.licenseId, timestamp),
-  ]);
-  return json({ ok: true });
+
+  const entitlementStatement = db.prepare(
+    "INSERT INTO freemius_sandbox_entitlements " +
+    "(license_id,tenant_id,user_id,product_id,plan_id,plan_code,pricing_id,freemius_user_id,expiration,is_canceled,created_at,updated_at,environment) " +
+    "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,1 " +
+    "WHERE changes()=1 OR NOT EXISTS (SELECT 1 FROM freemius_sandbox_webhook_events WHERE payload_sha256=?13) " +
+    "ON CONFLICT(license_id) DO UPDATE SET plan_id=excluded.plan_id,plan_code=excluded.plan_code," +
+    "pricing_id=excluded.pricing_id,freemius_user_id=excluded.freemius_user_id,expiration=excluded.expiration," +
+    "is_canceled=excluded.is_canceled,updated_at=excluded.updated_at " +
+    "WHERE freemius_sandbox_entitlements.tenant_id=excluded.tenant_id AND freemius_sandbox_entitlements.user_id=excluded.user_id",
+  ).bind(record.licenseId, owner.tenantId, owner.userId, PRODUCT_ID, record.planId, planCode, record.pricingId,
+    record.userId, record.expiration, record.isCanceled, record.createdAt, timestamp, hash);
+  const saved = await persistSuccessfulSandboxLicenseEvent({
+    db, prior, hash, parsed, timestamp, extraStatements: [entitlementStatement],
+  });
+  return json({ ok: true, ...(saved ? {} : { duplicate: true }) });
 }
 
 async function fetchPaidPeriodEnd({ config, payment, fetchImpl }) {
