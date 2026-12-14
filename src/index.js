@@ -453,6 +453,29 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
+        if (url.pathname === "/api/webhooks/freemius/sandbox") {
+          if (url.origin === "https://exportflow.me") {
+            const { handleFreemiusProductionSandboxWebhook } = await import("./core/freemius-production-sandbox.js");
+            const sandboxResponse = await handleFreemiusProductionSandboxWebhook(request, env, options.freemiusSandboxWebhookOptions);
+            return sandboxResponse || json({ error: "not_found" }, 404);
+          }
+          const { handleFreemiusSandboxWebhook } = await import("./core/freemius-sandbox-webhooks.js");
+          const previewResponse = await handleFreemiusSandboxWebhook(request, env, options.freemiusSandboxWebhookOptions);
+          return previewResponse || json({ error: "not_found" }, 404);
+        }
+
+        if (url.pathname === "/api/auth/freemius/sandbox/checkout-options" ||
+            url.pathname === "/api/auth/freemius/sandbox/topup-checkout-options" ||
+            url.pathname === "/api/auth/freemius/sandbox/status") {
+          const { getAuthInstance, authorizePlatformOwner } = await import("./core/auth-app.js");
+          const { handleFreemiusProductionSandboxAccountRequest } = await import("./core/freemius-production-sandbox.js");
+          const sandboxResponse = await handleFreemiusProductionSandboxAccountRequest(request, env, {
+            auth: getAuthInstance(env), authorizeOwner: authorizePlatformOwner,
+            ...(options.freemiusSandboxCheckoutOptions || {}),
+          });
+          return sandboxResponse || json({ error: "not_found" }, 404);
+        }
+
         if (url.pathname === "/api/webhooks/freemius") {
           const { handleFreemiusPaymentWebhook } = await import("./core/freemius-payment-events.js");
           const paymentResponse = await handleFreemiusPaymentWebhook(
