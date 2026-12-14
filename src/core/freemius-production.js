@@ -547,6 +547,8 @@ export async function handleFreemiusRenewalLink(
     }
     const expires = isoOrNull(result?.expires);
     return json({
+      productId: config.productId,
+      publicKey: asText(env.FREEMIUS_PUBLIC_KEY, 128),
       url: checkoutUrl.toString(),
       settings: result.settings,
       licenseId: license.license_id,
