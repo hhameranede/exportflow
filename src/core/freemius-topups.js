@@ -36,7 +36,7 @@ export function getFreemiusTopupConfig(env = {}) {
     "4000": numericId(env.FREEMIUS_TOPUP_PRICING_4000_ID),
   });
   const configured = Boolean(
-    productId && planId &&
+    env.FREMIUS_TOPUPS_ENABLED === "true" && productId && planId &&
     pricingIds["1500"] === "135913" &&
     pricingIds["2000"] === "135910" &&
     pricingIds["3000"] === "135911" &&
@@ -91,7 +91,9 @@ export async function grantTopupCreditsForVerifiedPayment({
   const matches = await db.prepare(
     "SELECT e.tenant_id, e.license_id, e.plan_id, e.plan_code, e.product_id, e.freemius_user_id " +
     "FROM freemius_entitlements AS e JOIN tenants AS t ON t.tenant_id = e.tenant_id " +
+    "JOIN tenant_memberships AS m ON m.tenant_id = e.tenant_id AND m.user_id = e.user_id " +
     "WHERE e.product_id = ?1 AND e.freemius_user_id = ?2 AND e.entitlement_type = 'subscription' " +
+    "AND m.role = 'owner' AND m.status = 'active' " +
     "AND e.plan_code IN ('developer', 'pro') AND e.is_canceled = 0 " +
     "AND (e.expiration IS NULL OR e.expiration > ?3) AND t.status = 'active' " +
     "ORDER BY e.license_id ASC LIMIT 2",
