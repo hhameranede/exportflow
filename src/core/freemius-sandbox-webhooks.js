@@ -199,19 +199,109 @@ function purchaseRecord(purchase, eventLicenseId, rawLicense, productId) {
   };
 }
 
+async function reconcilePendingSandboxPaymentsForLicense({
+  db, licenseId, config, fetchImpl, now,
+}) {
+  const summary = { examined: 0, granted: 0, replayed: 0, deferred: 0 };
+  const normalizedLicenseId = numericId(licenseId);
+  if (!normalizedLicenseId || !hasD1(db)) return summary;
+
+  const entitlement = await db.prepare(
+    "SELECT license_id, tenant_id, product_id, plan_id, plan_code, pricing_id, " +
+    "freemius_user_id, entitlement_type, expiration, is_canceled " +
+    "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
+  ).bind(normalizedLicenseId).first();
+  if (!entitlement?.tenant_id) return summary;
+
+  const pending = await db.prepare(
+    "SELECT payment_id FROM freemius_payment_events " +
+    "WHERE license_id = ?1 AND event_type = 'payment.created' AND environment = 1 " +
+    "AND processing_status = 'manual_review' " +
+    "AND failure_code = 'ENTITLEMENT_MAPPING_NOT_FOUND' " +
+    "AND NOT EXISTS (SELECT 1 FROM freemius_sandbox_monthly_credit_grant_receipts AS r " +
+    "WHERE r.payment_id = freemius_payment_events.payment_id) " +
+    "ORDER BY received_at ASC, payload_sha256 ASC LIMIT 50",
+  ).bind(normalizedLicenseId).all();
+
+  for (const row of pending?.results || []) {
+    summary.examined += 1;
+    try {
+      const raw = await fetchFreemiusApiResource({
+        productId: config.productId,
+        apiKey: config.apiKey,
+        resource: "payments/" + row.payment_id + ".json",
+        fetchImpl,
+      });
+      const payment = paymentData(raw);
+      const mappedPlan = Object.entries(PLAN_CODES)
+        .find(([key]) => config.plans[key] === payment?.planId)?.[1];
+      const matches = payment &&
+        payment.id === row.payment_id &&
+        payment.licenseId === normalizedLicenseId &&
+        payment.productId === config.productId &&
+        payment.productId === entitlement.product_id &&
+        payment.planId === entitlement.plan_id &&
+        payment.pricingId === entitlement.pricing_id &&
+        payment.userId === entitlement.freemius_user_id &&
+        mappedPlan === entitlement.plan_code &&
+        payment.environment === 1 &&
+        payment.type === "payment" &&
+        payment.billingCycle === 1 &&
+        entitlement.entitlement_type === "subscription";
+      if (!matches) {
+        summary.deferred += 1;
+        continue;
+      }
+
+      const paidPeriodEndsAt = await fetchSandboxMonthlyPeriodEnd({
+        config, payment, fetchImpl,
+      });
+      if (!paidPeriodEndsAt) {
+        summary.deferred += 1;
+        continue;
+      }
+      const result = await grantSandboxMonthlyCreditsForVerifiedPayment({
+        db, payment, entitlement, paidPeriodEndsAt, now,
+      });
+      if (result.status !== "granted") {
+        summary.deferred += 1;
+      } else if (result.replayed === true) {
+        summary.replayed += 1;
+      } else {
+        summary.granted += 1;
+      }
+    } catch {
+      // Keep the immutable payment intake row for a later provider replay or
+      // another verified license event. Never expose provider errors or secrets.
+      summary.deferred += 1;
+    }
+  }
+  return summary;
+}
+
 async function handleSandboxLicenseEvent({
-  event, parsed, payloadHash, config, env, db, authDb, FreemiusClient, fetchImpl, timestamp,
+  event, parsed, payloadHash, config, env, db, authDb, FreemiusClient, fetchImpl, timestamp, now,
 }) {
   const prior = await db.prepare(
     "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
   ).bind(payloadHash).first();
   const wasManualReview = prior?.processing_status === "manual_review";
-  if (prior && !wasManualReview) return json({ ok: true, duplicate: true }, 200);
+  if (prior && !wasManualReview) {
+    try {
+      await reconcilePendingSandboxPaymentsForLicense({ db, licenseId: parsed.licenseId, config, fetchImpl, now });
+    } catch {}
+    return json({ ok: true, duplicate: true }, 200);
+  }
   if (wasManualReview) {
     const recovered = await db.prepare(
       "SELECT payload_sha256 FROM freemius_webhook_replay_receipts WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
-    if (recovered) return json({ ok: true, duplicate: true }, 200);
+    if (recovered) {
+      try {
+        await reconcilePendingSandboxPaymentsForLicense({ db, licenseId: parsed.licenseId, config, fetchImpl, now });
+      } catch {}
+      return json({ ok: true, duplicate: true }, 200);
+    }
   }
 
   if (parsed.deleted) {
@@ -387,7 +477,15 @@ async function handleSandboxLicenseEvent({
         entitlementStatement,
       ];
   const successResults = await db.batch(successStatements);
-  if (!successResults?.[0]?.meta?.changes) return json({ ok: true, duplicate: true }, 200);
+  if (!successResults?.[0]?.meta?.changes) {
+    try {
+      await reconcilePendingSandboxPaymentsForLicense({ db, licenseId: record.licenseId, config, fetchImpl, now });
+    } catch {}
+    return json({ ok: true, duplicate: true }, 200);
+  }
+  try {
+    await reconcilePendingSandboxPaymentsForLicense({ db, licenseId: record.licenseId, config, fetchImpl, now });
+  } catch {}
   return json({ ok: true }, 200);
 }
 
@@ -397,7 +495,15 @@ async function handleSandboxPaymentEvent({
   const prior = await db.prepare(
     "SELECT processing_status, failure_code FROM freemius_payment_events WHERE payload_sha256 = ?1 LIMIT 1",
   ).bind(payloadHash).first();
-  if (prior) return json({ ok: true, duplicate: true }, 200);
+  if (prior) {
+    if (prior.failure_code !== "ENTITLEMENT_MAPPING_NOT_FOUND") {
+      return json({ ok: true, duplicate: true }, 200);
+    }
+    const receipt = await db.prepare(
+      "SELECT payment_id FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id = ?1 LIMIT 1",
+    ).bind(parsed.paymentId).first();
+    if (receipt) return json({ ok: true, duplicate: true }, 200);
+  }
   if (!parsed.paymentId) return json({ ok: true, manualReview: true }, 200);
 
   let observed;
@@ -430,8 +536,8 @@ async function handleSandboxPaymentEvent({
         "entitlement_type, expiration, is_canceled FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
       ).bind(observed.licenseId).first();
       if (!entitlement) {
-        return json({ error: "sandbox_subscription_entitlement_pending" }, 503);
-      }
+        failureCode = "ENTITLEMENT_MAPPING_NOT_FOUND";
+      } else {
       let paidPeriodEndsAt;
       try {
         paidPeriodEndsAt = await fetchSandboxMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
@@ -452,6 +558,7 @@ async function handleSandboxPaymentEvent({
       } else {
         failureCode = grantResult.failureCode || "SANDBOX_MONTHLY_GRANT_MANUAL_REVIEW";
         grantTenantId = entitlement.tenant_id;
+      }
       }
     } else {
       const topupConfig = getFreemiusSandboxTopupConfig(env);
@@ -515,6 +622,7 @@ async function handleSandboxPaymentEvent({
   return json({
     ok: true,
     ...(processingStatus === "manual_review" ? { manualReview: true } : {}),
+    ...(failureCode === "ENTITLEMENT_MAPPING_NOT_FOUND" ? { pendingEntitlement: true } : {}),
     ...(creditActionStatus === "granted" ? {
       creditGranted: true,
       credits: grantResult.amount,
@@ -588,7 +696,7 @@ export async function handleFreemiusSandboxWebhook(request, env = {}, {
     if (license) {
       return await handleSandboxLicenseEvent({
         event, parsed: license, payloadHash, config, env, db, authDb,
-        FreemiusClient, fetchImpl, timestamp,
+        FreemiusClient, fetchImpl, timestamp, now,
       });
     }
     const payment = paymentEvent(event);
