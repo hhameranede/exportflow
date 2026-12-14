@@ -40,6 +40,55 @@ jobs:
           npm test
           npm run check
 
+      - name: Sync Freemius Sandbox GitHub secrets to the Production Platform Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+          FREEMIUS_SANDBOX_PUBLIC_KEY: ${{ secrets.FREEMIUS_SANDBOX_PUBLIC_KEY }}
+          FREEMIUS_SANDBOX_API_KEY: ${{ secrets.FREEMIUS_SANDBOX_API_KEY }}
+          FREEMIUS_SANDBOX_SECRET_KEY: ${{ secrets.FREEMIUS_SANDBOX_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare deployment credentials are required.");
+          const bindings = [
+            ["FREEMIUS_SANDBOX_PUBLIC_KEY", process.env.FREEMIUS_SANDBOX_PUBLIC_KEY],
+            ["FREEMIUS_SANDBOX_API_KEY", process.env.FREEMIUS_SANDBOX_API_KEY],
+            ["FREEMIUS_SANDBOX_SECRET_KEY", process.env.FREEMIUS_SANDBOX_SECRET_KEY],
+          ];
+          for (const [name, value] of bindings) {
+            assert.ok(value, "Missing GitHub Actions secret: " + name);
+          }
+          const endpoint = "https://api.cloudflare.com/client/v4/accounts/" + account +
+            "/workers/scripts/exportflow-platform/secrets";
+          const listResponse = await fetch(endpoint, {
+            headers: { authorization: "Bearer " + token, accept: "application/json" },
+          });
+          const listPayload = await listResponse.json();
+          assert.equal(listResponse.ok && listPayload.success === true, true,
+            "Could not inspect existing Cloudflare Worker secret bindings.");
+          const existing = new Set((listPayload.result || []).map((item) => item.name));
+          for (const [name, value] of bindings) {
+            if (existing.has(name)) continue;
+            const response = await fetch(endpoint, {
+              method: "PUT",
+              headers: {
+                authorization: "Bearer " + token,
+                accept: "application/json",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ name, type: "secret_text", text: value }),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true,
+              "Cloudflare rejected secret binding creation for " + name + ".");
+          }
+          console.log("Freemius Sandbox bindings synced from GitHub Actions secrets; values were never logged.");
+          NODE
+
       - name: Verify Cloudflare credentials and required Sandbox secret bindings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
@@ -67,7 +116,7 @@ jobs:
           ];
           const missing = required.filter((name) => !names.has(name));
           assert.deepEqual(missing, [],
-            "Add the three Freemius Sandbox secrets through the Cloudflare Dashboard before dispatching this workflow.");
+            "Freemius Sandbox secret sync did not create all required Cloudflare bindings.");
           console.log("Required Freemius Sandbox secret bindings are present; values were not read or logged.");
           NODE
 
