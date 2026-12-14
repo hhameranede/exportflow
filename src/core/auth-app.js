@@ -231,7 +231,7 @@ function createEmailSender(env) {
           authorization: "Bearer " + env.RESEND_API_KEY.trim(),
           "content-type": "application/json",
         },
-        body: JSON.stringify({ from, to, subject, html, text }),
+        body: JSON.stringify({ from, to, subject, html, text, ...(isNonEmptyString(env.AUTH_EMAIL_REPLY_TO) ? { reply_to: env.AUTH_EMAIL_REPLY_TO.trim() } : {}) }),
       });
       if (!response.ok) {
         throw new Error("Account email delivery failed (Resend HTTP " + response.status + ").");
