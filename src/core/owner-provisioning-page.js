@@ -47,6 +47,7 @@ code{color:#dbeafe}
   <div class="step" id="policy-step">
     <h2>1. Create the internal Owner plan policy</h2>
     <p><code>owner-1b-monthly</code> · monthly · 1,000,000,000 API requests · <code>owner-1b-v1</code></p>
+    <p>This mirrors the internal Owner request quota already used in Production. It is not EF Credits and is not a customer subscription limit.</p>
     <label for="policy-code">Current six-digit Authenticator code</label>
     <input id="policy-code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" minlength="6">
     <button id="policy-submit" type="button">Create Owner policy</button>
