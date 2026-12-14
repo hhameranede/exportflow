@@ -300,20 +300,46 @@ async function handleSandboxPaymentEvent({
   let grantTenantId = null;
   if (parsed.type === "payment.created" && observed.type === "payment") {
     const topupConfig = getFreemiusSandboxTopupConfig(env);
-    grantResult = await grantTopupCreditsForVerifiedPayment({
-      db,
-      payment: observed,
-      config: topupConfig,
-      expectedEnvironment: 1,
-      now,
-    });
-    if (grantResult.status === "granted") {
-      processingStatus = "verified";
-      creditActionStatus = "granted";
-      failureCode = null;
-      grantTenantId = grantResult.tenantId;
+    if (!topupConfig.configured) {
+      failureCode = "TOPUP_CONFIGURATION_NOT_READY";
     } else {
-      failureCode = grantResult.failureCode || "SANDBOX_TOPUP_MANUAL_REVIEW";
+      let rawLicense;
+      try {
+        rawLicense = await fetchFreemiusApiResource({
+          productId: config.productId,
+          apiKey: config.apiKey,
+          resource: "licenses/" + observed.licenseId + ".json",
+          fetchImpl,
+        });
+      } catch {
+        return json({ error: "sandbox_topup_license_verification_unavailable" }, 503);
+      }
+      const license = rawLicense?.license ?? rawLicense;
+      const licenseMatches = license && numericId(license.id) === observed.licenseId &&
+        numericId(license.plugin_id ?? license.product_id) === config.productId &&
+        numericId(license.plan_id) === observed.planId &&
+        numericId(license.pricing_id) === observed.pricingId &&
+        numericId(license.user_id) === observed.userId &&
+        Number(license.environment) === 1;
+      if (!licenseMatches) {
+        failureCode = "SANDBOX_TOPUP_LICENSE_MISMATCH";
+      } else {
+        grantResult = await grantTopupCreditsForVerifiedPayment({
+          db,
+          payment: observed,
+          config: topupConfig,
+          expectedEnvironment: 1,
+          now,
+        });
+        if (grantResult.status === "granted") {
+          processingStatus = "verified";
+          creditActionStatus = "granted";
+          failureCode = null;
+          grantTenantId = grantResult.tenantId;
+        } else {
+          failureCode = grantResult.failureCode || "SANDBOX_TOPUP_MANUAL_REVIEW";
+        }
+      }
     }
   } else {
     failureCode = "SANDBOX_TOPUP_REVERSAL_REQUIRES_MANUAL_REVIEW";
