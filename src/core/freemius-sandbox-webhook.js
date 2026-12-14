@@ -52,7 +52,7 @@ function entity(value, key) {
 
 async function recordManualReview(db, { payloadHash, eventType, licenseId, failureCode, timestamp }) {
   await db.prepare(
-    "INSERT INTO freemius_webhook_events " +
+    "INSERT OR IGNORE INTO freemius_webhook_events " +
     "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
     "VALUES (?1, ?2, ?3, 'manual_review', ?4, ?5, ?5)",
   ).bind(payloadHash, eventType, licenseId, failureCode, timestamp).run();
