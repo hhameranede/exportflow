@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - feat/freemius-preview-restore-20261212
+      - feat/preview-owner-provisioning-ui-20261214
 
 permissions:
   contents: read
@@ -25,7 +26,8 @@ jobs:
   deploy-preview:
     if: >-
       ${{ ((github.event_name == 'push' &&
-            github.ref == 'refs/heads/feat/freemius-preview-restore-20261212' &&
+            (github.ref == 'refs/heads/feat/freemius-preview-restore-20261212' ||
+             github.ref == 'refs/heads/feat/preview-owner-provisioning-ui-20261214') &&
             startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker')) ||
           (github.event_name == 'workflow_dispatch' &&
             inputs.deploy_preview == true &&
