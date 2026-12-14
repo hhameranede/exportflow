@@ -302,4 +302,16 @@ jobs:
           assert.equal(response.status, 401, "Unauthenticated Preview checkout must be rejected before calling Freemius.");
           assert.equal(body?.error?.code, "UNAUTHORIZED");
           console.log("Preview Sandbox checkout route: reachable; unauthenticated request safely rejected (401).");
+          const topupResponse = await fetch(origin + "/api/auth/freemius/topup-checkout-options", {
+            method: "POST",
+            headers: {
+              origin,
+              "content-type": "application/json",
+              "sec-fetch-site": "same-origin",
+            },
+            body: JSON.stringify({ credits: 1500 }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(topupResponse.status, 404, "Sandbox top-ups must remain disabled until the explicit test gate is enabled.");
+          console.log("Preview EF top-up endpoint: safely closed by the default-off Sandbox top-up flag.");
           NODE
