@@ -56,6 +56,7 @@ test("renewal link keeps the expired Developer license and sends no plan-switch 
         assert.equal(init.body, "{}");
         return new Response(JSON.stringify({
           url: "https://checkout.freemius.com/product/48408/plan/85616/?license_key=license-prefill",
+          settings: { plugin_id: 48408, plan_id: 85616, licenses: 1 },
           expires: "2026-12-15T12:00:00.000Z",
         }), { status: 201, headers: { "content-type": "application/json" } });
       },
@@ -64,6 +65,7 @@ test("renewal link keeps the expired Developer license and sends no plan-switch 
     const body = await response.json();
     assert.equal(body.licenseId, "987");
     assert.equal(body.plan, "developer");
+    assert.deepEqual(body.settings, { plugin_id: 48408, plan_id: 85616, licenses: 1 });
     assert.match(body.url, /^https:\/\/checkout\.freemius\.com\//);
     assert.equal(apiCalls, 1);
   } finally { fixture.close(); }
@@ -103,6 +105,7 @@ test("renewal link rejects an external checkout URL returned by provider", async
       now: () => NOW,
       fetchImpl: async () => new Response(JSON.stringify({
         url: "https://attacker.example/checkout",
+        settings: { plugin_id: 48408, plan_id: 85616 },
       }), { status: 201 }),
     });
     assert.equal(response.status, 502);
