@@ -539,11 +539,16 @@ export async function handleFreemiusRenewalLink(
     try { checkoutUrl = new URL(result?.url); } catch { return json({ error: "renewal_url_invalid" }, 502); }
     if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.freemius.com" ||
         checkoutUrl.username || checkoutUrl.password ||
-        !checkoutUrl.pathname.startsWith("/product/" + config.productId + "/plan/" + expectedPlanId + "/")) {
+        !(checkoutUrl.pathname === "/product/" + config.productId ||
+          checkoutUrl.pathname.startsWith("/product/" + config.productId + "/"))) {
       return json({ error: "renewal_url_not_allowed" }, 502);
     }
     if (!result?.settings || typeof result.settings !== "object" || Array.isArray(result.settings)) {
       return json({ error: "renewal_checkout_settings_invalid" }, 502);
+    }
+    const returnedPlanId = result.settings.plan_id ?? result.settings.planId;
+    if (returnedPlanId != null && String(returnedPlanId) !== String(expectedPlanId)) {
+      return json({ error: "renewal_checkout_plan_mismatch" }, 502);
     }
     const expires = isoOrNull(result?.expires);
     return json({
