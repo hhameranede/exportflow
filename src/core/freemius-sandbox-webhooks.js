@@ -10,6 +10,7 @@ import {
   getFreemiusSandboxTopupConfig,
   grantTopupCreditsForVerifiedPayment,
 } from "./freemius-topups.js";
+import { grantSandboxMonthlyCreditsForVerifiedPayment } from "./freemius-sandbox-monthly-grants.js";
 
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 const PAYMENT_EVENT_TYPES = Object.freeze({
@@ -49,6 +50,15 @@ function isoOrNull(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return undefined;
   return date.toISOString();
+}
+
+function utcDate(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const raw = value.trim();
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? raw.replace(" ", "T") + "Z"
+    : raw;
+  return isoOrNull(normalized);
 }
 
 function hasD1(db) {
@@ -96,6 +106,40 @@ function paymentData(value) {
     isRenewal: typeof payment.is_renewal === "boolean" ? payment.is_renewal : null,
     createdAt: typeof payment.created === "string" ? payment.created : null,
   });
+}
+
+async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
+  if (!payment?.subscriptionId || payment.billingCycle !== 1) return null;
+  const rawSubscription = await fetchFreemiusApiResource({
+    productId: config.productId,
+    apiKey: config.apiKey,
+    resource: "subscriptions/" + payment.subscriptionId + ".json",
+    fetchImpl,
+  });
+  const subscription = rawSubscription?.subscription ?? rawSubscription;
+  if (!subscription || numericId(subscription.id) !== payment.subscriptionId ||
+      numericId(subscription.plugin_id ?? subscription.product_id) !== config.productId ||
+      numericId(subscription.user_id) !== payment.userId ||
+      numericId(subscription.plan_id) !== payment.planId ||
+      numericId(subscription.license_id) !== payment.licenseId ||
+      Number(subscription.billing_cycle) !== 1 ||
+      Number(subscription.environment) !== 1) return null;
+
+  const rawLicense = await fetchFreemiusApiResource({
+    productId: config.productId,
+    apiKey: config.apiKey,
+    resource: "licenses/" + payment.licenseId + ".json",
+    fetchImpl,
+  });
+  const license = rawLicense?.license ?? rawLicense;
+  if (!license || numericId(license.id) !== payment.licenseId ||
+      numericId(license.plugin_id ?? license.product_id) !== config.productId ||
+      numericId(license.user_id) !== payment.userId ||
+      numericId(license.plan_id) !== payment.planId ||
+      numericId(license.pricing_id) !== payment.pricingId ||
+      Number(license.environment) !== 1) return null;
+
+  return utcDate(subscription.next_payment) || utcDate(license.expiration);
 }
 
 async function findLocalOwner({ authDb, tenantDb, email }) {
@@ -161,7 +205,14 @@ async function handleSandboxLicenseEvent({
   const prior = await db.prepare(
     "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
   ).bind(payloadHash).first();
-  if (prior) return json({ ok: true, duplicate: true }, 200);
+  const wasManualReview = prior?.processing_status === "manual_review";
+  if (prior && !wasManualReview) return json({ ok: true, duplicate: true }, 200);
+  if (wasManualReview) {
+    const recovered = await db.prepare(
+      "SELECT payload_sha256 FROM freemius_webhook_replay_receipts WHERE payload_sha256 = ?1 LIMIT 1",
+    ).bind(payloadHash).first();
+    if (recovered) return json({ ok: true, duplicate: true }, 200);
+  }
 
   if (parsed.deleted) {
     // Only tombstone a license already mapped from a verified Sandbox event
@@ -173,17 +224,40 @@ async function handleSandboxLicenseEvent({
         !Object.values(config.plans).includes(existing.plan_id)) {
       return json({ ok: true, manualReview: true }, 200);
     }
-    await db.batch([
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_webhook_events " +
-        "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
-      ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) VALUES (?1, ?2)",
-      ).bind(parsed.licenseId, timestamp),
-      db.prepare("DELETE FROM freemius_entitlements WHERE license_id = ?1").bind(parsed.licenseId),
-    ]);
+    const deletionStatements = wasManualReview
+      ? [
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_webhook_replay_receipts " +
+            "(payload_sha256, event_type, license_id, recovered_at) " +
+            "SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (" +
+            "SELECT 1 FROM freemius_webhook_events WHERE payload_sha256 = ?1 AND processing_status = 'manual_review')",
+          ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
+            "SELECT ?1, ?2 WHERE changes() = 1",
+          ).bind(parsed.licenseId, timestamp),
+          db.prepare(
+            "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
+            "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
+          ).bind(parsed.licenseId),
+        ]
+      : [
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_webhook_events " +
+            "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+            "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+          ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
+            "SELECT ?1, ?2 WHERE changes() = 1",
+          ).bind(parsed.licenseId, timestamp),
+          db.prepare(
+            "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
+            "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
+          ).bind(parsed.licenseId),
+        ];
+    const deletionResults = await db.batch(deletionStatements);
+    if (!deletionResults?.[0]?.meta?.changes) return json({ ok: true, duplicate: true }, 200);
     return json({ ok: true }, 200);
   }
 
@@ -277,29 +351,43 @@ async function handleSandboxLicenseEvent({
     return json({ ok: true, manualReview: true }, 200);
   }
 
-  await db.batch([
-    db.prepare(
-      "INSERT OR IGNORE INTO freemius_webhook_events " +
-      "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-      "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
-    ).bind(payloadHash, parsed.type, record.licenseId, timestamp),
-    db.prepare(
-      "INSERT INTO freemius_entitlements " +
-      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
-      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) " +
-      "ON CONFLICT(license_id) DO UPDATE SET " +
-      "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
-      "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
-      "entitlement_type = excluded.entitlement_type, expiration = excluded.expiration, " +
-      "is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
-      "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
-    ).bind(
-      record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId, plan,
-      record.pricingId, record.freemiusUserId, record.type, record.expiration,
-      record.isCanceled, record.createdAt, timestamp,
-    ),
-  ]);
+  const entitlementStatement = db.prepare(
+    "INSERT INTO freemius_entitlements " +
+    "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+    "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+    "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 " +
+    "WHERE changes() = 1 " +
+    "ON CONFLICT(license_id) DO UPDATE SET " +
+    "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
+    "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
+    "entitlement_type = excluded.entitlement_type, expiration = excluded.expiration, " +
+    "is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
+    "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
+  ).bind(
+    record.licenseId, owner.tenantId, owner.userId, config.productId, record.planId, plan,
+    record.pricingId, record.freemiusUserId, record.type, record.expiration,
+    record.isCanceled, record.createdAt, timestamp,
+  );
+  const successStatements = wasManualReview
+    ? [
+        db.prepare(
+          "INSERT OR IGNORE INTO freemius_webhook_replay_receipts " +
+          "(payload_sha256, event_type, license_id, recovered_at) " +
+          "SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (" +
+          "SELECT 1 FROM freemius_webhook_events WHERE payload_sha256 = ?1 AND processing_status = 'manual_review')",
+        ).bind(payloadHash, parsed.type, record.licenseId, timestamp),
+        entitlementStatement,
+      ]
+    : [
+        db.prepare(
+          "INSERT OR IGNORE INTO freemius_webhook_events " +
+          "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+          "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+        ).bind(payloadHash, parsed.type, record.licenseId, timestamp),
+        entitlementStatement,
+      ];
+  const successResults = await db.batch(successStatements);
+  if (!successResults?.[0]?.meta?.changes) return json({ ok: true, duplicate: true }, 200);
   return json({ ok: true }, 200);
 }
 
@@ -335,45 +423,77 @@ async function handleSandboxPaymentEvent({
   let failureCode = "SANDBOX_TOPUP_PAYMENT_REQUIRES_MANUAL_REVIEW";
   let grantTenantId = null;
   if (parsed.type === "payment.created" && observed.type === "payment") {
-    const topupConfig = getFreemiusSandboxTopupConfig(env);
-    if (!topupConfig.configured) {
-      failureCode = "TOPUP_CONFIGURATION_NOT_READY";
-    } else {
-      let rawLicense;
-      try {
-        rawLicense = await fetchFreemiusApiResource({
-          productId: config.productId,
-          apiKey: config.apiKey,
-          resource: "licenses/" + observed.licenseId + ".json",
-          fetchImpl,
-        });
-      } catch {
-        return json({ error: "sandbox_topup_license_verification_unavailable" }, 503);
+    const subscriptionPlan = Object.entries(PLAN_CODES).find(([key]) => config.plans[key] === observed.planId)?.[1];
+    if (subscriptionPlan) {
+      const entitlement = await db.prepare(
+        "SELECT license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+        "entitlement_type, expiration, is_canceled FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
+      ).bind(observed.licenseId).first();
+      if (!entitlement) {
+        return json({ error: "sandbox_subscription_entitlement_pending" }, 503);
       }
-      const license = rawLicense?.license ?? rawLicense;
-      const licenseMatches = license && numericId(license.id) === observed.licenseId &&
-        numericId(license.plugin_id ?? license.product_id) === config.productId &&
-        numericId(license.plan_id) === observed.planId &&
-        numericId(license.pricing_id) === observed.pricingId &&
-        numericId(license.user_id) === observed.userId &&
-        Number(license.environment) === 1;
-      if (!licenseMatches) {
-        failureCode = "SANDBOX_TOPUP_LICENSE_MISMATCH";
+      let paidPeriodEndsAt;
+      try {
+        paidPeriodEndsAt = await fetchSandboxMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+      } catch {
+        return json({ error: "sandbox_subscription_period_verification_unavailable" }, 503);
+      }
+      if (!paidPeriodEndsAt) {
+        return json({ error: "sandbox_subscription_period_unavailable" }, 503);
+      }
+      grantResult = await grantSandboxMonthlyCreditsForVerifiedPayment({
+        db, payment: observed, entitlement, paidPeriodEndsAt, now,
+      });
+      if (grantResult.status === "granted") {
+        processingStatus = "verified";
+        creditActionStatus = "granted";
+        failureCode = null;
+        grantTenantId = entitlement.tenant_id;
       } else {
-        grantResult = await grantTopupCreditsForVerifiedPayment({
-          db,
-          payment: observed,
-          config: topupConfig,
-          expectedEnvironment: 1,
-          now,
-        });
-        if (grantResult.status === "granted") {
-          processingStatus = "verified";
-          creditActionStatus = "granted";
-          failureCode = null;
-          grantTenantId = grantResult.tenantId;
+        failureCode = grantResult.failureCode || "SANDBOX_MONTHLY_GRANT_MANUAL_REVIEW";
+        grantTenantId = entitlement.tenant_id;
+      }
+    } else {
+      const topupConfig = getFreemiusSandboxTopupConfig(env);
+      if (!topupConfig.configured) {
+        failureCode = "TOPUP_CONFIGURATION_NOT_READY";
+      } else {
+        let rawLicense;
+        try {
+          rawLicense = await fetchFreemiusApiResource({
+            productId: config.productId,
+            apiKey: config.apiKey,
+            resource: "licenses/" + observed.licenseId + ".json",
+            fetchImpl,
+          });
+        } catch {
+          return json({ error: "sandbox_topup_license_verification_unavailable" }, 503);
+        }
+        const license = rawLicense?.license ?? rawLicense;
+        const licenseMatches = license && numericId(license.id) === observed.licenseId &&
+          numericId(license.plugin_id ?? license.product_id) === config.productId &&
+          numericId(license.plan_id) === observed.planId &&
+          numericId(license.pricing_id) === observed.pricingId &&
+          numericId(license.user_id) === observed.userId &&
+          Number(license.environment) === 1;
+        if (!licenseMatches) {
+          failureCode = "SANDBOX_TOPUP_LICENSE_MISMATCH";
         } else {
-          failureCode = grantResult.failureCode || "SANDBOX_TOPUP_MANUAL_REVIEW";
+          grantResult = await grantTopupCreditsForVerifiedPayment({
+            db,
+            payment: observed,
+            config: topupConfig,
+            expectedEnvironment: 1,
+            now,
+          });
+          if (grantResult.status === "granted") {
+            processingStatus = "verified";
+            creditActionStatus = "granted";
+            failureCode = null;
+            grantTenantId = grantResult.tenantId;
+          } else {
+            failureCode = grantResult.failureCode || "SANDBOX_TOPUP_MANUAL_REVIEW";
+          }
         }
       }
     }
@@ -409,7 +529,8 @@ export async function handleFreemiusSandboxWebhook(request, env = {}, {
   now = () => new Date().toISOString(),
 } = {}) {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/webhooks/freemius") return null;
+  if (url.pathname !== "/api/webhooks/freemius" &&
+      url.pathname !== "/api/webhooks/freemius/sandbox") return null;
   if (request.method !== "POST") return null;
 
   const previewOrigin = getFreemiusPreviewOrigin(env.FREEMIUS_PREVIEW_ORIGIN);
