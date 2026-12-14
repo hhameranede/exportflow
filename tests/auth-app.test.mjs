@@ -291,6 +291,81 @@ test("email/password remains disabled until a Cloudflare Email binding and sende
   }).authConfigured, true);
 });
 
+test("Resend can deliver Preview account verification and password-reset emails to arbitrary recipients", async () => {
+  const previousFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, init, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ id: "email_test_id" }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const base = {
+      AUTH_DB: createD1BindingStub(),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      AUTH_EMAIL_PROVIDER: "resend",
+      AUTH_EMAIL_FROM: "support@exportflow.me",
+    };
+    assert.equal(getAuthFeatureStatus(base).emailPasswordEnabled, false);
+    assert.equal(getAuthFeatureStatus({ ...base, RESEND_API_KEY: "re_test_key" }).emailPasswordEnabled, true);
+
+    const options = getAuthOptions({ ...base, RESEND_API_KEY: "re_test_key" });
+    assert.equal(options.emailAndPassword.enabled, true);
+    await options.emailVerification.sendVerificationEmail({
+      user: { email: "new-preview-user@example.net" },
+      url: "https://preview.example/verify?token=safe-test-token",
+    });
+    await options.emailAndPassword.sendResetPassword({
+      user: { email: "new-preview-user@example.net" },
+      url: "https://preview.example/reset?token=safe-reset-token",
+    });
+
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      assert.equal(request.url, "https://api.resend.com/emails");
+      assert.equal(request.init.method, "POST");
+      assert.equal(request.init.headers.authorization, "Bearer re_test_key");
+      assert.equal(request.body.from, "support@exportflow.me");
+      assert.equal(request.body.to, "new-preview-user@example.net");
+    }
+    assert.match(requests[0].body.html, /safe-test-token/);
+    assert.match(requests[1].body.html, /safe-reset-token/);
+    assert.equal(requests[0].body.subject, "Verify your ExportFlow email");
+    assert.equal(requests[1].body.subject, "Reset your ExportFlow password");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("Resend delivery errors fail closed without exposing provider response bodies", async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("private provider diagnostic", { status: 403 });
+  try {
+    const options = getAuthOptions({
+      AUTH_DB: createD1BindingStub(),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      AUTH_EMAIL_PROVIDER: "resend",
+      AUTH_EMAIL_FROM: "support@exportflow.me",
+      RESEND_API_KEY: "re_test_key",
+    });
+    await assert.rejects(
+      options.emailVerification.sendVerificationEmail({
+        user: { email: "new-preview-user@example.net" },
+        url: "https://preview.example/verify?token=safe-test-token",
+      }),
+      (error) => {
+        assert.match(error.message, /Resend HTTP 403/);
+        assert.equal(error.message.includes("private provider diagnostic"), false);
+        return true;
+      },
+    );
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
 test("public auth config returns capability booleans only and never returns credentials", async () => {
   const env = {
     AUTH_DB: createD1BindingStub(),
