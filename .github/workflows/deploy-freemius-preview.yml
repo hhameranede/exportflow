@@ -254,7 +254,8 @@ jobs:
           });
           assert.equal(authResponse.status, 200, "Preview Auth config probe failed.");
           const authConfig = await authResponse.json();
-          assert.equal(authConfig.authConfigured, true, "Existing Preview Auth is not ready.");
+          assert.equal(authConfig.authConfigured, true, "Preview Auth bindings are not configured.");
+          assert.equal(authConfig.authReady, true, "Existing Preview Auth D1 schema is not ready.");
           console.log("Preview bindings and Auth readiness: PASS; secret values were neither read nor changed.");
           NODE
       - name: Verify Preview health and report Preview-only Sandbox mode
