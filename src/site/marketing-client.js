@@ -1347,7 +1347,7 @@ export const MARKETING_JS = `(function () {
       try {
         var renewal = await authRequest("freemius/renewal-link", "POST", {});
         if (!renewal || !renewal.settings || !renewal.productId || !renewal.publicKey ||
-            typeof renewal.url !== "string" || !/^https:\/\/checkout\.freemius\.com\//.test(renewal.url)) {
+            typeof renewal.url !== "string" || renewal.url.indexOf("https://checkout.freemius.com/") !== 0) {
           throw new Error(tx("Freemius returned an invalid renewal checkout.", "أعاد Freemius بيانات تجديد غير صالحة."));
         }
         await loadFreemiusCheckoutScript();
