@@ -259,7 +259,7 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
     const payment = {
       id: "9001",
       plugin_id: "48408",
-      license_id: "987",
+      license_id: "9876",
       plan_id: "86546",
       pricing_id: "135913",
       user_id: "7001",
@@ -273,7 +273,17 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
       is_renewal: false,
       created: "2026-12-14 10:00:00",
     };
-    const fetchImpl = async () => new Response(JSON.stringify(payment), { status: 200 });
+    const license = {
+      id: "9876",
+      plugin_id: "48408",
+      plan_id: "86546",
+      pricing_id: "135913",
+      user_id: "7001",
+      environment: 1,
+    };
+    const fetchImpl = async (url) => String(url).includes("/licenses/")
+      ? new Response(JSON.stringify(license), { status: 200 })
+      : new Response(JSON.stringify(payment), { status: 200 });
     const event = { type: "payment.created", objects: { payment: { id: "9001" } } };
     const first = await signedWebhook(env, event, fetchImpl);
     assert.equal(first.status, 200);
