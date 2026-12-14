@@ -426,3 +426,56 @@ test("owner step-up route issues only a secure, HttpOnly, same-site, single-use 
   assert.match(cookie, /SameSite=Strict/);
   assert.match(cookie, /Max-Age=300/);
 });
+
+test("Preview owner provisioning UI is isolated, no-store, and requires a fresh verified owner session", async () => {
+  const { handler, calls, env } = setup();
+  env.EXPORTFLOW_PREVIEW_MODE = "freemius-sandbox";
+  const request = new Request("https://exportflow.me/api/v1/admin/provisioning", {
+    method: "GET",
+    headers: {
+      "sec-fetch-site": "none",
+      cookie: "exportflow.session_token=synthetic",
+      "cf-connecting-ip": "203.0.113.10",
+    },
+  });
+  const response = await handler(request, env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /text\/html/);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.match(response.headers.get("content-security-policy"), /script-src 'nonce-/);
+  const html = await response.text();
+  assert.match(html, /Preview Owner Provisioning/);
+  assert.match(html, /owner-1b-monthly/);
+  assert.match(html, /requestLimit: 1000000000/);
+  assert.match(html, /api\/v1\/admin\/step-up/);
+  assert.match(html, /role: "owner"/);
+  assert.doesNotMatch(html, /synthetic-step-up-proof/);
+  assert.equal(calls.authorization.length, 1);
+  assert.equal(calls.authorization[0].request.method, "POST");
+  assert.equal(calls.authorization[0].request.headers.get("origin"), "https://exportflow.me");
+  assert.equal(calls.authorization[0].request.headers.get("sec-fetch-site"), "same-origin");
+});
+
+test("Preview owner provisioning UI is hidden outside the dedicated Sandbox Preview Worker", async () => {
+  const { handler, calls, env } = setup();
+  const response = await handler(jsonRequest("/api/v1/admin/provisioning", {}, "GET"), env);
+  assert.equal(response.status, 404);
+  assert.equal(calls.authorization.length, 0);
+});
+
+test("Preview owner provisioning UI rejects cross-site and unauthorized requests", async () => {
+  const crossSite = setup();
+  crossSite.env.EXPORTFLOW_PREVIEW_MODE = "freemius-sandbox";
+  const crossResponse = await crossSite.handler(new Request("https://exportflow.me/api/v1/admin/provisioning", {
+    method: "GET",
+    headers: { "sec-fetch-site": "cross-site" },
+  }), crossSite.env);
+  assert.equal(crossResponse.status, 403);
+  assert.equal(crossSite.calls.authorization.length, 0);
+
+  const unauthorized = setup({ owner: { allowed: false } });
+  unauthorized.env.EXPORTFLOW_PREVIEW_MODE = "freemius-sandbox";
+  const denied = await unauthorized.handler(jsonRequest("/api/v1/admin/provisioning", {}, "GET"), unauthorized.env);
+  assert.equal(denied.status, 403);
+  assert.equal(unauthorized.calls.authorization.length, 1);
+});
