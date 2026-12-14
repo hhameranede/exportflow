@@ -880,60 +880,6 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
     return authFrame(escapeHtml(c.workspaceKicker), escapeHtml(c.workspaceTitle), escapeHtml(c.workspaceLead), content, true);
   }
 
-  const ownerConsoleCopy = locale === "ar"
-    ? {
-        title: "تهيئة Owner Workspace في Preview",
-        note: "هذه اللوحة مخصصة لبيئة Preview فقط. كل عملية إدارية تتطلب رمز TOTP جديداً يُدخل هنا مباشرة.",
-        policyTitle: "1. إنشاء سياسة Owner الداخلية",
-        quotaLabel: "أوافق على حدّ 1,000,000,000 API request شهرياً لهذه المساحة الداخلية في Preview.",
-        quotaNote: "هذا حدّ API request-count داخلي، وليس EF Credits أو خطة عميل.",
-        codeLabel: "رمز Authenticator الحالي (6 أرقام)",
-        createPolicy: "إنشاء سياسة Owner",
-        tenantTitle: "2. إنشاء Preview Tenant",
-        createTenant: "إنشاء Tenant في Preview",
-        membershipTitle: "3. تعيين Owner Membership",
-        assignOwner: "تعييني كـ Tenant Owner",
-        statusReady: "جاهز. ابدأ بإنشاء السياسة الداخلية.",
-      }
-    : {
-        title: "Preview Owner Workspace Provisioning",
-        note: "This console is rendered only on the isolated Preview origin. Each administrative action requires a fresh TOTP code entered here.",
-        policyTitle: "1. Create the internal Owner policy",
-        quotaLabel: "I approve a 1,000,000,000 API-request monthly limit for this internal Preview workspace.",
-        quotaNote: "This is an internal API request-count quota, not EF Credits and not a customer plan.",
-        codeLabel: "Current six-digit authenticator code",
-        createPolicy: "Create Owner policy",
-        tenantTitle: "2. Create a Preview tenant",
-        createTenant: "Create Preview tenant",
-        membershipTitle: "3. Assign Owner membership",
-        assignOwner: "Assign me as tenant owner",
-        statusReady: "Ready. Start by creating the internal policy.",
-      };
-  const previewOwnerConsole = oauthDetails.previewOwnerConsole === true
-    ? `<section class="ef-account-card ef-mt-20" data-preview-owner-console hidden aria-labelledby="preview-owner-console-title">
-        <div class="ef-account-card-head"><div><h2 id="preview-owner-console-title">${escapeHtml(ownerConsoleCopy.title)}</h2><p class="ef-acc-card-desc">${escapeHtml(ownerConsoleCopy.note)}</p></div><span class="ef-badge ef-badge-available">Preview only</span></div>
-        <form class="ef-auth-form ef-mt-12" data-owner-policy-form>
-          <h3 class="ef-account-subhead">${escapeHtml(ownerConsoleCopy.policyTitle)}</h3>
-          <div class="ef-field"><label><input type="checkbox" name="confirmQuota" required> ${escapeHtml(ownerConsoleCopy.quotaLabel)}</label></div>
-          <p class="ef-acc-card-desc">${escapeHtml(ownerConsoleCopy.quotaNote)}</p>
-          <div class="ef-field"><label for="preview-owner-code-policy">${escapeHtml(ownerConsoleCopy.codeLabel)}</label><input id="preview-owner-code-policy" name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></div>
-          <button type="submit" class="ef-btn ef-btn-primary ef-btn-sm">${escapeHtml(ownerConsoleCopy.createPolicy)}</button>
-        </form>
-        <form class="ef-auth-form ef-mt-12" data-owner-tenant-form hidden>
-          <h3 class="ef-account-subhead">${escapeHtml(ownerConsoleCopy.tenantTitle)}</h3>
-          <div class="ef-field"><label for="preview-owner-code-tenant">${escapeHtml(ownerConsoleCopy.codeLabel)}</label><input id="preview-owner-code-tenant" name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></div>
-          <button type="submit" class="ef-btn ef-btn-primary ef-btn-sm">${escapeHtml(ownerConsoleCopy.createTenant)}</button>
-        </form>
-        <form class="ef-auth-form ef-mt-12" data-owner-membership-form hidden>
-          <h3 class="ef-account-subhead">${escapeHtml(ownerConsoleCopy.membershipTitle)}</h3>
-          <p class="ef-acc-card-desc" data-owner-tenant-reference></p>
-          <div class="ef-field"><label for="preview-owner-code-membership">${escapeHtml(ownerConsoleCopy.codeLabel)}</label><input id="preview-owner-code-membership" name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required></div>
-          <button type="submit" class="ef-btn ef-btn-primary ef-btn-sm">${escapeHtml(ownerConsoleCopy.assignOwner)}</button>
-        </form>
-        <p class="ef-form-banner" data-preview-owner-status role="status" aria-live="polite">${escapeHtml(ownerConsoleCopy.statusReady)}</p>
-      </section>`
-    : "";
-
   const content = '<div data-account-loading class="ef-form-banner" role="status">' + escapeHtml(c.loading) + '</div>' +
     '<div class="ef-account-workspace" data-account-workspace hidden>' +
       '<nav class="ef-account-settings-nav" aria-label="' + escapeHtml(c.accountTitle) + '" data-account-settings-nav>' +
@@ -1018,7 +964,6 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           '</article>' +
         '</div>' +
       '</div>' +
-      previewOwnerConsole +
     '</div>' +
     '<p class="ef-form-banner" data-auth-account-status role="status" aria-live="polite"></p>' +
     configStatus;
