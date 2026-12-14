@@ -314,6 +314,9 @@ test("Resend can deliver Preview account verification and password-reset emails 
 
     const options = getAuthOptions({ ...base, RESEND_API_KEY: "re_test_key" });
     assert.equal(options.emailAndPassword.enabled, true);
+    assert.equal(options.emailAndPassword.requireEmailVerification, true);
+    assert.equal(options.emailVerification.sendOnSignUp, true);
+    assert.equal(options.emailVerification.sendOnSignIn, true);
     await options.emailVerification.sendVerificationEmail({
       user: { email: "new-preview-user@example.net" },
       url: "https://preview.example/verify?token=safe-test-token",
