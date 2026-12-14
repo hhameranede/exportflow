@@ -416,3 +416,124 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     return json({ error: "billing_storage_unavailable" }, 503);
   }
 }
+
+
+/**
+ * Generate a same-license manual renewal link for an authenticated owner.
+ * Requires the product-scoped Freemius API Bearer token; it is never exposed
+ * to the browser. No plan/quota fields are sent, so Freemius keeps the
+ * existing license plan and billing cycle.
+ */
+export async function handleFreemiusRenewalLink(
+  request,
+  env = {},
+  auth,
+  { fetchImpl = fetch, now = () => new Date().toISOString() } = {},
+) {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/auth/freemius/renewal-link") return null;
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.BETTER_AUTH_URL !== "https://exportflow.me" ||
+      url.origin !== "https://exportflow.me") return json({ error: "not_found" }, 404);
+  if (request.headers.get("origin") !== "https://exportflow.me" ||
+      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return json({ error: "origin_not_allowed" }, 403);
+  }
+  if (!auth?.api || typeof auth.api.getSession !== "function") {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+  const bearer = asText(env.FREEMIUS_API_BEARER_TOKEN, 512);
+  const config = getFreemiusConfig(env);
+  if (!validProductionConfig(config, env.FREEMIUS_PUBLIC_KEY) ||
+      !bearer || !hasD1(env.EXPORTFLOW_AUTH_DB)) {
+    return json({ error: "renewal_not_configured" }, 503);
+  }
+
+  let session;
+  try {
+    session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  } catch {
+    return json({ error: "auth_session_unavailable" }, 503);
+  }
+  if (!session?.user?.id || !session?.session?.id) return json({ error: "unauthorized" }, 401);
+  if (session.user.emailVerified !== true) return json({ error: "email_verification_required" }, 403);
+
+  const timestamp = isoOrNull(now());
+  if (!timestamp) return json({ error: "clock_unavailable" }, 503);
+  const db = env.EXPORTFLOW_AUTH_DB;
+  try {
+    const owners = await db.prepare(
+      "SELECT m.tenant_id FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
+    ).bind(session.user.id).all();
+    const ownerRows = owners?.results || [];
+    if (ownerRows.length !== 1) return json({ error: "one_active_owner_tenant_required" }, 409);
+    const tenantId = ownerRows[0].tenant_id;
+
+    const active = await db.prepare(
+      "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 AND product_id = ?2 " +
+      "AND entitlement_type = 'subscription' AND is_canceled = 0 " +
+      "AND (expiration IS NULL OR expiration > ?3) LIMIT 1",
+    ).bind(tenantId, config.productId, timestamp).first();
+    if (active) return json({ error: "active_subscription_exists" }, 409);
+
+    const expired = await db.prepare(
+      "SELECT license_id, plan_id, plan_code, expiration FROM freemius_entitlements " +
+      "WHERE tenant_id = ?1 AND user_id = ?2 AND product_id = ?3 " +
+      "AND entitlement_type = 'subscription' AND plan_code IN ('developer', 'pro') " +
+      "AND expiration IS NOT NULL AND expiration <= ?4 " +
+      "ORDER BY expiration DESC, license_id ASC LIMIT 2",
+    ).bind(tenantId, session.user.id, config.productId, timestamp).all();
+    const rows = expired?.results || [];
+    if (rows.length !== 1) {
+      return json({ error: rows.length ? "expired_subscription_ambiguous" : "expired_subscription_not_found" }, 409);
+    }
+    const license = rows[0];
+    const expectedPlanId = config.plans[license.plan_code];
+    if (!expectedPlanId || license.plan_id !== expectedPlanId ||
+        !/^[1-9][0-9]{0,19}$/.test(String(license.license_id))) {
+      return json({ error: "expired_subscription_mapping_invalid" }, 409);
+    }
+
+    let response;
+    try {
+      response = await fetchImpl(
+        "https://api.freemius.com/v1/products/" + config.productId +
+          "/licenses/" + license.license_id + "/checkout/link.json",
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + bearer,
+            accept: "application/json",
+            "content-type": "application/json",
+          },
+          body: "{}",
+        },
+      );
+    } catch {
+      return json({ error: "renewal_provider_unavailable" }, 503);
+    }
+    if (!response?.ok) return json({ error: "renewal_provider_rejected" }, 502);
+    let result;
+    try { result = await response.json(); } catch { return json({ error: "renewal_response_invalid" }, 502); }
+    let checkoutUrl;
+    try { checkoutUrl = new URL(result?.url); } catch { return json({ error: "renewal_url_invalid" }, 502); }
+    if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.freemius.com" ||
+        checkoutUrl.username || checkoutUrl.password ||
+        !checkoutUrl.pathname.startsWith("/product/" + config.productId + "/plan/" + expectedPlanId + "/")) {
+      return json({ error: "renewal_url_not_allowed" }, 502);
+    }
+    const expires = isoOrNull(result?.expires);
+    return json({
+      url: checkoutUrl.toString(),
+      licenseId: license.license_id,
+      plan: license.plan_code,
+      expiresAt: expires,
+    }, 200);
+  } catch {
+    return json({ error: "renewal_storage_unavailable" }, 503);
+  }
+}
