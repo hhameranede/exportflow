@@ -1270,6 +1270,56 @@ export const MARKETING_JS = `(function () {
     });
   }
 
+  function bindFreemiusProductionSandboxCheckout() {
+    document.querySelectorAll("[data-freemius-production-sandbox-plan]").forEach(function (button) {
+      if (button.dataset.freemiusProductionSandboxBound === "true") return;
+      button.dataset.freemiusProductionSandboxBound = "true";
+      button.addEventListener("click", async function (event) {
+        event.preventDefault();
+        var status = button.parentElement && button.parentElement.querySelector("[data-freemius-production-sandbox-status]");
+        var plan = button.getAttribute("data-freemius-production-sandbox-plan");
+        if (!currentAuthUser || !currentAuthUser.id) {
+          var next = window.location.pathname + window.location.search;
+          window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
+          return;
+        }
+        if (currentAuthUser.emailVerified !== true) {
+          if (status) status.textContent = tx("Verify your ExportFlow email before testing Checkout.", "أكد بريد ExportFlow قبل اختبار الدفع.");
+          return;
+        }
+        button.disabled = true;
+        if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
+        try {
+          var checkoutData = await authRequest("freemius/sandbox/checkout-options", "POST", { plan: plan });
+          await loadFreemiusCheckoutScript();
+          var checkout = new window.FS.Checkout({
+            product_id: checkoutData.productId,
+            plan_id: checkoutData.planId,
+            public_key: checkoutData.publicKey
+          });
+          await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            purchaseCompleted: function () {
+              var message = tx("Sandbox purchase received. ExportFlow will activate access only after webhook verification.", "وصل طلب الاشتراك في Sandbox. سيتم تفعيل الوصول فقط بعد التحقق من Webhook.");
+              if (status) status.textContent = message;
+              showToast(message);
+            },
+            success: function () {
+              var message = tx("Sandbox Checkout closed. Live billing remains disabled.", "تم إغلاق Sandbox Checkout. تبقى Live billing مغلقة.");
+              if (status) status.textContent = message;
+              showToast(message);
+            }
+          }));
+        } catch (error) {
+          if (status) status.textContent = error && error.message
+            ? error.message
+            : tx("Sandbox Checkout is unavailable.", "Sandbox Checkout غير متاح حالياً.");
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
+  }
+
   function bindFreemiusProductionCheckout() {
     document.querySelectorAll("[data-freemius-production-plan]").forEach(function (button) {
       if (button.dataset.freemiusProductionBound === "true") return;
@@ -3123,6 +3173,7 @@ export const MARKETING_JS = `(function () {
     bindCommandPalette();
     await refreshAuthHeader();
     bindFreemiusSandboxCheckout();
+    bindFreemiusProductionSandboxCheckout();
     bindFreemiusProductionCheckout();
     try {
       authConfig = await authRequest("config");

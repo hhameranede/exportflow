@@ -95,6 +95,7 @@ export async function createFreemiusSandboxCheckoutOptions({
 
     return Object.freeze({
       productId,
+      planId,
       publicKey,
       checkoutOptions: Object.freeze({
         plan_id: planId,

@@ -109,6 +109,33 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
 
 });
 
+
+test("Production-hosted Freemius Sandbox plans use embedded checkout without enabling Live billing", async () => {
+  const productionOrigin = "https://exportflow.me";
+  const sandboxEnv = {
+    BETTER_AUTH_URL: productionOrigin,
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+  };
+  const response = getWebsiteResponse("/pricing", sandboxEnv, productionOrigin);
+  assert.ok(response);
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /data-freemius-production-sandbox-plan="developer"/);
+  assert.match(html, /data-freemius-production-sandbox-plan="pro"/);
+  assert.match(html, /in-page overlay|نافذة الدفع تظهر داخل الموقع/);
+  assert.doesNotMatch(html, /data-freemius-production-plan=/);
+  assert.match(response.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
+
+  const liveGateConflict = getWebsiteResponse("/pricing", {
+    ...sandboxEnv,
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+  }, productionOrigin);
+  assert.doesNotMatch(await liveGateConflict.text(), /data-freemius-production-sandbox-plan=/);
+});
+
 test("about and pricing pages accurately describe the individually operated preview project", async () => {
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /individually operated project/i);
