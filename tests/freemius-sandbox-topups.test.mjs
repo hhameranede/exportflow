@@ -400,3 +400,27 @@ test("Sandbox license webhook refuses to map an environment-0 Production license
     ).get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("Sandbox one-off top-up license events are acknowledged without becoming subscription entitlements", async () => {
+  const { fixture, env } = setup();
+  try {
+    const license = {
+      id: "9876",
+      plugin_id: "48408",
+      plan_id: "86546",
+      pricing_id: "135913",
+      user_id: "7001",
+      environment: 1,
+    };
+    const response = await signedWebhook(env, {
+      type: "license.created",
+      objects: { license: { id: "9876" } },
+    }, async () => new Response(JSON.stringify(license), { status: 200 }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, ignored: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '9876'",
+    ).get().count, 0);
+  } finally { fixture.close(); }
+});
