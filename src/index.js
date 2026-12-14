@@ -443,11 +443,20 @@ export function createWorker(options = {}) {
 
   return {
     async scheduled(_controller, env = {}) {
-      const db = env?.EXPORTFLOW_AUTH_DB;
-      if (typeof db?.prepare !== "function" || typeof db?.batch !== "function") return;
+      const databases = [
+        env?.EXPORTFLOW_AUTH_DB,
+        ...(env?.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" ? [env?.FREEMIUS_SANDBOX_DB] : []),
+      ].filter((db, index, all) =>
+        typeof db?.prepare === "function" &&
+        typeof db?.batch === "function" &&
+        all.indexOf(db) === index,
+      );
+      if (databases.length === 0) return;
       const { createCreditLedger } = await import("./core/credit-ledger.js");
-      const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
-      await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      for (const db of databases) {
+        const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
+        await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      }
     },
     async fetch(request, env = {}) {
       try {
