@@ -127,7 +127,7 @@ test("Production-hosted Freemius Sandbox plans use embedded checkout without ena
   assert.match(html, /data-freemius-production-sandbox-plan="pro"/);
   assert.match(html, /in-page overlay|نافذة الدفع تظهر داخل الموقع/);
   assert.doesNotMatch(html, /data-freemius-production-plan=/);
-  assert.match(response.headers.get("content-security-policy") || "", /checkout\\.freemius\\.com/);
+  assert.match(response.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const liveGateConflict = getWebsiteResponse("/pricing", {
     ...sandboxEnv,
