@@ -63,6 +63,8 @@ test("renewal link keeps the expired Developer license and sends no plan-switch 
     });
     assert.equal(response.status, 200);
     const body = await response.json();
+    assert.equal(body.productId, "48408");
+    assert.equal(body.publicKey, "pk_public_test");
     assert.equal(body.licenseId, "987");
     assert.equal(body.plan, "developer");
     assert.deepEqual(body.settings, { plugin_id: 48408, plan_id: 85616, licenses: 1 });
