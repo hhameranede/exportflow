@@ -28,6 +28,12 @@ const EN_COPY = {
   resetLead: "Set a strong password of at least 8 characters for your ExportFlow account.",
   accountTitle: "Account & Security",
   accountLead: "Manage your personal profile, authenticator 2FA, password, connected providers, and active sessions.",
+  billing: "Billing & subscription",
+  billingDesc: "Renew an expired Developer or Pro subscription without changing plans.",
+  renewSubscription: "Renew subscription",
+  renewalPreparing: "Preparing your secure renewal checkout…",
+  renewalNoExpired: "No eligible expired subscription was found for this owner workspace.",
+  renewalUnavailable: "Renewal is temporarily unavailable. Try again later or contact support.",
   workspaceTitle: "Execution Workspace",
   workspaceLead: "Run bounded HTTP(S) fetches through ExportFlow core adapters, manage personal keys, and inspect provenance history.",
   google: "Continue with Google",
@@ -177,6 +183,12 @@ const COPY = {
     resetLead: "عيّن كلمة مرور قوية لا تقل عن 8 أحرف لحماية حسابك في ExportFlow.",
     accountTitle: "الحساب والأمان",
     accountLead: "أدر بياناتك الشخصية، التحقق الثنائي TOTP، كلمة المرور، المزودين المرتبطين، والجلسات النشطة.",
+    billing: "الفوترة والاشتراك",
+    billingDesc: "جدّد اشتراك Developer أو Pro المنتهي دون تغيير الخطة.",
+    renewSubscription: "تجديد الاشتراك",
+    renewalPreparing: "جارٍ تجهيز Checkout آمن للتجديد…",
+    renewalNoExpired: "لم نعثر على اشتراك منتهٍ مؤهل لهذا الـWorkspace.",
+    renewalUnavailable: "التجديد غير متاح مؤقتاً. حاول لاحقاً أو تواصل مع الدعم.",
     workspaceTitle: "مساحة التنفيذ",
     workspaceLead: "نفّذ طلبات HTTP(S) منضبطة عبر محركات ExportFlow، وأدر مفاتيح API وسجل الأدلة الخاص بك.",
     google: "المتابعة باستخدام Google",
@@ -884,6 +896,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
     '<div class="ef-account-workspace" data-account-workspace hidden>' +
       '<nav class="ef-account-settings-nav" aria-label="' + escapeHtml(c.accountTitle) + '" data-account-settings-nav>' +
         '<a href="#account-profile" data-account-section-link aria-current="location">' + escapeHtml(c.profile) + '</a>' +
+        '<a href="#account-billing" data-account-section-link>' + escapeHtml(c.billing) + '</a>' +
         '<a href="#account-connected" data-account-section-link>' + escapeHtml(c.connected) + '</a>' +
         '<a href="#account-security" data-account-section-link>' + escapeHtml(c.security) + '</a>' +
         '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>' +
@@ -914,6 +927,9 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
               '<p class="ef-profile-unsaved" data-profile-unsaved role="status" aria-live="polite" hidden></p>' +
               '<p class="ef-form-banner" data-profile-status role="status" aria-live="polite"></p>' +
             '</form>' +
+          '</article>' +
+          '<article id="account-billing" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.billing) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.billingDesc) + '</p></div></div>' +
+            '<div class="ef-account-stack"><div><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-renewal>' + escapeHtml(c.renewSubscription) + '</button></div><p class="ef-form-banner" data-freemius-renewal-status role="status" aria-live="polite"></p></div>' +
           '</article>' +
           '<article id="account-sessions" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.sessions) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.sessionsDesc) + '</p></div></div>' +
             '<div class="ef-account-stack">' +
