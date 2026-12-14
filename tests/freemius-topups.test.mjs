@@ -22,7 +22,7 @@ function seedPaidOwner(fixture) {
     "INSERT INTO freemius_entitlements " +
     "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
     "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-    "VALUES ('123', 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
+    "VALUES ('987', 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
     "'subscription', NULL, 0, ?, ?)",
   ).run(NOW, NOW);
   fixture.sqlite.prepare(
@@ -177,5 +177,38 @@ test("top-up remains fail-closed unless its explicit feature flag is enabled", a
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
   } finally {
     fixture.close();
+  }
+});
+
+
+test("top-up rejects a paid license that does not match the tenant's active subscription", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPaidOwner(fixture);
+    const payment = paymentFor(TIERS[0], { license_id: "9876" });
+    const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
+      fetchImpl: fetchPayment(payment), now: () => NOW,
+    });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("top-up rejects missing or non-zero billing cycle and missing renewal flag", async () => {
+  for (const overrides of [{ billing_cycle: undefined }, { billing_cycle: 1 }, { is_renewal: undefined }]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPaidOwner(fixture);
+      const payment = paymentFor(TIERS[0], overrides);
+      const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
+        fetchImpl: fetchPayment(payment), now: () => NOW,
+      });
+      assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+    } finally {
+      fixture.close();
+    }
   }
 });
