@@ -249,6 +249,26 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
       );
     };
 
+    // Freemius may deliver payment.created before license.created. Persist the
+    // signed payment as pending, then reconcile it when the verified license arrives.
+    const event = { type: "payment.created", objects: { payment: { id: "9010" } } };
+    const pending = await invoke(event);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(await pending.json(), {
+      ok: true, manualReview: true, pendingEntitlement: true,
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id=?",
+    ).get(tenantId).available_balance, 0);
+    const pendingReceipt = fixture.sqlite.prepare(
+      "SELECT environment, processing_status, credit_action_status, failure_code " +
+      "FROM freemius_payment_events WHERE payment_id='9010'",
+    ).get();
+    assert.equal(pendingReceipt.environment, 1);
+    assert.equal(pendingReceipt.processing_status, "manual_review");
+    assert.equal(pendingReceipt.credit_action_status, "manual_review");
+    assert.equal(pendingReceipt.failure_code, "ENTITLEMENT_MAPPING_NOT_FOUND");
+
     const licenseResponse = await invoke({
       type: "license.created", objects: { license: { id: "987" } },
     });
@@ -262,12 +282,6 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
     assert.equal(entitlement.plan_id, "85616");
     assert.equal(entitlement.plan_code, "developer");
 
-    const event = { type: "payment.created", objects: { payment: { id: "9010" } } };
-    const first = await invoke(event);
-    assert.equal(first.status, 200);
-    assert.deepEqual(await first.json(), {
-      ok: true, creditGranted: true, credits: 5000, replayed: false,
-    });
     const replay = await invoke(event);
     assert.equal(replay.status, 200);
     assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
@@ -275,6 +289,11 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
     assert.equal(fixture.sqlite.prepare(
       "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id=?",
     ).get(tenantId).available_balance, 5000);
+    const recoveredReceipt = fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_payment_events WHERE payment_id='9010'",
+    ).get();
+    assert.equal(recoveredReceipt.processing_status, "manual_review");
+    assert.equal(recoveredReceipt.failure_code, "ENTITLEMENT_MAPPING_NOT_FOUND");
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_claims WHERE payment_id='9010'",
     ).get().count, 1);
