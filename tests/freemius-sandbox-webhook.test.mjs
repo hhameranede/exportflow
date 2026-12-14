@@ -247,3 +247,55 @@ test("Sandbox license deletion removes only the isolated Preview entitlement and
     fixture.close();
   }
 });
+
+test("A manual-review webhook can be retried after Owner membership is provisioned, exactly once", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const fake = sandboxFetch();
+    const event = { type: "license.created", objects: { license: { id: 123 } } };
+    const request = signedRequest(event);
+    const env = envFor(fixture);
+
+    const first = await handleFreemiusSandboxWebhook(request.clone(), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await first.json(), { ok: true, sandbox: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT failure_code FROM freemius_webhook_events",
+    ).get().failure_code, "OWNER_TENANT_NOT_UNIQUE");
+
+    seedOwner(fixture);
+    const retried = await handleFreemiusSandboxWebhook(request.clone(), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await retried.json(), { ok: true, sandbox: true, entitlementSynced: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM freemius_entitlements WHERE license_id = '123'",
+    ).get().n, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM freemius_webhook_entitlement_receipts",
+    ).get().n, 1);
+
+    // Preserve the original immutable failure audit; the new receipt records
+    // that this exact payload later completed successfully.
+    const audit = fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_webhook_events",
+    ).get();
+    assert.equal(audit.processing_status, "manual_review");
+    assert.equal(audit.failure_code, "OWNER_TENANT_NOT_UNIQUE");
+
+    const duplicate = await handleFreemiusSandboxWebhook(request.clone(), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+    assert.equal(fake.calls.length, 6);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM freemius_entitlements",
+    ).get().n, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM freemius_webhook_entitlement_receipts",
+    ).get().n, 1);
+  } finally {
+    fixture.close();
+  }
+});
