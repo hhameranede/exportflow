@@ -180,10 +180,16 @@ export function getAuthFeatureStatus(env = {}) {
   const googleCredentialsPresent =
     isNonEmptyString(env.GOOGLE_CLIENT_ID) &&
     isNonEmptyString(env.GOOGLE_CLIENT_SECRET);
-  const emailServiceReady =
+  const resendEmailReady =
+    env.AUTH_EMAIL_PROVIDER === "resend" &&
+    isNonEmptyString(env.RESEND_API_KEY);
+  const cloudflareEmailReady =
     env.EMAIL &&
     typeof env.EMAIL.send === "function" &&
     isNonEmptyString(env.AUTH_EMAIL_FROM);
+  const emailServiceReady = env.AUTH_EMAIL_PROVIDER === "resend"
+    ? resendEmailReady
+    : cloudflareEmailReady;
   const acceptanceRuntime = isAcceptanceRuntime(env);
   return Object.freeze({
     authConfigured,
@@ -195,8 +201,9 @@ export function getAuthFeatureStatus(env = {}) {
 
 function createEmailSender(env) {
   const from = isNonEmptyString(env.AUTH_EMAIL_FROM) ? env.AUTH_EMAIL_FROM.trim() : "";
+  const useResend = env.AUTH_EMAIL_PROVIDER === "resend";
   return async function sendAccountEmail({ to, subject, heading, message, actionUrl, actionLabel }) {
-    if (!env.EMAIL || typeof env.EMAIL.send !== "function" || !from) {
+    if (!from) {
       throw new Error("Account email delivery is not configured.");
     }
     const safeHeading = htmlEscape(heading);
@@ -213,6 +220,28 @@ function createEmailSender(env) {
       "</main></body></html>",
     ].join("");
     const text = heading + "\n\n" + message + "\n\n" + actionLabel + ": " + actionUrl;
+
+    if (useResend) {
+      if (!isNonEmptyString(env.RESEND_API_KEY)) {
+        throw new Error("Account email delivery is not configured.");
+      }
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + env.RESEND_API_KEY.trim(),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ from, to, subject, html, text, ...(isNonEmptyString(env.AUTH_EMAIL_REPLY_TO) ? { reply_to: env.AUTH_EMAIL_REPLY_TO.trim() } : {}) }),
+      });
+      if (!response.ok) {
+        throw new Error("Account email delivery failed (Resend HTTP " + response.status + ").");
+      }
+      return;
+    }
+
+    if (!env.EMAIL || typeof env.EMAIL.send !== "function") {
+      throw new Error("Account email delivery is not configured.");
+    }
     await env.EMAIL.send({ from, to, subject, html, text });
   };
 }
@@ -418,6 +447,7 @@ function buildAuthOptions(env, status) {
       };
       options.emailVerification = {
         sendOnSignUp: true,
+        sendOnSignIn: true,
         autoSignInAfterVerification: true,
         sendVerificationEmail: async ({ user, url }) => {
         await sendAccountEmail({
