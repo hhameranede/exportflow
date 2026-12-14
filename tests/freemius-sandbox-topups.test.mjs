@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createWorker } from "../src/index.js";
 import {
   handleFreemiusSandboxTopupCheckoutOptions,
 } from "../src/core/freemius-sandbox-topups.js";
@@ -107,7 +108,7 @@ class FakeFreemius {
   }
 }
 
-async function signedWebhook(env, event, fetchImpl, FreemiusClient = FakeFreemius) {
+async function signedWebhook(env, event, fetchImpl, FreemiusClient = FakeFreemius, path = "/api/webhooks/freemius") {
   const body = JSON.stringify(event);
   const key = await crypto.subtle.importKey(
     "raw",
@@ -118,7 +119,7 @@ async function signedWebhook(env, event, fetchImpl, FreemiusClient = FakeFreemiu
   );
   const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
   const signature = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const request = new Request(ORIGIN + "/api/webhooks/freemius", {
+  const request = new Request(ORIGIN + path, {
     method: "POST",
     headers: { "x-signature": signature, "content-type": "application/json" },
     body,
@@ -457,5 +458,203 @@ test("Sandbox deletion event cannot mutate an unmapped license", async () => {
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_deleted_licenses WHERE license_id = '987'",
     ).get().count, 0);
+  } finally { fixture.close(); }
+});
+
+
+test("Sandbox monthly Developer subscription payment grants 5,000 EF exactly once", async () => {
+  const { fixture, env } = setup();
+  try {
+    const payment = {
+      id: "9010",
+      plugin_id: "48408",
+      license_id: "987",
+      plan_id: "85616",
+      pricing_id: "501",
+      user_id: "7001",
+      gross: "9.99",
+      currency: "usd",
+      environment: 1,
+      type: "payment",
+      bound_payment_id: null,
+      subscription_id: "7010",
+      billing_cycle: 1,
+      is_renewal: false,
+      created: "2026-12-14 10:00:00",
+    };
+    const subscription = {
+      id: "7010",
+      plugin_id: "48408",
+      user_id: "7001",
+      plan_id: "85616",
+      license_id: "987",
+      billing_cycle: 1,
+      environment: 1,
+      next_payment: "2027-01-14 10:00:00",
+    };
+    const license = {
+      id: "987",
+      plugin_id: "48408",
+      user_id: "7001",
+      plan_id: "85616",
+      pricing_id: "501",
+      environment: 1,
+      expiration: "2027-01-14 10:00:00",
+    };
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.includes("/payments/")) return new Response(JSON.stringify(payment), { status: 200 });
+      if (value.includes("/subscriptions/")) return new Response(JSON.stringify(subscription), { status: 200 });
+      if (value.includes("/licenses/")) return new Response(JSON.stringify(license), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const event = { type: "payment.created", objects: { payment: { id: "9010" } } };
+    const first = await signedWebhook(env, event, fetchImpl);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), { ok: true, creditGranted: true, credits: 5000, replayed: false });
+
+    const second = await signedWebhook(env, event, fetchImpl);
+    assert.equal(second.status, 200);
+    assert.deepEqual(await second.json(), { ok: true, duplicate: true });
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_claims WHERE payment_id = '9010'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id = '9010'",
+    ).get().count, 1);
+    const ledger = fixture.sqlite.prepare(
+      "SELECT amount, entry_type FROM credit_ledger_entries WHERE idempotency_key = 'freemius-sandbox-monthly-payment-9010'",
+    ).get();
+    assert.equal(ledger.amount, 5000);
+    assert.equal(ledger.entry_type, "grant");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id = 'tenant_alpha'",
+    ).get().available_balance, 5000);
+  } finally { fixture.close(); }
+});
+
+test("Sandbox monthly grant rejects Production environment-0 payments", async () => {
+  const { fixture, env } = setup();
+  try {
+    const payment = {
+      id: "9011",
+      plugin_id: "48408",
+      license_id: "987",
+      plan_id: "85616",
+      pricing_id: "501",
+      user_id: "7001",
+      gross: "9.99",
+      currency: "usd",
+      environment: 0,
+      type: "payment",
+      bound_payment_id: null,
+      subscription_id: "7011",
+      billing_cycle: 1,
+      is_renewal: false,
+      created: "2026-12-14 10:00:00",
+    };
+    const response = await signedWebhook(env, {
+      type: "payment.created",
+      objects: { payment: { id: "9011" } },
+    }, async () => new Response(JSON.stringify(payment), { status: 200 }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts",
+    ).get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id = 'tenant_alpha'",
+    ).get().available_balance, 0);
+  } finally { fixture.close(); }
+});
+
+test("Sandbox webhook suffix is routed only to the Preview Sandbox handler", async () => {
+  const { fixture, env } = setup();
+  try {
+    const worker = createWorker();
+    const request = new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "unrecognized.event" }),
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+
+    const productionOrigin = new Request("https://exportflow.me/api/webhooks/freemius/sandbox", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ type: "unrecognized.event" }),
+    });
+    const blocked = await worker.fetch(productionOrigin, env);
+    assert.equal(blocked.status, 404);
+  } finally { fixture.close(); }
+});
+
+test("Previously manual-review Sandbox license event is recovered through an append-only receipt", async () => {
+  const { fixture, env } = setup({ entitlement: false });
+  try {
+    const event = { type: "license.created", objects: { license: { id: "987" } } };
+    const body = JSON.stringify(event);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
+    const payloadHash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_webhook_events " +
+      "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+      "VALUES (?, 'license.created', '987', 'manual_review', 'OWNER_TENANT_NOT_UNIQUE', ?, ?)",
+    ).run(payloadHash, NOW, NOW);
+
+    const license = {
+      id: "987",
+      plugin_id: "48408",
+      user_id: "7001",
+      plan_id: "85616",
+      pricing_id: "501",
+      environment: 1,
+      is_cancelled: false,
+      expiration: null,
+      created: "2026-12-14 10:00:00",
+    };
+    class FakeLicenseFreemius {
+      constructor() {
+        this.purchase = {
+          retrievePurchase: async () => ({
+            licenseId: "987",
+            planId: "85616",
+            pricingId: "501",
+            userId: "7001",
+            email: "owner@example.test",
+            toEntitlementRecord: () => ({
+              fsLicenseId: "987",
+              fsPlanId: "85616",
+              fsPricingId: "501",
+              fsUserId: "7001",
+              type: "subscription",
+              expiration: null,
+              createdAt: new Date(NOW),
+              isCanceled: false,
+            }),
+            toData: () => ({ email: "owner@example.test" }),
+          }),
+        };
+      }
+    }
+    const response = await signedWebhook(env, event,
+      async () => new Response(JSON.stringify(license), { status: 200 }),
+      FakeLicenseFreemius);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    const original = fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_webhook_events WHERE payload_sha256 = ?",
+    ).get(payloadHash);
+    assert.equal(original.processing_status, "manual_review");
+    assert.equal(original.failure_code, "OWNER_TENANT_NOT_UNIQUE");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_webhook_replay_receipts WHERE payload_sha256 = ?",
+    ).get(payloadHash).count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '987'",
+    ).get().count, 1);
   } finally { fixture.close(); }
 });
