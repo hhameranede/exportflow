@@ -35,7 +35,7 @@ The backend route is `POST /api/auth/freemius/checkout-options`. It only respond
 - The Preview-only Pricing page loads the official Overlay Checkout JS from `https://checkout.freemius.com/js/v1/`.
 - Developer uses Product ID `2` and Plan ID `379`; Pro remains closed until a unique Plan ID exists.
 - Browser callbacks are display-only. They do not activate subscriptions, change tenant plans, or grant EF Credits.
-- Sandbox must remain disabled on `exportflow.me` and every `*.exportflow.me` hostname.
+- The legacy Preview-only Sandbox route remains disabled on `exportflow.me` and every `*.exportflow.me` hostname. The separately gated Production-hosted Sandbox acceptance route is documented below; it uses its own `FREEMIUS_PRODUCTION_SANDBOX_ENABLED` switch, dedicated D1 binding, and `/sandbox` webhook suffix without enabling Live checkout.
 
 ## Production integration — draft implementation, not activated
 
@@ -116,3 +116,23 @@ ExportFlow offers recurring monthly Developer and Pro subscriptions only. Lifeti
 - Migration 0013_freemius_monthly_credit_grants.sql creates append-only payment claims and grant receipts. The claim is globally unique by payment ID; the ledger grant is idempotent; the receipt binds the payment to the immutable EF Credits ledger entry.
 - If the monthly plan policy is not ready, the webhook returns a retryable 503 without recording a terminal event row. Refund/dispute handling remains manual review until the source-payment-to-grant reversal path is implemented.
 - This is code and test work only. No migration is applied remotely, no webhook is registered, and no Production secret/flag, checkout, merge, or deployment is activated.
+
+
+## Production-hosted Sandbox acceptance — isolated from Live billing
+
+The Production-hosted Sandbox flow is an explicit acceptance lane on the official domain, not a Live checkout mode:
+
+- Checkout endpoint: `POST https://exportflow.me/api/auth/freemius/sandbox/checkout-options`. The server creates checkout options with the Freemius SDK's `isSandbox: true` setting and returns only the allow-listed Sandbox token/context.
+- Sandbox webhook listener URL: `https://exportflow.me/api/webhooks/freemius/sandbox`.
+- Live webhook route reserved for the separately approved Live lane: `https://exportflow.me/api/webhooks/freemius`. Do not activate Live checkout or register/enable Live payments as part of Sandbox acceptance.
+- Use the existing product-scoped Freemius keys for both modes. The GitHub secrets `FREEMIUS_PUBLIC_KEY`, `FREEMIUS_API_KEY`, and `FREEMIUS_SECRET_KEY` are mapped into Worker bindings named `FREEMIUS_SANDBOX_PUBLIC_KEY`, `FREEMIUS_SANDBOX_API_KEY`, and `FREEMIUS_SANDBOX_SECRET_KEY`. The route and Freemius Sandbox context select environment 1; the webhook handler independently verifies `environment=1`. Do not create or expose a second set of key values merely to distinguish Sandbox.
+- The webhook verifies the exact raw request body against the `x-signature` HMAC-SHA256 header using the product secret key. Invalid signatures are acknowledged without processing or writing payment/entitlement records.
+- Dedicated D1: `exportflow-freemius-sandbox-production` (ID `a1ff5b03-5db3-4568-994a-7a1e4920fb25`), Worker binding `FREEMIUS_SANDBOX_DB`. The rollout applies the repository migration chain to this database only and verifies required tables, billing columns, and append-only triggers before deploying the Platform Worker. It does not point Sandbox writes at the customer tenant D1.
+- Sandbox monthly subscription grants are fixed by the existing owner-approved allowances: Developer 5,000 EF/month; Pro 25,000 EF/month. The sandbox payment ID is the idempotency key and each grant is linked to one immutable receipt. The existing Sandbox top-up code remains separately gated and is not enabled by this subscription rollout.
+- Webhook arrival order is handled durably: if a signed `payment.created` arrives before its verified `license.created` entitlement, the payment is retained as an immutable pending event in the Sandbox D1. When the license is verified, the handler reconciles matching pending payments against the Freemius API and grants through the same payment-ID idempotency claim/receipt. Duplicate deliveries cannot double-grant. A provider/API verification failure leaves the pending event intact for a later duplicate payment or license event.
+- The existing per-minute scheduled ledger sweep also processes the dedicated Sandbox D1 only while `FREEMIUS_PRODUCTION_SANDBOX_ENABLED=true`, so monthly EF lots expire at their verified paid-period end. When the Sandbox gate is off, the scheduled sweep does not touch the Sandbox database.
+- Register the Sandbox webhook listener in Freemius Developer Dashboard → Webhooks → Listeners with the Sandbox URL above. Subscribe it to the supported license lifecycle events (`license.activated`, `license.cancelled`, `license.created`, `license.deactivated`, `license.deleted`, `license.expired`, `license.extended`, `license.ownership.changed`, `license.plan.changed`, `license.quota.changed`, `license.shortened`, `license.updated`) and payment events (`payment.created`, `payment.refund`, `payment.dispute.created`, `payment.dispute.closed`, `payment.dispute.lost`, `payment.dispute.won`). The handler requires environment 1 and ignores unsupported events safely.
+- The CI rollout's signed readiness probe verifies that the deployed webhook route has the expected signing secret and safely ignores a synthetic no-op event; it must not create a payment row, entitlement, or EF Credit. Separate automated tests exercise the signed Sandbox license-to-monthly-payment flow and duplicate delivery.
+- Runtime safety gates remain `FREEMIUS_PRODUCTION_ENABLED=false`, `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED=false`, and `EF_CREDITS_BILLING_ENABLED=false`. This lane does not accept Live payments and does not turn on customer billing.
+
+Official setup references: [Freemius Events & Webhooks](https://freemius.com/help/documentation/saas/events-webhooks/) and [Testing the Freemius Checkout via Sandbox](https://v3.freemius.com/help/documentation/checkout/integration/testing/).

@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import {
@@ -116,6 +117,40 @@ test("Production Sandbox status reads only the isolated ledger", async () => {
   } finally { fixture.close(); }
 });
 
+test("Production Sandbox webhook verifies the shared Freemius signature and safely ignores a readiness probe", async () => {
+  const { fixture, env } = setup();
+  try {
+    env.AUTH_DB = fixture.db;
+    const body = JSON.stringify({ type: "exportflow.sandbox.readiness_probe" });
+    const signature = createHmac("sha256", "sandbox-test-secret-not-real-0123456789abcdef")
+      .update(body).digest("hex");
+    const response = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": signature },
+        body,
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, ignored: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
+
+    const invalid = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": "invalid" },
+        body,
+      }),
+      env,
+    );
+    assert.equal(invalid.status, 200);
+    assert.deepEqual(await invalid.json(), { ok: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
+  } finally { fixture.close(); }
+});
+
 test("Production Sandbox webhook is restricted to the dedicated suffix and Production host", async () => {
   const { fixture, env } = setup();
   try {
@@ -128,5 +163,147 @@ test("Production Sandbox webhook is restricted to the dedicated suffix and Produ
     const disabled = await handleFreemiusProductionSandboxWebhook(
       new Request(ORIGIN + "/api/webhooks/freemius/sandbox", { method: "POST" }), env);
     assert.equal(disabled.status, 404);
+  } finally { fixture.close(); }
+});
+
+
+test("Production-hosted Sandbox webhook verifies a license, grants Developer EF once, and isolates environment 1", async () => {
+  const { fixture, env, auth, authorizeOwner, request } = setup();
+  try {
+    fixture.sqlite.exec(
+      "CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY, email TEXT NOT NULL, emailVerified INTEGER NOT NULL)",
+    );
+    fixture.sqlite.prepare(
+      "INSERT OR REPLACE INTO user (id, email, emailVerified) VALUES ('user_owner', 'owner@example.test', 1)",
+    ).run();
+    env.AUTH_DB = fixture.db;
+
+    const checkout = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
+      env, { auth, authorizeOwner, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(checkout.status, 200);
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
+
+    const license = {
+      id: "987", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+      pricing_id: "501", environment: 1, is_cancelled: false,
+      expiration: "2027-01-14 10:00:00", created: "2026-12-14 10:00:00",
+    };
+    const payment = {
+      id: "9010", plugin_id: "48408", license_id: "987", plan_id: "85616",
+      pricing_id: "501", user_id: "7001", gross: "9.99", currency: "usd",
+      environment: 1, type: "payment", bound_payment_id: null,
+      subscription_id: "7010", billing_cycle: 1, is_renewal: false,
+      created: "2026-12-14 10:00:00",
+    };
+    const subscription = {
+      id: "7010", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+      license_id: "987", billing_cycle: 1, environment: 1,
+      next_payment: "2027-01-14 10:00:00",
+    };
+    const fetchImpl = async (url) => {
+      const target = String(url);
+      if (target.includes("/payments/")) return new Response(JSON.stringify(payment), { status: 200 });
+      if (target.includes("/subscriptions/")) return new Response(JSON.stringify(subscription), { status: 200 });
+      if (target.includes("/licenses/")) return new Response(JSON.stringify(license), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    class FakePurchaseFreemius {
+      constructor(options) {
+        assert.equal(options.productId, "48408");
+        assert.equal(options.apiKey, env.FREEMIUS_SANDBOX_API_KEY);
+        assert.equal(options.secretKey, env.FREEMIUS_SANDBOX_SECRET_KEY);
+        assert.equal(options.publicKey, env.FREEMIUS_SANDBOX_PUBLIC_KEY);
+        this.purchase = {
+          retrievePurchase: async () => ({
+            licenseId: "987", planId: "85616", pricingId: "501", userId: "7001",
+            email: "owner@example.test",
+            toEntitlementRecord: () => ({
+              fsLicenseId: "987", fsPlanId: "85616", fsPricingId: "501",
+              fsUserId: "7001", type: "subscription",
+              expiration: new Date("2027-01-14T10:00:00.000Z"),
+              createdAt: new Date("2026-12-14T10:00:00.000Z"), isCanceled: false,
+            }),
+            toData: () => ({ email: "owner@example.test" }),
+          }),
+        };
+      }
+    }
+
+    const invoke = async (event) => {
+      const body = JSON.stringify(event);
+      const signature = createHmac("sha256", env.FREEMIUS_SANDBOX_SECRET_KEY).update(body).digest("hex");
+      return handleFreemiusProductionSandboxWebhook(
+        new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-signature": signature },
+          body,
+        }),
+        env,
+        { fetchImpl, FreemiusClient: FakePurchaseFreemius, now: () => NOW },
+      );
+    };
+
+    // Freemius may deliver payment.created before license.created. Persist the
+    // signed payment as pending, then reconcile it when the verified license arrives.
+    const event = { type: "payment.created", objects: { payment: { id: "9010" } } };
+    const pending = await invoke(event);
+    assert.equal(pending.status, 200);
+    assert.deepEqual(await pending.json(), {
+      ok: true, manualReview: true, pendingEntitlement: true,
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id=?",
+    ).get(tenantId).available_balance, 0);
+    const pendingReceipt = fixture.sqlite.prepare(
+      "SELECT environment, processing_status, credit_action_status, failure_code " +
+      "FROM freemius_payment_events WHERE payment_id='9010'",
+    ).get();
+    assert.equal(pendingReceipt.environment, 1);
+    assert.equal(pendingReceipt.processing_status, "manual_review");
+    assert.equal(pendingReceipt.credit_action_status, "manual_review");
+    assert.equal(pendingReceipt.failure_code, "ENTITLEMENT_MAPPING_NOT_FOUND");
+
+    const licenseResponse = await invoke({
+      type: "license.created", objects: { license: { id: "987" } },
+    });
+    assert.equal(licenseResponse.status, 200);
+    assert.deepEqual(await licenseResponse.json(), { ok: true });
+    const entitlement = fixture.sqlite.prepare(
+      "SELECT tenant_id, product_id, plan_id, plan_code FROM freemius_entitlements WHERE license_id='987'",
+    ).get();
+    assert.equal(entitlement.tenant_id, tenantId);
+    assert.equal(entitlement.product_id, "48408");
+    assert.equal(entitlement.plan_id, "85616");
+    assert.equal(entitlement.plan_code, "developer");
+
+    const replay = await invoke(event);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), { ok: true, duplicate: true });
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id=?",
+    ).get(tenantId).available_balance, 5000);
+    const recoveredReceipt = fixture.sqlite.prepare(
+      "SELECT processing_status, failure_code FROM freemius_payment_events WHERE payment_id='9010'",
+    ).get();
+    assert.equal(recoveredReceipt.processing_status, "manual_review");
+    assert.equal(recoveredReceipt.failure_code, "ENTITLEMENT_MAPPING_NOT_FOUND");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_claims WHERE payment_id='9010'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id='9010'",
+    ).get().count, 1);
+    const receipt = fixture.sqlite.prepare(
+      "SELECT environment, processing_status, credit_action_status FROM freemius_payment_events WHERE payment_id='9010'",
+    ).get();
+    assert.equal(receipt.environment, 1);
+    // The original payment intake event is append-only; the grant claim and
+    // receipt are the immutable proof that reconciliation completed it.
+    assert.equal(receipt.processing_status, "manual_review");
+    assert.equal(receipt.credit_action_status, "manual_review");
   } finally { fixture.close(); }
 });
