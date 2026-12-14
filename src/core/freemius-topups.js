@@ -26,7 +26,7 @@ function moneyToCents(value) {
   return Number.isSafeInteger(cents) ? cents : null;
 }
 
-export function getFreemiusTopupConfig(env = {}) {
+function buildTopupConfig(env = {}, enabled) {
   const productId = numericId(env.FREEMIUS_PRODUCT_ID);
   const planId = numericId(env.FREEMIUS_TOPUP_PLAN_ID);
   const pricingIds = Object.freeze({
@@ -36,7 +36,7 @@ export function getFreemiusTopupConfig(env = {}) {
     "4000": numericId(env.FREEMIUS_TOPUP_PRICING_4000_ID),
   });
   const configured = Boolean(
-    env.FREEMIUS_TOPUPS_ENABLED === "true" && productId === "48408" && planId === "86546" &&
+    enabled && productId === "48408" && planId === "86546" &&
     pricingIds["1500"] === "135913" &&
     pricingIds["2000"] === "135910" &&
     pricingIds["3000"] === "135911" &&
@@ -45,17 +45,44 @@ export function getFreemiusTopupConfig(env = {}) {
   return Object.freeze({ configured, productId, planId, pricingIds });
 }
 
+export function getFreemiusTopupConfig(env = {}) {
+  return buildTopupConfig(env, env.FREEMIUS_TOPUPS_ENABLED === "true");
+}
+
+export function getFreemiusSandboxTopupConfig(env = {}) {
+  const mapped = {
+    ...env,
+    FREEMIUS_TOPUP_PLAN_ID: env.FREEMIUS_SANDBOX_TOPUP_PLAN_ID,
+    FREEMIUS_TOPUP_PRICING_1500_ID: env.FREEMIUS_SANDBOX_TOPUP_PRICING_1500_ID,
+    FREEMIUS_TOPUP_PRICING_2000_ID: env.FREEMIUS_SANDBOX_TOPUP_PRICING_2000_ID,
+    FREEMIUS_TOPUP_PRICING_3000_ID: env.FREEMIUS_SANDBOX_TOPUP_PRICING_3000_ID,
+    FREEMIUS_TOPUP_PRICING_4000_ID: env.FREEMIUS_SANDBOX_TOPUP_PRICING_4000_ID,
+  };
+  return buildTopupConfig(
+    mapped,
+    env.FREEMIUS_SANDBOX_ENABLED === "true" &&
+      env.EXPORTFLOW_PREVIEW_MODE === "freemius-sandbox" &&
+      env.FREEMIUS_SANDBOX_TOPUPS_ENABLED === "true",
+  );
+}
+
 /**
  * Grants one non-expiring top-up only after the payment has been independently
  * fetched from Freemius and matched to the configured one-off price and one
  * active paid subscription belonging to the same Freemius user.
  */
 export async function grantTopupCreditsForVerifiedPayment({
-  db, payment, config, now = () => new Date().toISOString(),
+  db, payment, config, expectedEnvironment = 0, now = () => new Date().toISOString(),
 } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("D1 database is required.");
   }
+  const tables = expectedEnvironment === 0
+    ? Object.freeze({ claims: "freemius_topup_grant_claims", receipts: "freemius_topup_grant_receipts" })
+    : (expectedEnvironment === 1
+      ? Object.freeze({ claims: "freemius_sandbox_topup_grant_claims", receipts: "freemius_sandbox_topup_grant_receipts" })
+      : null);
+  if (!tables) return { status: "manual_review", failureCode: "TOPUP_ENVIRONMENT_INVALID" };
   if (!config?.configured) return { status: "manual_review", failureCode: "TOPUP_CONFIGURATION_NOT_READY" };
 
   const paymentId = numericId(payment?.id);
@@ -70,11 +97,11 @@ export async function grantTopupCreditsForVerifiedPayment({
       grossCents === null || !createdAt) {
     return { status: "manual_review", failureCode: "TOPUP_PAYMENT_IDENTITY_INVALID" };
   }
-  if (payment.type !== "payment" || payment.environment !== 0 ||
+  if (payment.type !== "payment" || payment.environment !== expectedEnvironment ||
       payment.currency !== "usd" || payment.boundPaymentId !== null ||
       payment.subscriptionId !== null ||
       payment.billingCycle !== 0 || payment.isRenewal !== false) {
-    return { status: "manual_review", failureCode: "TOPUP_PAYMENT_NOT_ONE_OFF_PRODUCTION_USD" };
+    return { status: "manual_review", failureCode: "TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD" };
   }
   if (productId !== config.productId || planId !== config.planId) {
     return { status: "manual_review", failureCode: "TOPUP_PRODUCT_OR_PLAN_MISMATCH" };
@@ -117,13 +144,13 @@ export async function grantTopupCreditsForVerifiedPayment({
     return { status: "manual_review", failureCode: "TOPUP_CREDIT_ACCOUNT_NOT_ACTIVE" };
   }
 
-  const idempotencyKey = "freemius-topup-" + paymentId;
+  const idempotencyKey = (expectedEnvironment === 1 ? "freemius-sandbox-topup-" : "freemius-topup-") + paymentId;
   const expectedClaim = {
     paymentId, tenantId: entitlement.tenant_id, userId, productId, planId, pricingId,
-    credits: tier.credits, grossCents, currency: "usd", environment: 0, idempotencyKey,
+    credits: tier.credits, grossCents, currency: "usd", environment: expectedEnvironment, idempotencyKey,
   };
   const priorClaim = await db.prepare(
-    "SELECT * FROM freemius_topup_grant_claims WHERE payment_id = ?1 LIMIT 1",
+    "SELECT * FROM " + tables.claims + " WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
   if (priorClaim && (
     priorClaim.tenant_id !== expectedClaim.tenantId ||
@@ -142,18 +169,18 @@ export async function grantTopupCreditsForVerifiedPayment({
 
   if (!priorClaim) {
     await db.prepare(
-      "INSERT OR IGNORE INTO freemius_topup_grant_claims " +
+      "INSERT OR IGNORE INTO " + tables.claims + " " +
       "(payment_id, tenant_id, freemius_user_id, product_id, plan_id, pricing_id, credits, gross_cents, " +
       "currency, environment, idempotency_key, created_at) " +
-      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'usd', 0, ?9, ?10)",
+      "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'usd', ?9, ?10, ?11)",
     ).bind(
       paymentId, entitlement.tenant_id, userId, productId, planId, pricingId,
-      tier.credits, grossCents, idempotencyKey, timestamp,
+      tier.credits, grossCents, expectedEnvironment, idempotencyKey, timestamp,
     ).run();
   }
 
   const storedClaim = await db.prepare(
-    "SELECT * FROM freemius_topup_grant_claims WHERE payment_id = ?1 LIMIT 1",
+    "SELECT * FROM " + tables.claims + " WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
   if (!storedClaim || storedClaim.tenant_id !== entitlement.tenant_id ||
       storedClaim.freemius_user_id !== userId || storedClaim.pricing_id !== pricingId ||
@@ -186,11 +213,11 @@ export async function grantTopupCreditsForVerifiedPayment({
   }
 
   await db.prepare(
-    "INSERT OR IGNORE INTO freemius_topup_grant_receipts (payment_id, tenant_id, ledger_entry_id, granted_at) " +
+    "INSERT OR IGNORE INTO " + tables.receipts + " (payment_id, tenant_id, ledger_entry_id, granted_at) " +
     "VALUES (?1, ?2, ?3, ?4)",
   ).bind(paymentId, entitlement.tenant_id, entry.entry_id, timestamp).run();
   const receipt = await db.prepare(
-    "SELECT payment_id, tenant_id, ledger_entry_id FROM freemius_topup_grant_receipts WHERE payment_id = ?1 LIMIT 1",
+    "SELECT payment_id, tenant_id, ledger_entry_id FROM " + tables.receipts + " WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
   if (!receipt || receipt.tenant_id !== entitlement.tenant_id || receipt.ledger_entry_id !== entry.entry_id) {
     return { status: "manual_review", failureCode: "TOPUP_GRANT_RECEIPT_MISMATCH" };
