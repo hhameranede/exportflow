@@ -7,7 +7,7 @@ compatibility_date = "2026-11-17"
 compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
 workers_dev = true
 preview_urls = false
-keep_vars = false
+keep_vars = true
 
 [vars]
 EXPORTFLOW_PREVIEW_MODE = "freemius-sandbox"
@@ -18,7 +18,16 @@ FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.worke
 FREEMIUS_SANDBOX_ENABLED = "true"
 FREEMIUS_PRODUCT_ID = "48408"
 FREEMIUS_PLAN_DEVELOPER_ID = "85616"
+FREEMIUS_PLAN_PRO_ID = "85902"
+FREEMIUS_PUBLIC_KEY = "pk_b1775069258c362dfe6550f191b4d"
+FREEMIUS_SANDBOX_TOPUPS_ENABLED = "false"
+FREEMIUS_SANDBOX_TOPUP_PLAN_ID = "86546"
+FREEMIUS_SANDBOX_TOPUP_PRICING_1500_ID = "135913"
+FREEMIUS_SANDBOX_TOPUP_PRICING_2000_ID = "135910"
+FREEMIUS_SANDBOX_TOPUP_PRICING_3000_ID = "135911"
+FREEMIUS_SANDBOX_TOPUP_PRICING_4000_ID = "135912"
 AUTH_EMAIL_FROM = "support@exportflow.me"
+AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 
 [browser]
 binding = "BROWSER"
