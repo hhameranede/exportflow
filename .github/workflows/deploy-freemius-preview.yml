@@ -208,7 +208,7 @@ jobs:
               FREEMIUS_SANDBOX_ENABLED: "true",
               FREEMIUS_PRODUCT_ID: productId,
               FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
-              FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+              FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
               FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
               FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
             },
