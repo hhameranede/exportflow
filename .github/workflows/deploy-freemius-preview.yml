@@ -155,6 +155,8 @@ jobs:
 
           const productId = "48408";
           const developerPlanId = "85616";
+          const proPlanId = "85902";
+          const topupPlanId = "86546";
           const apiHeaders = {
             authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
             accept: "application/json",
@@ -207,6 +209,22 @@ jobs:
           if (plan.plugin_id !== undefined) {
             assert.equal(String(plan.plugin_id), productId, "Developer Plan belongs to a different product.");
           }
+          const [proResponse, topupResponse] = await Promise.all([
+            fetch(apiRoot + "/plans/" + proPlanId + ".json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+            fetch(apiRoot + "/plans/" + topupPlanId + ".json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+          ]);
+          const [proBody, topupBody] = await Promise.all([
+            proResponse.json().catch(() => ({})),
+            topupResponse.json().catch(() => ({})),
+          ]);
+          const proPlan = proBody.plan ?? proBody;
+          const topupPlan = topupBody.plan ?? topupBody;
+          assert.equal(proResponse.status, 200, "Freemius could not retrieve the verified Pro Sandbox Plan.");
+          assert.equal(topupResponse.status, 200, "Freemius could not retrieve the verified one-off Sandbox Top-up Plan.");
+          assert.equal(String(proPlan.id), proPlanId);
+          assert.equal(String(topupPlan.id), topupPlanId);
+          if (proPlan.plugin_id !== undefined) assert.equal(String(proPlan.plugin_id), productId);
+          if (topupPlan.plugin_id !== undefined) assert.equal(String(topupPlan.plugin_id), productId);
 
           const result = await createFreemiusSandboxCheckoutOptions({
             env: {
@@ -229,28 +247,26 @@ jobs:
           assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
           assert.doesNotMatch(JSON.stringify(result), /FREEMIUS_API_KEY|FREEMIUS_SECRET_KEY/);
 
-          let proGate;
-          try {
-            await createFreemiusSandboxCheckoutOptions({
-              env: {
-                FREEMIUS_SANDBOX_ENABLED: "true",
-                FREEMIUS_PRODUCT_ID: productId,
-                FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
-                FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
-                FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
-              },
-              plan: "pro",
-              user: { email: "sandbox-acceptance@example.invalid" },
-            });
-          } catch (error) {
-            proGate = error;
-          }
-          assert.equal(proGate?.code, "FREEMIUS_PLAN_NOT_CONFIGURED",
-            "Pro must remain closed until a distinct Pro Sandbox Plan ID is supplied.");
+          const proResult = await createFreemiusSandboxCheckoutOptions({
+            env: {
+              FREEMIUS_SANDBOX_ENABLED: "true",
+              FREEMIUS_PRODUCT_ID: productId,
+              FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
+              FREEMIUS_PLAN_PRO_ID: proPlanId,
+              FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
+              FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
+              FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
+            },
+            plan: "pro",
+            user: { email: "sandbox-acceptance@example.invalid" },
+          });
+          assert.equal(proResult.checkoutOptions.plan_id, proPlanId);
+          assert.equal(proResult.checkoutOptions.billing_cycle, "monthly");
+          assert.match(proResult.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
 
-          console.log("Freemius API Bearer Token: PASS (Product 48408 / Developer Plan 85616).");
-          console.log("Freemius SDK Sandbox option generation: PASS (monthly Developer; token/context shape valid).");
-          console.log("Pro Sandbox gate: PASS (closed pending a distinct Pro Plan ID).");
+          console.log("Freemius API Bearer Token: PASS (Product 48408 / Developer 85616 / Pro 85902 / Top-up 86546).");
+          console.log("Freemius SDK Sandbox option generation: PASS (Developer and Pro; token/context shape valid).");
+          console.log("Sandbox top-up plan lookup: PASS; test checkout remains gated by FREEMIUS_SANDBOX_TOPUPS_ENABLED=false.");
           console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
           NODE
       - name: Verify Preview health and report Preview-only Sandbox mode
