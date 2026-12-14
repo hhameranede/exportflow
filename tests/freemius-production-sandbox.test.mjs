@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import {
@@ -113,6 +114,40 @@ test("Production Sandbox status reads only the isolated ledger", async () => {
       env, { auth, authorizeOwner, now: () => NOW });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).availableBalance, 5000);
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox webhook verifies the shared Freemius signature and safely ignores a readiness probe", async () => {
+  const { fixture, env } = setup();
+  try {
+    env.AUTH_DB = fixture.db;
+    const body = JSON.stringify({ type: "exportflow.sandbox.readiness_probe" });
+    const signature = createHmac("sha256", "sandbox-test-secret-not-real-0123456789abcdef")
+      .update(body).digest("hex");
+    const response = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": signature },
+        body,
+      }),
+      env,
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, ignored: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
+
+    const invalid = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": "invalid" },
+        body,
+      }),
+      env,
+    );
+    assert.equal(invalid.status, 200);
+    assert.deepEqual(await invalid.json(), { ok: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
   } finally { fixture.close(); }
 });
 
