@@ -1988,130 +1988,6 @@ export const MARKETING_JS = `(function () {
     return dirty;
   }
 
-  function bindPreviewOwnerConsole(workspace, user) {
-    var panel = workspace && workspace.querySelector("[data-preview-owner-console]");
-    if (!panel || panel.getAttribute("data-bound") === "true") return;
-    panel.setAttribute("data-bound", "true");
-    panel.hidden = false;
-
-    var policyForm = panel.querySelector("[data-owner-policy-form]");
-    var tenantForm = panel.querySelector("[data-owner-tenant-form]");
-    var membershipForm = panel.querySelector("[data-owner-membership-form]");
-    var statusNode = panel.querySelector("[data-preview-owner-status]");
-    var tenantReference = panel.querySelector("[data-owner-tenant-reference]");
-    var tenantId = "";
-
-    function setStatus(message, state) {
-      if (!statusNode) return;
-      statusNode.textContent = message;
-      if (state) statusNode.setAttribute("data-state", state);
-      else statusNode.removeAttribute("data-state");
-    }
-
-    function getErrorMessage(body, fallback) {
-      return body && body.error && typeof body.error.message === "string"
-        ? body.error.message
-        : fallback;
-    }
-
-    async function runOwnerMutation(form, path, payload) {
-      var codeInput = form && form.elements ? form.elements.code : null;
-      var code = codeInput ? String(codeInput.value || "").trim() : "";
-      if (codeInput) codeInput.value = "";
-      if (!/^[0-9]{6}$/.test(code)) {
-        throw new Error(tx("Enter the current six-digit authenticator code.", "أدخل رمز Authenticator الحالي المكوّن من 6 أرقام."));
-      }
-
-      var stepUpResponse = await fetch("/api/v1/admin/step-up", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ code: code })
-      });
-      var stepUpBody = await stepUpResponse.json().catch(function () { return {}; });
-      code = "";
-      if (!stepUpResponse.ok || stepUpBody.ok !== true) {
-        throw new Error(getErrorMessage(stepUpBody, tx("Owner verification failed. Sign in again and retry with a current code.", "فشل تحقق Owner. أعد تسجيل الدخول ثم أعد المحاولة برمز حديث.")));
-      }
-
-      var response = await fetch(path, {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      var body = await response.json().catch(function () { return {}; });
-      if (!response.ok || body.ok !== true) {
-        throw new Error(getErrorMessage(body, tx("The Preview admin operation failed.", "فشلت العملية الإدارية في Preview.")));
-      }
-      return body.data || {};
-    }
-
-    function bindStep(form, buttonSelector, action) {
-      if (!form) return;
-      form.addEventListener("submit", async function (event) {
-        event.preventDefault();
-        var button = form.querySelector(buttonSelector || 'button[type="submit"]');
-        if (button) button.disabled = true;
-        try {
-          await action(form);
-        } catch (error) {
-          setStatus(error && error.message ? error.message : tx("The Preview owner operation failed.", "فشلت عملية Owner في Preview."), "error");
-        } finally {
-          if (button && !form.hidden) button.disabled = false;
-        }
-      });
-    }
-
-    bindStep(policyForm, 'button[type="submit"]', async function (form) {
-      if (!form.elements.confirmQuota || form.elements.confirmQuota.checked !== true) {
-        throw new Error(tx("Confirm the internal monthly request quota before continuing.", "أكّد حدّ API requests الشهري الداخلي قبل المتابعة."));
-      }
-      setStatus(tx("Verifying TOTP and creating the internal policy…", "جارٍ التحقق من TOTP وإنشاء السياسة الداخلية…"));
-      var result = await runOwnerMutation(form, "/api/v1/admin/plan-policies", {
-        planCode: "owner-1b-monthly",
-        quotaPeriod: "monthly",
-        requestLimit: 1000000000,
-        policyVersion: "owner-1b-v1",
-        status: "active"
-      });
-      if (result.planCode !== "owner-1b-monthly") throw new Error(tx("The returned plan policy did not match the expected internal Owner policy.", "السياسة المعادة لا تطابق سياسة Owner الداخلية المتوقعة."));
-      form.hidden = true;
-      if (tenantForm) tenantForm.hidden = false;
-      setStatus(tx("Internal Owner policy created in Preview. Enter a fresh TOTP code to create the tenant.", "تم إنشاء سياسة Owner الداخلية في Preview. أدخل رمز TOTP جديداً لإنشاء Tenant."), "success");
-    });
-
-    bindStep(tenantForm, 'button[type="submit"]', async function (form) {
-      setStatus(tx("Verifying TOTP and provisioning the Preview tenant…", "جارٍ التحقق من TOTP وإنشاء Tenant في Preview…"));
-      var result = await runOwnerMutation(form, "/api/v1/admin/tenants", { planCode: "owner-1b-monthly" });
-      if (typeof result.tenantId !== "string" || !/^tenant_[A-Za-z0-9_-]{3,64}$/.test(result.tenantId)) {
-        throw new Error(tx("The tenant was created but its identifier was not returned in the expected format. Stop and inspect Preview before retrying.", "تم إنشاء Tenant لكن المعرّف المعاد غير مطابق. توقف وافحص Preview قبل إعادة المحاولة."));
-      }
-      tenantId = result.tenantId;
-      if (tenantReference) tenantReference.textContent = tx("Preview tenant: ", "Tenant في Preview: ") + tenantId;
-      form.hidden = true;
-      if (membershipForm) membershipForm.hidden = false;
-      setStatus(tx("Preview tenant created. Enter a fresh TOTP code to assign the Owner membership.", "تم إنشاء Tenant في Preview. أدخل رمز TOTP جديداً لتعيين عضوية Owner."), "success");
-    });
-
-    bindStep(membershipForm, 'button[type="submit"]', async function (form) {
-      if (!tenantId || !user || typeof user.id !== "string" || !user.id) {
-        throw new Error(tx("The current account or Preview tenant reference is unavailable. Do not retry tenant creation.", "الحساب الحالي أو مرجع Tenant غير متاح. لا تعاود إنشاء Tenant."));
-      }
-      setStatus(tx("Verifying TOTP and assigning the Owner membership…", "جارٍ التحقق من TOTP وتعيين عضوية Owner…"));
-      var result = await runOwnerMutation(
-        form,
-        "/api/v1/admin/tenants/" + encodeURIComponent(tenantId) + "/memberships",
-        { userId: user.id, role: "owner" }
-      );
-      if (result.tenantId !== tenantId || result.userId !== user.id || result.role !== "owner" || result.status !== "active") {
-        throw new Error(tx("The membership response did not match the intended Preview Owner account. Inspect Preview before retrying.", "استجابة العضوية لا تطابق حساب Owner المقصود. افحص Preview قبل إعادة المحاولة."));
-      }
-      form.hidden = true;
-      setStatus(tx("Preview Owner Workspace provisioning completed. No customer EF Credits or Freemius entitlement was issued.", "اكتمل إعداد Owner Workspace في Preview. لم يتم إصدار EF Credits لعميل أو Freemius entitlement."), "success");
-    });
-  }
-
   async function loadAccountWorkspace() {
     var workspace = document.querySelector("[data-account-workspace]");
     if (!workspace) return;
@@ -2128,7 +2004,6 @@ export const MARKETING_JS = `(function () {
       var user = sessionResponse.user;
       var currentSession = sessionResponse.session;
       populateAccountIdentity(workspace, user);
-      bindPreviewOwnerConsole(workspace, user);
       var nameInput = workspace.querySelector("#acc-name");
       var emailInput = workspace.querySelector("#acc-email");
       if (nameInput) {
