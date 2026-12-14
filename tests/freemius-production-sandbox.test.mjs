@@ -18,7 +18,7 @@ class FakeFreemius {
     assert.equal(options.publicKey, "pk_b1775069258c362dfe6550f191b4d");
     this.checkout = { create: async ({ isSandbox, planId, user }) => {
       assert.equal(isSandbox, true);
-      assert.equal(String(planId), "85616");
+      assert.ok(["85616", "85902"].includes(String(planId)));
       assert.equal(user.email, "owner@example.test");
       return {
         setBillingCycle(value) { assert.equal(value, "monthly"); },
@@ -74,6 +74,21 @@ test("Production Sandbox checkout prepares a separate zero-balance owner tenant"
     ).get();
     assert.equal(row.available_balance, 0);
     assert.equal(row.account_status, "active");
+  } finally { fixture.close(); }
+});
+
+
+test("Production Sandbox Pro plan uses its server-configured monthly plan ID", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "pro" }),
+      env, { auth, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.planId, "85902");
+    assert.equal(body.checkoutOptions.plan_id, "85902");
+    assert.equal(body.checkoutOptions.billing_cycle, "monthly");
   } finally { fixture.close(); }
 });
 
