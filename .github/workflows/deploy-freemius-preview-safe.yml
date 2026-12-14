@@ -1,0 +1,77 @@
+name: Deploy isolated Freemius Preview (code-only)
+
+on:
+  push:
+    branches:
+      - feat/freemius-preview-restore-20261212
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freemius-preview-platform
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    if: ${{ startsWith(github.event.head_commit.message, 'preview-safe: deploy isolated Freemius Platform Worker') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
+      WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install pinned project dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify isolated Preview target and existing deployment credential
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+            exit 1
+          }
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const config = readFileSync(process.env.WRANGLER_CONFIG, "utf8");
+          assert.match(config, /name = "exportflow-freemius-preview"/);
+          assert.match(config, /FREEMIUS_SANDBOX_ENABLED = "true"/);
+          assert.match(config, /AUTH_EMAIL_PROVIDER = "resend"/);
+          assert.match(config, /7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c/);
+          assert.match(config, /1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058/);
+          assert.match(config, /bb63145a68664993ac5cffd032f19a63/);
+          assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|custom_domain/);
+          console.log("Preview-only Worker configuration assertions passed.");
+          NODE
+      - name: Run repository tests
+        run: npm test
+      - name: Run repository checks
+        run: npm run check
+      - name: Build isolated Preview Worker bundle (dry-run only)
+        run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/freemius-preview-bundle" --config "$WRANGLER_CONFIG"
+      - name: Deploy isolated Preview Worker code only
+        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
+      - name: Verify Preview Auth readiness
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const response = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(10000),
+          });
+          assert.equal(response.status, 200, "Preview Auth config probe failed.");
+          const config = await response.json();
+          assert.equal(config.authConfigured, true);
+          assert.equal(config.authReady, true);
+          assert.equal(config.emailPasswordEnabled, true);
+          console.log("Preview Auth readiness: PASS. No test email was sent.");
+          NODE
