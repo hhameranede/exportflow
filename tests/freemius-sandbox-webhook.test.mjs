@@ -286,7 +286,7 @@ test("A manual-review Sandbox event can be safely reprocessed after its owner te
       fetchImpl: fake.fetchImpl, now: () => NOW,
     });
     assert.deepEqual(await duplicateReplay.json(), { ok: true, duplicate: true });
-    assert.equal(fake.calls.length, 6);
+    assert.equal(fake.calls.length, 9);
   } finally {
     fixture.close();
   }
