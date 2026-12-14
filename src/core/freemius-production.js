@@ -542,9 +542,13 @@ export async function handleFreemiusRenewalLink(
         !checkoutUrl.pathname.startsWith("/product/" + config.productId + "/plan/" + expectedPlanId + "/")) {
       return json({ error: "renewal_url_not_allowed" }, 502);
     }
+    if (!result?.settings || typeof result.settings !== "object" || Array.isArray(result.settings)) {
+      return json({ error: "renewal_checkout_settings_invalid" }, 502);
+    }
     const expires = isoOrNull(result?.expires);
     return json({
       url: checkoutUrl.toString(),
+      settings: result.settings,
       licenseId: license.license_id,
       plan: license.plan_code,
       expiresAt: expires,
