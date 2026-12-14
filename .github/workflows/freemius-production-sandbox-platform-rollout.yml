@@ -266,11 +266,12 @@ jobs:
             body: "{}",
           });
           const accountBody = await accountRoute.json();
-          assert.equal(accountRoute.status, 403,
+          assert.equal(accountRoute.status, 401,
             "Sandbox account route must be enabled and reject this unauthenticated smoke request.");
-          assert.ok(
-            ["platform_owner_required", "verified_owner_session_required"].includes(accountBody.error),
-            "Sandbox account route returned an unexpected response.",
+          assert.equal(
+            accountBody.error,
+            "verified_customer_session_required",
+            "Sandbox account route must enforce a verified ExportFlow customer session.",
           );
 
           const probeBody = JSON.stringify({ type: "exportflow.sandbox.readiness_probe" });
