@@ -36,7 +36,7 @@ export function getFreemiusTopupConfig(env = {}) {
     "4000": numericId(env.FREEMIUS_TOPUP_PRICING_4000_ID),
   });
   const configured = Boolean(
-    env.FREEMIUS_TOPUPS_ENABLED === "true" && productId && planId &&
+    env.FREEMIUS_TOPUPS_ENABLED === "true" && productId === "48408" && planId === "86546" &&
     pricingIds["1500"] === "135913" &&
     pricingIds["2000"] === "135910" &&
     pricingIds["3000"] === "135911" &&
