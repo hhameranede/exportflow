@@ -60,7 +60,7 @@ function paymentFor(tier, overrides = {}) {
   return {
     id: "99001",
     plugin_id: "48408",
-    license_id: "987",
+    license_id: "9876",
     plan_id: "86546",
     pricing_id: tier.pricingId,
     user_id: "7001",
@@ -177,11 +177,28 @@ test("top-up remains fail-closed unless its explicit feature flag is enabled", a
 });
 
 
-test("top-up rejects a paid license that does not match the tenant's active subscription", async () => {
+test("top-up purchase license may differ from the active subscription license for the same Freemius user", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPaidOwner(fixture);
     const payment = paymentFor(TIERS[0], { license_id: "9876" });
+    const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
+      fetchImpl: fetchPayment(payment), now: () => NOW,
+    });
+    assert.deepEqual(await response.json(), {
+      ok: true, creditGranted: true, credits: TIERS[0].credits, replayed: false,
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("top-up rejects a payment from a different Freemius user even when a tenant has a paid subscription", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPaidOwner(fixture);
+    const payment = paymentFor(TIERS[0], { license_id: "9877", user_id: "7002" });
     const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
       fetchImpl: fetchPayment(payment), now: () => NOW,
     });

@@ -49,7 +49,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211, feat/ef-credits-task-lifecycle-20261210, integration/ef-credits-freemius-20261212]
+  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211, feat/ef-credits-task-lifecycle-20261210, integration/ef-credits-freemius-20261212, feat/freemius-sandbox-topups-20261214]
  pull_request:
 
 jobs:
@@ -174,6 +174,12 @@ jobs:
      run: node scripts/run-open-source-parsers-worker-smoke.mjs
    - name: Build isolated Browser Session Acceptance Worker bundle (dry-run only)
      run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-browser-session-acceptance" --config cloudflare/browser-session-acceptance/wrangler.toml --var ACCEPTANCE_TOKEN:dry-run-only
+   - name: Build isolated Freemius Preview Worker bundle (dry-run only)
+     run: |
+      set -euo pipefail
+      test -f cloudflare/freemius-preview/migrations/0016_freemius_credit_topups.sql
+      test -f cloudflare/freemius-preview/migrations/0017_freemius_sandbox_credit_topups.sql
+      npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/exportflow-freemius-preview-bundle" --config cloudflare/freemius-preview/wrangler.toml
    # Bundle validation runs before this optional archive upload.
    - name: Upload all eleven Worker bundle artifacts
      if: always()

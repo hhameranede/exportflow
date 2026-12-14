@@ -12,7 +12,7 @@ on:
         default: false
   push:
     branches:
-      - feat/freemius-preview-restore-20261212
+      - feat/freemius-sandbox-topups-20261214
 
 permissions:
   contents: read
@@ -25,19 +25,17 @@ jobs:
   deploy-preview:
     if: >-
       ${{ ((github.event_name == 'push' &&
-            github.ref == 'refs/heads/feat/freemius-preview-restore-20261212' &&
-            startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker')) ||
+            github.ref == 'refs/heads/feat/freemius-sandbox-topups-20261214' &&
+            startsWith(github.event.head_commit.message, 'preview: deploy sandbox topups to isolated Freemius Preview Worker')) ||
           (github.event_name == 'workflow_dispatch' &&
             inputs.deploy_preview == true &&
-            github.ref == 'refs/heads/feat/freemius-preview-restore-20261212')) }}
+            github.ref == 'refs/heads/feat/freemius-sandbox-topups-20261214')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       PREVIEW_URL: https://exportflow-freemius-preview.hhameranede.workers.dev
-      PREVIEW_AUTH_SECRET: ${{ secrets.FREEMIUS_PREVIEW_BETTER_AUTH_SECRET }}
-      PREVIEW_MIGRATION_TOKEN: ${{ secrets.FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN }}
       PREVIEW_FREEMIUS_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
       PREVIEW_FREEMIUS_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       WRANGLER_CONFIG: cloudflare/freemius-preview/wrangler.toml
@@ -67,7 +65,14 @@ jobs:
           import { readFileSync } from "node:fs";
           const config = readFileSync(process.env.WRANGLER_CONFIG, "utf8");
           assert.match(config, /name = "exportflow-freemius-preview"/);
+          assert.match(config, /keep_vars = true/);
+          assert.match(config, /migrations_dir = "\.\/migrations"/);
           assert.match(config, /FREEMIUS_SANDBOX_ENABLED = "true"/);
+          assert.match(config, /FREEMIUS_SANDBOX_TOPUPS_ENABLED = "true"/);
+          assert.match(config, /FREEMIUS_PRODUCT_ID = "48408"/);
+          assert.match(config, /FREEMIUS_PLAN_DEVELOPER_ID = "85616"/);
+          assert.match(config, /FREEMIUS_PLAN_PRO_ID = "85902"/);
+          assert.match(config, /FREEMIUS_SANDBOX_TOPUP_PLAN_ID = "86546"/);
           assert.ok(config.includes('FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.workers.dev"'));
           assert.match(config, /7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c/);
           assert.match(config, /1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058/);
@@ -75,70 +80,18 @@ jobs:
           assert.doesNotMatch(config, /535fce81-b961-4097-b83f-c87e56c390bb|0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67|custom_domain/);
           console.log("Preview isolation assertions passed; Sandbox Checkout is enabled only on this Preview Worker.");
           NODE
-      - name: Validate Preview auth secret lengths without exposing values
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          for (const [name, value] of [
-            ["FREEMIUS_PREVIEW_BETTER_AUTH_SECRET", process.env.PREVIEW_AUTH_SECRET],
-            ["FREEMIUS_PREVIEW_AUTH_MIGRATION_TOKEN", process.env.PREVIEW_MIGRATION_TOKEN],
-          ]) {
-            const length = typeof value === "string" ? value.length : 0;
-            console.log(name + " length: " + length);
-            assert.ok(length >= 32, name + " must contain at least 32 characters.");
-          }
-          NODE
       - name: Run repository tests and type/syntax checks
         run: |
           npm test
           npm run check
       - name: Build the isolated Preview Worker bundle without deployment
         run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/freemius-preview-bundle" --config "$WRANGLER_CONFIG"
-      - name: Apply tenant schema to the dedicated Preview D1 only
-        run: npx --yes wrangler@4 d1 migrations apply exportflow-tenant-freemius-preview-20261212 --remote --config "$WRANGLER_CONFIG"
-      - name: Deploy the isolated Freemius Preview Worker
-        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
-      - name: Configure dedicated Preview auth secrets and initialize its auth D1
-        if: ${{ env.PREVIEW_AUTH_SECRET != '' && env.PREVIEW_MIGRATION_TOKEN != '' }}
+      - name: Require existing Freemius credentials for read-only Sandbox acceptance
         run: |
           set -euo pipefail
-          printf '%s' "$PREVIEW_AUTH_SECRET" | npx --yes wrangler@4 secret put BETTER_AUTH_SECRET --config "$WRANGLER_CONFIG"
-          printf '%s' "$PREVIEW_MIGRATION_TOKEN" | npx --yes wrangler@4 secret put AUTH_MIGRATION_TOKEN --config "$WRANGLER_CONFIG"
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          const configResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
-            headers: { accept: "application/json" },
-            signal: AbortSignal.timeout(10_000),
-          });
-          assert.equal(configResponse.status, 200, "Preview Auth config probe failed with HTTP " + configResponse.status);
-          const config = await configResponse.json();
-          assert.equal(config.authConfigured, true, "Preview Auth is not configured; schema migration must not proceed.");
-          const routeProbe = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
-            method: "GET",
-            signal: AbortSignal.timeout(10_000),
-          });
-          assert.equal(routeProbe.status, 405, "Preview Auth migration route is not mounted.");
-          console.log("Preview Auth configuration and migration route: PASS; schema not yet initialized.");
-          const response = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
-            method: "POST",
-            headers: { authorization: "Bearer " + process.env.PREVIEW_MIGRATION_TOKEN },
-            signal: AbortSignal.timeout(30_000),
-          });
-          const body = await response.json().catch(() => ({}));
-          assert.equal(response.status, 200, "Preview auth migration failed with HTTP " + response.status);
-          assert.equal(body.ok, true);
-          console.log("Dedicated Preview Better Auth D1 initialized.");
-          NODE
-      - name: Configure standard Freemius product credentials on Preview only
-        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
-          printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
-          echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
+          test -n "$PREVIEW_FREEMIUS_API_KEY"
+          test -n "$PREVIEW_FREEMIUS_SECRET_KEY"
       - name: Verify the real Developer Sandbox credentials and SDK output
-        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         env:
           FREEMIUS_API_KEY: ${{ env.PREVIEW_FREEMIUS_API_KEY }}
           FREEMIUS_SECRET_KEY: ${{ env.PREVIEW_FREEMIUS_SECRET_KEY }}
@@ -150,6 +103,8 @@ jobs:
 
           const productId = "48408";
           const developerPlanId = "85616";
+          const proPlanId = "85902";
+          const topupPlanId = "86546";
           const apiHeaders = {
             authorization: "Bearer " + process.env.FREEMIUS_API_KEY,
             accept: "application/json",
@@ -202,13 +157,29 @@ jobs:
           if (plan.plugin_id !== undefined) {
             assert.equal(String(plan.plugin_id), productId, "Developer Plan belongs to a different product.");
           }
+          const [proResponse, topupResponse] = await Promise.all([
+            fetch(apiRoot + "/plans/" + proPlanId + ".json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+            fetch(apiRoot + "/plans/" + topupPlanId + ".json", { headers: apiHeaders, signal: AbortSignal.timeout(20_000) }),
+          ]);
+          const [proBody, topupBody] = await Promise.all([
+            proResponse.json().catch(() => ({})),
+            topupResponse.json().catch(() => ({})),
+          ]);
+          const proPlan = proBody.plan ?? proBody;
+          const topupPlan = topupBody.plan ?? topupBody;
+          assert.equal(proResponse.status, 200, "Freemius could not retrieve the verified Pro Sandbox Plan.");
+          assert.equal(topupResponse.status, 200, "Freemius could not retrieve the verified one-off Sandbox Top-up Plan.");
+          assert.equal(String(proPlan.id), proPlanId);
+          assert.equal(String(topupPlan.id), topupPlanId);
+          if (proPlan.plugin_id !== undefined) assert.equal(String(proPlan.plugin_id), productId);
+          if (topupPlan.plugin_id !== undefined) assert.equal(String(topupPlan.plugin_id), productId);
 
           const result = await createFreemiusSandboxCheckoutOptions({
             env: {
               FREEMIUS_SANDBOX_ENABLED: "true",
               FREEMIUS_PRODUCT_ID: productId,
               FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
-              FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818",
+              FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
               FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
               FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
             },
@@ -224,29 +195,72 @@ jobs:
           assert.match(result.checkoutOptions.sandbox.ctx, /^\d{9,12}$/);
           assert.doesNotMatch(JSON.stringify(result), /FREEMIUS_API_KEY|FREEMIUS_SECRET_KEY/);
 
-          let proGate;
-          try {
-            await createFreemiusSandboxCheckoutOptions({
-              env: {
-                FREEMIUS_SANDBOX_ENABLED: "true",
-                FREEMIUS_PRODUCT_ID: productId,
-                FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
-                FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
-                FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
-              },
-              plan: "pro",
-              user: { email: "sandbox-acceptance@example.invalid" },
-            });
-          } catch (error) {
-            proGate = error;
-          }
-          assert.equal(proGate?.code, "FREEMIUS_PLAN_NOT_CONFIGURED",
-            "Pro must remain closed until a distinct Pro Sandbox Plan ID is supplied.");
+          const proResult = await createFreemiusSandboxCheckoutOptions({
+            env: {
+              FREEMIUS_SANDBOX_ENABLED: "true",
+              FREEMIUS_PRODUCT_ID: productId,
+              FREEMIUS_PLAN_DEVELOPER_ID: developerPlanId,
+              FREEMIUS_PLAN_PRO_ID: proPlanId,
+              FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
+              FREEMIUS_API_KEY: process.env.FREEMIUS_API_KEY,
+              FREEMIUS_SECRET_KEY: process.env.FREEMIUS_SECRET_KEY,
+            },
+            plan: "pro",
+            user: { email: "sandbox-acceptance@example.invalid" },
+          });
+          assert.equal(proResult.checkoutOptions.plan_id, proPlanId);
+          assert.equal(proResult.checkoutOptions.billing_cycle, "monthly");
+          assert.match(proResult.checkoutOptions.sandbox.token, /^[a-f0-9]{32}$/i);
 
-          console.log("Freemius API Bearer Token: PASS (Product 48408 / Developer Plan 85616).");
-          console.log("Freemius SDK Sandbox option generation: PASS (monthly Developer; token/context shape valid).");
-          console.log("Pro Sandbox gate: PASS (closed pending a distinct Pro Plan ID).");
+          console.log("Freemius API Bearer Token: PASS (Product 48408 / Developer 85616 / Pro 85902 / Top-up 86546).");
+          console.log("Freemius SDK Sandbox option generation: PASS (Developer and Pro; token/context shape valid).");
+          console.log("Sandbox top-up plan lookup: PASS; top-up checkout is enabled only on the isolated Preview Worker.");
           console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
+          NODE
+      - name: Apply tenant schema to the dedicated Preview D1 only
+        run: npx --yes wrangler@4 d1 migrations apply exportflow-tenant-freemius-preview-20261212 --remote --config "$WRANGLER_CONFIG"
+      - name: Deploy the isolated Freemius Preview Worker
+        run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
+      - name: Verify existing Preview bindings and Auth readiness without changing secrets
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          const settingsResponse = await fetch(
+            "https://api.cloudflare.com/client/v4/accounts/" + account +
+              "/workers/scripts/exportflow-freemius-preview/settings",
+            { headers: { authorization: "Bearer " + token, accept: "application/json" }, signal: AbortSignal.timeout(15_000) },
+          );
+          assert.equal(settingsResponse.status, 200, "Could not read the deployed Preview Worker bindings.");
+          const settingsBody = await settingsResponse.json();
+          assert.equal(settingsBody.success, true);
+          const bindings = settingsBody.result?.bindings || [];
+          const byName = Object.fromEntries(bindings.map((binding) => [binding.name, binding]));
+          for (const name of ["BETTER_AUTH_SECRET", "AUTH_MIGRATION_TOKEN", "FREEMIUS_API_KEY", "FREEMIUS_SECRET_KEY", "RESEND_API_KEY"]) {
+            assert.equal(byName[name]?.type, "secret_text", "Existing Preview secret binding is missing: " + name);
+          }
+          assert.equal(byName.AUTH_DB?.database_id, "7984c1f5-7d4e-4c9a-af7d-64ace2d8b50c");
+          assert.equal(byName.EXPORTFLOW_AUTH_DB?.database_id, "1b848f5d-d76d-43f2-9ac4-6bd7d6bb1058");
+          assert.equal(byName.SCREENSHOT_CACHE?.namespace_id, "bb63145a68664993ac5cffd032f19a63");
+          const vars = Object.fromEntries(bindings.filter((item) => item.type === "plain_text").map((item) => [item.name, item.text]));
+          assert.equal(vars.FREEMIUS_SANDBOX_ENABLED, "true");
+          assert.equal(vars.FREEMIUS_SANDBOX_TOPUPS_ENABLED, "true");
+          assert.equal(vars.FREEMIUS_PRODUCT_ID, "48408");
+          assert.equal(vars.FREEMIUS_PLAN_DEVELOPER_ID, "85616");
+          assert.equal(vars.FREEMIUS_PLAN_PRO_ID, "85902");
+          assert.equal(vars.FREEMIUS_SANDBOX_TOPUP_PLAN_ID, "86546");
+
+          const authResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(authResponse.status, 200, "Preview Auth config probe failed.");
+          const authConfig = await authResponse.json();
+          assert.equal(authConfig.authConfigured, true, "Preview Auth bindings are not configured.");
+          assert.equal(authConfig.authReady, true, "Existing Preview Auth D1 schema is not ready.");
+          console.log("Preview bindings and Auth readiness: PASS; secret values were neither read nor changed.");
           NODE
       - name: Verify Preview health and report Preview-only Sandbox mode
         run: |
@@ -292,4 +306,16 @@ jobs:
           assert.equal(response.status, 401, "Unauthenticated Preview checkout must be rejected before calling Freemius.");
           assert.equal(body?.error?.code, "UNAUTHORIZED");
           console.log("Preview Sandbox checkout route: reachable; unauthenticated request safely rejected (401).");
+          const topupResponse = await fetch(origin + "/api/auth/freemius/topup-checkout-options", {
+            method: "POST",
+            headers: {
+              origin,
+              "content-type": "application/json",
+              "sec-fetch-site": "same-origin",
+            },
+            body: JSON.stringify({ credits: 1500 }),
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(topupResponse.status, 401, "Unauthenticated Sandbox top-up requests must be rejected before calling Freemius.");
+          console.log("Preview EF top-up endpoint: enabled, but unauthenticated requests are safely rejected (401).");
           NODE

@@ -1,9 +1,6 @@
 import { Freemius } from "@freemius/sdk";
 import { getFreemiusPreviewOrigin } from "./freemius-preview-origin.js";
 
-const DEFAULT_PRODUCT_ID = "2";
-const DEFAULT_DEVELOPER_PLAN_ID = "379";
-const DEFAULT_PUBLIC_KEY = "pk_de5cf8f11ea2d0037fb0c50ca1818";
 const PLAN_NAMES = Object.freeze({ developer: "Developer", pro: "Pro" });
 const POSITIVE_ID = /^[1-9][0-9]{0,19}$/;
 
@@ -51,8 +48,8 @@ export async function createFreemiusSandboxCheckoutOptions({
     throw new FreemiusCheckoutError("FREEMIUS_PLAN_INVALID", "Choose a supported ExportFlow paid plan.", 400);
   }
 
-  const productId = requiredId(env.FREEMIUS_PRODUCT_ID || DEFAULT_PRODUCT_ID, "FREEMIUS_PRODUCT_ID");
-  const developerPlanId = requiredId(env.FREEMIUS_PLAN_DEVELOPER_ID || DEFAULT_DEVELOPER_PLAN_ID, "FREEMIUS_PLAN_DEVELOPER_ID");
+  const productId = requiredId(env.FREEMIUS_PRODUCT_ID, "FREEMIUS_PRODUCT_ID");
+  const developerPlanId = requiredId(env.FREEMIUS_PLAN_DEVELOPER_ID, "FREEMIUS_PLAN_DEVELOPER_ID");
   const proPlanId = String(env.FREEMIUS_PLAN_PRO_ID || "").trim();
   let planId = developerPlanId;
   if (plan === "pro") {
@@ -65,7 +62,7 @@ export async function createFreemiusSandboxCheckoutOptions({
     planId = proPlanId;
   }
 
-  const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : DEFAULT_PUBLIC_KEY;
+  const publicKey = nonEmpty(env.FREEMIUS_PUBLIC_KEY) ? env.FREEMIUS_PUBLIC_KEY.trim() : "";
   const apiKey = nonEmpty(env.FREEMIUS_API_KEY) ? env.FREEMIUS_API_KEY.trim() : "";
   const secretKey = nonEmpty(env.FREEMIUS_SECRET_KEY) ? env.FREEMIUS_SECRET_KEY.trim() : "";
   if (!publicKey || !apiKey || !secretKey) {
