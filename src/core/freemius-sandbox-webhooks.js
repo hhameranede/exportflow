@@ -189,6 +189,20 @@ async function handleSandboxLicenseEvent({
     return json({ error: "sandbox_purchase_verification_unavailable" }, 503);
   }
   const license = rawLicense?.license ?? rawLicense;
+  const sandboxTopupConfig = getFreemiusSandboxTopupConfig(env);
+  if (sandboxTopupConfig.configured &&
+      numericId(license?.id) === parsed.licenseId &&
+      numericId(license?.plugin_id ?? license?.product_id) === config.productId &&
+      Number(license?.environment) === 1 &&
+      numericId(license?.plan_id) === sandboxTopupConfig.planId &&
+      numericId(license?.user_id)) {
+    await db.prepare(
+      "INSERT OR IGNORE INTO freemius_webhook_events " +
+      "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+      "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+    ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp).run();
+    return json({ ok: true, ignored: true }, 200);
+  }
   const record = purchaseRecord(purchase, parsed.licenseId, license, config.productId);
   if (!record) {
     await db.prepare(
