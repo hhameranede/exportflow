@@ -133,17 +133,17 @@ export async function handleFreemiusSandboxTopupCheckoutOptions(request, env = {
 } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/auth/freemius/topup-checkout-options") return null;
-  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
   const previewOrigin = getFreemiusPreviewOrigin(env.FREEMIUS_PREVIEW_ORIGIN);
   const authOrigin = getFreemiusPreviewOrigin(env.BETTER_AUTH_URL);
   if (env.FREEMIUS_SANDBOX_ENABLED !== "true" ||
       env.EXPORTFLOW_PREVIEW_MODE !== "freemius-sandbox" ||
-      !getFreemiusSandboxTopupConfig(env).configured ||
       !previewOrigin || previewOrigin !== authOrigin ||
       getFreemiusPreviewOrigin(url.origin) !== previewOrigin) {
-    return json({ error: "not_found" }, 404);
+    return null;
   }
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (!getFreemiusSandboxTopupConfig(env).configured) return json({ error: "not_found" }, 404);
 
   if (request.headers.get("origin") !== previewOrigin ||
       (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
