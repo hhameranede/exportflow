@@ -929,7 +929,18 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
             '</form>' +
           '</article>' +
           '<article id="account-billing" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.billing || EN_COPY.billing) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.billingDesc || EN_COPY.billingDesc) + '</p></div></div>' +
-            '<div class="ef-account-stack"><div><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-renewal>' + escapeHtml(c.renewSubscription || EN_COPY.renewSubscription) + '</button></div><p class="ef-form-banner" data-freemius-renewal-status role="status" aria-live="polite"></p></div>' +
+            '<div class="ef-account-stack">' +
+              '<div><strong>' + (locale === "ar" ? "شحن رصيد EF Credits" : "Add EF Credits") + '</strong><p class="ef-acc-card-desc">' + (locale === "ar" ? "متاح لمشتركي Developer وPro. الرصيد لا تنتهي صلاحيته." : "Available to active Developer and Pro subscribers. Top-up credits do not expire.") + '</p></div>' +
+              '<div class="ef-profile-actions">' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+              '</div>' +
+              '<p class="ef-form-banner" data-freemius-topup-status role="status" aria-live="polite"></p>' +
+              '<div><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-renewal>' + escapeHtml(c.renewSubscription || EN_COPY.renewSubscription) + '</button></div>' +
+              '<p class="ef-form-banner" data-freemius-renewal-status role="status" aria-live="polite"></p>' +
+            '</div>' +
           '</article>' +
           '<article id="account-sessions" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.sessions) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.sessionsDesc) + '</p></div></div>' +
             '<div class="ef-account-stack">' +

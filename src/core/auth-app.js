@@ -14,7 +14,7 @@ import {
   storeOAuthTenantSelection,
 } from "./tenant-membership.js";
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
-import { handleFreemiusProductionCheckoutOptions, handleFreemiusRenewalLink } from "./freemius-production.js";
+import { handleFreemiusProductionCheckoutOptions, handleFreemiusRenewalLink, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
 
@@ -815,6 +815,9 @@ export async function handleAuthRequest(request, env = {}) {
 
   const freemiusRenewalResponse = await handleFreemiusRenewalLink(request, env, auth);
   if (freemiusRenewalResponse) return freemiusRenewalResponse;
+
+  const freemiusTopupResponse = await handleFreemiusTopupCheckoutOptions(request, env, auth);
+  if (freemiusTopupResponse) return freemiusTopupResponse;
 
   try {
     const response = await auth.handler(request);
