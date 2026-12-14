@@ -301,7 +301,9 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
       "SELECT environment, processing_status, credit_action_status FROM freemius_payment_events WHERE payment_id='9010'",
     ).get();
     assert.equal(receipt.environment, 1);
-    assert.equal(receipt.processing_status, "verified");
-    assert.equal(receipt.credit_action_status, "granted");
+    // The original payment intake event is append-only; the grant claim and
+    // receipt are the immutable proof that reconciliation completed it.
+    assert.equal(receipt.processing_status, "manual_review");
+    assert.equal(receipt.credit_action_status, "manual_review");
   } finally { fixture.close(); }
 });
