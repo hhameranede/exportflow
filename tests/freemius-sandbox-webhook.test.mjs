@@ -262,6 +262,12 @@ test("A manual-review Sandbox event can be safely reprocessed after its owner te
       "SELECT processing_status, failure_code FROM freemius_webhook_events",
     ).get().failure_code, "OWNER_TENANT_NOT_UNIQUE");
 
+    const stillManual = await handleFreemiusSandboxWebhook(signedRequest(event), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await stillManual.json(), { ok: true, sandbox: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_webhook_events").get().n, 1);
+
     seedOwner(fixture);
     const replay = await handleFreemiusSandboxWebhook(signedRequest(event), env, {
       fetchImpl: fake.fetchImpl, now: () => NOW,
@@ -270,11 +276,17 @@ test("A manual-review Sandbox event can be safely reprocessed after its owner te
     const eventRow = fixture.sqlite.prepare(
       "SELECT processing_status, failure_code FROM freemius_webhook_events",
     ).get();
-    assert.equal(eventRow.processing_status, "processed");
-    assert.equal(eventRow.failure_code, null);
+    assert.equal(eventRow.processing_status, "manual_review");
+    assert.equal(eventRow.failure_code, "OWNER_TENANT_NOT_UNIQUE");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_webhook_replay_receipts").get().n, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_entitlements").get().n, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM freemius_webhook_events").get().n, 1);
-    assert.equal(fake.calls.length, 6);
+
+    const duplicateReplay = await handleFreemiusSandboxWebhook(signedRequest(event), env, {
+      fetchImpl: fake.fetchImpl, now: () => NOW,
+    });
+    assert.deepEqual(await duplicateReplay.json(), { ok: true, duplicate: true });
+    assert.equal(fake.calls.length, 9);
   } finally {
     fixture.close();
   }

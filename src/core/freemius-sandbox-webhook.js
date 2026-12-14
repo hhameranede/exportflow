@@ -52,12 +52,9 @@ function entity(value, key) {
 
 async function recordManualReview(db, { payloadHash, eventType, licenseId, failureCode, timestamp }) {
   await db.prepare(
-    "INSERT INTO freemius_webhook_events " +
+    "INSERT OR IGNORE INTO freemius_webhook_events " +
     "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-    "VALUES (?1, ?2, ?3, 'manual_review', ?4, ?5, ?5) " +
-    "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'manual_review', " +
-    "failure_code = excluded.failure_code, processed_at = excluded.processed_at " +
-    "WHERE freemius_webhook_events.processing_status = 'manual_review'",
+    "VALUES (?1, ?2, ?3, 'manual_review', ?4, ?5, ?5)",
   ).bind(payloadHash, eventType, licenseId, failureCode, timestamp).run();
 }
 
@@ -153,29 +150,52 @@ export async function handleFreemiusSandboxWebhook(
     const prior = await db.prepare(
       "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
-    if (prior && prior.processing_status !== "manual_review") {
+    const wasManualReview = prior?.processing_status === "manual_review";
+    if (prior && !wasManualReview) {
       return json({ ok: true, duplicate: true }, 200);
+    }
+    if (wasManualReview) {
+      const recovered = await db.prepare(
+        "SELECT payload_sha256 FROM freemius_webhook_replay_receipts WHERE payload_sha256 = ?1 LIMIT 1",
+      ).bind(payloadHash).first();
+      if (recovered) return json({ ok: true, duplicate: true }, 200);
     }
 
     if (parsed.deleted) {
-      await db.batch([
-        db.prepare(
-          "INSERT INTO freemius_webhook_events " +
-          "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-          "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4) " +
-          "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'processed', " +
-          "failure_code = NULL, processed_at = excluded.processed_at " +
-          "WHERE freemius_webhook_events.processing_status = 'manual_review'",
-        ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
-        db.prepare(
-          "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
-          "SELECT ?1, ?2 WHERE changes() = 1",
-        ).bind(parsed.licenseId, timestamp),
-        db.prepare(
-          "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
-          "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
-        ).bind(parsed.licenseId),
-      ]);
+      const statements = wasManualReview
+        ? [
+            db.prepare(
+              "INSERT OR IGNORE INTO freemius_webhook_replay_receipts " +
+              "(payload_sha256, event_type, license_id, recovered_at) " +
+              "SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (" +
+              "SELECT 1 FROM freemius_webhook_events WHERE payload_sha256 = ?1 AND processing_status = 'manual_review')",
+            ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
+            db.prepare(
+              "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
+              "SELECT ?1, ?2 WHERE changes() = 1",
+            ).bind(parsed.licenseId, timestamp),
+            db.prepare(
+              "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
+              "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
+            ).bind(parsed.licenseId),
+          ]
+        : [
+            db.prepare(
+              "INSERT OR IGNORE INTO freemius_webhook_events " +
+              "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+              "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+            ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
+            db.prepare(
+              "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) " +
+              "SELECT ?1, ?2 WHERE changes() = 1",
+            ).bind(parsed.licenseId, timestamp),
+            db.prepare(
+              "DELETE FROM freemius_entitlements WHERE license_id = ?1 " +
+              "AND EXISTS (SELECT 1 FROM freemius_deleted_licenses WHERE license_id = ?1)",
+            ).bind(parsed.licenseId),
+          ];
+      const results = await db.batch(statements);
+      if (!results?.[0]?.meta?.changes) return json({ ok: true, duplicate: true }, 200);
       return json({ ok: true, sandbox: true }, 200);
     }
 
@@ -285,31 +305,41 @@ export async function handleFreemiusSandboxWebhook(
     if (paidUntil === undefined) {
       return json({ error: "sandbox_subscription_period_invalid" }, 503);
     }
-    await db.batch([
-      db.prepare(
-        "INSERT INTO freemius_webhook_events " +
-        "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4) " +
-          "ON CONFLICT(payload_sha256) DO UPDATE SET processing_status = 'processed', " +
-          "failure_code = NULL, processed_at = excluded.processed_at " +
-          "WHERE freemius_webhook_events.processing_status = 'manual_review'",
-      ).bind(payloadHash, parsed.type, licenseId, timestamp),
-      db.prepare(
-        "INSERT INTO freemius_entitlements " +
-        "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
-        "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'subscription', ?9, ?10, ?11, ?12 " +
-        "WHERE changes() = 1 " +
-        "ON CONFLICT(license_id) DO UPDATE SET " +
-        "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
-        "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
-        "expiration = excluded.expiration, is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
-        "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
-      ).bind(
-        licenseId, owner.tenantId, owner.userId, productId, planId, planCode,
-        pricingId, freemiusUserId, paidUntil, isCanceled ? 1 : 0, createdAt, timestamp,
-      ),
-    ]);
+    const entitlementStatement = db.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'subscription', ?9, ?10, ?11, ?12 " +
+      "WHERE changes() = 1 " +
+      "ON CONFLICT(license_id) DO UPDATE SET " +
+      "product_id = excluded.product_id, plan_id = excluded.plan_id, plan_code = excluded.plan_code, " +
+      "pricing_id = excluded.pricing_id, freemius_user_id = excluded.freemius_user_id, " +
+      "expiration = excluded.expiration, is_canceled = excluded.is_canceled, updated_at = excluded.updated_at " +
+      "WHERE freemius_entitlements.tenant_id = excluded.tenant_id AND freemius_entitlements.user_id = excluded.user_id",
+    ).bind(
+      licenseId, owner.tenantId, owner.userId, productId, planId, planCode,
+      pricingId, freemiusUserId, paidUntil, isCanceled ? 1 : 0, createdAt, timestamp,
+    );
+    const successStatements = wasManualReview
+      ? [
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_webhook_replay_receipts " +
+            "(payload_sha256, event_type, license_id, recovered_at) " +
+            "SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (" +
+            "SELECT 1 FROM freemius_webhook_events WHERE payload_sha256 = ?1 AND processing_status = 'manual_review')",
+          ).bind(payloadHash, parsed.type, licenseId, timestamp),
+          entitlementStatement,
+        ]
+      : [
+          db.prepare(
+            "INSERT OR IGNORE INTO freemius_webhook_events " +
+            "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
+            "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
+          ).bind(payloadHash, parsed.type, licenseId, timestamp),
+          entitlementStatement,
+        ];
+    const results = await db.batch(successStatements);
+    if (!results?.[0]?.meta?.changes) return json({ ok: true, duplicate: true }, 200);
     return json({ ok: true, sandbox: true, entitlementSynced: true }, 200);
   } catch {
     return json({ error: "sandbox_webhook_processing_unavailable" }, 503);
