@@ -301,7 +301,8 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
     const ledger = fixture.sqlite.prepare(
       "SELECT amount, entry_type FROM credit_ledger_entries WHERE idempotency_key = 'freemius-sandbox-topup-9001'",
     ).get();
-    assert.deepEqual(ledger, { amount: 1500, entry_type: "grant" });
+    assert.equal(ledger.amount, 1500);
+    assert.equal(ledger.entry_type, "grant");
   } finally { fixture.close(); }
 });
 
