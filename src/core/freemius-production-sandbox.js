@@ -540,7 +540,13 @@ async function fetchPaidPeriodEnd({ config, payment, fetchImpl }) {
       numericId(license.user_id) !== payment.userId ||
       numericId(license.plan_id) !== payment.planId ||
       Number(license.environment) !== 1) return null;
-  return isoDate(subscription.next_payment) || isoDate(license.expiration);
+  const boundary = isoDate(subscription.next_payment) || isoDate(license.expiration);
+  if (!boundary || !payment.createdAt) return null;
+  const end = Date.parse(boundary);
+  const created = Date.parse(payment.createdAt);
+  if (!Number.isFinite(end) || !Number.isFinite(created) ||
+      end <= created || end - created > 35 * 24 * 60 * 60 * 1000) return null;
+  return boundary;
 }
 
 async function createSandboxGrant({ db, payment, entitlement, amount, type, expiresAt, timestamp }) {
