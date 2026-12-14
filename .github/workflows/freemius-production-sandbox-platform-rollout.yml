@@ -194,7 +194,40 @@ jobs:
           ];
           const missing = required.filter((name) => !tables.has(name));
           assert.deepEqual(missing, [], "Dedicated Sandbox D1 is missing required schema tables.");
-          console.log("Dedicated Production Sandbox D1 schema verified (" + required.length + " required tables).");
+
+          const triggerRows = await query("SELECT name FROM sqlite_master WHERE type='trigger'");
+          const triggerNames = new Set(triggerRows.map((row) => row.name));
+          const requiredTriggers = [
+            "guard_freemius_webhook_event_update", "guard_freemius_webhook_event_delete",
+            "guard_freemius_deleted_license_update", "guard_freemius_deleted_license_delete",
+            "guard_freemius_payment_event_update", "guard_freemius_payment_event_delete",
+            "guard_freemius_credit_grant_claim_update", "guard_freemius_credit_grant_claim_delete",
+            "guard_freemius_credit_grant_receipt_update", "guard_freemius_credit_grant_receipt_delete",
+            "guard_freemius_webhook_replay_receipt_update", "guard_freemius_webhook_replay_receipt_delete",
+            "guard_freemius_sandbox_monthly_claim_update", "guard_freemius_sandbox_monthly_claim_delete",
+            "guard_freemius_sandbox_monthly_receipt_update", "guard_freemius_sandbox_monthly_receipt_delete",
+            "guard_freemius_topup_claim_update", "guard_freemius_topup_claim_delete",
+            "guard_freemius_topup_receipt_update", "guard_freemius_topup_receipt_delete",
+            "guard_freemius_sandbox_topup_claim_update", "guard_freemius_sandbox_topup_claim_delete",
+            "guard_freemius_sandbox_topup_receipt_update", "guard_freemius_sandbox_topup_receipt_delete",
+          ];
+          const missingTriggers = requiredTriggers.filter((name) => !triggerNames.has(name));
+          assert.deepEqual(missingTriggers, [], "Dedicated Sandbox D1 is missing append-only billing guards.");
+
+          const requiredColumns = {
+            freemius_webhook_events: ["payload_sha256", "event_type", "license_id", "processing_status", "received_at"],
+            freemius_entitlements: ["license_id", "tenant_id", "user_id", "product_id", "plan_id", "plan_code", "pricing_id", "freemius_user_id", "expiration", "is_canceled"],
+            freemius_payment_events: ["payload_sha256", "event_type", "payment_id", "license_id", "tenant_id", "environment", "processing_status", "credit_action_status"],
+            freemius_sandbox_monthly_credit_grant_claims: ["payment_id", "subscription_id", "license_id", "tenant_id", "freemius_user_id", "product_id", "plan_id", "plan_code", "billing_cycle", "environment", "paid_period_ends_at", "monthly_allowance", "idempotency_key"],
+            freemius_sandbox_topup_grant_claims: ["payment_id", "tenant_id", "freemius_user_id", "product_id", "plan_id", "pricing_id", "credits", "gross_cents", "currency", "environment", "idempotency_key"],
+          };
+          for (const [table, columns] of Object.entries(requiredColumns)) {
+            const actual = new Set((await query("PRAGMA table_info(" + table + ")")).map((row) => row.name));
+            const absent = columns.filter((column) => !actual.has(column));
+            assert.deepEqual(absent, [], "Dedicated Sandbox D1 table " + table + " is missing required columns.");
+          }
+          console.log("Dedicated Production Sandbox D1 schema verified: " + required.length +
+            " tables, " + requiredTriggers.length + " append-only guards, and critical billing columns.");
           NODE
 
       - name: Deploy only the official Platform Worker
@@ -214,10 +247,14 @@ jobs:
       - name: Verify Production Sandbox routes and isolated webhook configuration
         env:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+          FREEMIUS_SANDBOX_SECRET_KEY: ${{ secrets.FREEMIUS_SECRET_KEY }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
+          import { createHmac } from "node:crypto";
+          const secret = process.env.FREEMIUS_SANDBOX_SECRET_KEY;
+          assert.ok(secret, "Freemius webhook signing secret is required for the readiness probe.");
           const origin = "https://exportflow.me";
           const accountRoute = await fetch(origin + "/api/auth/freemius/sandbox/status", {
             method: "POST",
@@ -236,14 +273,17 @@ jobs:
             "Sandbox account route returned an unexpected response.",
           );
 
+          const probeBody = JSON.stringify({ type: "exportflow.sandbox.readiness_probe" });
+          const probeSignature = createHmac("sha256", secret).update(probeBody).digest("hex");
           const webhookRoute = await fetch(origin + "/api/webhooks/freemius/sandbox", {
             method: "POST",
-            headers: { "content-type": "application/json" },
-            body: "{}",
+            headers: { "content-type": "application/json", "x-signature": probeSignature },
+            body: probeBody,
           });
           const webhookBody = await webhookRoute.json();
           assert.equal(webhookRoute.status, 200,
-            "Sandbox webhook must be configured; an unsigned empty event should be acknowledged without side effects.");
-          assert.equal(webhookBody.ok, true);
-          console.log("Production Sandbox account route is active; webhook route is configured and rejects unsigned events safely.");
+            "Sandbox webhook must be configured and accept a correctly signed readiness probe.");
+          assert.deepEqual(webhookBody, { ok: true, ignored: true },
+            "Sandbox webhook did not verify the configured Freemius signature or safely ignore the readiness event.");
+          console.log("Production Sandbox account route is active; signed webhook readiness probe passed without payment or D1 side effects.");
           NODE
