@@ -36,7 +36,7 @@ export function getFreemiusTopupConfig(env = {}) {
     "4000": numericId(env.FREEMIUS_TOPUP_PRICING_4000_ID),
   });
   const configured = Boolean(
-    env.FREMIUS_TOPUPS_ENABLED === "true" && productId && planId &&
+    env.FREEMIUS_TOPUPS_ENABLED === "true" && productId && planId &&
     pricingIds["1500"] === "135913" &&
     pricingIds["2000"] === "135910" &&
     pricingIds["3000"] === "135911" &&
@@ -73,8 +73,7 @@ export async function grantTopupCreditsForVerifiedPayment({
   if (payment.type !== "payment" || payment.environment !== 0 ||
       payment.currency !== "usd" || payment.boundPaymentId !== null ||
       payment.subscriptionId !== null ||
-      (payment.billingCycle !== 0 && !Number.isNaN(payment.billingCycle)) ||
-      payment.isRenewal === true) {
+      payment.billingCycle !== 0 || payment.isRenewal !== false) {
     return { status: "manual_review", failureCode: "TOPUP_PAYMENT_NOT_ONE_OFF_PRODUCTION_USD" };
   }
   if (productId !== config.productId || planId !== config.planId) {
@@ -92,12 +91,12 @@ export async function grantTopupCreditsForVerifiedPayment({
     "SELECT e.tenant_id, e.license_id, e.plan_id, e.plan_code, e.product_id, e.freemius_user_id " +
     "FROM freemius_entitlements AS e JOIN tenants AS t ON t.tenant_id = e.tenant_id " +
     "JOIN tenant_memberships AS m ON m.tenant_id = e.tenant_id AND m.user_id = e.user_id " +
-    "WHERE e.product_id = ?1 AND e.freemius_user_id = ?2 AND e.entitlement_type = 'subscription' " +
+    "WHERE e.product_id = ?1 AND e.freemius_user_id = ?2 AND e.license_id = ?4 AND e.entitlement_type = 'subscription' " +
     "AND m.role = 'owner' AND m.status = 'active' " +
     "AND e.plan_code IN ('developer', 'pro') AND e.is_canceled = 0 " +
     "AND (e.expiration IS NULL OR e.expiration > ?3) AND t.status = 'active' " +
     "ORDER BY e.license_id ASC LIMIT 2",
-  ).bind(config.productId, userId, timestamp).all();
+  ).bind(config.productId, userId, timestamp, licenseId).all();
   const entitlements = matches?.results || [];
   if (entitlements.length !== 1) {
     return {
@@ -106,7 +105,7 @@ export async function grantTopupCreditsForVerifiedPayment({
     };
   }
   const entitlement = entitlements[0];
-  if (!entitlement.tenant_id || entitlement.freemius_user_id !== userId ||
+  if (!entitlement.tenant_id || entitlement.license_id !== licenseId || entitlement.freemius_user_id !== userId ||
       !["developer", "pro"].includes(entitlement.plan_code)) {
     return { status: "manual_review", failureCode: "TOPUP_ENTITLEMENT_MAPPING_INVALID" };
   }
