@@ -150,7 +150,17 @@ export async function handleFreemiusSandboxWebhook(
     const prior = await db.prepare(
       "SELECT processing_status FROM freemius_webhook_events WHERE payload_sha256 = ?1 LIMIT 1",
     ).bind(payloadHash).first();
-    if (prior) return json({ ok: true, duplicate: true }, 200);
+    if (prior?.processing_status === "processed") {
+      return json({ ok: true, duplicate: true }, 200);
+    }
+
+    // A manual-review receipt is an immutable audit record, not a permanent
+    // deduplication lock. Permit a safe retry until a successful entitlement
+    // receipt is committed for this exact signed payload.
+    const entitlementReceipt = await db.prepare(
+      "SELECT payload_sha256 FROM freemius_webhook_entitlement_receipts WHERE payload_sha256 = ?1 LIMIT 1",
+    ).bind(payloadHash).first();
+    if (entitlementReceipt) return json({ ok: true, duplicate: true }, 200);
 
     if (parsed.deleted) {
       await db.batch([
@@ -283,6 +293,11 @@ export async function handleFreemiusSandboxWebhook(
         "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
         "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
       ).bind(payloadHash, parsed.type, licenseId, timestamp),
+      db.prepare(
+        "INSERT OR IGNORE INTO freemius_webhook_entitlement_receipts " +
+        "(payload_sha256, event_type, license_id, tenant_id, user_id, synced_at) " +
+        "VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+      ).bind(payloadHash, parsed.type, licenseId, owner.tenantId, owner.userId, timestamp),
       db.prepare(
         "INSERT INTO freemius_entitlements " +
         "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
