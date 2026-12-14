@@ -25,10 +25,6 @@ function seedPaidOwner(fixture) {
     "VALUES ('987', 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
     "'subscription', NULL, 0, ?, ?)",
   ).run(NOW, NOW);
-  fixture.sqlite.prepare(
-    "INSERT INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) " +
-    "VALUES ('tenant_alpha', 0, 0, 0, 'active', 0, ?)",
-  ).run(NOW);
 }
 
 function envFor(fixture) {
