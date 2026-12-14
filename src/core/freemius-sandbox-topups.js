@@ -133,15 +133,23 @@ export async function handleFreemiusSandboxTopupCheckoutOptions(request, env = {
   mode = "preview",
 } = {}) {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/auth/freemius/topup-checkout-options") return null;
-
-  const previewOrigin = getFreemiusPreviewOrigin(env.FREEMIUS_PREVIEW_ORIGIN);
-  const authOrigin = getFreemiusPreviewOrigin(env.BETTER_AUTH_URL);
-  if (env.FREEMIUS_SANDBOX_ENABLED !== "true" ||
-      env.EXPORTFLOW_PREVIEW_MODE !== "freemius-sandbox" ||
-      !previewOrigin || previewOrigin !== authOrigin ||
-      getFreemiusPreviewOrigin(url.origin) !== previewOrigin) {
-    return null;
+  if (mode === "production") {
+    if (url.pathname !== "/api/auth/freemius/sandbox/topup-checkout-options" ||
+        env.FREEMIUS_PRODUCTION_SANDBOX_ENABLED !== "true" ||
+        env.FREEMIUS_SANDBOX_ENABLED !== "true" ||
+        env.BETTER_AUTH_URL !== "https://exportflow.me" ||
+        url.origin !== "https://exportflow.me" ||
+        env.FREEMIUS_PRODUCTION_ENABLED === "true" ||
+        env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED === "true" ||
+        env.EF_CREDITS_BILLING_ENABLED === "true") return null;
+  } else {
+    if (url.pathname !== "/api/auth/freemius/topup-checkout-options") return null;
+    const previewOrigin = getFreemiusPreviewOrigin(env.FREMIUS_PREVIEW_ORIGIN);
+    const authOrigin = getFreemiusPreviewOrigin(env.BETTER_AUTH_URL);
+    if (env.FREMIUS_SANDBOX_ENABLED !== "true" ||
+        env.EXPORTFLOW_PREVIEW_MODE !== "freemius-sandbox" ||
+        !previewOrigin || previewOrigin !== authOrigin ||
+        getFreemiusPreviewOrigin(url.origin) !== previewOrigin) return null;
   }
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   if (!getFreemiusSandboxTopupConfig(env).configured) return json({ error: "not_found" }, 404);
