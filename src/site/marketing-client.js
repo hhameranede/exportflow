@@ -1643,10 +1643,10 @@ export const MARKETING_JS = `(function () {
               banner,
               delivered
                 ? tx("Account created! Click the verification button below to activate your account.", "تم إنشاء الحساب! اضغط زر التفعيل أدناه لتأكيد بريدك والدخول مباشرة.")
-                : tx("Account created. Check your email and verify the address before signing in.", "تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيد الحساب قبل تسجيل الدخول."),
+                : tx("If this email is new, check your inbox for a verification link. If you already have an account, sign in instead to receive a fresh link.", "إذا كان هذا البريد جديداً، تفقد صندوق الوارد لرابط التفعيل. إذا سبق وأن أنشأت به حساباً، سجّل الدخول بدلاً من إعادة التسجيل للحصول على رابط جديد."),
               "success"
             );
-            showToast(tx("Verification link ready.", "رابط التفعيل جاهز."));
+            showToast(tx("Check your inbox. If you already have an account, sign in to request a fresh verification link.", "تفقد بريدك. إذا كان لديك حساب مسبقاً، سجّل الدخول لطلب رابط تفعيل جديد."));
             form.reset();
             return;
           }
