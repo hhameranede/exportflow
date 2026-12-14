@@ -27,6 +27,7 @@ function mockAuthDb() {
         },
       };
     },
+    async batch() { return []; },
   };
 }
 
