@@ -68,7 +68,7 @@ jobs:
           assert.match(config, /keep_vars = true/);
           assert.match(config, /migrations_dir = "\.\/migrations"/);
           assert.match(config, /FREEMIUS_SANDBOX_ENABLED = "true"/);
-          assert.match(config, /FREEMIUS_SANDBOX_TOPUPS_ENABLED = "false"/);
+          assert.match(config, /FREEMIUS_SANDBOX_TOPUPS_ENABLED = "true"/);
           assert.match(config, /FREEMIUS_PRODUCT_ID = "48408"/);
           assert.match(config, /FREEMIUS_PLAN_DEVELOPER_ID = "85616"/);
           assert.match(config, /FREEMIUS_PLAN_PRO_ID = "85902"/);
@@ -214,7 +214,7 @@ jobs:
 
           console.log("Freemius API Bearer Token: PASS (Product 48408 / Developer 85616 / Pro 85902 / Top-up 86546).");
           console.log("Freemius SDK Sandbox option generation: PASS (Developer and Pro; token/context shape valid).");
-          console.log("Sandbox top-up plan lookup: PASS; test checkout remains gated by FREEMIUS_SANDBOX_TOPUPS_ENABLED=false.");
+          console.log("Sandbox top-up plan lookup: PASS; top-up checkout is enabled only on the isolated Preview Worker.");
           console.log("No customer, checkout session, payment, or transaction was created; no credential values were logged.");
           NODE
       - name: Apply tenant schema to the dedicated Preview D1 only
@@ -247,7 +247,7 @@ jobs:
           assert.equal(byName.SCREENSHOT_CACHE?.namespace_id, "bb63145a68664993ac5cffd032f19a63");
           const vars = Object.fromEntries(bindings.filter((item) => item.type === "plain_text").map((item) => [item.name, item.text]));
           assert.equal(vars.FREEMIUS_SANDBOX_ENABLED, "true");
-          assert.equal(vars.FREEMIUS_SANDBOX_TOPUPS_ENABLED, "false");
+          assert.equal(vars.FREEMIUS_SANDBOX_TOPUPS_ENABLED, "true");
           assert.equal(vars.FREEMIUS_PRODUCT_ID, "48408");
           assert.equal(vars.FREEMIUS_PLAN_DEVELOPER_ID, "85616");
           assert.equal(vars.FREEMIUS_PLAN_PRO_ID, "85902");
@@ -316,6 +316,6 @@ jobs:
             body: JSON.stringify({ credits: 1500 }),
             signal: AbortSignal.timeout(10_000),
           });
-          assert.equal(topupResponse.status, 404, "Sandbox top-ups must remain disabled until the explicit test gate is enabled.");
-          console.log("Preview EF top-up endpoint: safely closed by the default-off Sandbox top-up flag.");
+          assert.equal(topupResponse.status, 401, "Unauthenticated Sandbox top-up requests must be rejected before calling Freemius.");
+          console.log("Preview EF top-up endpoint: enabled, but unauthenticated requests are safely rejected (401).");
           NODE
