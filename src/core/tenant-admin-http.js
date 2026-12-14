@@ -3,6 +3,7 @@ import { createTenantAdminService, TenantAdminError } from "./tenant-admin.js";
 import { createDurableTenantBurstLimiter } from "./durable-tenant-burst-limiter.js";
 import { getClientRateLimitKey } from "./client-rate-limit.js";
 import { OWNER_STEP_UP_PATH, clearOwnerStepUpCookie, createOwnerStepUpHttpHandler, createOwnerStepUpService } from "./owner-step-up.js";
+import { renderOwnerProvisioningPage } from "./owner-provisioning-page.js";
 
 const ADMIN_PREFIX = "/api/v1/admin";
 const MAX_ADMIN_BODY_BYTES = 16_384;
@@ -174,6 +175,40 @@ export function createTenantAdminHttpHandler({
   return async function handleTenantAdminRequest(request, env = {}) {
     const url = new URL(request.url);
     if (url.pathname === OWNER_STEP_UP_PATH) return ownerStepUpHandler(request, env);
+    if (url.pathname === ADMIN_PREFIX + "/provisioning") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: { code: "METHOD_NOT_ALLOWED", message: "GET is required." } }, 405);
+      }
+      if (env.EXPORTFLOW_PREVIEW_MODE !== "freemius-sandbox") {
+        return jsonResponse({ error: { code: "NOT_FOUND", message: "Not found." } }, 404);
+      }
+      if (request.headers.get("sec-fetch-site") === "cross-site") {
+        return jsonResponse({ error: { code: "ADMIN_FORBIDDEN", message: "A same-origin owner session is required." } }, 403);
+      }
+      const referer = request.headers.get("referer");
+      if (referer) {
+        try {
+          if (new URL(referer).origin !== url.origin) {
+            return jsonResponse({ error: { code: "ADMIN_FORBIDDEN", message: "A same-origin owner session is required." } }, 403);
+          }
+        } catch {
+          return jsonResponse({ error: { code: "ADMIN_FORBIDDEN", message: "A same-origin owner session is required." } }, 403);
+        }
+      }
+      const ownerHeaders = new Headers(request.headers);
+      ownerHeaders.set("origin", url.origin);
+      ownerHeaders.set("sec-fetch-site", "same-origin");
+      let owner;
+      try {
+        owner = await authorizeOwner(new Request(url, { method: "POST", headers: ownerHeaders }), env);
+      } catch {
+        owner = null;
+      }
+      if (owner?.allowed !== true || typeof owner.actorId !== "string" || owner.actorId.length < 1 || owner.actorId.length > 128) {
+        return jsonResponse({ error: { code: "ADMIN_FORBIDDEN", message: "A fresh verified platform owner session is required." } }, 403);
+      }
+      return renderOwnerProvisioningPage({ userId: owner.actorId });
+    }
     if (url.pathname !== ADMIN_PREFIX && !url.pathname.startsWith(ADMIN_PREFIX + "/")) return null;
 
     const route = routeFor(url.pathname);
