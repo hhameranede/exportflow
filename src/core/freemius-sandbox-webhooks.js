@@ -170,7 +170,6 @@ async function handleSandboxLicenseEvent({
   }
 
   let rawLicense;
-  let purchase;
   try {
     rawLicense = await fetchFreemiusApiResource({
       productId: config.productId,
@@ -178,13 +177,6 @@ async function handleSandboxLicenseEvent({
       resource: "licenses/" + parsed.licenseId + ".json",
       fetchImpl,
     });
-    const freemius = new FreemiusClient({
-      productId: config.productId,
-      apiKey: config.apiKey,
-      secretKey: config.secretKey,
-      publicKey: env.FREEMIUS_PUBLIC_KEY,
-    });
-    purchase = await freemius.purchase.retrievePurchase(parsed.licenseId);
   } catch {
     return json({ error: "sandbox_purchase_verification_unavailable" }, 503);
   }
@@ -202,6 +194,18 @@ async function handleSandboxLicenseEvent({
       "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
     ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp).run();
     return json({ ok: true, ignored: true }, 200);
+  }
+  let purchase;
+  try {
+    const freemius = new FreemiusClient({
+      productId: config.productId,
+      apiKey: config.apiKey,
+      secretKey: config.secretKey,
+      publicKey: env.FREEMIUS_PUBLIC_KEY,
+    });
+    purchase = await freemius.purchase.retrievePurchase(parsed.licenseId);
+  } catch {
+    return json({ error: "sandbox_purchase_verification_unavailable" }, 503);
   }
   const record = purchaseRecord(purchase, parsed.licenseId, license, config.productId);
   if (!record) {
