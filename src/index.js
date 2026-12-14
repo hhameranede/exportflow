@@ -453,7 +453,8 @@ export function createWorker(options = {}) {
       try {
         const url = new URL(request.url);
 
-        if (url.pathname === "/api/webhooks/freemius") {
+        if (url.pathname === "/api/webhooks/freemius" ||
+            url.pathname === "/api/webhooks/freemius/sandbox") {
           const { handleFreemiusSandboxWebhook } = await import("./core/freemius-sandbox-webhooks.js");
           const sandboxResponse = await handleFreemiusSandboxWebhook(
             request.clone(),
@@ -461,6 +462,11 @@ export function createWorker(options = {}) {
             options.freemiusPaymentWebhookOptions,
           );
           if (sandboxResponse) return sandboxResponse;
+          // The dedicated suffix is Preview Sandbox-only. Never fall through
+          // to Production webhook handlers when the Sandbox guard rejects it.
+          if (url.pathname === "/api/webhooks/freemius/sandbox") {
+            return json({ error: "not_found" }, 404);
+          }
 
           const { handleFreemiusPaymentWebhook } = await import("./core/freemius-payment-events.js");
           const paymentResponse = await handleFreemiusPaymentWebhook(
