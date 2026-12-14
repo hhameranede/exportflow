@@ -57,6 +57,7 @@ function paymentData(value) {
   const pricingId = numericId(payment.pricing_id);
   const userId = numericId(payment.user_id);
   const boundPaymentId = payment.bound_payment_id == null ? null : numericId(payment.bound_payment_id);
+  const subscriptionId = payment.subscription_id == null ? null : numericId(payment.subscription_id);
   const gross = Number(payment.gross);
   const currency = typeof payment.currency === "string" ? payment.currency.trim().toLowerCase() : "";
   const environment = Number(payment.environment);
@@ -65,11 +66,12 @@ function paymentData(value) {
       !Number.isFinite(gross) || gross < 0 || !/^[a-z]{3}$/.test(currency) ||
       !Number.isInteger(environment) || ![0, 1].includes(environment) ||
       !["payment", "refund", "disputed", "won_dispute", "lost_dispute", "chargeback"].includes(type) ||
-      (payment.bound_payment_id != null && !boundPaymentId)) return null;
+      (payment.bound_payment_id != null && !boundPaymentId) ||
+      (payment.subscription_id != null && !subscriptionId)) return null;
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, boundPaymentId,
     grossAmount: String(payment.gross), currency, environment, type,
-    subscriptionId: payment.subscription_id == null ? null : numericId(payment.subscription_id),
+    subscriptionId,
     billingCycle: Number(payment.billing_cycle),
     isRenewal: typeof payment.is_renewal === "boolean" ? payment.is_renewal : null,
     createdAt: typeof payment.created === "string" ? payment.created : null,
