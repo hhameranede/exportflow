@@ -73,6 +73,23 @@ test("renewal link keeps the expired Developer license and sends no plan-switch 
   } finally { fixture.close(); }
 });
 
+test("renewal link accepts Freemius manual renewal URLs without an explicit plan path", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    const response = await handleFreemiusRenewalLink(request(), env, auth, {
+      now: () => NOW,
+      fetchImpl: async () => new Response(JSON.stringify({
+        url: "https://checkout.freemius.com/product/48408/?license_key=license-prefill",
+        settings: { plugin_id: 48408, licenses: 1 },
+        expires: "2026-12-15T12:00:00.000Z",
+      }), { status: 201 }),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.match(body.url, /^https:\/\/checkout\.freemius\.com\/product\/48408\//);
+  } finally { fixture.close(); }
+});
+
 test("renewal link rejects an active subscription without calling Freemius", async () => {
   const { fixture, env, auth, request } = setup({ expiration: "2026-12-15T00:00:00.000Z", isCanceled: 0 });
   try {
