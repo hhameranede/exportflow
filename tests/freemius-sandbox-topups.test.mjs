@@ -425,3 +425,37 @@ test("Sandbox one-off top-up license events are acknowledged without becoming su
     ).get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("Sandbox deletion event tombstones only a previously verified Preview subscription entitlement", async () => {
+  const { fixture, env } = setup();
+  try {
+    const response = await signedWebhook(env, {
+      type: "license.deleted",
+      data: { license_id: "987" },
+    }, async () => new Response("not used", { status: 404 }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '987'",
+    ).get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_deleted_licenses WHERE license_id = '987'",
+    ).get().count, 1);
+  } finally { fixture.close(); }
+});
+
+test("Sandbox deletion event cannot mutate an unmapped license", async () => {
+  const { fixture, env } = setup({ entitlement: false });
+  try {
+    const response = await signedWebhook(env, {
+      type: "license.deleted",
+      data: { license_id: "987" },
+    }, async () => new Response("not used", { status: 404 }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_deleted_licenses WHERE license_id = '987'",
+    ).get().count, 0);
+  } finally { fixture.close(); }
+});
