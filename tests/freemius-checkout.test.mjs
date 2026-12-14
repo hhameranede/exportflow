@@ -37,6 +37,7 @@ test("Developer Sandbox options come from the verified ExportFlow session", asyn
   assert.equal(response.status, 200, JSON.stringify(responseBody));
   const result = responseBody;
   assert.equal(result.productId, "2");
+  assert.equal(result.planId, "379");
   assert.equal(result.publicKey, ENV.FREEMIUS_PUBLIC_KEY);
   assert.equal(result.checkoutOptions.plan_id, "379");
   assert.equal(result.checkoutOptions.user_email, "verified@example.test");
