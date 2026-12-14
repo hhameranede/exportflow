@@ -18,7 +18,8 @@ FREEMIUS_PREVIEW_ORIGIN = "https://exportflow-freemius-preview.hhameranede.worke
 FREEMIUS_SANDBOX_ENABLED = "true"
 FREEMIUS_PRODUCT_ID = "48408"
 FREEMIUS_PLAN_DEVELOPER_ID = "85616"
-AUTH_EMAIL_FROM = "support@exportflow.me"
+AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
+AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 AUTH_EMAIL_PROVIDER = "resend"
 
 [browser]
