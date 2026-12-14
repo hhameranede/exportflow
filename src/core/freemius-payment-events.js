@@ -4,6 +4,7 @@ import {
   verifyFreemiusWebhookSignature,
 } from "./freemius.js";
 import { grantMonthlyCreditsForVerifiedPayment } from "./freemius-credit-grants.js";
+import { getFreemiusTopupConfig, grantTopupCreditsForVerifiedPayment } from "./freemius-topups.js";
 
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 const PAYMENT_EVENT_TYPES = Object.freeze({
@@ -56,6 +57,7 @@ function paymentData(value) {
   const pricingId = numericId(payment.pricing_id);
   const userId = numericId(payment.user_id);
   const boundPaymentId = payment.bound_payment_id == null ? null : numericId(payment.bound_payment_id);
+  const subscriptionId = payment.subscription_id == null ? null : numericId(payment.subscription_id);
   const gross = Number(payment.gross);
   const currency = typeof payment.currency === "string" ? payment.currency.trim().toLowerCase() : "";
   const environment = Number(payment.environment);
@@ -64,11 +66,12 @@ function paymentData(value) {
       !Number.isFinite(gross) || gross < 0 || !/^[a-z]{3}$/.test(currency) ||
       !Number.isInteger(environment) || ![0, 1].includes(environment) ||
       !["payment", "refund", "disputed", "won_dispute", "lost_dispute", "chargeback"].includes(type) ||
-      (payment.bound_payment_id != null && !boundPaymentId)) return null;
+      (payment.bound_payment_id != null && !boundPaymentId) ||
+      (payment.subscription_id != null && !subscriptionId)) return null;
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, boundPaymentId,
     grossAmount: String(payment.gross), currency, environment, type,
-    subscriptionId: payment.subscription_id == null ? null : numericId(payment.subscription_id),
+    subscriptionId,
     billingCycle: Number(payment.billing_cycle),
     isRenewal: typeof payment.is_renewal === "boolean" ? payment.is_renewal : null,
     createdAt: typeof payment.created === "string" ? payment.created : null,
@@ -254,6 +257,7 @@ export async function handleFreemiusPaymentWebhook(
   if (env.FREEMIUS_PRODUCTION_ENABLED !== "true") return null;
 
   const config = getFreemiusConfig(env);
+  const topupConfig = getFreemiusTopupConfig(env);
   const db = env.EXPORTFLOW_AUTH_DB;
   if (!config.configured || url.origin !== "https://exportflow.me" ||
       !db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
@@ -339,10 +343,15 @@ export async function handleFreemiusPaymentWebhook(
       }
     }
 
-    const entitlement = await db.prepare(
-      "SELECT tenant_id, license_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type " +
-      "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
-    ).bind(source.licenseId).first();
+    const isPaymentCreated = parsed.type === "payment.created";
+    const isTopupPayment = Boolean(topupConfig.planId && source.planId === topupConfig.planId);
+    let entitlement = null;
+    if (!isTopupPayment) {
+      entitlement = await db.prepare(
+        "SELECT tenant_id, license_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type " +
+        "FROM freemius_entitlements WHERE license_id = ?1 LIMIT 1",
+      ).bind(source.licenseId).first();
+    }
 
     const inProduction = observed.environment === 0 && source.environment === 0;
     const hasEntitlement = typeof entitlement?.tenant_id === "string" &&
@@ -352,16 +361,37 @@ export async function handleFreemiusPaymentWebhook(
       entitlement.pricing_id === source.pricingId &&
       entitlement.freemius_user_id === source.userId &&
       entitlement.entitlement_type === "subscription";
-    const isPaymentCreated = parsed.type === "payment.created";
-    const processingStatus = inProduction && hasEntitlement ? "verified" : "manual_review";
+    let processingStatus = inProduction && hasEntitlement ? "verified" : "manual_review";
     let creditActionStatus = "manual_review";
     let failureCode = processingStatus === "manual_review"
       ? (!inProduction ? "NON_PRODUCTION_PAYMENT_ENVIRONMENT" :
         (entitlement?.tenant_id ? "ENTITLEMENT_PAYMENT_MISMATCH" : "ENTITLEMENT_MAPPING_NOT_FOUND"))
       : "CREDIT_REVERSAL_MAPPING_NOT_ENABLED";
     let grantResult = null;
+    let grantTenantId = inProduction && hasEntitlement ? entitlement.tenant_id : null;
 
-    if (processingStatus === "verified" && isPaymentCreated) {
+    if (isTopupPayment) {
+      processingStatus = "manual_review";
+      failureCode = !inProduction
+        ? "NON_PRODUCTION_PAYMENT_ENVIRONMENT"
+        : (isPaymentCreated ? "TOPUP_NOT_VERIFIED" : "TOPUP_REVERSAL_REQUIRES_MANUAL_REVIEW");
+      if (inProduction && isPaymentCreated) {
+        const topupResult = await grantTopupCreditsForVerifiedPayment({
+          db, payment: observed, config: topupConfig, now,
+        });
+        if (topupResult.status === "granted") {
+          processingStatus = "verified";
+          creditActionStatus = "granted";
+          failureCode = null;
+          grantTenantId = topupResult.tenantId;
+          grantResult = { status: "granted", amount: topupResult.amount, replayed: topupResult.replayed };
+        } else {
+          failureCode = topupResult.failureCode || "TOPUP_MANUAL_REVIEW";
+        }
+      }
+    }
+
+    if (!isTopupPayment && processingStatus === "verified" && isPaymentCreated) {
       let paidPeriodEndsAt = null;
       if (observed.billingCycle === 1) {
         const priorClaim = await db.prepare(
@@ -400,7 +430,7 @@ export async function handleFreemiusPaymentWebhook(
     ).bind(
       payloadHash, parsed.type, observed.id,
       source.id === observed.id ? null : source.id,
-      source.licenseId, inProduction && hasEntitlement ? entitlement.tenant_id : null,
+      source.licenseId, grantTenantId,
       observed.type, observed.grossAmount, observed.currency, observed.environment,
       processingStatus, creditActionStatus, failureCode, timestamp,
     ).run();

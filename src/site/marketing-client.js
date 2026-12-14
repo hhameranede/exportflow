@@ -1326,6 +1326,67 @@ export const MARKETING_JS = `(function () {
     });
   }
 
+  function bindFreemiusRenewal() {
+    var button = document.querySelector("[data-freemius-renewal]");
+    if (!button || button.dataset.freemiusRenewalBound === "true") return;
+    button.dataset.freemiusRenewalBound = "true";
+    var status = document.querySelector("[data-freemius-renewal-status]");
+    button.addEventListener("click", async function (event) {
+      event.preventDefault();
+      if (!currentAuthUser || !currentAuthUser.id) {
+        var next = window.location.pathname + window.location.search;
+        window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
+        return;
+      }
+      if (currentAuthUser.emailVerified !== true) {
+        if (status) status.textContent = tx("Verify your ExportFlow email before renewing.", "أكد بريد ExportFlow قبل تجديد الاشتراك.");
+        return;
+      }
+      button.disabled = true;
+      if (status) status.textContent = tx("Preparing your secure renewal checkout…", "جارٍ تجهيز Checkout آمن للتجديد…");
+      try {
+        var renewal = await authRequest("freemius/renewal-link", "POST", {});
+        if (!renewal || !renewal.settings || !renewal.productId || !renewal.publicKey ||
+            typeof renewal.url !== "string" || renewal.url.indexOf("https://checkout.freemius.com/") !== 0) {
+          throw new Error(tx("Freemius returned an invalid renewal checkout.", "أعاد Freemius بيانات تجديد غير صالحة."));
+        }
+        await loadFreemiusCheckoutScript();
+        var checkout = new window.FS.Checkout({
+          product_id: renewal.productId,
+          public_key: renewal.publicKey
+        });
+        await checkout.open(Object.assign({}, renewal.settings, {
+          purchaseCompleted: function () {
+            var message = tx(
+              "Renewal submitted. ExportFlow will restore subscription access after the verified server webhook.",
+              "تم إرسال طلب التجديد. ستُستعاد الصلاحية بعد التحقق من Webhook على الخادم."
+            );
+            if (status) status.textContent = message;
+            showToast(message);
+          },
+          success: function () {
+            var message = tx(
+              "Renewal checkout closed. Subscription access remains pending server-side verification.",
+              "أُغلقت نافذة التجديد. الصلاحية ما زالت تنتظر التحقق من الخادم."
+            );
+            if (status) status.textContent = message;
+            showToast(message);
+          }
+        }));
+      } catch (error) {
+        var errorCode = error && (error.code || error.message);
+        var message = errorCode === "expired_subscription_not_found" || errorCode === "active_subscription_exists"
+          ? tx("No expired subscription is eligible for renewal.", "لا يوجد اشتراك منتهٍ مؤهل للتجديد.")
+          : (errorCode === "expired_subscription_ambiguous" || errorCode === "one_active_owner_tenant_required"
+            ? tx("Your workspace has multiple or ambiguous subscription records. Contact support before renewing.", "سجلات الاشتراك أو ملكية الـWorkspace غير واضحة. تواصل مع الدعم قبل التجديد.")
+            : (error && error.message ? error.message : tx("Renewal is temporarily unavailable. Try again later or contact support.", "التجديد غير متاح مؤقتاً. حاول لاحقاً أو تواصل مع الدعم.")));
+        if (status) status.textContent = message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
   function setAccountConfig(config) {
     var googleAllowed = Boolean(config && config.googleEnabled);
     document.querySelectorAll("[data-auth-google]").forEach(function (button) {
@@ -3124,6 +3185,7 @@ export const MARKETING_JS = `(function () {
     await refreshAuthHeader();
     bindFreemiusSandboxCheckout();
     bindFreemiusProductionCheckout();
+    bindFreemiusRenewal();
     try {
       authConfig = await authRequest("config");
       setAccountConfig(authConfig);
