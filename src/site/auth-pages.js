@@ -896,7 +896,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
     '<div class="ef-account-workspace" data-account-workspace hidden>' +
       '<nav class="ef-account-settings-nav" aria-label="' + escapeHtml(c.accountTitle) + '" data-account-settings-nav>' +
         '<a href="#account-profile" data-account-section-link aria-current="location">' + escapeHtml(c.profile) + '</a>' +
-        '<a href="#account-billing" data-account-section-link>' + escapeHtml(c.billing) + '</a>' +
+        '<a href="#account-billing" data-account-section-link>' + escapeHtml(c.billing || EN_COPY.billing) + '</a>' +
         '<a href="#account-connected" data-account-section-link>' + escapeHtml(c.connected) + '</a>' +
         '<a href="#account-security" data-account-section-link>' + escapeHtml(c.security) + '</a>' +
         '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>' +
@@ -928,8 +928,8 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
               '<p class="ef-form-banner" data-profile-status role="status" aria-live="polite"></p>' +
             '</form>' +
           '</article>' +
-          '<article id="account-billing" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.billing) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.billingDesc) + '</p></div></div>' +
-            '<div class="ef-account-stack"><div><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-renewal>' + escapeHtml(c.renewSubscription) + '</button></div><p class="ef-form-banner" data-freemius-renewal-status role="status" aria-live="polite"></p></div>' +
+          '<article id="account-billing" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.billing || EN_COPY.billing) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.billingDesc || EN_COPY.billingDesc) + '</p></div></div>' +
+            '<div class="ef-account-stack"><div><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-renewal>' + escapeHtml(c.renewSubscription || EN_COPY.renewSubscription) + '</button></div><p class="ef-form-banner" data-freemius-renewal-status role="status" aria-live="polite"></p></div>' +
           '</article>' +
           '<article id="account-sessions" class="ef-account-card" tabindex="-1"><div class="ef-account-card-head"><div><h2>' + escapeHtml(c.sessions) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.sessionsDesc) + '</p></div></div>' +
             '<div class="ef-account-stack">' +
