@@ -55,7 +55,7 @@ function isoOrNull(value) {
 function utcDate(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   const raw = value.trim();
-  const normalized = /^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/.test(raw)
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
     ? raw.replace(" ", "T") + "Z"
     : raw;
   return isoOrNull(normalized);
