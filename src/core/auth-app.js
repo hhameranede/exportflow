@@ -996,3 +996,41 @@ export async function authorizePlatformOwner(request, env = {}) {
     getSession: ({ headers, query }) => auth.api.getSession({ headers, query }),
   });
 }
+
+
+/**
+ * Read-only Preview owner discovery for the private account UI.
+ * This endpoint never authorizes mutations; every POST still passes the
+ * standard fresh-session and one-time TOTP proof checks.
+ */
+export async function getPlatformOwnerPreviewStatus(request, env = {}) {
+  const deny = Object.freeze({ allowed: false });
+  try {
+    if (!(request instanceof Request) || request.method !== "GET" ||
+        env.EXPORTFLOW_PREVIEW_MODE !== "freemius-sandbox") return deny;
+    const expectedOrigin = isNonEmptyString(env.BETTER_AUTH_URL)
+      ? new URL(env.BETTER_AUTH_URL.trim()).origin
+      : "https://exportflow.me";
+    const origin = request.headers.get("origin");
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if ((origin && origin !== expectedOrigin) || (fetchSite && fetchSite !== "same-origin")) return deny;
+
+    const ownerUserIds = parsePlatformOwnerIds(env.EXPORTFLOW_OWNER_USER_IDS);
+    if (ownerUserIds.size === 0 || !await isAuthSchemaReady(env.AUTH_DB)) return deny;
+    const auth = getAuthInstance(env);
+    if (!auth || typeof auth.api?.getSession !== "function") return deny;
+    const session = await auth.api.getSession({
+      headers: request.headers,
+      query: { disableCookieCache: true },
+    });
+    const userId = session?.user?.id;
+    const expiresAt = session?.session?.expiresAt;
+    const expiryMs = expiresAt instanceof Date ? expiresAt.getTime() : new Date(expiresAt).getTime();
+    if (typeof userId !== "string" || !ownerUserIds.has(userId) ||
+        session?.user?.emailVerified !== true || session?.session?.impersonatedBy ||
+        !Number.isFinite(expiryMs) || expiryMs <= Date.now()) return deny;
+    return Object.freeze({ allowed: true, actorId: userId });
+  } catch {
+    return deny;
+  }
+}
