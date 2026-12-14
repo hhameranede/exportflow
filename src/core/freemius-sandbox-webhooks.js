@@ -164,18 +164,9 @@ async function handleSandboxLicenseEvent({
   if (prior) return json({ ok: true, duplicate: true }, 200);
 
   if (parsed.deleted) {
-    await db.batch([
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_webhook_events " +
-        "(payload_sha256, event_type, license_id, processing_status, failure_code, received_at, processed_at) " +
-        "VALUES (?1, ?2, ?3, 'processed', NULL, ?4, ?4)",
-      ).bind(payloadHash, parsed.type, parsed.licenseId, timestamp),
-      db.prepare(
-        "INSERT OR IGNORE INTO freemius_deleted_licenses (license_id, deleted_at) VALUES (?1, ?2)",
-      ).bind(parsed.licenseId, timestamp),
-      db.prepare("DELETE FROM freemius_entitlements WHERE license_id = ?1").bind(parsed.licenseId),
-    ]);
-    return json({ ok: true }, 200);
+    // A deleted license can no longer be fetched to prove its environment.
+    // Do not let an unscoped deletion event erase a Preview entitlement.
+    return json({ ok: true, manualReview: true }, 200);
   }
 
   let rawLicense;
