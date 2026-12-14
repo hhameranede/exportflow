@@ -326,3 +326,67 @@ test("Sandbox webhook never grants a Production environment-0 payment", async ()
     ).get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("Sandbox top-up route does not intercept Production origin requests", async () => {
+  const { fixture, env, auth } = setup();
+  try {
+    const productionRequest = new Request("https://exportflow.me/api/auth/freemius/topup-checkout-options", {
+      method: "POST",
+      headers: { origin: "https://exportflow.me", "content-type": "application/json" },
+      body: JSON.stringify({ credits: 1500 }),
+    });
+    const response = await handleFreemiusSandboxTopupCheckoutOptions(productionRequest, env, auth);
+    assert.equal(response, null);
+  } finally { fixture.close(); }
+});
+
+test("Sandbox license webhook refuses to map an environment-0 Production license", async () => {
+  const { fixture, env } = setup({ entitlement: false });
+  try {
+    const fetchImpl = async () => new Response(JSON.stringify({
+      id: "988",
+      plugin_id: "48408",
+      user_id: "7001",
+      plan_id: "85616",
+      pricing_id: "501",
+      environment: 0,
+      is_cancelled: false,
+      expiration: null,
+      created: "2026-12-14 10:00:00",
+    }), { status: 200 });
+    class FakeLicenseFreemius {
+      constructor() {
+        this.purchase = {
+          retrievePurchase: async () => ({
+            licenseId: "988",
+            planId: "85616",
+            pricingId: "501",
+            userId: "7001",
+            email: "owner@example.test",
+            toEntitlementRecord: () => ({
+              fsLicenseId: "988",
+              fsPlanId: "85616",
+              fsPricingId: "501",
+              fsUserId: "7001",
+              type: "subscription",
+              expiration: null,
+              createdAt: new Date(NOW),
+              isCanceled: false,
+            }),
+            toData: () => ({ email: "owner@example.test" }),
+          }),
+        };
+      }
+    }
+    const response = await signedWebhook(env, {
+      type: "license.created",
+      objects: { license: { id: "988" } },
+    }, fetchImpl, FakeLicenseFreemius);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '988'",
+    ).get().count, 0);
+  } finally { fixture.close(); }
+});
