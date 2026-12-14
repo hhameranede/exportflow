@@ -183,8 +183,11 @@ export async function grantTopupCreditsForVerifiedPayment({
     "SELECT * FROM " + tables.claims + " WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
   if (!storedClaim || storedClaim.tenant_id !== entitlement.tenant_id ||
-      storedClaim.freemius_user_id !== userId || storedClaim.pricing_id !== pricingId ||
-      storedClaim.credits !== tier.credits || storedClaim.gross_cents !== grossCents) {
+      storedClaim.freemius_user_id !== userId || storedClaim.product_id !== productId ||
+      storedClaim.plan_id !== planId || storedClaim.pricing_id !== pricingId ||
+      storedClaim.credits !== tier.credits || storedClaim.gross_cents !== grossCents ||
+      storedClaim.currency !== "usd" || storedClaim.environment !== expectedEnvironment ||
+      storedClaim.idempotency_key !== idempotencyKey) {
     return { status: "manual_review", failureCode: "TOPUP_PAYMENT_CLAIM_RACE_MISMATCH" };
   }
 
