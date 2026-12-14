@@ -246,12 +246,10 @@ test("Sandbox license webhook creates only an environment-1 Preview entitlement"
     const entitlement = fixture.sqlite.prepare(
       "SELECT product_id, plan_id, plan_code, freemius_user_id FROM freemius_entitlements WHERE license_id = '987'",
     ).get();
-    assert.deepEqual(entitlement, {
-      product_id: "48408",
-      plan_id: "85616",
-      plan_code: "developer",
-      freemius_user_id: "7001",
-    });
+    assert.equal(entitlement.product_id, "48408");
+    assert.equal(entitlement.plan_id, "85616");
+    assert.equal(entitlement.plan_code, "developer");
+    assert.equal(entitlement.freemius_user_id, "7001");
   } finally { fixture.close(); }
 });
 
@@ -288,7 +286,8 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
     const receipt = fixture.sqlite.prepare(
       "SELECT payment_id, tenant_id FROM freemius_sandbox_topup_grant_receipts WHERE payment_id = '9001'",
     ).get();
-    assert.deepEqual(receipt, { payment_id: "9001", tenant_id: "tenant_alpha" });
+    assert.equal(receipt.payment_id, "9001");
+    assert.equal(receipt.tenant_id, "tenant_alpha");
     const ledger = fixture.sqlite.prepare(
       "SELECT amount, entry_type FROM credit_ledger_entries WHERE idempotency_key = 'freemius-sandbox-topup-9001'",
     ).get();
