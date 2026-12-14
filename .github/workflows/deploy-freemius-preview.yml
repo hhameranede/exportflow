@@ -86,8 +86,12 @@ jobs:
           npm run check
       - name: Build the isolated Preview Worker bundle without deployment
         run: npx --yes wrangler@4 deploy --dry-run --outdir "$RUNNER_TEMP/freemius-preview-bundle" --config "$WRANGLER_CONFIG"
+      - name: Require existing Freemius credentials for read-only Sandbox acceptance
+        run: |
+          set -euo pipefail
+          test -n "$PREVIEW_FREEMIUS_API_KEY"
+          test -n "$PREVIEW_FREEMIUS_SECRET_KEY"
       - name: Verify the real Developer Sandbox credentials and SDK output
-        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         env:
           FREEMIUS_API_KEY: ${{ env.PREVIEW_FREEMIUS_API_KEY }}
           FREEMIUS_SECRET_KEY: ${{ env.PREVIEW_FREEMIUS_SECRET_KEY }}
