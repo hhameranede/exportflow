@@ -9,6 +9,9 @@ workers_dev = true
 preview_urls = false
 keep_vars = true
 
+[vars]
+BETTER_AUTH_URL = "https://exportflow.me"
+
 [browser]
 binding = "BROWSER"
 
@@ -29,6 +32,13 @@ database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"
 binding = "EXPORTFLOW_AUTH_DB"
 database_name = "exportflow-tenant-production"
 database_id = "535fce81-b961-4097-b83f-c87e56c390bb"
+
+# Dedicated Production-hosted Freemius Sandbox store. Environment-1 records stay outside customer tenant data.
+[[d1_databases]]
+binding = "FREEMIUS_SANDBOX_DB"
+database_name = "exportflow-freemius-sandbox-production"
+database_id = "a1ff5b03-5db3-4568-994a-7a1e4920fb25"
+migrations_dir = "migrations"
 
 # Cloudflare Email Service binding for verification and password-reset messages.
 # AUTH_EMAIL_FROM remains a separate runtime variable and must use an onboarded sender domain.
