@@ -67,6 +67,8 @@ jobs:
           import { readFileSync } from "node:fs";
           const config = readFileSync(process.env.WRANGLER_CONFIG, "utf8");
           assert.match(config, /name = "exportflow-freemius-preview"/);
+          assert.match(config, /keep_vars = true/);
+          assert.match(config, /migrations_dir = "\.\/migrations"/);
           assert.match(config, /FREEMIUS_SANDBOX_ENABLED = "true"/);
           assert.match(config, /FREEMIUS_SANDBOX_TOPUPS_ENABLED = "false"/);
           assert.match(config, /FREEMIUS_PRODUCT_ID = "48408"/);
