@@ -306,7 +306,8 @@ test("Resend can deliver Preview account verification and password-reset emails 
       AUTH_DB: createD1BindingStub(),
       BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
       AUTH_EMAIL_PROVIDER: "resend",
-      AUTH_EMAIL_FROM: "support@exportflow.me",
+      AUTH_EMAIL_FROM: "ExportFlow <accounts@send.exportflow.me>",
+      AUTH_EMAIL_REPLY_TO: "support@exportflow.me",
     };
     assert.equal(getAuthFeatureStatus(base).emailPasswordEnabled, false);
     assert.equal(getAuthFeatureStatus({ ...base, RESEND_API_KEY: "re_test_key" }).emailPasswordEnabled, true);
@@ -327,7 +328,8 @@ test("Resend can deliver Preview account verification and password-reset emails 
       assert.equal(request.url, "https://api.resend.com/emails");
       assert.equal(request.init.method, "POST");
       assert.equal(request.init.headers.authorization, "Bearer re_test_key");
-      assert.equal(request.body.from, "support@exportflow.me");
+      assert.equal(request.body.from, "ExportFlow <accounts@send.exportflow.me>");
+      assert.equal(request.body.reply_to, "support@exportflow.me");
       assert.equal(request.body.to, "new-preview-user@example.net");
     }
     assert.match(requests[0].body.html, /safe-test-token/);
@@ -347,7 +349,8 @@ test("Resend delivery errors fail closed without exposing provider response bodi
       AUTH_DB: createD1BindingStub(),
       BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
       AUTH_EMAIL_PROVIDER: "resend",
-      AUTH_EMAIL_FROM: "support@exportflow.me",
+      AUTH_EMAIL_FROM: "ExportFlow <accounts@send.exportflow.me>",
+      AUTH_EMAIL_REPLY_TO: "support@exportflow.me",
       RESEND_API_KEY: "re_test_key",
     });
     await assert.rejects(
