@@ -440,12 +440,28 @@ export async function handleFreemiusRenewalLink(
       (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
     return json({ error: "origin_not_allowed" }, 403);
   }
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ error: "json_required" }, 415);
+  }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 256) return json({ error: "payload_too_large" }, 413);
+  let body;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 256) return json({ error: "payload_too_large" }, 413);
+    body = JSON.parse(raw);
+  } catch { return json({ error: "invalid_json" }, 400); }
+  if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).length !== 0) {
+    return json({ error: "invalid_renewal_request" }, 400);
+  }
   if (!auth?.api || typeof auth.api.getSession !== "function") {
     return json({ error: "auth_unavailable" }, 503);
   }
   const bearer = asText(env.FREEMIUS_API_BEARER_TOKEN, 512);
   const config = getFreemiusConfig(env);
   if (!validProductionConfig(config, env.FREEMIUS_PUBLIC_KEY) ||
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true" ||
       !bearer || !hasD1(env.EXPORTFLOW_AUTH_DB)) {
     return json({ error: "renewal_not_configured" }, 503);
   }
