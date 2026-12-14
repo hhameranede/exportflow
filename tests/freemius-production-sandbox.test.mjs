@@ -92,6 +92,30 @@ test("Production Sandbox Pro plan uses its server-configured monthly plan ID", a
   } finally { fixture.close(); }
 });
 
+test("Production Sandbox fails closed on missing Freemius config before provisioning a tenant", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    delete env.FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID;
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
+      env, { auth, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "sandbox_checkout_not_configured" });
+    assert.equal(fixture.sqlite.prepare("SELECT count(*) AS count FROM tenant_memberships").get().count, 0);
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox rejects invalid plans before provisioning a tenant", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "enterprise" }),
+      env, { auth, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(response.status, 400);
+    assert.equal(fixture.sqlite.prepare("SELECT count(*) AS count FROM tenant_memberships").get().count, 0);
+  } finally { fixture.close(); }
+});
+
 test("Production Sandbox accepts any verified customer session, not only platform owners", async () => {
   const { fixture, env, auth, authorizeOwner, request } = setup({ owner: false });
   try {
