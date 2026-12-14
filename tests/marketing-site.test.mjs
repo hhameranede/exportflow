@@ -69,6 +69,39 @@ test("contact page publishes the verified contact address while keeping unverifi
   assert.match(french, /le site n’envoie ni ne stocke mon message/i);
 });
 
+test("Preview Owner provisioning controls are rendered only on the dedicated configured Preview account page", async () => {
+  const previewEnv = {
+    FREEMIUS_SANDBOX_ENABLED: "true",
+    FREEMIUS_PREVIEW_ORIGIN: ORIGIN,
+    BETTER_AUTH_URL: ORIGIN,
+  };
+  const previewAccount = await getWebsiteResponse("/account", previewEnv).text();
+  assert.match(previewAccount, /data-preview-owner-console/);
+  assert.match(previewAccount, /owner-1b-monthly/);
+  assert.match(previewAccount, /1,000,000,000 API-request monthly limit/);
+  assert.match(previewAccount, /autocomplete="one-time-code"/);
+
+  const productionAccount = await getWebsiteResponse("/account", {}, "https://exportflow.me").text();
+  assert.doesNotMatch(productionAccount, /data-preview-owner-console/);
+
+  const mismatchedPreview = await getWebsiteResponse(
+    "/account",
+    previewEnv,
+    "https://exportflow-platform.hhameranede.workers.dev",
+  ).text();
+  assert.doesNotMatch(mismatchedPreview, /data-preview-owner-console/);
+});
+
+test("Preview Owner UI uses one-time TOTP step-up before each Admin API mutation and clears the input", () => {
+  assert.ok(MARKETING_JS.includes('fetch("/api/v1/admin/step-up"'));
+  assert.ok(MARKETING_JS.includes('credentials: "same-origin"'));
+  assert.ok(MARKETING_JS.includes('codeInput.value = ""'));
+  assert.ok(MARKETING_JS.includes('"/api/v1/admin/plan-policies"'));
+  assert.ok(MARKETING_JS.includes('"/api/v1/admin/tenants"'));
+  assert.ok(MARKETING_JS.includes('"/memberships"'));
+  assert.doesNotMatch(MARKETING_JS, /console\.log\([^\n]*code/i);
+});
+
 test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
