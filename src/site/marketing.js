@@ -598,10 +598,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   const ld = getLocaleData(locale);
 
   if (type && type.startsWith("auth-")) {
-    const authDetails = path === "/account" && isFreemiusSandboxPreviewHost(requestUrl, runtimeEnv)
-      ? { ...oauthDetails, previewOwnerConsole: true }
-      : oauthDetails;
-    return renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, authDetails);
+    return renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, oauthDetails);
   }
 
   if (type === "faq") {
