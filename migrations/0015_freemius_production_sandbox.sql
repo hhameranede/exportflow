@@ -193,3 +193,25 @@ BEFORE DELETE ON freemius_sandbox_credit_grant_receipts
 BEGIN
   SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_CREDIT_RECEIPT_APPEND_ONLY');
 END;
+
+
+CREATE TABLE freemius_sandbox_webhook_replay_receipts (
+  payload_sha256 TEXT PRIMARY KEY
+    REFERENCES freemius_sandbox_webhook_events(payload_sha256),
+  event_type TEXT NOT NULL CHECK (length(event_type) BETWEEN 1 AND 80),
+  license_id TEXT NOT NULL CHECK (length(license_id) BETWEEN 1 AND 32),
+  recovered_at TEXT NOT NULL,
+  environment INTEGER NOT NULL CHECK (environment = 1)
+);
+
+CREATE TRIGGER guard_freemius_sandbox_webhook_replay_receipt_update
+BEFORE UPDATE ON freemius_sandbox_webhook_replay_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_WEBHOOK_REPLAY_RECEIPT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER guard_freemius_sandbox_webhook_replay_receipt_delete
+BEFORE DELETE ON freemius_sandbox_webhook_replay_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_WEBHOOK_REPLAY_RECEIPT_APPEND_ONLY');
+END;
