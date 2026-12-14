@@ -419,6 +419,7 @@ function buildAuthOptions(env, status) {
       };
       options.emailVerification = {
         sendOnSignUp: true,
+        sendOnSignIn: true,
         autoSignInAfterVerification: true,
         sendVerificationEmail: async ({ user, url }) => {
         await sendAccountEmail({
