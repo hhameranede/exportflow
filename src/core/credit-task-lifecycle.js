@@ -69,8 +69,8 @@ function releaseKey(taskId) {
   return "task-release:" + taskId;
 }
 
-async function receiptRows(db, { tenantId, taskId, operation }) {
-  if (operation === "extract") {
+async function receiptRows(db, { tenantId, taskId, operation, unitCode }) {
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
       "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
@@ -96,7 +96,7 @@ function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
   if (row.tenant_id !== tenantId || row.task_id !== taskId || row.operation !== operation ||
       row.unit_code !== unitCode || Number(row.successful_units) !== 1 ||
       row.billing_status !== "candidate_not_billable") return false;
-  if (operation === "extract") {
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
     return row.extraction_format === "pdf" && Number.isSafeInteger(Number(row.page_count)) &&
       Number(row.page_count) >= 1 && Number(row.page_count) <= 10 && DIGEST.test(row.source_digest || "") &&
       Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 && Number(row.source_status) < 300 &&
@@ -220,8 +220,11 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   ).bind(tenantId, taskId).first();
   if (!task) throw lifecycleError("CREDIT_TASK_NOT_FOUND");
   if (reservation.operation !== task.operation) throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
-  const unitCode = UNIT_BY_OPERATION[task.operation];
-  if (!unitCode || !BILLABLE_OPERATIONS.has(task.operation)) {
+  const usage = parseUsage(task.usage_json);
+  const candidate = usage?.billableOutput;
+  const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
+  if (!unitCode || !BILLABLE_OPERATIONS.has(task.operation) ||
+      (task.operation === "extract" && !["successful_document", "successful_pdf_page"].includes(unitCode))) {
     if (reservation.status === "settled") throw lifecycleError("CREDIT_SETTLED_OPERATION_INVALID");
     const ledger = createCreditLedger({ db, now });
     await ledger.release({
@@ -232,13 +235,11 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     return { enabled: true, settled: false, released: true, reason: "unsupported_operation" };
   }
 
-  const rows = await receiptRows(db, { tenantId, taskId, operation: task.operation });
+  const rows = await receiptRows(db, { tenantId, taskId, operation: task.operation, unitCode });
   if (rows.some((row) => !validateReceipt(row, { tenantId, taskId, operation: task.operation, unitCode }))) {
     throw lifecycleError("CREDIT_TASK_RECEIPT_INVALID");
   }
-  const usage = parseUsage(task.usage_json);
-  const candidate = usage?.billableOutput;
-  const actualUnits = task.operation === "extract"
+  const actualUnits = task.operation === "extract" && unitCode === "successful_pdf_page"
     ? rows.reduce((total, row) => total + Number(row.page_count), 0)
     : rows.length;
   if (rows.length > 0) {
