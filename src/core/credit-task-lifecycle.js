@@ -169,6 +169,31 @@ export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, opera
   const timestamp = now();
   const gate = await resolveCreditBillingGate({ env, db, operation, unitCode, now: timestamp });
   if (!gate.eligible) throw lifecycleError("CREDIT_BILLING_NOT_ELIGIBLE");
+  if (operation === "extract") {
+    // Extract reserves the PDF page ceiling before the input format is known.
+    // Ensure that this hold also covers the one-document non-PDF settlement.
+    const documentGate = await resolveCreditBillingGate({
+      env, db, operation: "extract", unitCode: "successful_document", now: timestamp,
+    });
+    if (!documentGate.eligible || documentGate.policyVersion !== gate.policyVersion) {
+      throw lifecycleError("CREDIT_EXTRACT_RESERVATION_PRICING_INVALID");
+    }
+    let pdfReservationAmount;
+    let documentSettlementAmount;
+    try {
+      pdfReservationAmount = calculateCredits({
+        units, ...gate.rule,
+      });
+      documentSettlementAmount = calculateCredits({
+        units: 1, ...documentGate.rule,
+      });
+    } catch {
+      throw lifecycleError("CREDIT_EXTRACT_RESERVATION_PRICING_INVALID");
+    }
+    if (documentSettlementAmount > pdfReservationAmount) {
+      throw lifecycleError("CREDIT_EXTRACT_RESERVATION_CEILING_INVALID");
+    }
+  }
   const ledger = createCreditLedger({ db, now });
   await ledger.reserve({
     tenantId,
