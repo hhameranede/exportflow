@@ -78,6 +78,17 @@ async function ensureSandboxOAuthTenant(db, actorId, tenantId, at) {
       "INSERT OR IGNORE INTO tenant_admin_audit_log (event_id,actor_id,action,resource_type,resource_id,details_json,created_at) " +
       "VALUES (?1,?2,'freemius_sandbox_oauth_workspace_mirrored','sandbox_tenant',?3,?4,?5)",
     ).bind("freemius-sandbox-oauth-mirror-" + suffix, actorId, tenantId, JSON.stringify({ environment: "freemius-sandbox" }), at),
+    // Migration 0006 auto-creates an empty credit account for every tenant.
+    // This OAuth-only identity mirror must not retain a credit account: all
+    // Sandbox balances, grants, reservations and ledger entries live in the
+    // dedicated FREEMIUS_SANDBOX_DB. Delete only a provably empty shell.
+    db.prepare(
+      "DELETE FROM tenant_credit_accounts WHERE tenant_id=?1 " +
+      "AND available_balance=0 AND reserved_balance=0 AND consumed_lifetime=0 " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_grant_lots WHERE tenant_id=?1) " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_reservations WHERE tenant_id=?1) " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE tenant_id=?1)",
+    ).bind(tenantId),
   ]);
   const owners = await db.prepare(
     "SELECT user_id FROM tenant_memberships WHERE tenant_id=?1 AND role='owner' " +
