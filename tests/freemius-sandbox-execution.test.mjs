@@ -14,7 +14,7 @@ function fakeDb({ ownerRows = [{ user_id: OWNER }], membershipRows = [{
   account_status: "active", available_balance: 35_500, reserved_balance: 0, consumed_lifetime: 0,
 }, entitlements = [{
   license_id: "license-1", plan_code: "pro", expiration: "2027-01-16T00:00:00.000Z", is_canceled: 1,
-}], plan = {
+}], activePolicy = null, activeRule = null, plan = {
   plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "freemius-sandbox-execution-v1",
 }} = {}) {
   return {
