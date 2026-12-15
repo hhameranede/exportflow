@@ -1328,6 +1328,8 @@ export const MARKETING_JS = `(function () {
         event.preventDefault();
         var status = document.querySelector("[data-freemius-topup-status]");
         var credits = Number(button.getAttribute("data-freemius-topup-credits"));
+        var mode = button.getAttribute("data-freemius-topup-mode") === "sandbox" ? "sandbox" : "production";
+        var route = mode === "sandbox" ? "freemius/sandbox/topup-checkout-options" : "freemius/topup-checkout-options";
         if (!currentAuthUser || !currentAuthUser.id) {
           var next = window.location.pathname + window.location.search;
           window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(next));
@@ -1341,9 +1343,11 @@ export const MARKETING_JS = `(function () {
 
         var buttons = Array.from(document.querySelectorAll("[data-freemius-topup-credits]"));
         buttons.forEach(function (item) { item.disabled = true; });
-        if (status) status.textContent = tx("Preparing your secure EF Credits checkout…", "جارٍ تجهيز Checkout آمن لرصيد EF Credits…");
+        if (status) status.textContent = mode === "sandbox"
+          ? tx("Preparing Sandbox EF Credits test checkout…", "جارٍ تجهيز Sandbox Checkout لاختبار EF Credits…")
+          : tx("Preparing your secure EF Credits checkout…", "جارٍ تجهيز Checkout آمن لرصيد EF Credits…");
         try {
-          var data = await authRequest("freemius/topup-checkout-options", "POST", { credits: credits });
+          var data = await authRequest(route, "POST", { credits: credits });
           if (!data || !data.checkoutOptions || !data.productId || !data.publicKey ||
               data.credits !== credits || String(data.checkoutOptions.pricing_id || "") === "") {
             throw new Error(tx("Freemius returned invalid top-up checkout options.", "أعاد Freemius بيانات Checkout غير صالحة."));
@@ -1355,18 +1359,16 @@ export const MARKETING_JS = `(function () {
           });
           await checkout.open(Object.assign({}, data.checkoutOptions, {
             purchaseCompleted: function () {
-              var message = tx(
-                "Top-up submitted. EF Credits will appear after the verified payment webhook.",
-                "تم إرسال طلب الشراء. سيظهر رصيد EF Credits بعد التحقق من Webhook الدفع."
-              );
+              var message = mode === "sandbox"
+                ? tx("Sandbox top-up submitted. Credits will appear in the isolated Sandbox account after webhook verification.", "تم إرسال Sandbox top-up. سيظهر الرصيد في حساب Sandbox المعزول بعد التحقق من Webhook.")
+                : tx("Top-up submitted. EF Credits will appear after the verified payment webhook.", "تم إرسال طلب الشراء. سيظهر رصيد EF Credits بعد التحقق من Webhook الدفع.");
               if (status) status.textContent = message;
               showToast(message);
             },
             success: function () {
-              var message = tx(
-                "Checkout closed. Your EF Credits balance changes only after server-side payment verification.",
-                "أُغلقت نافذة Checkout. لا يتغير رصيد EF Credits إلا بعد التحقق من الدفع على الخادم."
-              );
+              var message = mode === "sandbox"
+                ? tx("Sandbox Checkout closed. No Live balance or Live billing was changed.", "تم إغلاق Sandbox Checkout. لم يتغير رصيد Live ولم يتم تفعيل Live billing.")
+                : tx("Checkout closed. Your EF Credits balance changes only after server-side payment verification.", "أُغلقت نافذة Checkout. لا يتغير رصيد EF Credits إلا بعد التحقق من الدفع على الخادم.");
               if (status) status.textContent = message;
               showToast(message);
             }
@@ -3244,8 +3246,18 @@ export const MARKETING_JS = `(function () {
       authConfig = await authRequest("config");
       setAccountConfig(authConfig);
       var topupsEnabled = Boolean(authConfig && authConfig.efCreditsTopupsEnabled === true);
-      document.querySelectorAll("[data-freemius-topup-section], [data-account-topup-nav]").forEach(function (element) {
+      var sandboxTopupsEnabled = Boolean(authConfig && authConfig.efCreditsSandboxTopupsEnabled === true);
+      document.querySelectorAll("[data-freemius-topup-section]").forEach(function (element) {
+        element.hidden = !(topupsEnabled || sandboxTopupsEnabled);
+      });
+      document.querySelectorAll("[data-account-topup-nav]").forEach(function (element) {
+        element.hidden = !(topupsEnabled || sandboxTopupsEnabled);
+      });
+      document.querySelectorAll("[data-freemius-topup-live]").forEach(function (element) {
         element.hidden = !topupsEnabled;
+      });
+      document.querySelectorAll("[data-freemius-topup-sandbox]").forEach(function (element) {
+        element.hidden = !sandboxTopupsEnabled;
       });
     } catch (_e) {
       authConfig = null;

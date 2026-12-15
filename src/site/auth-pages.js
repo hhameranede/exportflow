@@ -966,11 +966,23 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           '<article id="account-billing" class="ef-account-card" tabindex="-1" data-freemius-topup-section hidden>' +
             '<div class="ef-account-card-head"><div><h2>EF Credits</h2><p class="ef-acc-card-desc">' + (locale === "ar" ? "اشحن رصيدك بباقة لمرة واحدة. الرصيد المشترى لا تنتهي صلاحيته ولا يُضاف إلا بعد التحقق من الدفع." : "Buy a one-time top-up. Purchased credits do not expire and are added only after payment verification.") + '</p></div></div>' +
             '<div class="ef-account-stack">' +
-              '<div class="ef-profile-actions">' +
-                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
-                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
-                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
-                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+              '<div data-freemius-topup-live hidden>' +
+                '<p class="ef-acc-card-desc">' + (locale === "ar" ? "شحن مباشر للحساب بعد التحقق من الدفع." : "Live top-ups are credited after payment verification.") + '</p>' +
+                '<div class="ef-profile-actions">' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+                '</div>' +
+              '</div>' +
+              '<div data-freemius-topup-sandbox hidden>' +
+                '<p class="ef-acc-card-desc">' + (locale === "ar" ? "اختبار Sandbox فقط: لا تُخصم أموال حقيقية، ويُضاف الرصيد إلى حساب Sandbox المعزول وليس رصيد Live." : "Sandbox test only: no real funds are charged; credits go to the isolated Sandbox account, not your Live balance.") + '</p>' +
+                '<div class="ef-profile-actions">' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
+                  '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+                '</div>' +
               '</div>' +
               '<p class="ef-form-banner" data-freemius-topup-status role="status" aria-live="polite"></p>' +
             '</div>' +
