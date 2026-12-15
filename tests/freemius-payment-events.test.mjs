@@ -184,6 +184,50 @@ test("verified monthly payment.created grants the Developer allowance once", asy
 });
 
 
+test("early canceled-subscription renewal stays pending until the verified license extension begins", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    seedMonthlyCreditPolicy(fixture);
+    const paymentData = payment({
+      created: "2026-12-15 12:00:00",
+      is_renewal: true,
+    });
+    const subscriptionData = subscription({ next_payment: null });
+    const fetchImpl = async (url) => {
+      if (String(url).includes("/payments/")) return new Response(JSON.stringify(paymentData), { status: 200 });
+      if (String(url).includes("/subscriptions/")) return new Response(JSON.stringify(subscriptionData), { status: 200 });
+      if (String(url).includes("/licenses/")) return new Response(JSON.stringify({
+        id: "123", plugin_id: "48408", user_id: "7001", plan_id: "85616",
+        environment: 0, expiration: "2027-02-10 12:00:00",
+      }), { status: 200 });
+      return new Response("not found", { status: 404 });
+    };
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => "2026-12-15T12:00:00.000Z" },
+    );
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      monthlyGrantPending: true,
+      activatesAt: "2027-01-11T12:00:00.000Z",
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT paid_period_starts_at FROM freemius_credit_grant_claims WHERE payment_id='9001'",
+    ).get().paid_period_starts_at, "2027-01-11T12:00:00.000Z");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'",
+    ).get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts",
+    ).get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+
 test("same-effective-time monthly policies select the newest immutable revision", async () => {
   const fixture = createDurableTaskD1();
   try {
