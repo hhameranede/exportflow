@@ -560,3 +560,24 @@ test("non-PDF Extract keeps the existing one-document charge and releases unused
     assert.equal(account.consumed_lifetime, 1);
   } finally { fixture.close(); }
 });
+
+test("Extract reservation fails closed when the PDF ceiling cannot cover a non-PDF document rate", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10,
+      additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 11, maxUnits: 1 }],
+    });
+    await assert.rejects(
+      reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId: "task_extract_rate_guard", operation: "extract",
+        input: { url: "https://example.com/data.csv" }, expiresAt: EXPIRY, now: () => NOW,
+      }),
+      { code: "CREDIT_EXTRACT_RESERVATION_CEILING_INVALID" },
+    );
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservations WHERE tenant_id=?1",
+    ).get(TENANT).count, 0);
+  } finally { fixture.close(); }
+});
