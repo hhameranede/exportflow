@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS task_extract_output_receipts (
   billing_status TEXT NOT NULL DEFAULT 'candidate_not_billable' CHECK (billing_status = 'candidate_not_billable'),
   created_at TEXT NOT NULL,
   UNIQUE (tenant_id, receipt_id),
+  UNIQUE (tenant_id, task_id, operation),
   FOREIGN KEY (task_id, tenant_id) REFERENCES tasks(task_id, tenant_id) ON DELETE CASCADE
 );
 
