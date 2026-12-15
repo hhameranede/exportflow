@@ -6,6 +6,7 @@ import { executeWebTask } from "./core/tasks.js";
 import { createSearchDiagnosticCallback } from "./core/search-diagnostics.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { quoteCreditTask } from "./core/credit-quote.js";
+import { resolveFreemiusSandboxExecutionContext } from "./core/freemius-sandbox-execution.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
@@ -461,6 +462,16 @@ export function createWorker(options = {}) {
     async fetch(request, env = {}) {
       try {
         const url = new URL(request.url);
+        const sandboxTaskLane = url.pathname.startsWith("/api/v1/sandbox/");
+        const taskPath = sandboxTaskLane
+          ? url.pathname.replace(/^\\/api\\/v1\\/sandbox(?=\\/)/, "/api/v1")
+          : url.pathname;
+        const resolveTaskContext = async (identity) => {
+          if (!sandboxTaskLane) return { ok: true, db: env?.EXPORTFLOW_AUTH_DB, identity, creditEnv: env };
+          const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
+          const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
+          return resolveFreemiusSandboxExecutionContext({ env, identity, now: timestamp });
+        };
 
         if (url.pathname === "/api/webhooks/freemius/sandbox") {
           if (url.origin === "https://exportflow.me") {
@@ -565,7 +576,7 @@ export function createWorker(options = {}) {
           }, 200, { "cache-control": "no-store" });
         }
 
-        const crawlPagesMatch = new RegExp("^/api/v1/tasks/([A-Za-z0-9_-]{8,64})/pages$").exec(url.pathname);
+        const crawlPagesMatch = new RegExp("^/api/v1/tasks/([A-Za-z0-9_-]{8,64})/pages$").exec(taskPath);
         if (crawlPagesMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
           const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
@@ -593,7 +604,7 @@ export function createWorker(options = {}) {
           }
         }
 
-        const creditQuoteMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/credit-quote$/.exec(url.pathname);
+        const creditQuoteMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/credit-quote$/.exec(taskPath);
         if (creditQuoteMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
           const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
@@ -636,7 +647,7 @@ export function createWorker(options = {}) {
           }
         }
 
-        const taskReadMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})$/.exec(url.pathname);
+        const taskReadMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})$/.exec(taskPath);
         if (taskReadMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
           const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
@@ -736,7 +747,7 @@ export function createWorker(options = {}) {
           }
         }
 
-        if (url.pathname === "/api/v1/tasks") {
+        if (taskPath === "/api/v1/tasks") {
           if (request.method !== "POST") {
             return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
           }
