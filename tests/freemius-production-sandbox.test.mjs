@@ -27,6 +27,23 @@ class FakeFreemius {
     } };
   }
 }
+class FakeTopupFreemius {
+  constructor(options) {
+    assert.equal(options.productId, "48408");
+    assert.equal(options.apiKey, "sandbox-api-key-not-real");
+    assert.equal(options.secretKey, "sandbox-test-secret-not-real-0123456789abcdef");
+    assert.equal(options.publicKey, "pk_b1775069258c362dfe6550f191b4d");
+    this.checkout = { create: async ({ isSandbox, planId, user }) => {
+      assert.equal(isSandbox, true);
+      assert.equal(String(planId), "86546");
+      assert.equal(user.email, "owner@example.test");
+      return {
+        setBillingCycle(value) { assert.equal(value, "lifetime"); },
+        getOptions() { return { sandbox: { token: "b".repeat(32), ctx: "1799999999" } }; },
+      };
+    } };
+  }
+}
 function setup({ owner = true, emailVerified = true, sessionExists = true } = {}) {
   const fixture = createDurableTaskD1();
   const env = {
@@ -39,6 +56,12 @@ function setup({ owner = true, emailVerified = true, sessionExists = true } = {}
     FREEMIUS_SANDBOX_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d",
     FREEMIUS_SANDBOX_API_KEY: "sandbox-api-key-not-real",
     FREEMIUS_SANDBOX_SECRET_KEY: "sandbox-test-secret-not-real-0123456789abcdef",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED: "true",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PLAN_ID: "86546",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_1500_ID: "135913",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_2000_ID: "135910",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_3000_ID: "135911",
+    FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_4000_ID: "135912",
     FREEMIUS_PRODUCTION_ENABLED: "false",
     FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
     EF_CREDITS_BILLING_ENABLED: "false",
@@ -77,6 +100,37 @@ test("Production Sandbox checkout prepares a separate zero-balance owner tenant"
   } finally { fixture.close(); }
 });
 
+
+test("Production Sandbox top-up checkout parses the request body exactly once", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    const subscriptionCheckout = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
+      env, { auth, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(subscriptionCheckout.status, 200);
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('topup-license', ?1, 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
+      "'subscription', '2027-01-14 10:00:00', 0, ?2, ?2)",
+    ).run(tenantId, NOW);
+
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/topup-checkout-options", { credits: 1500 }),
+      env, { auth, FreemiusClient: FakeTopupFreemius, now: () => NOW });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.equal(result.credits, 1500);
+    assert.equal(result.checkoutOptions.plan_id, "86546");
+    assert.equal(result.checkoutOptions.pricing_id, "135913");
+    assert.equal(result.checkoutOptions.billing_cycle, "lifetime");
+    assert.equal(result.checkoutOptions.sandbox.token, "b".repeat(32));
+  } finally { fixture.close(); }
+});
 
 test("Production Sandbox Pro plan uses its server-configured monthly plan ID", async () => {
   const { fixture, env, auth, request } = setup();
