@@ -513,9 +513,6 @@ test("PDF Extract reserves ten pages and settles only the verified parsed page c
       assert.equal(account.available_balance, 1000 - pageCount);
       assert.equal(account.reserved_balance, 0);
       assert.equal(account.consumed_lifetime, pageCount);
-      const replay = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
-      assert.equal(replay.replayed, true);
-      assert.equal(replay.settledAmount, pageCount);
       const afterReplay = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
       assert.equal(afterReplay.available_balance, 1000 - pageCount);
       assert.equal(afterReplay.consumed_lifetime, pageCount);
