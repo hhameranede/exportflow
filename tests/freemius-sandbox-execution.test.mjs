@@ -15,7 +15,7 @@ function fakeDb({ ownerRows = [{ user_id: OWNER }], membershipRows = [{
 }, entitlements = [{
   license_id: "license-1", plan_code: "pro", expiration: "2027-01-16T00:00:00.000Z", is_canceled: 1,
 }], plan = {
-  plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "sandbox-v2",
+  plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "freemius-sandbox-execution-v1",
 }} = {}) {
   return {
     prepare(sql) {
@@ -82,6 +82,7 @@ test("maps a verified workspace owner to the isolated paid-through Sandbox tenan
   assert.equal(result.identity.userId, OWNER);
   assert.equal(result.identity.planCode, "sandbox");
   assert.equal(result.identity.requestLimit, 1000);
+  assert.equal(result.identity.policyVersion, "freemius-sandbox-execution-v1");
   assert.equal(result.creditEnv.EF_CREDITS_BILLING_ENABLED, "true");
   assert.equal(result.subscription.planCode, "pro");
   assert.equal(result.subscription.canceled, true);
