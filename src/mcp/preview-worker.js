@@ -472,6 +472,11 @@ export function createExportFlowPreviewWorker({
     }
 
     const sandboxLaneRequested = new URL(request.url).searchParams.get("lane") === "sandbox";
+    if (!sandboxLaneRequested &&
+        typeof auth.identity?.tenantId === "string" &&
+        auth.identity.tenantId.startsWith("freemius-sandbox-")) {
+      return toolContent({ error: "SANDBOX_LANE_REQUIRED", message: "Use the explicit Sandbox MCP lane for this account." }, true);
+    }
     let taskDb = env?.EXPORTFLOW_AUTH_DB;
     let taskIdentity = auth.identity;
     let taskCreditEnv = env;
