@@ -100,10 +100,13 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   } else if (!periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt)) {
     return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_INVALID" };
   } else {
-    // Freemius documents that an early monthly renewal extends the license by 30 days.
-    // The next paid period therefore begins 30 days before its verified paid-through end.
-    periodStartsAt = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
-    if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000) {
+    // Initial payments start their period at payment creation. For renewals,
+    // Freemius extends an early monthly renewal by 30 days, so the new period
+    // starts 30 days before the verified paid-through boundary.
+    const derivedPeriodStart = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
+    periodStartsAt = payment.isRenewal ? derivedPeriodStart : paymentCreatedAt;
+    if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
+        (payment.isRenewal && Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000)) {
       return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
     }
   }
@@ -203,7 +206,9 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     return { status: "manual_review", failureCode: "PAYMENT_ID_CLAIM_MISMATCH" };
   }
 
-  if (periodStartsAt && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
+  const isEarlyRenewal = payment.isRenewal === true && periodStartsAt &&
+    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 2 * 24 * 60 * 60 * 1000;
+  if (isEarlyRenewal && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
     return { status: "deferred", failureCode: "EARLY_RENEWAL_ALLOWANCE_PENDING", amount: expectedAmount, activatesAt: periodStartsAt };
   }
 
