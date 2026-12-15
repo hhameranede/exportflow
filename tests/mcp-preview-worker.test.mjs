@@ -574,6 +574,37 @@ test("web_search persists one durable Search receipt and replays without a secon
   }
 });
 
+test("web_search over-cap grounded output cannot create a billable candidate or Search receipt", async () => {
+  const { worker, env } = makeWorker({
+    useSharedTaskExecution: true,
+    searchAdapter: createGroundedSearchAdapter({ resultCount: 11 }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_search",
+    arguments: {
+      query: "ExportFlow MCP over-cap acceptance fixture",
+      limit: 10,
+      idempotencyKey: "mcp-search-overcap-0001",
+    },
+  }), { headers: {
+    "cf-connecting-ip": "203.0.113.45",
+    authorization: "Bearer " + TENANT_TOKEN,
+  } }), env);
+  try {
+    const body = await response.json();
+    const task = body.result.structuredContent;
+    assert.equal(response.status, 200);
+    assert.equal(task.state, "succeeded");
+    assert.equal(task.result.data.resultCount, 11);
+    assert.equal(task.usage.billableOutput, undefined);
+    assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_test_001'",
+    ).get().count, 0);
+  } finally {
+    env.EXPORTFLOW_AUTH_DB?.sqlite?.close?.();
+  }
+});
+
 test("web_fetch delegates to shared task execution and applies weighted rate limiting", async () => {
   const { worker, env, calls } = makeWorker({ taskResult: { id: "task_fetch_123", state: "succeeded" } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
