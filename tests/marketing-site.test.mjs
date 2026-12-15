@@ -154,6 +154,18 @@ test("Account billing UI exposes verified plan and EF Credit status before purch
   assert.match(MARKETING_JS, /subscription\.eligibleForTopups === true/);
   assert.match(MARKETING_JS, /data-freemius-credit-available/);
   assert.match(MARKETING_JS, /button\.hidden = active/);
+  assert.match(MARKETING_JS, /async function refreshFreemiusBillingStatusUntil\(isVerified\)/);
+  assert.match(MARKETING_JS, /var maxAttempts = 6/);
+  assert.match(MARKETING_JS, /window\.setTimeout\(resolve, 2000\)/);
+  assert.match(MARKETING_JS, /baselineAvailable > 0|available > baselineAvailable/);
+  assert.match(MARKETING_JS, /active && planCode === String\(plan\)\.toLowerCase\(\) && available > baselineAvailable/);
+  assert.match(MARKETING_JS, /available >= baselineAvailable \+ credits/);
+  assert.match(MARKETING_JS, /subscriptionVerificationInProgress = true/);
+  assert.match(MARKETING_JS, /if \(!subscriptionVerificationInProgress\) button\.disabled = false/);
+  assert.match(MARKETING_JS, /subscriptionVerificationInProgress = false/);
+  assert.match(MARKETING_JS, /topupVerificationInProgress = true/);
+  assert.match(MARKETING_JS, /topupVerificationInProgress = false/);
+  assert.match(MARKETING_JS, /if \(!topupVerificationInProgress\)/);
   assert.match(account, /data-freemius-topup-mode="sandbox" data-freemius-topup-credits="1500"/);
   assert.match(account, /data-freemius-topup-mode="sandbox" data-freemius-topup-credits="4000"/);
   assert.match(account, /لا تمثل رصيد Live|isolated Sandbox account, not your Live balance/);
