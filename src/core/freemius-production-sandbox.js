@@ -39,7 +39,7 @@ async function prepareTenant(db, actorId, at) {
     ).bind("freemius-sandbox-owner-" + suffix, actorId, tenant, at),
     db.prepare(
       "INSERT OR IGNORE INTO tenant_admin_audit_log (event_id,actor_id,action,resource_type,resource_id,details_json,created_at) " +
-      "VALUES (?1,?2,'freemius_sandbox_tenant_prepared','sandbox_tenant',?3,'{\\"environment\\":1}',?4)",
+      "VALUES (?1,?2,'freemius_sandbox_tenant_prepared','sandbox_tenant',?3,'{\"environment\":1}',?4)",
     ).bind("freemius-sandbox-init-" + suffix, actorId, tenant, at),
   ]);
   const rows = await db.prepare(
