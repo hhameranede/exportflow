@@ -768,12 +768,24 @@ async function checkLocalAccountLifecycle(browser) {
   }, "Sandbox acceptance request must use the fixed bounded Fetch contract");
   assert.match(sandboxTaskHeaders["idempotency-key"] || "", /^ef-sandbox-fetch-[0-9a-f]{32}$/,
     "Sandbox acceptance request must carry a stable random idempotency key");
+  const storedSandboxKey = await page.evaluate(() => window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key"));
+  assert.equal(sandboxTaskHeaders["idempotency-key"], "ef-sandbox-fetch-" + storedSandboxKey,
+    "Sandbox acceptance must persist its idempotency key for safe retries across reloads");
   assert.equal(sandboxTaskHeaders.authorization, undefined,
     "Sandbox acceptance must use the verified account session, not an API key");
   assert.equal(sandboxTaskHeaders["sec-fetch-site"], "same-origin",
     "Sandbox acceptance request must remain same-origin");
   assert.equal(await sandboxFetchButton.isDisabled(), true,
     "The acceptance button must stay disabled after one task is accepted");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
+    return Boolean(status && status.textContent.includes("already submitted"));
+  }, null, { timeout: 12000 });
+  assert.equal(sandboxTaskRequestCount, 1,
+    "Reloading the Workspace must not create a second Sandbox task in the same tab");
+  assert.equal(await sandboxFetchButton.isDisabled(), true,
+    "A previously submitted Sandbox task must remain locked after reload");
   await page.unroute("**/api/auth/config");
   await page.unroute("**/api/auth/freemius/sandbox/status");
   await page.unroute("**/api/v1/sandbox/tasks");
