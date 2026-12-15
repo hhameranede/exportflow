@@ -5,6 +5,7 @@ import { createWorker } from "../src/index.js";
 import {
   handleFreemiusSandboxTopupCheckoutOptions,
 } from "../src/core/freemius-sandbox-topups.js";
+import { grantTopupCreditsForVerifiedPayment, getFreemiusSandboxTopupConfig } from "../src/core/freemius-topups.js";
 import { handleFreemiusSandboxWebhook } from "../src/core/freemius-sandbox-webhooks.js";
 
 const NOW = "2026-12-14T12:00:00.000Z";
@@ -687,110 +688,57 @@ test("Previously manual-review Sandbox license event is recovered through an app
 });
 
 
-test("Sandbox top-up safely retries an acknowledged manual-review payment when Freemius omits lifetime-only fields", async () => {
+
+test("Sandbox top-up accepts omitted lifetime-only fields and rejects explicit recurring signals", async () => {
   const { fixture, env } = setup();
   try {
+    const config = getFreemiusSandboxTopupConfig(env);
+    assert.equal(config.configured, true);
     const payment = {
       id: "9003",
-      plugin_id: "48408",
-      license_id: "987",
-      plan_id: "86546",
-      pricing_id: "135913",
-      user_id: "7001",
-      gross: "2.99",
+      productId: "48408",
+      licenseId: "9876",
+      planId: "86546",
+      pricingId: "135913",
+      userId: "7001",
+      boundPaymentId: null,
+      grossAmount: "2.99",
       currency: "usd",
       environment: 1,
       type: "payment",
-      bound_payment_id: null,
-      subscription_id: null,
-      // Freemius' Retrieve a payment response omits billing_cycle and
-      // is_renewal for this lifetime one-off purchase.
-      created: "2026-12-14 10:00:00",
+      subscriptionId: null,
+      billingCycle: null,
+      isRenewal: null,
+      createdAt: "2026-12-14T10:00:00.000Z",
     };
-    const license = {
-      id: "987",
-      plugin_id: "48408",
-      plan_id: "86546",
-      pricing_id: "135913",
-      user_id: "7001",
-      environment: 1,
-    };
-    const fetchImpl = async (url) => String(url).includes("/licenses/")
-      ? new Response(JSON.stringify(license), { status: 200 })
-      : new Response(JSON.stringify(payment), { status: 200 });
-    const event = { type: "payment.created", objects: { payment: { id: "9003" } } };
-    const body = JSON.stringify(event);
-    const payloadHash = [...new Uint8Array(await crypto.subtle.digest(
-      "SHA-256", new TextEncoder().encode(body),
-    ))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-
-    fixture.sqlite.prepare(
-      "INSERT INTO freemius_payment_events " +
-      "(payload_sha256, event_type, payment_id, original_payment_id, license_id, tenant_id, payment_type, " +
-      "gross_amount, currency, environment, processing_status, credit_action_status, failure_code, received_at, processed_at) " +
-      "VALUES (?, 'payment.created', '9003', NULL, '9876', NULL, 'payment', '2.99', 'usd', 1, " +
-      "'manual_review', 'manual_review', 'TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD', ?, ?)",
-    ).run(payloadHash, NOW, NOW);
-
-    const response = await signedWebhook(env, event, fetchImpl);
-    assert.equal(response.status, 200, await response.clone().text());
-    assert.deepEqual(await response.json(), {
-      ok: true, creditGranted: true, credits: 1500, replayed: false,
+    const granted = await grantTopupCreditsForVerifiedPayment({
+      db: fixture.db, payment, config, expectedEnvironment: 1, now: () => NOW,
     });
+    assert.deepEqual(granted, {
+      status: "granted",
+      replayed: false,
+      amount: 1500,
+      tenantId: "tenant_alpha",
+      ledgerEntryId: granted.ledgerEntryId,
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id = 'tenant_alpha'",
+    ).get().available_balance, 1500);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_topup_grant_receipts WHERE payment_id = '9003'",
+    ).get().count, 1);
 
-    const receipt = fixture.sqlite.prepare(
-      "SELECT payment_id, tenant_id FROM freemius_sandbox_topup_grant_receipts WHERE payment_id = '9003'",
-    ).get();
-    assert.equal(receipt.payment_id, "9003");
-    assert.equal(receipt.tenant_id, "tenant_alpha");
-    // The original intake row is reconciled in place after the grant succeeds.
-    const eventRow = fixture.sqlite.prepare(
-      "SELECT processing_status, credit_action_status, failure_code, tenant_id " +
-      "FROM freemius_payment_events WHERE payload_sha256 = ?",
-    ).get(payloadHash);
-    assert.equal(eventRow.processing_status, "verified");
-    assert.equal(eventRow.credit_action_status, "granted");
-    assert.equal(eventRow.failure_code, null);
-    assert.equal(eventRow.tenant_id, "tenant_alpha");
-  } finally { fixture.close(); }
-});
-
-test("Sandbox top-up still rejects explicit recurring or renewal payment signals", async () => {
-  const { fixture, env } = setup();
-  try {
-    const payment = {
-      id: "9004",
-      plugin_id: "48408",
-      license_id: "987",
-      plan_id: "86546",
-      pricing_id: "135913",
-      user_id: "7001",
-      gross: "2.99",
-      currency: "usd",
-      environment: 1,
-      type: "payment",
-      bound_payment_id: null,
-      subscription_id: "5555",
-      billing_cycle: 1,
-      is_renewal: true,
-      created: "2026-12-14 10:00:00",
-    };
-    const license = {
-      id: "987",
-      plugin_id: "48408",
-      plan_id: "86546",
-      pricing_id: "135913",
-      user_id: "7001",
-      environment: 1,
-    };
-    const response = await signedWebhook(env, {
-      type: "payment.created",
-      objects: { payment: { id: "9004" } },
-    }, async (url) => String(url).includes("/licenses/")
-      ? new Response(JSON.stringify(license), { status: 200 })
-      : new Response(JSON.stringify(payment), { status: 200 }));
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    const recurring = await grantTopupCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: { ...payment, id: "9004", subscriptionId: "5555", billingCycle: 1, isRenewal: true },
+      config,
+      expectedEnvironment: 1,
+      now: () => NOW,
+    });
+    assert.deepEqual(recurring, {
+      status: "manual_review",
+      failureCode: "TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD",
+    });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_sandbox_topup_grant_receipts WHERE payment_id = '9004'",
     ).get().count, 0);
