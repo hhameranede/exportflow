@@ -165,6 +165,12 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
   if (!license || license.id !== payment.licenseId || license.productId !== payment.productId ||
       license.userId !== payment.userId || license.planId !== payment.planId ||
       license.environment !== 0 || !license.expiration) return null;
+  const paidPeriodLengthMs = Date.parse(license.expiration) - Date.parse(payment.createdAt);
+  if (payment.isRenewal && paidPeriodLengthMs < 30 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000) {
+    // A cancelled-license renewal must show the provider's 30-day extension.
+    // If the API still returns the pre-renewal expiry, fail closed for retry/review.
+    return null;
+  }
   return {
     paidPeriodEndsAt: license.expiration,
     paidPeriodStartsAt: new Date(Date.parse(license.expiration) - 30 * 24 * 60 * 60 * 1000).toISOString(),
@@ -423,6 +429,9 @@ export async function handleFreemiusPaymentWebhook(
             const paidPeriod = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
             paidPeriodStartsAt = paidPeriod?.paidPeriodStartsAt ?? null;
             paidPeriodEndsAt = paidPeriod?.paidPeriodEndsAt ?? null;
+            if (!paidPeriodStartsAt || !paidPeriodEndsAt) {
+              return json({ error: "subscription_period_verification_unavailable" }, 503);
+            }
           } catch {
             return json({ error: "subscription_period_verification_unavailable" }, 503);
           }
