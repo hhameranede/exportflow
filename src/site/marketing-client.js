@@ -1059,6 +1059,7 @@ export const MARKETING_JS = `(function () {
   }
 
   var currentAuthUser = null;
+  var currentFreemiusSandboxStatus = null;
 
   function localeHref(path) {
     var lang = root.getAttribute("lang") || "en";
@@ -1148,6 +1149,7 @@ export const MARKETING_JS = `(function () {
 
   function updateAuthHeader(user) {
     currentAuthUser = user || null;
+    if (!user) currentFreemiusSandboxStatus = null;
     var link = document.querySelector("[data-auth-header-link]");
     var workspaceLink = document.querySelector("[data-auth-workspace-link]");
     var headerSignout = document.querySelector("[data-auth-header-signout]");
@@ -1561,6 +1563,7 @@ export const MARKETING_JS = `(function () {
 
     try {
       var data = await authRequest("freemius/sandbox/status", "POST", {});
+      currentFreemiusSandboxStatus = data;
       var subscription = data && data.subscription && typeof data.subscription === "object" ? data.subscription : {};
       var creditData = data && data.credits && typeof data.credits === "object" ? data.credits : {};
       var planCode = String(subscription.planCode || data.planCode || "").toLowerCase();
@@ -1624,6 +1627,7 @@ export const MARKETING_JS = `(function () {
       if (topupEligibility) topupEligibility.hidden = eligibleForTopups || !topupsEnabled;
       return data;
     } catch (_error) {
+      currentFreemiusSandboxStatus = null;
       var message = tx(
         "We could not verify your current subscription. Refresh the status before starting another checkout.",
         "تعذر التحقق من اشتراكك الحالي. حدّث الحالة قبل بدء Checkout آخر."
@@ -3147,6 +3151,92 @@ export const MARKETING_JS = `(function () {
       }
 
       await refreshData();
+
+      var sandboxCard = shell.querySelector("[data-ws-sandbox-acceptance]");
+      var sandboxButton = shell.querySelector("[data-ws-sandbox-fetch-run]");
+      var sandboxStatus = shell.querySelector("[data-ws-sandbox-fetch-status]");
+      var sandboxOutput = shell.querySelector("[data-ws-sandbox-fetch-output]");
+      var sandboxSubscription = currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.subscription
+        ? currentFreemiusSandboxStatus.subscription
+        : {};
+      var sandboxPlanCode = String(sandboxSubscription.planCode || "").toLowerCase();
+      var sandboxReady = Boolean(
+        authConfig && authConfig.efCreditsSandboxEnabled === true &&
+        currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.sandboxOAuthWorkspaceReady === true &&
+        sandboxSubscription.active === true &&
+        (sandboxPlanCode === "developer" || sandboxPlanCode === "pro")
+      );
+      if (sandboxCard) sandboxCard.hidden = !sandboxReady;
+      if (sandboxReady && sandboxButton && !sandboxButton.dataset.bound) {
+        sandboxButton.dataset.bound = "true";
+        var sandboxKeyBytes = new Uint8Array(16);
+        if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+          window.crypto.getRandomValues(sandboxKeyBytes);
+        } else {
+          sandboxButton.disabled = true;
+          authMessage(sandboxStatus, tx(
+            "Secure idempotency-key generation is unavailable in this browser.",
+            "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
+          ), "error");
+        }
+        var sandboxIdempotencyKey = Array.from(sandboxKeyBytes, function (value) {
+          return value.toString(16).padStart(2, "0");
+        }).join("");
+        if (!sandboxButton.disabled) {
+          sandboxButton.addEventListener("click", async function () {
+            if (!window.confirm(tx(
+              "This submits one bounded Fetch to example.com using your verified session. It may consume Sandbox EF Credits. Continue?",
+              "سيتم إرسال طلب Fetch واحد محدود إلى example.com عبر جلستك الموثّقة، وقد يستهلك رصيد Sandbox EF Credits. هل تريد المتابعة؟"
+            ))) return;
+            sandboxButton.disabled = true;
+            authMessage(sandboxStatus, tx("Submitting one Sandbox Fetch…", "جارٍ إرسال Sandbox Fetch واحد…"));
+            try {
+              var response = await fetch("/api/v1/sandbox/tasks", {
+                method: "POST",
+                credentials: "same-origin",
+                cache: "no-store",
+                headers: {
+                  "accept": "application/json",
+                  "content-type": "application/json",
+                  "idempotency-key": "ef-sandbox-fetch-" + sandboxIdempotencyKey
+                },
+                body: JSON.stringify({
+                  goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
+                  url: "https://example.com/",
+                  operation: "fetch",
+                  limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
+                })
+              });
+              var result = null;
+              try { result = await response.json(); } catch (_parseError) {}
+              if (!response.ok) {
+                var failure = result && result.error && typeof result.error === "object" ? result.error : {};
+                var message = typeof failure.message === "string" ? failure.message : tx("Sandbox Fetch request failed.", "فشل طلب Sandbox Fetch.");
+                var code = typeof failure.code === "string" ? " · " + failure.code : "";
+                throw new Error(message + " (HTTP " + response.status + code + ")");
+              }
+              var taskId = result && typeof result.id === "string" ? result.id : "unknown";
+              var taskState = result && typeof result.state === "string" ? result.state : "accepted";
+              if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
+                id: taskId,
+                state: taskState,
+                operation: "fetch",
+                url: "https://example.com/",
+                httpStatus: response.status
+              }, null, 2);
+              authMessage(sandboxStatus, tx(
+                "Sandbox Fetch submitted. Task ID: " + taskId + " · state: " + taskState + ". Verify its reservation and ledger in Sandbox D1.",
+                "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
+              ), taskState === "succeeded" ? "success" : "warning");
+              sandboxButton.disabled = true;
+            } catch (error) {
+              authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
+              sandboxButton.disabled = false;
+            }
+          });
+        }
+      }
+
       if (loading) loading.hidden = true;
       shell.hidden = false;
 
