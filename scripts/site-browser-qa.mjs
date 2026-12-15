@@ -682,6 +682,33 @@ async function checkLocalAccountLifecycle(browser) {
   await totpPrompt.locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname.endsWith("/account"), { timeout: 12000 });
 
+  // A workspace API outage must not be mislabeled as a signed-out session.
+  await page.route("**/api/v1/workspace/overview", async (route) => {
+    await route.fulfill({
+      status: 503,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "WORKSPACE_STORAGE_UNAVAILABLE",
+          message: "Workspace storage is temporarily unavailable."
+        }
+      })
+    });
+  });
+  await page.goto(baseUrl + "/workspace", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const loading = document.querySelector("[data-workspace-loading]");
+    return Boolean(loading && loading.textContent.includes("Your session is active"));
+  }, null, { timeout: 12000 });
+  const workspaceFailureText = await page.locator("[data-workspace-loading]").innerText();
+  assert.match(workspaceFailureText, /HTTP 503.*WORKSPACE_STORAGE_UNAVAILABLE/,
+    "Workspace API failure should preserve its status and structured error code");
+  assert.doesNotMatch(workspaceFailureText, /Sign in to access/i,
+    "An authenticated workspace API failure must not be reported as a signed-out session");
+  assert.notEqual((await page.locator("[data-auth-header-link]").innerText()).trim(), "Sign in",
+    "The shared header should retain the authenticated session during a workspace API failure");
+  await page.unroute("**/api/v1/workspace/overview");
+
   await page.goto(baseUrl + "/workspace", { waitUntil: "domcontentloaded" });
   try {
     await page.waitForFunction(() => {
