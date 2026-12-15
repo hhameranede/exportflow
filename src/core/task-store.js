@@ -258,7 +258,7 @@ function taskStatusForResult(result) {
   return TERMINAL_STATES.has(result?.state) ? result.state : "failed";
 }
 
-function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
   if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
       result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
 
@@ -312,7 +312,8 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
   const unitCode = operation === "fetch"
     ? "successful_resource"
     : operation === "extract"
-      ? (result.data.format === "pdf" ? "successful_pdf_page" : "successful_document")
+      ? (result.data.format === "pdf" && pdfPageMeteringEnabled === true
+        ? "successful_pdf_page" : "successful_document")
       : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
@@ -324,7 +325,9 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     sourceDigest: digest,
     sourceStatus: status,
     responseBytes,
-    ...(operation === "extract" ? { extractionFormat: "pdf", pageCount: result.data.totalPages } : {}),
+    ...(unitCode === "successful_pdf_page"
+      ? { extractionFormat: "pdf", pageCount: result.data.totalPages }
+      : {}),
     billingStatus: "candidate_not_billable",
     createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
       ? new Date(source.retrievedAt).toISOString()
@@ -759,6 +762,7 @@ export async function executeDurableTask({
       signal,
       idFactory: () => row.task_id,
       ...(Number.isInteger(taskTimeoutMs) ? { taskTimeoutMs } : {}),
+      pdfPageMeteringEnabled: creditEnv?.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true",
     });
   } catch {
     executed = {
@@ -782,6 +786,7 @@ export async function executeDurableTask({
   const outputReceipt = buildTaskOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, completedAt,
+    pdfPageMeteringEnabled: executed?.usage?.billableOutput?.unitCode === "successful_pdf_page",
   });
   const searchOutputReceipt = await buildTaskSearchOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
