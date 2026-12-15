@@ -427,3 +427,63 @@ test("Production Sandbox webhook diagnoses a missing payment ID without attempti
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("Production Sandbox persists payload-free webhook diagnostics idempotently", async () => {
+  const { fixture, env } = setup();
+  try {
+    fixture.sqlite.exec(`-- Append-only, payload-free diagnostics for signed/unsigned Freemius webhook intake failures.
+-- Never store raw webhook bodies, signatures, customer data, or provider responses.
+CREATE TABLE IF NOT EXISTS freemius_webhook_diagnostics (
+  payload_sha256 TEXT PRIMARY KEY CHECK (length(payload_sha256) = 64 AND payload_sha256 NOT GLOB '*[^a-f0-9]*'),
+  event_type TEXT NOT NULL CHECK (length(event_type) BETWEEN 1 AND 80),
+  diagnostic_code TEXT NOT NULL CHECK (diagnostic_code IN (
+    'WEBHOOK_SIGNATURE_INVALID',
+    'PAYMENT_EVENT_ID_MISSING_OR_INVALID',
+    'PAYMENT_API_DATA_INVALID',
+    'PAYMENT_API_ID_MISMATCH',
+    'PAYMENT_PRODUCT_ID_MISMATCH',
+    'PAYMENT_ENVIRONMENT_NOT_SANDBOX',
+    'PAYMENT_TYPE_MISMATCH'
+  )),
+  received_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_freemius_webhook_diagnostics_received
+  ON freemius_webhook_diagnostics(received_at DESC);
+CREATE TRIGGER IF NOT EXISTS guard_freemius_webhook_diagnostics_update
+BEFORE UPDATE ON freemius_webhook_diagnostics
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_WEBHOOK_DIAGNOSTICS_APPEND_ONLY');
+END;
+CREATE TRIGGER IF NOT EXISTS guard_freemius_webhook_diagnostics_delete
+BEFORE DELETE ON freemius_webhook_diagnostics
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_WEBHOOK_DIAGNOSTICS_APPEND_ONLY');
+END;
+`);
+    const event = { type: "payment.created", objects: { payment: { id: "9012" } } };
+    const body = JSON.stringify(event);
+    const response = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST", headers: { "content-type": "application/json", "x-signature": "invalid" }, body,
+      }), env, { now: () => NOW },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" });
+    const rows = fixture.sqlite.prepare("SELECT payload_sha256, event_type, diagnostic_code, received_at FROM freemius_webhook_diagnostics").all();
+    assert.equal(rows.length, 1);
+    assert.match(rows[0].payload_sha256, /^[a-f0-9]{64}$/);
+    assert.equal(rows[0].event_type, "payment.created");
+    assert.equal(rows[0].diagnostic_code, "WEBHOOK_SIGNATURE_INVALID");
+    assert.equal(rows[0].received_at, NOW);
+    assert.equal(JSON.stringify(rows).includes("9012"), false);
+    const duplicate = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST", headers: { "content-type": "application/json", "x-signature": "invalid" }, body,
+      }), env, { now: () => NOW },
+    );
+    assert.equal(duplicate.status, 200);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_diagnostics").get().count, 1);
+    assert.throws(() => fixture.sqlite.prepare("DELETE FROM freemius_webhook_diagnostics").run(), /FREEMIUS_WEBHOOK_DIAGNOSTICS_APPEND_ONLY/);
+  } finally { fixture.close(); }
+});
