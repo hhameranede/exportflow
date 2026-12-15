@@ -14,4 +14,47 @@ async function prepareTenant(db,actorId,at){if(!hasD1(db)||typeof actorId!=="str
 async function verifiedCustomerSession(request,auth){if(!auth?.api?.getSession)return {response:json({error:"auth_unavailable"},503)};let session;try{session=await auth.api.getSession({headers:request.headers,query:{disableCookieCache:true}});}catch{return {response:json({error:"auth_session_unavailable"},503)};}const user=session?.user;const email=typeof user?.email==="string"?user.email.trim():"";const at=email.indexOf("@");if(typeof user?.id!=="string"||!user.id.trim()||user.emailVerified!==true||at<1||at!==email.lastIndexOf("@")||email.slice(at+1).indexOf(".")<1||email.endsWith("."))return {response:json({error:"verified_customer_session_required"},401)};return {session};}
 function productionSandboxCheckoutConfigured(env,plan){const id=value=>typeof value==="string"&&/^[1-9][0-9]{0,19}$/.test(value.trim());if(!id(env.FREEMIUS_PRODUCT_ID)||!id(env.FREEMIUS_PLAN_DEVELOPER_ID)||typeof env.FREEMIUS_PUBLIC_KEY!=="string"||!env.FREEMIUS_PUBLIC_KEY.trim()||typeof env.FREEMIUS_API_KEY!=="string"||!env.FREEMIUS_API_KEY.trim()||typeof env.FREEMIUS_SECRET_KEY!=="string"||!env.FREEMIUS_SECRET_KEY.trim())return false;if(plan==="pro")return id(env.FREEMIUS_PLAN_PRO_ID)&&env.FREEMIUS_PLAN_PRO_ID.trim()!==env.FREEMIUS_PLAN_DEVELOPER_ID.trim();return plan==="developer";}
 export async function handleFreemiusProductionSandboxWebhook(request,env={},options={}){const u=new URL(request.url);if(u.pathname!=="/api/webhooks/freemius/sandbox")return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);const e=mapEnv(env);if(!hasD1(e.FREEMIUS_SANDBOX_DB)||!e.FREEMIUS_API_KEY||!e.FREEMIUS_SECRET_KEY||!e.FREEMIUS_PRODUCT_ID||!e.FREEMIUS_PLAN_DEVELOPER_ID||!e.FREEMIUS_PLAN_PRO_ID||!e.FREEMIUS_PUBLIC_KEY)return json({error:"sandbox_webhook_not_configured"},503);return handleFreemiusSandboxWebhook(request,e,{...options,mode:"production"});}
-export async function handleFreemiusProductionSandboxAccountRequest(request,env={}, {auth,FreemiusClient,now=()=>new Date().toISOString()}={}){const u=new URL(request.url);if(![CHECKOUT,TOPUP,STATUS].includes(u.pathname))return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);if(request.headers.get("origin")!==ORIGIN||(request.headers.get("sec-fetch-site")&&request.headers.get("sec-fetch-site")!=="same-origin"))return json({error:"origin_not_allowed"},403);const parsed=await body(request);if(parsed.response)return parsed.response;const keys=u.pathname===CHECKOUT?["plan"]:(u.pathname===TOPUP?["credits"]:[]);if(Object.keys(parsed.value).some(k=>!keys.includes(k))||(u.pathname===CHECKOUT&&typeof parsed.value.plan!=="string")||(u.pathname===TOPUP&&!Number.isSafeInteger(parsed.value.credits)))return json({error:"invalid_sandbox_request"},400);const authz=await verifiedCustomerSession(request,auth);if(authz.response)return authz.response;const db=env.FREEMIUS_SANDBOX_DB;if(!hasD1(db))return json({error:"sandbox_database_unavailable"},503);const timestamp=now();if(typeof timestamp!=="string"||!Number.isFinite(Date.parse(timestamp)))return json({error:"clock_unavailable"},503);const sandbox=mapEnv(env);if(u.pathname===CHECKOUT){if(!["developer","pro"].includes(parsed.value.plan))return json({error:"invalid_sandbox_plan"},400);if(!productionSandboxCheckoutConfigured(sandbox,parsed.value.plan))return json({error:"sandbox_checkout_not_configured"},503);}let tenant;try{tenant=await prepareTenant(db,authz.session.user.id,timestamp);}catch{return json({error:"sandbox_tenant_initialization_unavailable"},503);}if(u.pathname===STATUS){try{const row=await db.prepare("SELECT a.available_balance,e.plan_code,e.expiration,e.is_canceled FROM tenant_credit_accounts a LEFT JOIN freemius_entitlements e ON e.tenant_id=a.tenant_id WHERE a.tenant_id=?1 ORDER BY e.created_at DESC LIMIT 1").bind(tenant).first();return json({sandboxTenantReady:true,availableBalance:Number(row?.available_balance||0),planCode:row?.plan_code||null,expiration:row?.expiration||null,subscriptionActive:Boolean(row&&row.plan_code&&Number(row.is_canceled)===0&&(!row.expiration||Date.parse(row.expiration)>Date.parse(timestamp)))})}catch{return json({error:"sandbox_status_unavailable"},503)}}if(u.pathname===TOPUP){return await handleFreemiusSandboxTopupCheckoutOptions(request,sandbox,auth,{FreemiusClient,now,mode:"production"})||json({error:"sandbox_topup_unavailable"},503);}try{const result=await createFreemiusSandboxCheckoutOptions({env:sandbox,plan:parsed.value.plan,user:{email:authz.session.user.email,name:authz.session.user.name},...(FreemiusClient?{FreemiusClient}:{})});return json({...result,sandboxTenantReady:true});}catch(error){if(error instanceof FreemiusCheckoutError)return json({error:{code:error.code,message:error.message}},error.status);return json({error:"sandbox_checkout_unavailable"},503)}}
+export async function handleFreemiusProductionSandboxAccountRequest(request,env={}, {auth,FreemiusClient,now=()=>new Date().toISOString()}={}){const u=new URL(request.url);if(![CHECKOUT,TOPUP,STATUS].includes(u.pathname))return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);if(request.headers.get("origin")!==ORIGIN||(request.headers.get("sec-fetch-site")&&request.headers.get("sec-fetch-site")!=="same-origin"))return json({error:"origin_not_allowed"},403);const parsed=await body(request);if(parsed.response)return parsed.response;const keys=u.pathname===CHECKOUT?["plan"]:(u.pathname===TOPUP?["credits"]:[]);if(Object.keys(parsed.value).some(k=>!keys.includes(k))||(u.pathname===CHECKOUT&&typeof parsed.value.plan!=="string")||(u.pathname===TOPUP&&!Number.isSafeInteger(parsed.value.credits)))return json({error:"invalid_sandbox_request"},400);const authz=await verifiedCustomerSession(request,auth);if(authz.response)return authz.response;const db=env.FREEMIUS_SANDBOX_DB;if(!hasD1(db))return json({error:"sandbox_database_unavailable"},503);const timestamp=now();if(typeof timestamp!=="string"||!Number.isFinite(Date.parse(timestamp)))return json({error:"clock_unavailable"},503);const sandbox=mapEnv(env);if(u.pathname===CHECKOUT){if(!["developer","pro"].includes(parsed.value.plan))return json({error:"invalid_sandbox_plan"},400);if(!productionSandboxCheckoutConfigured(sandbox,parsed.value.plan))return json({error:"sandbox_checkout_not_configured"},503);}let tenant;try{tenant=await prepareTenant(db,authz.session.user.id,timestamp);}catch{return json({error:"sandbox_tenant_initialization_unavailable"},503);}if (u.pathname === STATUS) {
+    try {
+      const row = await db.prepare(
+        "SELECT a.available_balance, a.reserved_balance, a.consumed_lifetime, a.account_status, " +
+        "e.plan_code, e.expiration, e.is_canceled " +
+        "FROM tenant_credit_accounts a LEFT JOIN freemius_entitlements e ON e.tenant_id=a.tenant_id " +
+        "WHERE a.tenant_id=?1 ORDER BY e.created_at DESC LIMIT 1",
+      ).bind(tenant).first();
+      const expiresAt = row?.expiration || null;
+      const paidThrough = expiresAt
+        ? Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt) > Date.parse(timestamp)
+        : Boolean(row?.plan_code && Number(row.is_canceled) === 0);
+      const subscriptionActive = Boolean(row?.plan_code && paidThrough);
+      const cancelAtPeriodEnd = Boolean(subscriptionActive && Number(row.is_canceled) === 1);
+      const subscriptionStatus = subscriptionActive
+        ? (cancelAtPeriodEnd ? "canceling" : "active")
+        : (row?.plan_code ? "expired" : "none");
+      const credits = {
+        available: Number(row?.available_balance || 0),
+        reserved: Number(row?.reserved_balance || 0),
+        consumedLifetime: Number(row?.consumed_lifetime || 0),
+        accountStatus: row?.account_status || null,
+      };
+      const planCode = row?.plan_code || null;
+      return json({
+        sandboxTenantReady: true,
+        subscription: {
+          planCode,
+          status: subscriptionStatus,
+          active: subscriptionActive,
+          cancelAtPeriodEnd,
+          expiresAt,
+        },
+        credits,
+        // Keep the original fields for existing clients.
+        availableBalance: credits.available,
+        planCode,
+        expiration: expiresAt,
+        subscriptionActive,
+      });
+    } catch {
+      return json({ error: "sandbox_status_unavailable" }, 503);
+    }
+  }if(u.pathname===TOPUP){return await handleFreemiusSandboxTopupCheckoutOptions(request,sandbox,auth,{FreemiusClient,now,mode:"production"})||json({error:"sandbox_topup_unavailable"},503);}try{const result=await createFreemiusSandboxCheckoutOptions({env:sandbox,plan:parsed.value.plan,user:{email:authz.session.user.email,name:authz.session.user.name},...(FreemiusClient?{FreemiusClient}:{})});return json({...result,sandboxTenantReady:true});}catch(error){if(error instanceof FreemiusCheckoutError)return json({error:{code:error.code,message:error.message}},error.status);return json({error:"sandbox_checkout_unavailable"},503)}}
