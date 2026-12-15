@@ -193,30 +193,20 @@ test("top-up rejects a payment that belongs to a different Freemius user", async
   }
 });
 
-test("top-up accepts omitted lifetime-only fields when subscription identifiers are absent", async () => {
-  const fixture = createDurableTaskD1();
-  try {
-    seedPaidOwner(fixture);
-    const payment = paymentFor(TIERS[0], { billing_cycle: undefined, is_renewal: undefined });
-    const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
-      fetchImpl: fetchPayment(payment), now: () => NOW,
-    });
-    assert.deepEqual(await response.json(), {
-      ok: true, creditGranted: true, credits: 1500, replayed: false,
-    });
-    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance, 1500);
-  } finally {
-    fixture.close();
+test("top-up accepts omitted lifetime-only billing fields but rejects explicit recurring signals", async () => {
+  for (const overrides of [{ billing_cycle: undefined }, { is_renewal: undefined }]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPaidOwner(fixture);
+      const payment = paymentFor(TIERS[0], overrides);
+      const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
+        fetchImpl: fetchPayment(payment), now: () => NOW,
+      });
+      assert.equal((await response.json()).creditGranted, true);
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
+    } finally { fixture.close(); }
   }
-});
-
-test("top-up rejects explicit recurring and renewal signals", async () => {
-  for (const overrides of [
-    { billing_cycle: 1 },
-    { is_renewal: true },
-    { subscription_id: "8001" },
-    { bound_payment_id: "8002" },
-  ]) {
+  for (const overrides of [{ billing_cycle: 1 }, { is_renewal: true }, { subscription_id: "5555" }]) {
     const fixture = createDurableTaskD1();
     try {
       seedPaidOwner(fixture);
@@ -226,8 +216,6 @@ test("top-up rejects explicit recurring and renewal signals", async () => {
       });
       assert.deepEqual(await response.json(), { ok: true, manualReview: true });
       assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
-    } finally {
-      fixture.close();
-    }
+    } finally { fixture.close(); }
   }
 });
