@@ -14,6 +14,8 @@ BETTER_AUTH_URL = "https://exportflow.me"
 AUTH_EMAIL_PROVIDER = "resend"
 AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
 AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
+# Dedicated REST/MCP EF Credits Sandbox task lane remains explicitly disabled by default.
+FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"
 
 # One-off EF Credits top-ups: Production-hosted Freemius Sandbox only.
 # Live billing flags remain false and are intentionally not configured here.
