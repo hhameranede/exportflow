@@ -65,6 +65,32 @@ function hasD1(db) {
   return Boolean(db && typeof db.prepare === "function" && typeof db.batch === "function");
 }
 
+
+async function persistWebhookDiagnostic({ db, payloadHash, eventType, diagnosticCode, timestamp }) {
+  const allowedCodes = new Set([
+    "WEBHOOK_SIGNATURE_INVALID",
+    "PAYMENT_EVENT_ID_MISSING_OR_INVALID",
+    "PAYMENT_API_DATA_INVALID",
+    "PAYMENT_API_ID_MISMATCH",
+    "PAYMENT_PRODUCT_ID_MISMATCH",
+    "PAYMENT_ENVIRONMENT_NOT_SANDBOX",
+    "PAYMENT_TYPE_MISMATCH",
+  ]);
+  if (!allowedCodes.has(diagnosticCode) || !hasD1(db)) return false;
+  const safeEventType = typeof eventType === "string" && /^[a-z.]{1,80}$/.test(eventType)
+    ? eventType
+    : "unknown";
+  try {
+    await db.prepare(
+      "INSERT OR IGNORE INTO freemius_webhook_diagnostics " +
+      "(payload_sha256, event_type, diagnostic_code, received_at) VALUES (?1, ?2, ?3, ?4)",
+    ).bind(payloadHash, safeEventType, diagnosticCode, timestamp).run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -504,7 +530,11 @@ async function handleSandboxPaymentEvent({
     ).bind(parsed.paymentId).first();
     if (receipt) return json({ ok: true, duplicate: true }, 200);
   }
-  if (!parsed.paymentId) return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_EVENT_ID_MISSING_OR_INVALID" }, 200);
+  if (!parsed.paymentId) {
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_EVENT_ID_MISSING_OR_INVALID", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_EVENT_ID_MISSING_OR_INVALID" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
+  }
 
   let observed;
   try {
@@ -519,19 +549,29 @@ async function handleSandboxPaymentEvent({
     return json({ error: "sandbox_payment_verification_unavailable" }, 503);
   }
   if (!observed) {
-    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_DATA_INVALID" }, 200);
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_API_DATA_INVALID", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_DATA_INVALID" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
   }
   if (observed.id !== parsed.paymentId) {
-    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_ID_MISMATCH" }, 200);
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_API_ID_MISMATCH", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_ID_MISMATCH" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
   }
   if (observed.productId !== config.productId) {
-    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_PRODUCT_ID_MISMATCH" }, 200);
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_PRODUCT_ID_MISMATCH", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_PRODUCT_ID_MISMATCH" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
   }
   if (observed.environment !== 1) {
-    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" }, 200);
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
   }
   if (!parsed.expectedTypes.has(observed.type)) {
-    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_TYPE_MISMATCH" }, 200);
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: parsed.type, diagnosticCode: "PAYMENT_TYPE_MISMATCH", timestamp });
+    return recorded ? json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_TYPE_MISMATCH" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
   }
 
   let grantResult = null;
@@ -686,6 +726,9 @@ export async function handleFreemiusSandboxWebhook(request, env = {}, {
     return json({ error: "invalid_payload" }, 400);
   }
 
+  const timestamp = isoOrNull(now());
+  if (!timestamp) return json({ error: "clock_unavailable" }, 503);
+  const payloadHash = await sha256Hex(rawBytes);
   let validSignature = false;
   try {
     validSignature = await verifyFreemiusWebhookSignature(
@@ -696,11 +739,11 @@ export async function handleFreemiusSandboxWebhook(request, env = {}, {
   } catch {
     validSignature = false;
   }
-  if (!validSignature) return json({ ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" }, 200);
-
-  const timestamp = isoOrNull(now());
-  if (!timestamp) return json({ error: "clock_unavailable" }, 503);
-  const payloadHash = await sha256Hex(rawBytes);
+  if (!validSignature) {
+    const recorded = await persistWebhookDiagnostic({ db, payloadHash, eventType: event?.type, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID", timestamp });
+    return recorded ? json({ ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" }, 200)
+      : json({ error: "sandbox_webhook_diagnostics_unavailable" }, 503);
+  }
 
   try {
     const license = parseFreemiusLicenseEvent(event);
