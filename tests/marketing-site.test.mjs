@@ -146,7 +146,14 @@ test("Account billing UI exposes verified plan and EF Credit status before purch
   assert.match(account, /data-freemius-credit-available/);
   assert.match(account, /data-freemius-credit-reserved/);
   assert.match(account, /data-freemius-credit-consumed/);
+  assert.match(account, /data-freemius-account-refresh/);
   assert.match(account, /data-freemius-topup-options hidden/);
+  assert.match(account, /data-freemius-topup-eligibility hidden/);
+
+  assert.match(MARKETING_JS, /authRequest\("freemius\/sandbox\/status", "POST", \{\}\)/);
+  assert.match(MARKETING_JS, /subscription\.eligibleForTopups === true/);
+  assert.match(MARKETING_JS, /data-freemius-credit-available/);
+  assert.match(MARKETING_JS, /button\.hidden = active/);
   assert.match(account, /data-freemius-topup-mode="sandbox" data-freemius-topup-credits="1500"/);
   assert.match(account, /data-freemius-topup-mode="sandbox" data-freemius-topup-credits="4000"/);
   assert.match(account, /لا تمثل رصيد Live|isolated Sandbox account, not your Live balance/);
