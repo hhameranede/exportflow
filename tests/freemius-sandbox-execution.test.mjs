@@ -31,6 +31,8 @@ function fakeDb({ ownerRows = [{ user_id: OWNER }], membershipRows = [{
             async first() {
               if (sql.includes("SELECT account_status")) return account;
               if (sql.includes("SELECT plan_code,quota_period")) return plan;
+              if (sql.includes("SELECT policy_version FROM credit_rate_policies")) return activePolicy;
+              if (sql.includes("SELECT 1 AS active FROM credit_rate_rules")) return activeRule;
               return null;
             },
           };
@@ -119,6 +121,44 @@ test("requires exactly one active paid-through Freemius Sandbox subscription", a
   assert.equal(result.ok, false);
   assert.equal(result.code, "SANDBOX_SUBSCRIPTION_REQUIRED");
   assert.equal(result.httpStatus, 402);
+});
+
+test("fails before task acceptance when the Sandbox pricing policy is still draft", async () => {
+  const result = await resolveFreemiusSandboxExecutionContext({
+    env: env(),
+    identity: { tenantId: TENANT },
+    operation: "fetch",
+    now: NOW,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "CREDIT_PRICING_POLICY_NOT_ACTIVE");
+  assert.equal(result.httpStatus, 409);
+});
+
+test("requires an active operation-specific rate before enabling a billable task", async () => {
+  const result = await resolveFreemiusSandboxExecutionContext({
+    env: env({ FREEMIUS_SANDBOX_DB: fakeDb({ activePolicy: { policy_version: "approved-sandbox-v1" } }) }),
+    identity: { tenantId: TENANT },
+    operation: "fetch",
+    now: NOW,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "CREDIT_RATE_RULE_NOT_ACTIVE");
+});
+
+test("accepts a billable Sandbox task only after an active policy and matching rate exist", async () => {
+  const sandboxDb = fakeDb({
+    activePolicy: { policy_version: "approved-sandbox-v1" },
+    activeRule: { active: 1 },
+  });
+  const result = await resolveFreemiusSandboxExecutionContext({
+    env: env({ FREEMIUS_SANDBOX_DB: sandboxDb }),
+    identity: { tenantId: TENANT },
+    operation: "fetch",
+    now: NOW,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.db, sandboxDb);
 });
 
 test("never enables the Sandbox lane when a global Live billing gate is on", async () => {
