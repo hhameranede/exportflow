@@ -773,8 +773,12 @@ async function checkLocalAccountLifecycle(browser) {
     "Sandbox acceptance must persist its idempotency key for safe retries across reloads");
   assert.equal(sandboxTaskHeaders.authorization, undefined,
     "Sandbox acceptance must use the verified account session, not an API key");
-  assert.equal(sandboxTaskHeaders["sec-fetch-site"], "same-origin",
-    "Sandbox acceptance request must remain same-origin");
+  assert.equal(sandboxTaskHeaders.origin, new URL(baseUrl).origin,
+    "Sandbox acceptance request must carry the same-origin Origin header");
+  if (sandboxTaskHeaders["sec-fetch-site"]) {
+    assert.equal(sandboxTaskHeaders["sec-fetch-site"], "same-origin",
+      "If present, the Fetch Metadata header must identify a same-origin request");
+  }
   assert.equal(await sandboxFetchButton.isDisabled(), true,
     "The acceptance button must stay disabled after one task is accepted");
   await page.reload({ waitUntil: "domcontentloaded" });
