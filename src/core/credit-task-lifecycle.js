@@ -3,7 +3,7 @@ import { resolveCreditBillingGate } from "./credit-billing-gate.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
   fetch: "successful_resource",
-  extract: "successful_document",
+  extract: "successful_pdf_page",
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
@@ -50,6 +50,7 @@ function parseUsage(value) {
 }
 
 function requestedUnits(operation, input = {}) {
+  if (operation === "extract") return 10;
   if (operation !== "crawl") return 1;
   const value = input.maxPages === undefined ? 100 : input.maxPages;
   if (!Number.isSafeInteger(value) || value < 1 || value > 10_000) {
@@ -69,6 +70,13 @@ function releaseKey(taskId) {
 }
 
 async function receiptRows(db, { tenantId, taskId, operation }) {
+  if (operation === "extract") {
+    const result = await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
+      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+    ).bind(tenantId, taskId).all();
+    return result?.results || [];
+  }
   if (operation === "search") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
@@ -88,6 +96,12 @@ function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
   if (row.tenant_id !== tenantId || row.task_id !== taskId || row.operation !== operation ||
       row.unit_code !== unitCode || Number(row.successful_units) !== 1 ||
       row.billing_status !== "candidate_not_billable") return false;
+  if (operation === "extract") {
+    return row.extraction_format === "pdf" && Number.isSafeInteger(Number(row.page_count)) &&
+      Number(row.page_count) >= 1 && Number(row.page_count) <= 10 && DIGEST.test(row.source_digest || "") &&
+      Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 && Number(row.source_status) < 300 &&
+      Number.isSafeInteger(Number(row.response_bytes)) && Number(row.response_bytes) >= 0;
+  }
   if (operation === "search") {
     return DIGEST.test(row.output_digest || "") && row.transport === "websocket" &&
       row.bytes_source === "websocket_message_utf8" &&
@@ -110,6 +124,9 @@ async function receiptSetDigest(rows) {
         : Number(row.sourceStatus))
       : Number(row.source_status),
     bytes: Number(row.response_bytes ?? row.responseBytes),
+    ...(row.page_count !== undefined || row.pageCount !== undefined
+      ? { extractionFormat: row.extraction_format ?? row.extractionFormat, pageCount: Number(row.page_count ?? row.pageCount) }
+      : {}),
   }));
   const bytes = new TextEncoder().encode("exportflow-credit-receipt-set-v1:" + JSON.stringify(stable));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -221,11 +238,14 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   }
   const usage = parseUsage(task.usage_json);
   const candidate = usage?.billableOutput;
+  const actualUnits = task.operation === "extract"
+    ? rows.reduce((total, row) => total + Number(row.page_count), 0)
+    : rows.length;
   if (rows.length > 0) {
     if (!candidate || candidate.schemaVersion !== 1 ||
         candidate.billingStatus !== "candidate_not_billable" ||
         candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
-        candidate.successfulUnits !== rows.length ||
+        candidate.successfulUnits !== actualUnits ||
         !Array.isArray(candidate.sourceReceiptIds) ||
         candidate.sourceReceiptIds.length !== rows.length ||
         typeof candidate.receiptSetSha256 !== "string" ||
@@ -290,7 +310,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   let amount;
   try {
     amount = calculateCredits({
-      units: rows.length,
+      units: actualUnits,
       creditsPerUnit: Number(rule.credits_per_unit),
       roundingMode: rule.rounding_mode,
       minCharge: Number(rule.min_charge),
@@ -306,7 +326,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     idempotencyKey: settlementKey(taskId),
     metadata: {
       unitCode,
-      successfulUnits: rows.length,
+      successfulUnits: actualUnits,
       sourceReceiptIds: rows.slice(0, 100).map((row) => row.receipt_id),
     },
   });
@@ -315,7 +335,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     settled: true,
     replayed: result.replayed === true,
     settledAmount: amount,
-    successfulUnits: rows.length,
+    successfulUnits: actualUnits,
     receiptSetSha256: digest,
   };
 }
