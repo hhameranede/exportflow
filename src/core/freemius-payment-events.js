@@ -140,10 +140,21 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
       subscription.planId !== payment.planId || subscription.licenseId !== payment.licenseId ||
       subscription.billingCycle !== 1 || subscription.environment !== 0) return null;
 
-  if (subscription.nextPayment) return subscription.nextPayment;
+  if (subscription.nextPayment) {
+    const paidPeriodEndsAt = subscription.nextPayment;
+    const paymentToBoundaryMs = Date.parse(paidPeriodEndsAt) - Date.parse(payment.createdAt);
+    // Normal recurring payments begin their new period at payment creation.
+    // If an active renewal moves the next payment more than 35 days out, use
+    // Freemius's documented 30-day extension to derive the deferred start.
+    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 35 * 24 * 60 * 60 * 1000
+      ? new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
+      : payment.createdAt;
+    return { paidPeriodEndsAt, paidPeriodStartsAt };
+  }
 
   // Freemius returns next_payment=null for cancelled subscriptions. In that case,
-  // the license's explicit paid-through expiration is the only accepted boundary.
+  // the license's explicit paid-through expiration is the accepted boundary;
+  // early renewal extends that boundary by 30 days.
   const licenseRaw = await fetchFreemiusApiResource({
     productId: config.productId,
     apiKey: config.apiKey,
@@ -154,7 +165,10 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
   if (!license || license.id !== payment.licenseId || license.productId !== payment.productId ||
       license.userId !== payment.userId || license.planId !== payment.planId ||
       license.environment !== 0 || !license.expiration) return null;
-  return license.expiration;
+  return {
+    paidPeriodEndsAt: license.expiration,
+    paidPeriodStartsAt: new Date(Date.parse(license.expiration) - 30 * 24 * 60 * 60 * 1000).toISOString(),
+  };
 }
 
 /**
@@ -218,12 +232,16 @@ export async function reconcilePendingFreemiusPaymentsForLicense({
       }
 
       const priorClaim = await db.prepare(
-        "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
+        "SELECT paid_period_starts_at, paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
       ).bind(payment.id).first();
-      const paidPeriodEndsAt = priorClaim?.paid_period_ends_at ??
-        await fetchMonthlyPeriodEnd({ config, payment, fetchImpl });
+      const paidPeriod = priorClaim
+        ? { paidPeriodStartsAt: priorClaim.paid_period_starts_at, paidPeriodEndsAt: priorClaim.paid_period_ends_at }
+        : await fetchMonthlyPeriodEnd({ config, payment, fetchImpl });
       const result = await grantMonthlyCreditsForVerifiedPayment({
-        db, payment, entitlement, paidPeriodEndsAt, now,
+        db, payment, entitlement,
+        paidPeriodStartsAt: paidPeriod?.paidPeriodStartsAt,
+        paidPeriodEndsAt: paidPeriod?.paidPeriodEndsAt,
+        now,
       });
       if (result.status !== "granted") {
         summary.deferred += 1;
@@ -392,15 +410,19 @@ export async function handleFreemiusPaymentWebhook(
 
     if (!isTopupPayment && processingStatus === "verified" && isPaymentCreated) {
       let paidPeriodEndsAt = null;
+      let paidPeriodStartsAt = null;
       if (observed.billingCycle === 1) {
         const priorClaim = await db.prepare(
-          "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
+          "SELECT paid_period_starts_at, paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
         ).bind(observed.id).first();
         if (priorClaim) {
+          paidPeriodStartsAt = priorClaim.paid_period_starts_at;
           paidPeriodEndsAt = priorClaim.paid_period_ends_at;
         } else {
           try {
-            paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+            const paidPeriod = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+            paidPeriodStartsAt = paidPeriod?.paidPeriodStartsAt ?? null;
+            paidPeriodEndsAt = paidPeriod?.paidPeriodEndsAt ?? null;
           } catch {
             return json({ error: "subscription_period_verification_unavailable" }, 503);
           }
@@ -410,6 +432,7 @@ export async function handleFreemiusPaymentWebhook(
         db,
         payment: observed,
         entitlement,
+        paidPeriodStartsAt,
         paidPeriodEndsAt,
         now,
       });
