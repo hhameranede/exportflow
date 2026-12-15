@@ -137,7 +137,7 @@ export async function resolveFreemiusSandboxExecutionContext({
     return failure("SANDBOX_REQUEST_QUOTA_POLICY_UNAVAILABLE");
   }
 
-  if (operation && operation !== "research") {
+  if (operation) {
     const unitCode = ({
       fetch: "successful_resource",
       map: "successful_map",
