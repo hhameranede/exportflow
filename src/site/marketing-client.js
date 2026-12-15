@@ -2078,11 +2078,19 @@ export const MARKETING_JS = `(function () {
     cancelBtn.className = "ef-code-btn";
     cancelBtn.textContent = options.cancelLabel || tx("Cancel", "إلغاء");
 
+    function restoreTrigger() {
+      if (!document.body.contains(triggerBtn)) return;
+      var keepDisabled = typeof options.keepTriggerDisabled === "function"
+        ? options.keepTriggerDisabled() === true
+        : options.keepTriggerDisabled === true;
+      triggerBtn.hidden = false;
+      triggerBtn.disabled = keepDisabled;
+      if (!keepDisabled) triggerBtn.focus();
+    }
+
     function dismiss() {
       if (box.parentNode) box.parentNode.removeChild(box);
-      triggerBtn.hidden = false;
-      triggerBtn.disabled = false;
-      triggerBtn.focus();
+      restoreTrigger();
     }
 
     cancelBtn.addEventListener("click", dismiss);
@@ -2099,10 +2107,7 @@ export const MARKETING_JS = `(function () {
         await options.onConfirm();
       } finally {
         if (box.parentNode) box.parentNode.removeChild(box);
-        if (document.body.contains(triggerBtn)) {
-          triggerBtn.hidden = false;
-          triggerBtn.disabled = false;
-        }
+        restoreTrigger();
       }
     });
 
@@ -3183,56 +3188,67 @@ export const MARKETING_JS = `(function () {
           return value.toString(16).padStart(2, "0");
         }).join("");
         if (!sandboxButton.disabled) {
-          sandboxButton.addEventListener("click", async function () {
-            if (!window.confirm(tx(
-              "This submits one bounded Fetch to example.com using your verified session. It may consume Sandbox EF Credits. Continue?",
-              "سيتم إرسال طلب Fetch واحد محدود إلى example.com عبر جلستك الموثّقة، وقد يستهلك رصيد Sandbox EF Credits. هل تريد المتابعة؟"
-            ))) return;
-            sandboxButton.disabled = true;
-            authMessage(sandboxStatus, tx("Submitting one Sandbox Fetch…", "جارٍ إرسال Sandbox Fetch واحد…"));
-            try {
-              var response = await fetch("/api/v1/sandbox/tasks", {
-                method: "POST",
-                credentials: "same-origin",
-                cache: "no-store",
-                headers: {
-                  "accept": "application/json",
-                  "content-type": "application/json",
-                  "idempotency-key": "ef-sandbox-fetch-" + sandboxIdempotencyKey
-                },
-                body: JSON.stringify({
-                  goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
-                  url: "https://example.com/",
-                  operation: "fetch",
-                  limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
-                })
-              });
-              var result = null;
-              try { result = await response.json(); } catch (_parseError) {}
-              if (!response.ok) {
-                var failure = result && result.error && typeof result.error === "object" ? result.error : {};
-                var message = typeof failure.message === "string" ? failure.message : tx("Sandbox Fetch request failed.", "فشل طلب Sandbox Fetch.");
-                var code = typeof failure.code === "string" ? " · " + failure.code : "";
-                throw new Error(message + " (HTTP " + response.status + code + ")");
+          var sandboxTaskAccepted = false;
+          sandboxButton.addEventListener("click", function () {
+            showInlineConfirm({
+              hostEl: sandboxButton.parentElement,
+              triggerBtn: sandboxButton,
+              label: tx("Confirm Sandbox Fetch", "تأكيد Sandbox Fetch"),
+              message: tx(
+                "This submits one bounded Fetch to example.com using your verified session. It may consume Sandbox EF Credits.",
+                "سيتم إرسال طلب Fetch واحد محدود إلى example.com عبر جلستك الموثّقة، وقد يستهلك رصيد Sandbox EF Credits."
+              ),
+              confirmLabel: tx("Run Fetch", "تنفيذ Fetch"),
+              keepTriggerDisabled: function () { return sandboxTaskAccepted; },
+              onConfirm: async function () {
+                sandboxButton.disabled = true;
+                authMessage(sandboxStatus, tx("Submitting one Sandbox Fetch…", "جارٍ إرسال Sandbox Fetch واحد…"));
+                try {
+                  var response = await fetch("/api/v1/sandbox/tasks", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    headers: {
+                      "accept": "application/json",
+                      "content-type": "application/json",
+                      "idempotency-key": "ef-sandbox-fetch-" + sandboxIdempotencyKey
+                    },
+                    body: JSON.stringify({
+                      goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
+                      url: "https://example.com/",
+                      operation: "fetch",
+                      limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
+                    })
+                  });
+                  var result = null;
+                  try { result = await response.json(); } catch (_parseError) {}
+                  if (!response.ok) {
+                    var failure = result && result.error && typeof result.error === "object" ? result.error : {};
+                    var message = typeof failure.message === "string" ? failure.message : tx("Sandbox Fetch request failed.", "فشل طلب Sandbox Fetch.");
+                    var code = typeof failure.code === "string" ? " · " + failure.code : "";
+                    throw new Error(message + " (HTTP " + response.status + code + ")");
+                  }
+                  var taskId = result && typeof result.id === "string" ? result.id : "unknown";
+                  var taskState = result && typeof result.state === "string" ? result.state : "accepted";
+                  if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
+                    id: taskId,
+                    state: taskState,
+                    operation: "fetch",
+                    url: "https://example.com/",
+                    httpStatus: response.status
+                  }, null, 2);
+                  authMessage(sandboxStatus, tx(
+                    "Sandbox Fetch submitted. Task ID: " + taskId + " · state: " + taskState + ". Verify its reservation and ledger in Sandbox D1.",
+                    "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
+                  ), taskState === "succeeded" ? "success" : "warning");
+                  sandboxTaskAccepted = true;
+                } catch (error) {
+                  sandboxTaskAccepted = false;
+                  authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
+                  sandboxButton.disabled = false;
+                }
               }
-              var taskId = result && typeof result.id === "string" ? result.id : "unknown";
-              var taskState = result && typeof result.state === "string" ? result.state : "accepted";
-              if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
-                id: taskId,
-                state: taskState,
-                operation: "fetch",
-                url: "https://example.com/",
-                httpStatus: response.status
-              }, null, 2);
-              authMessage(sandboxStatus, tx(
-                "Sandbox Fetch submitted. Task ID: " + taskId + " · state: " + taskState + ". Verify its reservation and ledger in Sandbox D1.",
-                "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
-              ), taskState === "succeeded" ? "success" : "warning");
-              sandboxButton.disabled = true;
-            } catch (error) {
-              authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
-              sandboxButton.disabled = false;
-            }
+            });
           });
         }
       }
