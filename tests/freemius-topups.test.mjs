@@ -193,8 +193,30 @@ test("top-up rejects a payment that belongs to a different Freemius user", async
   }
 });
 
-test("top-up rejects missing or non-zero billing cycle and missing renewal flag", async () => {
-  for (const overrides of [{ billing_cycle: undefined }, { billing_cycle: 1 }, { is_renewal: undefined }]) {
+test("top-up accepts omitted lifetime-only fields when subscription identifiers are absent", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPaidOwner(fixture);
+    const payment = paymentFor(TIERS[0], { billing_cycle: undefined, is_renewal: undefined });
+    const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
+      fetchImpl: fetchPayment(payment), now: () => NOW,
+    });
+    assert.deepEqual(await response.json(), {
+      ok: true, creditGranted: true, credits: 1500, replayed: false,
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance, 1500);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("top-up rejects explicit recurring and renewal signals", async () => {
+  for (const overrides of [
+    { billing_cycle: 1 },
+    { is_renewal: true },
+    { subscription_id: "8001" },
+    { bound_payment_id: "8002" },
+  ]) {
     const fixture = createDurableTaskD1();
     try {
       seedPaidOwner(fixture);
