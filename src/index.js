@@ -466,11 +466,51 @@ export function createWorker(options = {}) {
         const taskPath = sandboxTaskLane
           ? url.pathname.replace(/^\/api\/v1\/sandbox(?=\/)/, "/api/v1")
           : url.pathname;
-        const resolveTaskContext = async (identity, operation) => {
-          if (!sandboxTaskLane) return { ok: true, db: env?.EXPORTFLOW_AUTH_DB, identity, creditEnv: env };
+        const sandboxScopes = ["tasks:read", "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research"];
+        const authenticateTaskRequest = async (requiredScope) => {
+          if (!sandboxTaskLane) return tenantTaskGateway.authenticate(request, env, { requiredScope });
+          const origin = request.headers.get("origin");
+          const fetchSite = request.headers.get("sec-fetch-site");
+          if ((request.method !== "GET" && origin !== "https://exportflow.me") ||
+              (origin && origin !== "https://exportflow.me") ||
+              (fetchSite && fetchSite !== "same-origin")) {
+            return { ok: false, httpStatus: 403, code: "SANDBOX_ORIGIN_NOT_ALLOWED", message: "Sandbox task requests must originate from the ExportFlow account session." };
+          }
+          try {
+            const { getAuthInstance } = await import("./core/auth-app.js");
+            const session = await getAuthInstance(env).api.getSession({
+              headers: request.headers,
+              query: { disableCookieCache: true },
+            });
+            const user = session?.user;
+            if (!user || typeof user.id !== "string" || !user.id ||
+                user.emailVerified !== true) {
+              return { ok: false, httpStatus: 401, code: "VERIFIED_SANDBOX_SESSION_REQUIRED", message: "A verified ExportFlow Sandbox account session is required." };
+            }
+            return {
+              ok: true,
+              identity: { userId: user.id, scopes: sandboxScopes, authMethod: "sandbox-session", sandbox: true },
+            };
+          } catch {
+            return { ok: false, httpStatus: 503, code: "SANDBOX_SESSION_UNAVAILABLE", message: "Sandbox account authentication is temporarily unavailable." };
+          }
+        };
+        const resolveTaskContext = async (identity, operation, requiredScope) => {
+          if (!sandboxTaskLane) {
+            if (typeof identity?.tenantId === "string" && identity.tenantId.startsWith("freemius-sandbox-")) {
+              return { ok: false, httpStatus: 403, code: "SANDBOX_LANE_REQUIRED" };
+            }
+            return { ok: true, db: env?.EXPORTFLOW_AUTH_DB, identity, creditEnv: env };
+          }
           const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
           const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
-          return resolveFreemiusSandboxExecutionContext({ env, identity, operation, now: timestamp });
+          const execution = await resolveFreemiusSandboxExecutionContext({ env, identity, operation, now: timestamp });
+          if (!execution.ok) return execution;
+          const authorized = await tenantTaskGateway.authorizeIdentity(
+            request, execution.identity, { requiredScope: requiredScope || "tasks:read" }, env,
+          );
+          if (!authorized.ok) return authorized;
+          return { ...execution, identity: authorized.identity };
         };
 
         if (url.pathname === "/api/webhooks/freemius/sandbox") {
@@ -579,11 +619,11 @@ export function createWorker(options = {}) {
         const crawlPagesMatch = new RegExp("^/api/v1/tasks/([A-Za-z0-9_-]{8,64})/pages$").exec(taskPath);
         if (crawlPagesMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
-          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
+          const auth = await authenticateTaskRequest("tasks:read");
           if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
             ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
           });
-          const execution = await resolveTaskContext(auth.identity);
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
           if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const found = await getDurableTask({
             db: execution.db, tenantId: execution.identity.tenantId, taskId: crawlPagesMatch[1],
@@ -609,13 +649,13 @@ export function createWorker(options = {}) {
         const creditQuoteMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/credit-quote$/.exec(taskPath);
         if (creditQuoteMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
-          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
+          const auth = await authenticateTaskRequest("tasks:read");
           if (!auth.ok) {
             return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
               ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
             });
           }
-          const execution = await resolveTaskContext(auth.identity);
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
           if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           try {
             const quote = await quoteCreditTask({
@@ -654,13 +694,13 @@ export function createWorker(options = {}) {
         const taskReadMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})$/.exec(taskPath);
         if (taskReadMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
-          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: "tasks:read" });
+          const auth = await authenticateTaskRequest("tasks:read");
           if (!auth.ok) {
             return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
               ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
             });
           }
-          const execution = await resolveTaskContext(auth.identity);
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
           if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const found = await getDurableTask({
             db: execution.db,
@@ -758,7 +798,7 @@ export function createWorker(options = {}) {
             return json({ error: "method_not_allowed" }, 405, { allow: "POST" });
           }
 
-          const auth = await tenantTaskGateway.authenticate(request, env, { requiredScope: null });
+          const auth = await authenticateTaskRequest(null);
           if (!auth.ok) {
             return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
               ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
@@ -778,12 +818,14 @@ export function createWorker(options = {}) {
             fetch: "tasks:fetch", map: "tasks:map", crawl: "tasks:crawl",
             extract: "tasks:extract", search: "tasks:search", research: "tasks:research",
           })[contract.operation];
-          const scopeAuth = tenantTaskGateway.authorizeScope(auth.identity, requiredScope);
-          if (!scopeAuth.ok) {
-            return json({ error: { code: scopeAuth.code, message: scopeAuth.message } }, scopeAuth.httpStatus);
+          if (!sandboxTaskLane) {
+            const scopeAuth = tenantTaskGateway.authorizeScope(auth.identity, requiredScope);
+            if (!scopeAuth.ok) {
+              return json({ error: { code: scopeAuth.code, message: scopeAuth.message } }, scopeAuth.httpStatus);
+            }
           }
 
-          const execution = await resolveTaskContext(auth.identity, contract.operation);
+          const execution = await resolveTaskContext(auth.identity, contract.operation, requiredScope);
           if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const outcome = await executeDurableTask({
             db: execution.db,
