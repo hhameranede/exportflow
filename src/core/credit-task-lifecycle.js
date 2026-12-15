@@ -298,7 +298,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   if (reservation.status === "settled") {
     return {
       enabled: true, settled: true, replayed: true,
-      successfulUnits: rows.length, receiptSetSha256: digest,
+      successfulUnits: actualUnits, receiptSetSha256: digest,
     };
   }
 
