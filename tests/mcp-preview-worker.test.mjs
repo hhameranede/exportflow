@@ -574,7 +574,7 @@ test("web_search persists one durable Search receipt and replays without a secon
   }
 });
 
-test("web_search over-cap grounded output cannot create a billable candidate or Search receipt", async () => {
+test("web_search fails closed when the adapter exceeds the requested result cap", async () => {
   const { worker, env } = makeWorker({
     useSharedTaskExecution: true,
     searchAdapter: createGroundedSearchAdapter({ resultCount: 11 }),
@@ -594,8 +594,10 @@ test("web_search over-cap grounded output cannot create a billable candidate or 
     const body = await response.json();
     const task = body.result.structuredContent;
     assert.equal(response.status, 200);
-    assert.equal(task.state, "succeeded");
-    assert.equal(task.result.data.resultCount, 11);
+    assert.equal(task.state, "failed");
+    assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
+    assert.equal(task.result.status, "failed");
+    assert.equal(task.result.data.errorCode, "SEARCH_RESULT_LIMIT_EXCEEDED");
     assert.equal(task.usage.billableOutput, undefined);
     assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_test_001'",
