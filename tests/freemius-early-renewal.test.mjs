@@ -1,0 +1,184 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
+import {
+  grantMonthlyCreditsForVerifiedPayment,
+  settleDueMonthlyCreditGrants,
+} from "../src/core/freemius-credit-grants.js";
+import {
+  grantSandboxMonthlyCreditsForVerifiedPayment,
+  settleDueSandboxMonthlyCreditGrants,
+} from "../src/core/freemius-sandbox-monthly-grants.js";
+
+const PAYMENT_AT = "2026-12-15T12:00:00.000Z";
+const PERIOD_START = "2027-01-11T12:00:00.000Z";
+const PERIOD_END = "2027-02-10T12:00:00.000Z";
+const PLAN = {
+  developer: { planId: "85616", amount: 5000 },
+  pro: { planId: "85902", amount: 25000 },
+};
+
+function seedAccount(fixture) {
+  fixture.sqlite.prepare(
+    "INSERT INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) " +
+    "VALUES ('tenant_alpha', 0, 0, 0, 'active', 0, ?)",
+  ).run(PAYMENT_AT);
+}
+
+function seedProductionPolicy(fixture, planCode, amount) {
+  const version = "early-renewal-v1";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
+  ).run(version, PAYMENT_AT, PAYMENT_AT);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_plan_grants (plan_code, policy_version, monthly_allowance, effective_at, status) VALUES (?, ?, ?, ?, 'draft')",
+  ).run(planCode, version, amount, PAYMENT_AT);
+  fixture.sqlite.prepare(
+    "UPDATE credit_plan_grants SET status='active' WHERE plan_code=? AND policy_version=?",
+  ).run(planCode, version);
+  fixture.sqlite.prepare(
+    "UPDATE credit_rate_policies SET status='active' WHERE policy_version=?",
+  ).run(version);
+}
+
+function productionPayment(planCode, id = "9001") {
+  return {
+    id, subscriptionId: "8001", licenseId: "123", productId: "48408",
+    planId: PLAN[planCode].planId, userId: "7001",
+    type: "payment", environment: 0, billingCycle: 1, isRenewal: true,
+    createdAt: PAYMENT_AT,
+  };
+}
+
+function productionEntitlement(planCode) {
+  return {
+    tenant_id: "tenant_alpha", license_id: "123", product_id: "48408",
+    plan_id: PLAN[planCode].planId, plan_code: planCode,
+    freemius_user_id: "7001", entitlement_type: "subscription",
+  };
+}
+
+function sandboxPayment(planCode, id = "9101") {
+  return {
+    id, subscriptionId: "8101", licenseId: "987", productId: "48408",
+    planId: PLAN[planCode].planId, userId: "7101",
+    type: "payment", environment: 1, billingCycle: 1, isRenewal: true,
+    createdAt: PAYMENT_AT,
+  };
+}
+
+function sandboxEntitlement(planCode) {
+  return {
+    tenant_id: "tenant_alpha", license_id: "987", product_id: "48408",
+    plan_id: PLAN[planCode].planId, plan_code: planCode,
+    freemius_user_id: "7101", entitlement_type: "subscription",
+    is_canceled: 0, expiration: null,
+  };
+}
+
+for (const planCode of ["developer", "pro"]) {
+  test("early " + planCode + " renewal defers the monthly allowance until the next paid period", async () => {
+    const fixture = createDurableTaskD1();
+    try {
+      seedAccount(fixture);
+      seedProductionPolicy(fixture, planCode, PLAN[planCode].amount);
+      const oldLedger = createCreditLedger({ db: fixture.db, now: () => PAYMENT_AT });
+      await oldLedger.grant({
+        tenantId: "tenant_alpha",
+        amount: PLAN[planCode].amount,
+        idempotencyKey: "old-paid-period-" + planCode,
+        reasonCode: "PLAN_ALLOWANCE",
+        actorType: "payment",
+        expiresAt: PERIOD_START,
+      });
+
+      const first = await grantMonthlyCreditsForVerifiedPayment({
+        db: fixture.db,
+        payment: productionPayment(planCode),
+        entitlement: productionEntitlement(planCode),
+        paidPeriodEndsAt: PERIOD_END,
+        now: () => PAYMENT_AT,
+      });
+      assert.equal(first.status, "deferred");
+      assert.equal(first.activatesAt, PERIOD_START);
+      assert.equal((await oldLedger.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1,
+        "only the seeded current-period receipt is present");
+
+      const secondPayment = await grantMonthlyCreditsForVerifiedPayment({
+        db: fixture.db,
+        payment: productionPayment(planCode, "9002"),
+        entitlement: productionEntitlement(planCode),
+        paidPeriodEndsAt: PERIOD_END,
+        now: () => PAYMENT_AT,
+      });
+      assert.equal(secondPayment.status, "manual_review");
+      assert.equal(secondPayment.failureCode, "MONTHLY_PERIOD_ALREADY_CLAIMED");
+
+      const boundaryNow = () => PERIOD_START;
+      const ledgerAtBoundary = createCreditLedger({ db: fixture.db, now: boundaryNow });
+      await ledgerAtBoundary.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      const settled = await settleDueMonthlyCreditGrants({ db: fixture.db, now: boundaryNow });
+      assert.equal(settled.granted, 1);
+      assert.equal((await ledgerAtBoundary.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts",
+      ).get().count, 2);
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT expires_at FROM credit_grant_lots WHERE expires_at = ?",
+      ).get(PERIOD_END).expires_at, PERIOD_END);
+    } finally {
+      fixture.close();
+    }
+  });
+
+  test("Sandbox early " + planCode + " renewal also defers and settles exactly once", async () => {
+    const fixture = createDurableTaskD1();
+    try {
+      seedAccount(fixture);
+      const oldLedger = createCreditLedger({ db: fixture.db, now: () => PAYMENT_AT });
+      await oldLedger.grant({
+        tenantId: "tenant_alpha",
+        amount: PLAN[planCode].amount,
+        idempotencyKey: "sandbox-old-paid-period-" + planCode,
+        reasonCode: "PLAN_ALLOWANCE",
+        actorType: "payment",
+        expiresAt: PERIOD_START,
+      });
+
+      const first = await grantSandboxMonthlyCreditsForVerifiedPayment({
+        db: fixture.db,
+        payment: sandboxPayment(planCode),
+        entitlement: sandboxEntitlement(planCode),
+        paidPeriodEndsAt: PERIOD_END,
+        now: () => PAYMENT_AT,
+      });
+      assert.equal(first.status, "deferred");
+      assert.equal(first.activatesAt, PERIOD_START);
+      assert.equal((await oldLedger.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
+
+      const secondPayment = await grantSandboxMonthlyCreditsForVerifiedPayment({
+        db: fixture.db,
+        payment: sandboxPayment(planCode, "9102"),
+        entitlement: sandboxEntitlement(planCode),
+        paidPeriodEndsAt: PERIOD_END,
+        now: () => PAYMENT_AT,
+      });
+      assert.equal(secondPayment.status, "manual_review");
+      assert.equal(secondPayment.failureCode, "SANDBOX_MONTHLY_PERIOD_ALREADY_CLAIMED");
+
+      const boundaryNow = () => PERIOD_START;
+      const ledgerAtBoundary = createCreditLedger({ db: fixture.db, now: boundaryNow });
+      await ledgerAtBoundary.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      const settled = await settleDueSandboxMonthlyCreditGrants({ db: fixture.db, now: boundaryNow });
+      assert.equal(settled.granted, 1);
+      assert.equal((await ledgerAtBoundary.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts",
+      ).get().count, 1);
+    } finally {
+      fixture.close();
+    }
+  });
+}
