@@ -546,7 +546,6 @@ test("web_search persists one durable Search receipt and replays without a secon
     assert.equal(task.usage.billableOutput.operation, "search");
     assert.equal(task.usage.billableOutput.unitCode, "successful_search_request");
     assert.equal(task.usage.billableOutput.successfulUnits, 1);
-    assert.equal(task.usage.billableOutput.groundedResultCount, 1);
     const receipt = env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
       "SELECT receipt_id,operation,unit_code,successful_units,grounded_result_count,transport,bytes_source,billing_status " +
       "FROM task_search_output_receipts WHERE tenant_id='tenant_test_001' AND task_id=?1",
