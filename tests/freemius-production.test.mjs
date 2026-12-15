@@ -480,3 +480,45 @@ test("Lifetime purchases are not accepted as ExportFlow subscription entitlement
     fixture.close();
   }
 });
+
+
+test("Canceled paid-through license blocks a new subscription only until verified expiration", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedOwner(fixture);
+    seedCreditPlan(fixture, "developer", 5000);
+    const env = envFor(fixture, {
+      FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
+      BETTER_AUTH_URL: "https://exportflow.me",
+    });
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('canceled-paid-through', 'tenant_alpha', 'user_owner', '48408', '85616', 'developer', '501', '7001', 'subscription', ?, 1, ?, ?)",
+    ).run("2027-01-16T02:42:34.000Z", NOW, NOW);
+    const auth = { api: { async getSession() {
+      return {
+        user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
+        session: { id: "session_owner" },
+      };
+    } } };
+    const request = () => new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+      method: "POST",
+      headers: { origin: "https://exportflow.me", "content-type": "application/json" },
+      body: JSON.stringify({ plan: "developer" }),
+    });
+
+    const beforeExpiration = await handleFreemiusProductionCheckoutOptions(request(), env, auth);
+    assert.equal(beforeExpiration.status, 409);
+    assert.equal((await beforeExpiration.json()).error, "active_subscription_exists");
+
+    fixture.sqlite.prepare(
+      "UPDATE freemius_entitlements SET expiration = ? WHERE license_id = 'canceled-paid-through'",
+    ).run("2026-12-14T11:59:59.000Z");
+    const afterExpiration = await handleFreemiusProductionCheckoutOptions(request(), env, auth);
+    assert.equal(afterExpiration.status, 200);
+  } finally {
+    fixture.close();
+  }
+});
