@@ -167,6 +167,18 @@ test("accepts a billable Sandbox task only after an active policy and matching r
   assert.equal(result.db, sandboxDb);
 });
 
+test("rejects Research until it has a billable EF Credit rate", async () => {
+  const result = await resolveFreemiusSandboxExecutionContext({
+    env: env(),
+    identity: { userId: OWNER },
+    operation: "research",
+    now: NOW,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "SANDBOX_OPERATION_UNSUPPORTED");
+  assert.equal(result.httpStatus, 400);
+});
+
 test("never enables the Sandbox lane when a global Live billing gate is on", async () => {
   const result = await resolveFreemiusSandboxExecutionContext({
     env: env({ EF_CREDITS_BILLING_ENABLED: "true" }),
