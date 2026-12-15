@@ -3183,25 +3183,45 @@ export const MARKETING_JS = `(function () {
         sandboxButton.dataset.bound = "true";
         var sandboxIdempotencyKey = "";
         var storedSandboxTaskId = "";
+        var sandboxStorageReady = true;
         try {
           sandboxIdempotencyKey = window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key") || "";
           storedSandboxTaskId = window.sessionStorage.getItem("ef-sandbox-fetch-task-id") || "";
-        } catch (_storageReadError) {}
-        if (!sandboxIdempotencyKey) {
+          if (sandboxIdempotencyKey && !/^[0-9a-f]{32}$/.test(sandboxIdempotencyKey)) {
+            sandboxStorageReady = false;
+          }
+        } catch (_storageReadError) {
+          sandboxStorageReady = false;
+        }
+        if (sandboxStorageReady && !sandboxIdempotencyKey) {
           var sandboxKeyBytes = new Uint8Array(16);
           if (window.crypto && typeof window.crypto.getRandomValues === "function") {
             window.crypto.getRandomValues(sandboxKeyBytes);
             sandboxIdempotencyKey = Array.from(sandboxKeyBytes, function (value) {
               return value.toString(16).padStart(2, "0");
             }).join("");
-            try { window.sessionStorage.setItem("ef-sandbox-fetch-idempotency-key", sandboxIdempotencyKey); } catch (_storageWriteError) {}
-          } else {
-            sandboxButton.disabled = true;
-            authMessage(sandboxStatus, tx(
-              "Secure idempotency-key generation is unavailable in this browser.",
-              "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
-            ), "error");
+            try {
+              window.sessionStorage.setItem("ef-sandbox-fetch-idempotency-key", sandboxIdempotencyKey);
+              if (window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key") !== sandboxIdempotencyKey) {
+                sandboxStorageReady = false;
+              }
+            } catch (_storageWriteError) {
+              sandboxStorageReady = false;
+            }
           }
+        }
+        if (!sandboxStorageReady) {
+          sandboxButton.disabled = true;
+          authMessage(sandboxStatus, tx(
+            "Browser session storage is required to prevent duplicate Sandbox requests. Enable site storage and reload before submitting.",
+            "يلزم تفعيل Session Storage في المتصفح لمنع تكرار طلبات Sandbox. فعّل تخزين الموقع ثم أعد تحميل الصفحة قبل الإرسال."
+          ), "error");
+        } else if (!sandboxIdempotencyKey) {
+          sandboxButton.disabled = true;
+          authMessage(sandboxStatus, tx(
+            "Secure idempotency-key generation is unavailable in this browser.",
+            "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
+          ), "error");
         }
         var sandboxTaskAccepted = Boolean(storedSandboxTaskId);
         if (storedSandboxTaskId) {
@@ -3217,7 +3237,7 @@ export const MARKETING_JS = `(function () {
             "تم إرسال Sandbox Fetch مسبقاً في علامة التبويب هذه. معرّف المهمة: " + storedSandboxTaskId
           ), "success");
         }
-        if (!sandboxButton.disabled) {
+        if (sandboxStorageReady && !sandboxButton.disabled) {
           sandboxButton.addEventListener("click", function () {
             showInlineConfirm({
               hostEl: sandboxButton.parentElement,
@@ -3271,7 +3291,17 @@ export const MARKETING_JS = `(function () {
                     "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
                   ), taskState === "succeeded" ? "success" : "warning");
                   sandboxTaskAccepted = true;
-                  try { window.sessionStorage.setItem("ef-sandbox-fetch-task-id", taskId); } catch (_storageWriteError) {}
+                  try {
+                    window.sessionStorage.setItem("ef-sandbox-fetch-task-id", taskId);
+                    if (window.sessionStorage.getItem("ef-sandbox-fetch-task-id") !== taskId) {
+                      throw new Error("Sandbox task ID could not be verified in session storage.");
+                    }
+                  } catch (_storageWriteError) {
+                    authMessage(sandboxStatus, tx(
+                      "Sandbox Fetch was submitted, but its task ID could not be saved. Keep this tab open and do not submit another request.",
+                      "تم إرسال Sandbox Fetch، لكن تعذر حفظ معرّف المهمة. أبقِ علامة التبويب مفتوحة ولا ترسل طلباً آخر."
+                    ), "warning");
+                  }
                 } catch (error) {
                   sandboxTaskAccepted = false;
                   authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
