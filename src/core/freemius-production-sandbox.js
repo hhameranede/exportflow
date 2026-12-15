@@ -87,8 +87,7 @@ export async function handleFreemiusProductionSandboxAccountRequest(
   if (parsed.response) return parsed.response;
   const allowedKeys = ["plan"];
   if (Object.keys(parsed.value).some((key) => !allowedKeys.includes(key)) ||
-      (url.pathname === CHECKOUT && typeof parsed.value.plan !== "string") ||
-      (url.pathname === TOPUP && !Number.isSafeInteger(parsed.value.credits))) {
+      (url.pathname === CHECKOUT && typeof parsed.value.plan !== "string")) {
     return json({ error: "invalid_sandbox_request" }, 400);
   }
 
