@@ -550,7 +550,7 @@ test("Production-hosted Sandbox account top-ups allow the official Freemius Chec
     FREEMIUS_PRODUCTION_ENABLED: "false",
     FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
     EF_CREDITS_BILLING_ENABLED: "false",
-    BETTER_AUTH_URL: ORIGIN,
+    BETTER_AUTH_URL: "https://exportflow.me",
   };
   const account = getWebsiteResponse("/account", sandboxEnv, "https://exportflow.me");
   assert.ok(account);
