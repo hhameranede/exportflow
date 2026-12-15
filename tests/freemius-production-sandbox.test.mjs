@@ -257,7 +257,7 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
       id: "9010", plugin_id: "48408", license_id: "987", plan_id: "85616",
       pricing_id: "501", user_id: "7001", gross: "9.99", currency: "usd",
       environment: 1, type: "payment", bound_payment_id: null,
-      subscription_id: "7010", billing_cycle: 1, is_renewal: false,
+      subscription_id: "7010", is_renewal: false,
       created: "2026-12-14 10:00:00",
     };
     const subscription = {

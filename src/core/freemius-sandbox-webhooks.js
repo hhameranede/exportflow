@@ -117,14 +117,14 @@ function paymentData(value) {
   const currency = typeof payment.currency === "string" ? payment.currency.trim().toLowerCase() : "";
   const environment = Number(payment.environment);
   const type = typeof payment.type === "string" ? payment.type : "";
-  const billingCycle = Number(payment.billing_cycle);
+  const billingCycle = payment.billing_cycle == null ? null : Number(payment.billing_cycle);
   if (!id || !productId || !licenseId || !planId || !pricingId || !userId ||
       !Number.isFinite(gross) || gross < 0 || !/^[a-z]{3}$/.test(currency) ||
       !Number.isInteger(environment) || ![0, 1].includes(environment) ||
       !["payment", "refund", "disputed", "won_dispute", "lost_dispute", "chargeback"].includes(type) ||
       (payment.bound_payment_id != null && !boundPaymentId) ||
       (payment.subscription_id != null && !subscriptionId) ||
-      !Number.isInteger(billingCycle)) return null;
+      (billingCycle !== null && !Number.isInteger(billingCycle))) return null;
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, boundPaymentId,
     grossAmount: String(payment.gross), currency, environment, type,
@@ -135,7 +135,8 @@ function paymentData(value) {
 }
 
 async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
-  if (!payment?.subscriptionId || payment.billingCycle !== 1) return null;
+  if (!payment?.subscriptionId ||
+      (payment.billingCycle !== null && payment.billingCycle !== 1)) return null;
   const rawSubscription = await fetchFreemiusApiResource({
     productId: config.productId,
     apiKey: config.apiKey,
@@ -272,7 +273,7 @@ async function reconcilePendingSandboxPaymentsForLicense({
         mappedPlan === entitlement.plan_code &&
         payment.environment === 1 &&
         payment.type === "payment" &&
-        payment.billingCycle === 1 &&
+        (payment.billingCycle === null || payment.billingCycle === 1) &&
         entitlement.entitlement_type === "subscription";
       if (!matches) {
         summary.deferred += 1;
@@ -286,8 +287,11 @@ async function reconcilePendingSandboxPaymentsForLicense({
         summary.deferred += 1;
         continue;
       }
+      // The Retrieve a payment response does not document billing_cycle.
+      // The linked subscription was independently verified as monthly above.
+      const verifiedPayment = Object.freeze({ ...payment, billingCycle: 1 });
       const result = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
       });
       if (result.status !== "granted") {
         summary.deferred += 1;
@@ -598,8 +602,10 @@ async function handleSandboxPaymentEvent({
       if (!paidPeriodEndsAt) {
         return json({ error: "sandbox_subscription_period_unavailable" }, 503);
       }
+      // Only the verified subscription may supply the monthly billing cycle.
+      const verifiedPayment = Object.freeze({ ...observed, billingCycle: 1 });
       grantResult = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment: observed, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
       });
       if (grantResult.status === "granted") {
         processingStatus = "verified";
