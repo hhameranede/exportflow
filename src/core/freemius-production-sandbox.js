@@ -76,8 +76,8 @@ async function ensureSandboxOAuthTenant(db, actorId, tenantId, at) {
     ).bind("freemius-sandbox-owner-" + suffix, actorId, tenantId, at),
     db.prepare(
       "INSERT OR IGNORE INTO tenant_admin_audit_log (event_id,actor_id,action,resource_type,resource_id,details_json,created_at) " +
-      "VALUES (?1,?2,'freemius_sandbox_oauth_workspace_mirrored','sandbox_tenant',?3,'{\\"environment\\":\\"freemius-sandbox\\"}',?4)",
-    ).bind("freemius-sandbox-oauth-mirror-" + suffix, actorId, tenantId, at),
+      "VALUES (?1,?2,'freemius_sandbox_oauth_workspace_mirrored','sandbox_tenant',?3,?4,?5)",
+    ).bind("freemius-sandbox-oauth-mirror-" + suffix, actorId, tenantId, JSON.stringify({ environment: "freemius-sandbox" }), at),
   ]);
   const owners = await db.prepare(
     "SELECT user_id FROM tenant_memberships WHERE tenant_id=?1 AND role='owner' " +
