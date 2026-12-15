@@ -355,3 +355,60 @@ test("Sandbox renewal replay keeps the persisted period after Freemius advances 
     fixture.close();
   }
 });
+
+test("legacy Production early-renewal replay without a grant receipt fails closed", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    seedProductionPolicy(fixture, "developer", PLAN.developer.amount);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_credit_grant_claims " +
+      "(payment_id, subscription_id, license_id, tenant_id, plan_code, billing_cycle, is_renewal, " +
+      "payment_created_at, paid_period_ends_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
+      "VALUES ('9001', '8001', '123', 'tenant_alpha', 'developer', 1, 1, ?, ?, 5000, 'early-renewal-v1', 'freemius-payment-9001', ?)",
+    ).run(PAYMENT_AT, PERIOD_END, PAYMENT_AT);
+
+    const replay = await grantMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: productionPayment("developer"),
+      entitlement: productionEntitlement("developer"),
+      paidPeriodEndsAt: PERIOD_END,
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(replay.status, "manual_review");
+    assert.equal(replay.failureCode, "LEGACY_EARLY_RENEWAL_CLAIM_REQUIRES_REVIEW");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("legacy Sandbox early-renewal replay without a grant receipt fails closed", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_sandbox_monthly_credit_grant_claims " +
+      "(payment_id, subscription_id, license_id, tenant_id, freemius_user_id, product_id, plan_id, plan_code, " +
+      "billing_cycle, is_renewal, environment, payment_created_at, paid_period_ends_at, monthly_allowance, idempotency_key, created_at) " +
+      "VALUES ('9101', '8101', '987', 'tenant_alpha', '7101', '48408', '85616', 'developer', " +
+      "1, 1, 1, ?, ?, 5000, 'freemius-sandbox-monthly-payment-9101', ?)",
+    ).run(PAYMENT_AT, PERIOD_END, PAYMENT_AT);
+
+    const replay = await grantSandboxMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: sandboxPayment("developer"),
+      entitlement: sandboxEntitlement("developer"),
+      paidPeriodStartsAt: PERIOD_START,
+      paidPeriodEndsAt: PERIOD_END,
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(replay.status, "manual_review");
+    assert.equal(replay.failureCode, "LEGACY_SANDBOX_EARLY_RENEWAL_CLAIM_REQUIRES_REVIEW");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
