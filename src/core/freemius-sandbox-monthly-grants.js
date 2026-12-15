@@ -155,6 +155,11 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
     }
     return { status: "granted", replayed: true, amount: expectedAmount, ledgerEntryId: priorReceipt.ledger_entry_id };
   }
+  // A legacy early-renewal claim without a persisted period start is safe to
+  // replay only when its immutable grant receipt exists (handled above).
+  if (priorClaim && priorClaim.paid_period_starts_at == null && priorClaim.is_renewal === 1) {
+    return { status: "manual_review", failureCode: "LEGACY_SANDBOX_EARLY_RENEWAL_CLAIM_REQUIRES_REVIEW" };
+  }
 
   const account = await db.prepare(
     "SELECT account_status FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1",
