@@ -29,6 +29,7 @@ function sameClaim(row, expected) {
     row.is_renewal === (expected.isRenewal ? 1 : 0) &&
     row.payment_created_at === expected.paymentCreatedAt &&
     row.paid_period_ends_at === expected.paidPeriodEndsAt &&
+    row.paid_period_starts_at === expected.paidPeriodStartsAt &&
     row.monthly_allowance === expected.amount &&
     row.policy_version === expected.policyVersion &&
     row.idempotency_key === expected.idempotencyKey;
@@ -87,16 +88,24 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     "SELECT * FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
 
+  let periodStartsAt = null;
   if (existingClaim) {
     periodEndsAt = normalizeUtc(existingClaim.paid_period_ends_at);
-    if (!periodEndsAt) {
+    periodStartsAt = existingClaim.paid_period_starts_at == null
+      ? null
+      : normalizeUtc(existingClaim.paid_period_starts_at);
+    if (!periodEndsAt || (existingClaim.paid_period_starts_at != null && !periodStartsAt)) {
       return { status: "manual_review", failureCode: "PAID_PERIOD_BOUNDARY_NOT_PERSISTED" };
     }
   } else if (!periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt)) {
     return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_INVALID" };
-  }
-  if (Date.parse(periodEndsAt) - Date.parse(paymentCreatedAt) > 35 * 24 * 60 * 60 * 1000) {
-    return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
+  } else {
+    // Freemius documents that an early monthly renewal extends the license by 30 days.
+    // The next paid period therefore begins 30 days before its verified paid-through end.
+    periodStartsAt = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
+    if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000) {
+      return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
+    }
   }
 
   if (existingClaim) {
@@ -110,7 +119,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
       planCode, isRenewal: payment.isRenewal, paymentCreatedAt,
       amount: expectedAmount, policyVersion: existingClaim.policy_version,
-      paidPeriodEndsAt: periodEndsAt, idempotencyKey,
+      paidPeriodStartsAt: periodStartsAt, paidPeriodEndsAt: periodEndsAt, idempotencyKey,
     };
     if (!sameClaim(existingClaim, expectedClaim)) {
       return { status: "manual_review", failureCode: "PAYMENT_ID_CLAIM_MISMATCH" };
@@ -163,16 +172,27 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   const claim = {
     paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
     planCode, isRenewal: payment.isRenewal, paymentCreatedAt,
-    amount: expectedAmount, policyVersion: policy.policy_version, paidPeriodEndsAt: periodEndsAt, idempotencyKey,
+    amount: expectedAmount, policyVersion: policy.policy_version,
+    paidPeriodStartsAt: periodStartsAt, paidPeriodEndsAt: periodEndsAt, idempotencyKey,
   };
+  if (periodStartsAt) {
+    const periodClaim = await db.prepare(
+      "SELECT payment_id FROM freemius_credit_grant_claims " +
+      "WHERE subscription_id = ?1 AND paid_period_starts_at = ?2 LIMIT 1",
+    ).bind(subscriptionId, periodStartsAt).first();
+    if (periodClaim && periodClaim.payment_id !== paymentId) {
+      return { status: "manual_review", failureCode: "MONTHLY_PERIOD_ALREADY_CLAIMED" };
+    }
+  }
+
   await db.prepare(
     "INSERT OR IGNORE INTO freemius_credit_grant_claims " +
     "(payment_id, subscription_id, license_id, tenant_id, plan_code, billing_cycle, is_renewal, " +
-    "payment_created_at, paid_period_ends_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
-    "VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+    "payment_created_at, paid_period_starts_at, paid_period_ends_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
+    "VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
   ).bind(
     paymentId, subscriptionId, licenseId, entitlement.tenant_id, planCode,
-    payment.isRenewal ? 1 : 0, paymentCreatedAt, periodEndsAt, expectedAmount,
+    payment.isRenewal ? 1 : 0, paymentCreatedAt, periodStartsAt, periodEndsAt, expectedAmount,
     policy.policy_version, idempotencyKey, timestamp,
   ).run();
 
@@ -181,6 +201,10 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   ).bind(paymentId).first();
   if (!sameClaim(storedClaim, claim)) {
     return { status: "manual_review", failureCode: "PAYMENT_ID_CLAIM_MISMATCH" };
+  }
+
+  if (periodStartsAt && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
+    return { status: "deferred", failureCode: "EARLY_RENEWAL_ALLOWANCE_PENDING", amount: expectedAmount, activatesAt: periodStartsAt };
   }
 
   const ledger = createCreditLedger({ db, now });
@@ -215,4 +239,76 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   }
 
   return { status: "granted", replayed: grantResult.replayed === true, amount: expectedAmount, ledgerEntryId: entry.entry_id };
+}
+
+
+/**
+ * Settles verified early-renewal claims when their paid period begins.
+ * Claims are immutable; only due periods with a still-future paid-through
+ * expiry can create a ledger grant.
+ */
+export async function settleDueMonthlyCreditGrants({ db, now = () => new Date().toISOString(), limit = 100 } = {}) {
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
+    throw new TypeError("D1 database is required.");
+  }
+  const timestamp = now();
+  if (typeof timestamp !== "string" || !Number.isFinite(Date.parse(timestamp))) {
+    throw new Error("CREDIT_GRANT_CLOCK_UNAVAILABLE");
+  }
+  const pending = await db.prepare(
+    "SELECT c.* FROM freemius_credit_grant_claims AS c " +
+    "LEFT JOIN freemius_credit_grant_receipts AS r ON r.payment_id = c.payment_id " +
+    "WHERE c.paid_period_starts_at IS NOT NULL AND c.paid_period_starts_at <= ?1 " +
+    "AND c.paid_period_ends_at > ?1 AND r.payment_id IS NULL " +
+    "ORDER BY c.paid_period_starts_at ASC, c.payment_id ASC LIMIT ?2",
+  ).bind(timestamp, Math.max(1, Math.min(100, Math.trunc(limit)))).all();
+  const summary = { examined: 0, granted: 0, deferred: 0 };
+  const ledger = createCreditLedger({ db, now });
+  for (const claim of pending?.results || []) {
+    summary.examined += 1;
+    const account = await db.prepare(
+      "SELECT account_status FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1",
+    ).bind(claim.tenant_id).first();
+    if (!account || account.account_status !== "active") {
+      summary.deferred += 1;
+      continue;
+    }
+    const policy = await db.prepare(
+      "SELECT monthly_allowance FROM credit_plan_grants " +
+      "WHERE plan_code = ?1 AND policy_version = ?2 AND status IN ('active', 'retired') " +
+      "AND effective_at <= ?3 LIMIT 1",
+    ).bind(claim.plan_code, claim.policy_version, claim.payment_created_at).first();
+    if (!policy || Number(policy.monthly_allowance) !== Number(claim.monthly_allowance)) {
+      summary.deferred += 1;
+      continue;
+    }
+    const grantResult = await ledger.grant({
+      tenantId: claim.tenant_id,
+      amount: Number(claim.monthly_allowance),
+      idempotencyKey: claim.idempotency_key,
+      reasonCode: "PLAN_ALLOWANCE",
+      actorType: "payment",
+      metadata: { unitCode: "monthly_allowance", successfulUnits: 1 },
+      expiresAt: claim.paid_period_ends_at,
+    });
+    const entry = await db.prepare(
+      "SELECT entry_id, amount, entry_type FROM credit_ledger_entries " +
+      "WHERE tenant_id = ?1 AND idempotency_key = ?2 LIMIT 1",
+    ).bind(claim.tenant_id, claim.idempotency_key).first();
+    if (!entry || entry.entry_type !== "grant" || entry.amount !== Number(claim.monthly_allowance)) {
+      throw new Error("CREDIT_GRANT_LEDGER_RECEIPT_MISMATCH");
+    }
+    await db.prepare(
+      "INSERT OR IGNORE INTO freemius_credit_grant_receipts " +
+      "(payment_id, tenant_id, ledger_entry_id, granted_at) VALUES (?1, ?2, ?3, ?4)",
+    ).bind(claim.payment_id, claim.tenant_id, entry.entry_id, timestamp).run();
+    const receipt = await db.prepare(
+      "SELECT payment_id, tenant_id, ledger_entry_id FROM freemius_credit_grant_receipts WHERE payment_id = ?1 LIMIT 1",
+    ).bind(claim.payment_id).first();
+    if (!receipt || receipt.tenant_id !== claim.tenant_id || receipt.ledger_entry_id !== entry.entry_id) {
+      throw new Error("PAYMENT_GRANT_RECEIPT_MISMATCH");
+    }
+    summary.granted += grantResult.replayed === true ? 0 : 1;
+  }
+  return summary;
 }
