@@ -15,6 +15,15 @@ AUTH_EMAIL_PROVIDER = "resend"
 AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
 AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 
+# One-off EF Credits top-ups: Production-hosted Freemius Sandbox only.
+# Live billing flags remain false and are intentionally not configured here.
+FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED = "true"
+FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PLAN_ID = "86546"
+FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_1500_ID = "135913"
+FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_2000_ID = "135910"
+FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_3000_ID = "135911"
+FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_4000_ID = "135912"
+
 [browser]
 binding = "BROWSER"
 
