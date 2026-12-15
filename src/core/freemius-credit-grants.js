@@ -39,7 +39,7 @@ function sameClaim(row, expected) {
  * Grants the approved monthly allowance for one independently verified,
  * successful Freemius subscription payment. It never handles browser callbacks.
  */
-export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entitlement, paidPeriodEndsAt, now = () => new Date().toISOString() } = {}) {
+export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entitlement, paidPeriodEndsAt, paidPeriodStartsAt: suppliedPeriodStartsAt = null, now = () => new Date().toISOString() } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw new TypeError("D1 database is required.");
   }
@@ -100,13 +100,15 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   } else if (!periodEndsAt || Date.parse(periodEndsAt) <= Date.parse(paymentCreatedAt)) {
     return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_INVALID" };
   } else {
-    // Initial payments start their period at payment creation. For renewals,
-    // Freemius extends an early monthly renewal by 30 days, so the new period
-    // starts 30 days before the verified paid-through boundary.
-    const derivedPeriodStart = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
-    periodStartsAt = payment.isRenewal ? derivedPeriodStart : paymentCreatedAt;
+    // Prefer the period start derived from the verified Freemius subscription state.
+    // For a cancelled subscription, the license expiration is extended by 30 days
+    // on early renewal, so its next period starts 30 days before that new expiration.
+    periodStartsAt = normalizeUtc(suppliedPeriodStartsAt) ||
+      (payment.isRenewal
+        ? new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
+        : paymentCreatedAt);
     if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
-        (payment.isRenewal && Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000)) {
+        Date.parse(periodStartsAt) > Date.parse(periodEndsAt)) {
       return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
     }
   }
@@ -207,7 +209,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
   }
 
   const isEarlyRenewal = payment.isRenewal === true && periodStartsAt &&
-    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 2 * 24 * 60 * 60 * 1000;
+    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt);
   if (isEarlyRenewal && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
     return { status: "deferred", failureCode: "EARLY_RENEWAL_ALLOWANCE_PENDING", amount: expectedAmount, activatesAt: periodStartsAt };
   }
