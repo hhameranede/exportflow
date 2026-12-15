@@ -733,7 +733,7 @@ test("Sandbox top-up safely retries an acknowledged manual-review payment when F
     ).run(payloadHash, NOW, NOW);
 
     const response = await signedWebhook(env, event, fetchImpl);
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), {
       ok: true, creditGranted: true, credits: 1500, replayed: false,
     });
