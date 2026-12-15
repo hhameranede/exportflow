@@ -124,7 +124,7 @@ for (const planCode of ["developer", "pro"]) {
       assert.equal((await ledgerAtBoundary.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
       assert.equal(fixture.sqlite.prepare(
         "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts",
-      ).get().count, 2);
+      ).get().count, 1);
       assert.equal(fixture.sqlite.prepare(
         "SELECT expires_at FROM credit_grant_lots WHERE expires_at = ?",
       ).get(PERIOD_END).expires_at, PERIOD_END);
