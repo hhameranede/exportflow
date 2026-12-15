@@ -103,8 +103,8 @@ for (const planCode of ["developer", "pro"]) {
       assert.equal(first.status, "deferred");
       assert.equal(first.activatesAt, PERIOD_START);
       assert.equal((await oldLedger.getAccount("tenant_alpha")).available_balance, PLAN[planCode].amount);
-      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 1,
-        "only the seeded current-period receipt is present");
+      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 0,
+        "the early renewal must not create a grant receipt before the period starts");
 
       const secondPayment = await grantMonthlyCreditsForVerifiedPayment({
         db: fixture.db,
