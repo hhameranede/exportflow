@@ -94,6 +94,7 @@ test("maps the verified Sandbox subscription owner to the isolated tenant", asyn
   assert.equal(result.identity.requestLimit, 1000);
   assert.equal(result.identity.policyVersion, "freemius-sandbox-execution-v1");
   assert.equal(result.creditEnv.EF_CREDITS_BILLING_ENABLED, "true");
+  assert.equal(result.creditEnv.EF_CREDITS_PDF_PAGE_METERING_ENABLED, "true");
   assert.equal(result.subscription.planCode, "pro");
   assert.equal(result.subscription.canceled, true);
   assert.equal(result.balance.available, 35_500);

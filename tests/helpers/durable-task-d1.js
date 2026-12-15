@@ -25,11 +25,35 @@ const MIGRATIONS = [
   "0018_freemius_webhook_diagnostics.sql",
   "0021_extract_pdf_page_receipts.sql",
 ];
+const CREDIT_LEDGER_MIGRATIONS = new Set([
+  "0006_ef_credit_ledger.sql",
+  "0009_credit_policy_immutability_guards.sql",
+  "0010_freemius_entitlements.sql",
+  "0011_credit_grant_reversals.sql",
+  "0012_freemius_payment_events.sql",
+  "0013_freemius_monthly_credit_grants.sql",
+  "0014_credit_grant_lots.sql",
+  "0015_freemius_sandbox_monthly_credit_grants.sql",
+  "0016_freemius_credit_topups.sql",
+  "0017_freemius_sandbox_credit_topups.sql",
+  "0018_freemius_webhook_diagnostics.sql",
+  "0021_extract_pdf_page_receipts.sql",
+]);
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
+export function createDurableTaskD1({
+  requestLimit = 10,
+  tenantIds = ["tenant_alpha"],
+  planCode = "developer",
+  policyVersion = "test-v1",
+  quotaPeriod = "daily",
+  includeCreditLedgerMigrations = true,
+  includePdfPageReceiptMigration = true,
+} = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const filename of MIGRATIONS) {
+    if (!includeCreditLedgerMigrations && CREDIT_LEDGER_MIGRATIONS.has(filename)) continue;
+    if (!includePdfPageReceiptMigration && filename === "0021_extract_pdf_page_receipts.sql") continue;
     sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
   }
 

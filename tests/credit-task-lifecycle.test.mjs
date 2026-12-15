@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
+import { executeWebTask } from "../src/core/tasks.js";
+import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
 
 const NOW = "2026-12-10T10:00:00.000Z";
@@ -275,6 +277,97 @@ test("durable Task execution reserves before adapter work and settles after rece
     const recon = await createCreditLedger({ db: fixture.db, now: () => NOW }).reconcile(TENANT);
     assert.equal(recon.ok, true);
   } finally { fixture.close(); }
+});
+
+
+test("Sandbox PDF page mode persists page receipts while settling only parsed pages", { skip: typeof globalThis.Iterator !== "function" }, async () => {
+  const fixture = createDurableTaskD1({ planCode: "sandbox" });
+  const pdfBytes = createSyntheticPdf(["Sandbox PDF page one", "Sandbox PDF page two"]);
+  const taskId = "task_sandbox_pdf_pages_01";
+  let fetchCalls = 0;
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "extract",
+      unitCode: "successful_pdf_page",
+      creditsPerUnit: 1,
+      maxUnits: 10,
+      additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 }],
+    });
+    await seedAccount(fixture);
+    const options = {
+      db: fixture.db,
+      identity: {
+        tenantId: TENANT, planCode: "sandbox", policyVersion: "test-v1",
+        quotaPeriod: "daily", requestLimit: 10,
+      },
+      input: {
+        goal: "Extract bounded text from a Sandbox PDF",
+        operation: "extract",
+        url: "https://example.com/sandbox-report.pdf",
+        schema: {
+          type: "object",
+          properties: { content: { type: "string", "x-source": "pdf:text" } },
+          required: ["content"],
+        },
+      },
+      idempotencyKey: "sandbox-pdf-page-e2e-001",
+      executeTask: (input, context) => executeWebTask(input, {
+        ...context,
+        fetchImpl: async () => {
+          fetchCalls += 1;
+          return new Response(pdfBytes, {
+            status: 200,
+            headers: {
+              "content-type": "application/pdf",
+              "content-length": String(pdfBytes.byteLength),
+            },
+          });
+        },
+      }),
+      now: () => NOW,
+      idFactory: () => taskId,
+      creditEnv: {
+        EF_CREDITS_BILLING_ENABLED: "true",
+        EF_CREDITS_PDF_PAGE_METERING_ENABLED: "true",
+      },
+    };
+
+    const result = await executeDurableTask(options);
+    assert.equal(result.ok, true);
+    assert.equal(result.task.state, "succeeded");
+    assert.equal(result.task.usage.billableOutput.unitCode, "successful_pdf_page");
+    assert.equal(result.task.usage.billableOutput.successfulUnits, 2);
+    assert.equal(result.task.usage.billableOutput.receiptCount, 1);
+    const receipt = fixture.sqlite.prepare(
+      "SELECT unit_code,page_count,extraction_format,billing_status FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.equal(receipt.unit_code, "successful_pdf_page");
+    assert.equal(receipt.page_count, 2);
+    assert.equal(receipt.extraction_format, "pdf");
+    assert.equal(receipt.billing_status, "candidate_not_billable");
+
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.equal(reservation.status, "settled");
+    assert.equal(reservation.reserved_amount, 10);
+    assert.equal(reservation.settled_amount, 2);
+    assert.equal(reservation.released_amount, 8);
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 998);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 2);
+
+    const replay = await executeDurableTask(options);
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(fetchCalls, 1, "Sandbox PDF replay must not repeat the provider Fetch.");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId).count, 1);
+  } finally {
+    fixture.close();
+  }
 });
 
 
