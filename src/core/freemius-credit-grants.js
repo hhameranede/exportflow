@@ -182,6 +182,23 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
     paidPeriodStartsAt: periodStartsAt, paidPeriodEndsAt: periodEndsAt, idempotencyKey,
   };
   if (periodStartsAt) {
+    // Claims written before migration 0019 have no explicit period-start column.
+    // Derive their legacy boundary so a second payment cannot stack credits on
+    // top of an allowance already granted for the same monthly period.
+    const legacyClaims = await db.prepare(
+      "SELECT payment_id, payment_created_at, paid_period_ends_at, is_renewal " +
+      "FROM freemius_credit_grant_claims WHERE subscription_id = ?1 " +
+      "AND paid_period_starts_at IS NULL ORDER BY payment_created_at DESC LIMIT 100",
+    ).bind(subscriptionId).all();
+    for (const legacy of legacyClaims?.results || []) {
+      const legacyStart = legacy.is_renewal === 1
+        ? new Date(Date.parse(legacy.paid_period_ends_at) - 30 * 24 * 60 * 60 * 1000).toISOString()
+        : normalizeUtc(legacy.payment_created_at);
+      if (legacyStart && Math.abs(Date.parse(legacyStart) - Date.parse(periodStartsAt)) <= 2 * 24 * 60 * 60 * 1000) {
+        return { status: "manual_review", failureCode: "MONTHLY_PERIOD_ALREADY_CLAIMED" };
+      }
+    }
+
     const periodClaim = await db.prepare(
       "SELECT payment_id FROM freemius_credit_grant_claims " +
       "WHERE subscription_id = ?1 AND paid_period_starts_at = ?2 LIMIT 1",
