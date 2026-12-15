@@ -565,7 +565,7 @@ test("web_search persists one durable Search receipt and replays without a secon
     assert.equal(replay.status, 200);
     assert.equal(replayBody.result.structuredContent.id, task.id);
     assert.equal(adapterCalls, 1);
-    assert.equal(calls.tasks.length, 2, "both MCP calls enter the shared executor; idempotency prevents a second adapter call");
+    assert.equal(calls.tasks.length, 1, "idempotency prevents a second shared task execution");
     assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_test_001'",
     ).get().count, 1);
