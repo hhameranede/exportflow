@@ -753,8 +753,8 @@ async function checkLocalAccountLifecycle(browser) {
   await page.goto(baseUrl + "/workspace", { waitUntil: "domcontentloaded" });
   const sandboxFetchButton = page.locator("[data-ws-sandbox-fetch-run]");
   await sandboxFetchButton.waitFor({ state: "visible", timeout: 12000 });
-  page.once("dialog", (dialog) => dialog.accept());
   await sandboxFetchButton.click();
+  await page.locator(".ef-inline-confirm button").filter({ hasText: "Run Fetch" }).click();
   await page.waitForFunction(() => {
     const status = document.querySelector("[data-ws-sandbox-fetch-status]");
     return Boolean(status && status.textContent.includes("Sandbox Fetch submitted"));
