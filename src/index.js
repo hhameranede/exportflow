@@ -466,11 +466,11 @@ export function createWorker(options = {}) {
         const taskPath = sandboxTaskLane
           ? url.pathname.replace(/^\/api\/v1\/sandbox(?=\/)/, "/api/v1")
           : url.pathname;
-        const resolveTaskContext = async (identity) => {
+        const resolveTaskContext = async (identity, operation) => {
           if (!sandboxTaskLane) return { ok: true, db: env?.EXPORTFLOW_AUTH_DB, identity, creditEnv: env };
           const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
           const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
-          return resolveFreemiusSandboxExecutionContext({ env, identity, now: timestamp });
+          return resolveFreemiusSandboxExecutionContext({ env, identity, operation, now: timestamp });
         };
 
         if (url.pathname === "/api/webhooks/freemius/sandbox") {
@@ -783,7 +783,7 @@ export function createWorker(options = {}) {
             return json({ error: { code: scopeAuth.code, message: scopeAuth.message } }, scopeAuth.httpStatus);
           }
 
-          const execution = await resolveTaskContext(auth.identity);
+          const execution = await resolveTaskContext(auth.identity, contract.operation);
           if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const outcome = await executeDurableTask({
             db: execution.db,
