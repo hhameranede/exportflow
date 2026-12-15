@@ -41,7 +41,7 @@ function verifyCommonReceipt(receipt, { tenantId, taskId, operation, unitCode })
 }
 
 async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
-  if (operation === "extract") {
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status " +
       "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
@@ -115,16 +115,19 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
     (task.operation === "crawl" && task.state === "partial");
   if (!quoteableState) throw quoteError("CREDIT_QUOTE_TASK_NOT_SUCCESSFUL");
 
-  const unitCode = UNIT_BY_OPERATION[task.operation];
-  if (!unitCode) throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
   const usage = parseUsage(task.usage_json);
   const candidate = usage.billableOutput;
+  const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
+  if (!unitCode || (task.operation === "extract" &&
+      !["successful_document", "successful_pdf_page"].includes(unitCode))) {
+    throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
+  }
   if (!candidate || candidate.schemaVersion !== 1 ||
       candidate.billingStatus !== "candidate_not_billable" ||
       candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
       !Number.isSafeInteger(candidate.successfulUnits) || candidate.successfulUnits < 1 ||
       !Array.isArray(candidate.sourceReceiptIds) ||
-      candidate.sourceReceiptIds.length !== (task.operation === "extract" ? 1 : candidate.successfulUnits) ||
+      candidate.sourceReceiptIds.length !== (task.operation === "extract" && unitCode === "successful_pdf_page" ? 1 : candidate.successfulUnits) ||
       candidate.sourceReceiptIds.some((id) => !validText(id, 160)) ||
       new Set(candidate.sourceReceiptIds).size !== candidate.sourceReceiptIds.length) {
     throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
@@ -132,10 +135,10 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
 
   const receipts = await readTaskReceipts(db, { tenantId, taskId, operation: task.operation, unitCode });
   const receiptCount = candidate.receiptCount ?? receipts.length;
-  if (receipts.length !== receiptCount || receiptCount !== (task.operation === "extract" ? 1 : candidate.successfulUnits)) {
+  if (receipts.length !== receiptCount || receiptCount !== (task.operation === "extract" && unitCode === "successful_pdf_page" ? 1 : candidate.successfulUnits)) {
     throw quoteError("CREDIT_QUOTE_RECEIPT_MISMATCH");
   }
-  const billableUnits = task.operation === "extract"
+  const billableUnits = task.operation === "extract" && unitCode === "successful_pdf_page"
     ? receipts.reduce((total, receipt) => total + Number(receipt.page_count), 0)
     : candidate.successfulUnits;
   if (billableUnits !== candidate.successfulUnits) throw quoteError("CREDIT_QUOTE_RECEIPT_MISMATCH");
