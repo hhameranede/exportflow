@@ -552,7 +552,7 @@ test("Production-hosted Sandbox account top-ups allow the official Freemius Chec
     EF_CREDITS_BILLING_ENABLED: "false",
     BETTER_AUTH_URL: ORIGIN,
   };
-  const account = getWebsiteResponse("/account", sandboxEnv);
+  const account = getWebsiteResponse("/account", sandboxEnv, "https://exportflow.me");
   assert.ok(account);
   assert.equal(account.status, 200);
   assert.equal(account.headers.get("cache-control"), "no-store");
@@ -561,7 +561,7 @@ test("Production-hosted Sandbox account top-ups allow the official Freemius Chec
   assert.match(policy, /connect-src[^;]*https:\/\/api\.freemius\.com/);
   assert.match(policy, /frame-src[^;]*https:\/\/checkout\.freemius\.com/);
 
-  const defaultAccount = getWebsiteResponse("/account");
+  const defaultAccount = getWebsiteResponse("/account", {}, "https://exportflow.me");
   assert.ok(defaultAccount);
   assert.doesNotMatch(defaultAccount.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 });
