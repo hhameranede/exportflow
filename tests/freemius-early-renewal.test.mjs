@@ -303,3 +303,55 @@ test("new period identity checks legacy payment claims that predate migration 00
     fixture.close();
   }
 });
+
+
+test("Sandbox renewal replay keeps the persisted period after Freemius advances next_payment", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    const payment = sandboxPayment("developer", "9103");
+    const entitlement = sandboxEntitlement("developer");
+    const first = await grantSandboxMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment,
+      entitlement,
+      paidPeriodStartsAt: PERIOD_START,
+      paidPeriodEndsAt: PERIOD_END,
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(first.status, "deferred");
+    assert.equal(first.activatesAt, PERIOD_START);
+
+    // Freemius now reports the next cycle after the persisted paid period.
+    const settled = await grantSandboxMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment,
+      entitlement,
+      paidPeriodStartsAt: PERIOD_END,
+      paidPeriodEndsAt: "2027-03-12T12:00:00.000Z",
+      now: () => PERIOD_START,
+    });
+    assert.equal(settled.status, "granted");
+    assert.equal(settled.replayed, false);
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START })
+      .getAccount("tenant_alpha")).available_balance, PLAN.developer.amount);
+
+    const replay = await grantSandboxMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment,
+      entitlement,
+      paidPeriodStartsAt: "2027-03-12T12:00:00.000Z",
+      paidPeriodEndsAt: "2027-04-11T12:00:00.000Z",
+      now: () => PERIOD_START,
+    });
+    assert.equal(replay.status, "granted");
+    assert.equal(replay.replayed, true);
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START })
+      .getAccount("tenant_alpha")).available_balance, PLAN.developer.amount);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id='9103'",
+    ).get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
