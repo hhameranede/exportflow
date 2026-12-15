@@ -332,7 +332,7 @@ test("Sandbox webhook never grants a Production environment-0 payment", async ()
       objects: { payment: { id: "9002" } },
     }, async () => new Response(JSON.stringify(payment), { status: 200 }));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_sandbox_topup_grant_receipts",
     ).get().count, 0);
@@ -559,7 +559,7 @@ test("Sandbox monthly grant rejects Production environment-0 payments", async ()
       objects: { payment: { id: "9011" } },
     }, async () => new Response(JSON.stringify(payment), { status: 200 }));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts",
     ).get().count, 0);
@@ -580,7 +580,7 @@ test("Sandbox webhook suffix is routed only to the Preview Sandbox handler", asy
     });
     const response = await worker.fetch(request, env);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(await response.json(), { ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" });
 
     const productionOrigin = new Request("https://exportflow.me/api/webhooks/freemius/sandbox", {
       method: "POST",
