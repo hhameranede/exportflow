@@ -287,7 +287,7 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
     const payment = {
       id: "9001",
       plugin_id: "48408",
-      license_id: "9876",
+      license_id: "987",
       plan_id: "86546",
       pricing_id: "135913",
       user_id: "7001",
@@ -302,7 +302,7 @@ test("Sandbox payment webhook grants exactly once from verified environment-1 pa
       created: "2026-12-14 10:00:00",
     };
     const license = {
-      id: "9876",
+      id: "987",
       plugin_id: "48408",
       plan_id: "86546",
       pricing_id: "135913",
@@ -435,7 +435,7 @@ test("Sandbox one-off top-up license events are acknowledged without becoming su
   const { fixture, env } = setup();
   try {
     const license = {
-      id: "9876",
+      id: "987",
       plugin_id: "48408",
       plan_id: "86546",
       pricing_id: "135913",
@@ -444,7 +444,7 @@ test("Sandbox one-off top-up license events are acknowledged without becoming su
     };
     const response = await signedWebhook(env, {
       type: "license.created",
-      objects: { license: { id: "9876" } },
+      objects: { license: { id: "987" } },
     }, async () => new Response(JSON.stringify(license), { status: 200 }));
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true, ignored: true });
@@ -693,7 +693,7 @@ test("Sandbox top-up safely retries an acknowledged manual-review payment when F
     const payment = {
       id: "9003",
       plugin_id: "48408",
-      license_id: "9876",
+      license_id: "987",
       plan_id: "86546",
       pricing_id: "135913",
       user_id: "7001",
@@ -708,7 +708,7 @@ test("Sandbox top-up safely retries an acknowledged manual-review payment when F
       created: "2026-12-14 10:00:00",
     };
     const license = {
-      id: "9876",
+      id: "987",
       plugin_id: "48408",
       plan_id: "86546",
       pricing_id: "135913",
@@ -761,7 +761,7 @@ test("Sandbox top-up still rejects explicit recurring or renewal payment signals
     const payment = {
       id: "9004",
       plugin_id: "48408",
-      license_id: "9876",
+      license_id: "987",
       plan_id: "86546",
       pricing_id: "135913",
       user_id: "7001",
@@ -776,7 +776,7 @@ test("Sandbox top-up still rejects explicit recurring or renewal payment signals
       created: "2026-12-14 10:00:00",
     };
     const license = {
-      id: "9876",
+      id: "987",
       plugin_id: "48408",
       plan_id: "86546",
       pricing_id: "135913",
