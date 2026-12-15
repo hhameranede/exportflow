@@ -108,6 +108,7 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
         ? new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
         : paymentCreatedAt);
     if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
+        Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000 ||
         Date.parse(periodStartsAt) > Date.parse(periodEndsAt)) {
       return { status: "manual_review", failureCode: "MONTHLY_PAID_PERIOD_BOUNDARY_OUT_OF_RANGE" };
     }
