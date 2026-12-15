@@ -281,7 +281,7 @@ test("durable Task execution reserves before adapter work and settles after rece
 
 
 test("Sandbox PDF page mode persists page receipts while settling only parsed pages", { skip: typeof globalThis.Iterator !== "function" }, async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = createDurableTaskD1({ planCode: "sandbox" });
   const pdfBytes = createSyntheticPdf(["Sandbox PDF page one", "Sandbox PDF page two"]);
   const taskId = "task_sandbox_pdf_pages_01";
   let fetchCalls = 0;
