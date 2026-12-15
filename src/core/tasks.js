@@ -483,7 +483,10 @@ export async function executeWebTask(input, options = {}) {
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
-      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      const result = await runWithTaskControls((signal) => searchAdapter.execute(
+        { query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal },
+        { onUsageReceipt: usageObserverFor("web.search.v1") },
+      ), controls);
       const completedAt = now();
       const state = result.status === "succeeded"
         ? "succeeded"
