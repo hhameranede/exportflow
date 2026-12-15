@@ -478,7 +478,7 @@ export function createExportFlowPreviewWorker({
     if (sandboxLaneRequested) {
       const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
       const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
-      const execution = await resolveFreemiusSandboxExecutionContext({ env, identity: auth.identity, now: timestamp });
+      const execution = await resolveFreemiusSandboxExecutionContext({ env, identity: auth.identity, operation, now: timestamp });
       if (!execution.ok) return toolContent({ error: execution.code, message: "Sandbox task execution is unavailable." }, true);
       taskDb = execution.db;
       taskIdentity = execution.identity;
