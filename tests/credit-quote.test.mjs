@@ -63,25 +63,50 @@ test("quotes a persisted Fetch receipt read-only while billing remains disabled"
   } finally { fixture.close(); }
 });
 
-test("quotes Search using its distinct WebSocket receipt contract", async () => {
-  const fixture = createDurableTaskD1();
-  try {
-    seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 7 });
-    const receiptId = "task_quote_002:search:request:1";
-    seedTask(fixture.sqlite, {
-      taskId: "task_quote_002", operation: "search",
-      usage: { billableOutput: candidate({ taskId: "task_quote_002", operation: "search", unitCode: "successful_search_request", ids: [receiptId] }) },
-    });
-    fixture.sqlite.prepare(
-      "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
-      "VALUES (?1,?2,'task_quote_002','search','successful_search_request',1,?3,'websocket',256,'websocket_message_utf8',2,1,1,'{}','candidate_not_billable',?4)",
-    ).run(receiptId, TENANT, "d".repeat(64), NOW);
-    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_002", now: NOW });
-    assert.equal(quote.operation, "search");
-    assert.equal(quote.unitCode, "successful_search_request");
-    assert.equal(quote.credits, 7);
-    assert.equal(quote.receiptCount, 1);
-  } finally { fixture.close(); }
+test("quotes Search at two EF for one or ten grounded results", async () => {
+  for (const groundedResultCount of [1, 10]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 2, maxUnits: 1 });
+      const receiptId = "task_quote_002:search:request:1";
+      seedTask(fixture.sqlite, {
+        taskId: "task_quote_002", operation: "search",
+        usage: { billableOutput: candidate({ taskId: "task_quote_002", operation: "search", unitCode: "successful_search_request", ids: [receiptId] }) },
+      });
+      fixture.sqlite.prepare(
+        "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+        "VALUES (?1,?2,'task_quote_002','search','successful_search_request',1,?3,'websocket',256,'websocket_message_utf8',?5,1,1,'{}','candidate_not_billable',?4)",
+      ).run(receiptId, TENANT, "d".repeat(64), NOW, groundedResultCount);
+      const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_002", now: NOW });
+      assert.equal(quote.operation, "search");
+      assert.equal(quote.unitCode, "successful_search_request");
+      assert.equal(quote.credits, 2);
+      assert.equal(quote.successfulUnits, 1);
+      assert.equal(quote.receiptCount, 1);
+    } finally { fixture.close(); }
+  }
+});
+
+test("Search quote rejects grounded-result counts above the endpoint cap", async () => {
+  for (const groundedResultCount of [11, 20]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 2, maxUnits: 1 });
+      const receiptId = "task_quote_over_limit:search:request:1";
+      seedTask(fixture.sqlite, {
+        taskId: "task_quote_over_limit", operation: "search",
+        usage: { billableOutput: candidate({ taskId: "task_quote_over_limit", operation: "search", unitCode: "successful_search_request", ids: [receiptId] }) },
+      });
+      fixture.sqlite.prepare(
+        "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+        "VALUES (?1,?2,'task_quote_over_limit','search','successful_search_request',1,?3,'websocket',256,'websocket_message_utf8',?5,NULL,0,'{}','candidate_not_billable',?4)",
+      ).run(receiptId, TENANT, "e".repeat(64), NOW, groundedResultCount);
+      await assert.rejects(
+        quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_over_limit", now: NOW }),
+        (error) => error.code === "CREDIT_QUOTE_RECEIPT_INVALID",
+      );
+    } finally { fixture.close(); }
+  }
 });
 
 test("partial Crawl quote counts only persisted successful page receipts", async () => {
