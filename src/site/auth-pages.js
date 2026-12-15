@@ -974,7 +974,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
               '<div class="ef-profile-actions"><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-account-refresh>' + (locale === "ar" ? "تحديث الحالة" : "Refresh status") + '</button></div>' +
             '</div>' +
             '<div class="ef-account-stack" data-freemius-topup-content hidden>' +
-              '<p class="ef-acc-card-desc" data-freemius-topup-eligibility hidden>' + (locale === "ar" ? "شراء EF Credits الإضافية يتطلب اشتراك Developer أو Pro نشطاً." : "EF Credits top-ups require an active Developer or Pro subscription.") + '</p>' +
+              '<p class="ef-acc-card-desc" data-freemius-topup-eligibility hidden>' + (locale === "ar" ? "لا يمكن الشحن حتى يوجد اشتراك Developer أو Pro نشط واحد وحساب EF Credits فعّال." : "Top-ups require exactly one active Developer or Pro subscription and an active EF Credits account.") + '</p>' +
               '<div data-freemius-topup-options hidden>' +
                 '<div data-freemius-topup-live hidden>' +
                   '<p class="ef-acc-card-desc">' + (locale === "ar" ? "شحن مباشر للحساب بعد التحقق من الدفع." : "Live top-ups are credited after payment verification.") + '</p>' +
