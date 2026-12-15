@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { resolveFreemiusSandboxExecutionContext } from "../src/core/freemius-sandbox-execution.js";
 
 const OWNER = "owner-user-123";
 const TENANT = "production-tenant-123";
-const SANDBOX_TENANT = "freemius-sandbox-test";
+const SANDBOX_TENANT = "freemius-sandbox-" + createHash("sha256").update(OWNER).digest("hex").slice(0, 32);
 const NOW = "2026-12-15T12:00:00.000Z";
 
 function fakeDb({ ownerRows = [{ user_id: OWNER }], membershipRows = [{
@@ -69,13 +70,14 @@ test("sandbox execution is disabled unless its dedicated flag is explicitly true
 });
 
 test("maps a verified workspace owner to the isolated paid-through Sandbox tenant", async () => {
+  const sandboxDb = fakeDb();
   const result = await resolveFreemiusSandboxExecutionContext({
-    env: env(),
+    env: env({ FREEMIUS_SANDBOX_DB: sandboxDb }),
     identity: { tenantId: TENANT, scopes: ["tasks:fetch"], keyId: "key-1" },
     now: NOW,
   });
   assert.equal(result.ok, true);
-  assert.equal(result.db, undefined === result.db ? null : result.db);
+  assert.equal(result.db, sandboxDb);
   assert.equal(result.identity.tenantId, SANDBOX_TENANT);
   assert.equal(result.identity.userId, OWNER);
   assert.equal(result.identity.planCode, "sandbox");
