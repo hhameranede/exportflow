@@ -211,7 +211,7 @@ test("REST Search fails closed when the adapter exceeds the requested result cap
       EXPORTFLOW_AUTH_DB: fixture.db,
     });
     const task = await response.json();
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 502);
     assert.equal(task.state, "failed");
     assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
     assert.equal(task.result.status, "failed");
