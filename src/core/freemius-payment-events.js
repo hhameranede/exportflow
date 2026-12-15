@@ -444,7 +444,13 @@ export async function handleFreemiusPaymentWebhook(
 
     return json({
       ok: true,
-      ...(processingStatus === "manual_review" || creditActionStatus === "manual_review" ? { manualReview: true } : {}),
+      ...(processingStatus === "manual_review" ||
+        (creditActionStatus === "manual_review" && grantResult?.status !== "deferred")
+        ? { manualReview: true }
+        : {}),
+      ...(grantResult?.status === "deferred"
+        ? { monthlyGrantPending: true, activatesAt: grantResult.activatesAt }
+        : {}),
       ...(creditActionStatus === "granted" ? { creditGranted: true, credits: grantResult.amount, replayed: grantResult.replayed } : {}),
     }, 200);
   } catch {
