@@ -96,6 +96,7 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   const periodStartsAt = utcDate(suppliedPeriodStartsAt) ||
     (payment.isRenewal ? derivedPeriodStart : paymentCreatedAt);
   if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
+      Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000 ||
       Date.parse(periodStartsAt) > Date.parse(periodEndsAt)) {
     return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_PERIOD_INVALID" };
   }
