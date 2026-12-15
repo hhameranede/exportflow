@@ -615,6 +615,7 @@ async function handleSandboxPaymentEvent({
       } else {
         failureCode = grantResult.failureCode || "SANDBOX_MONTHLY_GRANT_MANUAL_REVIEW";
         grantTenantId = entitlement.tenant_id;
+        if (grantResult.status === "deferred") processingStatus = "verified";
       }
       }
     } else {
@@ -678,8 +679,12 @@ async function handleSandboxPaymentEvent({
 
   return json({
     ok: true,
-    ...(processingStatus === "manual_review" ? { manualReview: true } : {}),
+    ...(processingStatus === "manual_review" && grantResult?.status !== "deferred" ? { manualReview: true } : {}),
     ...(failureCode === "ENTITLEMENT_MAPPING_NOT_FOUND" ? { pendingEntitlement: true } : {}),
+    ...(grantResult?.status === "deferred" ? {
+      monthlyGrantPending: true,
+      activatesAt: grantResult.activatesAt,
+    } : {}),
     ...(creditActionStatus === "granted" ? {
       creditGranted: true,
       credits: grantResult.amount,
