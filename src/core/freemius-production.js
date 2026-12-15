@@ -1,4 +1,5 @@
 import { Freemius } from "@freemius/sdk";
+import { getFreemiusTopupConfig } from "./freemius-topups.js";
 import { reconcilePendingFreemiusPaymentsForLicense } from "./freemius-payment-events.js";
 import {
   getFreemiusConfig,
@@ -414,5 +415,133 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     }, 200);
   } catch {
     return json({ error: "billing_storage_unavailable" }, 503);
+  }
+}
+
+
+/**
+ * Create a server-authoritative one-off EF Credits checkout for a verified
+ * owner with exactly one Developer/Pro subscription. Client input selects
+ * only a fixed credit quantity; all Freemius pricing identifiers are mapped
+ * by the server.
+ */
+export async function handleFreemiusTopupCheckoutOptions(request, env = {}, auth) {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/auth/freemius/topup-checkout-options") return null;
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" ||
+      env.FREEMIUS_TOPUPS_ENABLED !== "true" ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true" ||
+      env.BETTER_AUTH_URL !== "https://exportflow.me" ||
+      url.origin !== "https://exportflow.me") return json({ error: "not_found" }, 404);
+
+  if (request.headers.get("origin") !== "https://exportflow.me" ||
+      (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin")) {
+    return json({ error: "origin_not_allowed" }, 403);
+  }
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) {
+    return json({ error: "json_required" }, 415);
+  }
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 128) return json({ error: "payload_too_large" }, 413);
+
+  let payload;
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > 128) return json({ error: "payload_too_large" }, 413);
+    payload = JSON.parse(raw);
+  } catch { return json({ error: "invalid_json" }, 400); }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+      Object.keys(payload).length !== 1 || !Number.isSafeInteger(payload.credits) ||
+      ![1500, 2000, 3000, 4000].includes(payload.credits)) {
+    return json({ error: "invalid_topup_request" }, 400);
+  }
+  if (!auth?.api || typeof auth.api.getSession !== "function") {
+    return json({ error: "auth_unavailable" }, 503);
+  }
+
+  let session;
+  try {
+    session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+  } catch {
+    return json({ error: "auth_session_unavailable" }, 503);
+  }
+  if (!session?.user?.id || !session?.session?.id) return json({ error: "unauthorized" }, 401);
+  if (session.user.emailVerified !== true) return json({ error: "email_verification_required" }, 403);
+
+  const email = String(session.user.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+    return json({ error: "verified_account_email_required" }, 403);
+  }
+
+  const config = getFreemiusConfig(env);
+  const topupConfig = getFreemiusTopupConfig(env);
+  const publicKey = asText(env.FREEMIUS_PUBLIC_KEY, 128);
+  if (!validProductionConfig(config, publicKey) || !topupConfig.configured ||
+      topupConfig.productId !== config.productId ||
+      !hasD1(env.EXPORTFLOW_AUTH_DB)) {
+    return json({ error: "topup_checkout_not_configured" }, 503);
+  }
+
+  const pricingId = topupConfig.pricingIds[String(payload.credits)];
+  if (!pricingId) return json({ error: "topup_pricing_not_configured" }, 503);
+
+  try {
+    const db = env.EXPORTFLOW_AUTH_DB;
+    const owners = await db.prepare(
+      "SELECT m.tenant_id FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
+    ).bind(session.user.id).all();
+    const ownerRows = owners?.results || [];
+    if (ownerRows.length !== 1) return json({ error: "one_active_owner_tenant_required" }, 409);
+    const tenantId = ownerRows[0].tenant_id;
+
+    const active = await db.prepare(
+      "SELECT e.license_id, e.plan_id, e.plan_code FROM freemius_entitlements AS e " +
+      "JOIN tenant_memberships AS m ON m.tenant_id = e.tenant_id AND m.user_id = e.user_id " +
+      "JOIN tenants AS t ON t.tenant_id = e.tenant_id " +
+      "WHERE e.tenant_id = ?1 AND e.user_id = ?2 AND e.product_id = ?3 " +
+      "AND e.entitlement_type = 'subscription' AND e.plan_code IN ('developer', 'pro') " +
+      "AND (e.expiration > ?4 OR (e.is_canceled = 0 AND e.expiration IS NULL)) " +
+      "AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "ORDER BY e.license_id ASC LIMIT 2",
+    ).bind(tenantId, session.user.id, config.productId, new Date().toISOString()).all();
+    const entitlements = active?.results || [];
+    if (entitlements.length !== 1) {
+      return json({ error: entitlements.length ? "active_subscription_ambiguous" : "active_subscription_required" }, 409);
+    }
+    const entitlement = entitlements[0];
+    if (config.plans[entitlement.plan_code] !== entitlement.plan_id) {
+      return json({ error: "active_subscription_mapping_invalid" }, 409);
+    }
+
+    const account = await db.prepare(
+      "SELECT account_status FROM tenant_credit_accounts WHERE tenant_id = ?1 LIMIT 1",
+    ).bind(tenantId).first();
+    if (!account || account.account_status !== "active") {
+      return json({ error: "credit_account_not_active" }, 409);
+    }
+
+    return json({
+      productId: config.productId,
+      publicKey,
+      credits: payload.credits,
+      checkoutOptions: {
+        plan_id: topupConfig.planId,
+        pricing_id: pricingId,
+        billing_cycle: "lifetime",
+        user_email: email,
+        readonly_user: true,
+        licenses: 1,
+        disable_licenses_selector: true,
+        hide_licenses: true,
+        title: "ExportFlow EF Credits",
+      },
+    }, 200);
+  } catch {
+    return json({ error: "topup_checkout_storage_unavailable" }, 503);
   }
 }

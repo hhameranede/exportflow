@@ -14,7 +14,7 @@ import {
   storeOAuthTenantSelection,
 } from "./tenant-membership.js";
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
-import { handleFreemiusProductionCheckoutOptions } from "./freemius-production.js";
+import { handleFreemiusProductionCheckoutOptions, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
 
@@ -196,6 +196,27 @@ export function getAuthFeatureStatus(env = {}) {
     tenantOAuthConfigured: authConfigured && oauthEndpointsConfigured && isD1Binding(env.EXPORTFLOW_AUTH_DB),
     googleEnabled: authConfigured && googleCredentialsPresent,
     emailPasswordEnabled: authConfigured && (Boolean(emailServiceReady) || acceptanceRuntime),
+    efCreditsTopupsEnabled: env.FREEMIUS_PRODUCTION_ENABLED === "true" &&
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED === "true" &&
+      env.FREEMIUS_TOPUPS_ENABLED === "true" && env.EF_CREDITS_BILLING_ENABLED === "true" &&
+      ["FREEMIUS_PRODUCT_ID", "FREEMIUS_PLAN_DEVELOPER_ID", "FREEMIUS_PLAN_PRO_ID",
+        "FREEMIUS_TOPUP_PLAN_ID", "FREEMIUS_TOPUP_PRICING_1500_ID",
+        "FREEMIUS_TOPUP_PRICING_2000_ID", "FREEMIUS_TOPUP_PRICING_3000_ID",
+        "FREEMIUS_TOPUP_PRICING_4000_ID", "FREEMIUS_PUBLIC_KEY", "FREEMIUS_API_KEY",
+        "FREEMIUS_SECRET_KEY"].every((key) => isNonEmptyString(env[key])),
+    efCreditsSandboxTopupsEnabled: env.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" &&
+      env.FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED === "true" &&
+      env.FREEMIUS_PRODUCTION_ENABLED !== "true" &&
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" &&
+      env.EF_CREDITS_BILLING_ENABLED !== "true" &&
+      ["FREEMIUS_SANDBOX_PRODUCT_ID", "FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID",
+        "FREEMIUS_SANDBOX_PLAN_PRO_ID", "FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PLAN_ID",
+        "FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_1500_ID",
+        "FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_2000_ID",
+        "FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_3000_ID",
+        "FREEMIUS_PRODUCTION_SANDBOX_TOPUP_PRICING_4000_ID",
+        "FREEMIUS_SANDBOX_PUBLIC_KEY", "FREEMIUS_SANDBOX_API_KEY",
+        "FREEMIUS_SANDBOX_SECRET_KEY"].every((key) => isNonEmptyString(env[key])),
   });
 }
 
@@ -842,6 +863,9 @@ export async function handleAuthRequest(request, env = {}) {
 
   const freemiusProductionCheckoutResponse = await handleFreemiusProductionCheckoutOptions(request, env, auth);
   if (freemiusProductionCheckoutResponse) return freemiusProductionCheckoutResponse;
+
+  const freemiusTopupResponse = await handleFreemiusTopupCheckoutOptions(request, env, auth);
+  if (freemiusTopupResponse) return freemiusTopupResponse;
 
   try {
     const response = await auth.handler(request);
