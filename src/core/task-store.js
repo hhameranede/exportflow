@@ -871,7 +871,7 @@ export async function executeDurableTask({
     if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
       responseTask.usage.billableOutput = {
         ...responseTask.usage.billableOutput,
-        receiptCount: settlement.successfulUnits,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
         receiptSetSha256: settlement.receiptSetSha256,
       };
     }
