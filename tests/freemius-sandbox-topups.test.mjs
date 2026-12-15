@@ -396,7 +396,7 @@ test("Sandbox license webhook refuses to map an environment-0 Production license
       objects: { license: { id: "988" } },
     }, fetchImpl, FakeLicenseFreemius);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '988'",
     ).get().count, 0);
@@ -454,7 +454,7 @@ test("Sandbox deletion event cannot mutate an unmapped license", async () => {
       data: { license_id: "987" },
     }, async () => new Response("not used", { status: 404 }));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" });
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_deleted_licenses WHERE license_id = '987'",
     ).get().count, 0);
@@ -644,7 +644,7 @@ test("Previously manual-review Sandbox license event is recovered through an app
       async () => new Response(JSON.stringify(license), { status: 200 }),
       FakeLicenseFreemius);
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" });
+    assert.deepEqual(await response.json(), { ok: true });
     const original = fixture.sqlite.prepare(
       "SELECT processing_status, failure_code FROM freemius_webhook_events WHERE payload_sha256 = ?",
     ).get(payloadHash);
