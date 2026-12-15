@@ -678,6 +678,8 @@ test("active Sandbox status mirrors only OAuth tenant metadata into the normal i
       request("/api/auth/freemius/sandbox/status", {}),
       env, { auth, now: () => NOW });
     assert.equal(status.status, 200);
+    const statusBody = await status.json();
+    assert.equal(statusBody.sandboxOAuthWorkspaceReady, true);
     const mirroredTenant = identityFixture.sqlite.prepare(
       "SELECT tenant_id,plan_code,status FROM tenants WHERE tenant_id=?1",
     ).get(tenantId);
