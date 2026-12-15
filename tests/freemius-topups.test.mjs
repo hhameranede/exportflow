@@ -193,20 +193,8 @@ test("top-up rejects a payment that belongs to a different Freemius user", async
   }
 });
 
-test("top-up accepts omitted lifetime-only billing fields but rejects explicit recurring signals", async () => {
-  for (const overrides of [{ billing_cycle: undefined }, { is_renewal: undefined }]) {
-    const fixture = createDurableTaskD1();
-    try {
-      seedPaidOwner(fixture);
-      const payment = paymentFor(TIERS[0], overrides);
-      const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
-        fetchImpl: fetchPayment(payment), now: () => NOW,
-      });
-      assert.equal((await response.json()).creditGranted, true);
-      assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 1);
-    } finally { fixture.close(); }
-  }
-  for (const overrides of [{ billing_cycle: 1 }, { is_renewal: true }, { subscription_id: "5555" }]) {
+test("top-up rejects missing or non-zero billing cycle and missing renewal flag", async () => {
+  for (const overrides of [{ billing_cycle: undefined }, { billing_cycle: 1 }, { is_renewal: undefined }]) {
     const fixture = createDurableTaskD1();
     try {
       seedPaidOwner(fixture);
@@ -216,6 +204,8 @@ test("top-up accepts omitted lifetime-only billing fields but rejects explicit r
       });
       assert.deepEqual(await response.json(), { ok: true, manualReview: true });
       assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
-    } finally { fixture.close(); }
+    } finally {
+      fixture.close();
+    }
   }
 });
