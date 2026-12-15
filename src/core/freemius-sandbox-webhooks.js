@@ -169,7 +169,10 @@ async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
   if (utcDate(subscription.next_payment)) {
     const paidPeriodEndsAt = utcDate(subscription.next_payment);
     const paymentToBoundaryMs = Date.parse(paidPeriodEndsAt) - Date.parse(payment.createdAt);
-    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 31 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000
+    // A 30-day monthly extension means the next period starts 30 days
+    // before next_payment. Do not add a one-day buffer: it misses renewals
+    // made during the final 24 hours of the existing paid period.
+    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 30 * 24 * 60 * 60 * 1000
       ? new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
       : payment.createdAt;
     return { paidPeriodEndsAt, paidPeriodStartsAt };
