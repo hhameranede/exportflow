@@ -436,7 +436,7 @@ test("Sandbox deletion event tombstones only a previously verified Preview subsc
       data: { license_id: "987" },
     }, async () => new Response("not used", { status: 404 }));
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" });
+    assert.deepEqual(await response.json(), { ok: true });
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM freemius_entitlements WHERE license_id = '987'",
     ).get().count, 0);
