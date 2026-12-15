@@ -762,7 +762,8 @@ export async function executeDurableTask({
       signal,
       idFactory: () => row.task_id,
       ...(Number.isInteger(taskTimeoutMs) ? { taskTimeoutMs } : {}),
-      pdfPageMeteringEnabled: creditEnv?.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true",
+      pdfPageMeteringEnabled: creditEnv?.EF_CREDITS_BILLING_ENABLED === "true" &&
+        creditEnv?.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true",
     });
   } catch {
     executed = {
