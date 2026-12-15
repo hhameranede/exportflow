@@ -1307,6 +1307,7 @@ export const MARKETING_JS = `(function () {
                 pricingState.textContent = message;
               }
               document.querySelectorAll("[data-freemius-pricing-refresh]").forEach(function (button) { button.hidden = false; });
+              window.setTimeout(function () { refreshFreemiusBillingStatus(); }, 2000);
               showToast(message);
             },
             success: function () {
@@ -1369,6 +1370,7 @@ export const MARKETING_JS = `(function () {
                 ? tx("Sandbox top-up submitted. Credits will appear in the isolated Sandbox account after webhook verification.", "تم إرسال Sandbox top-up. سيظهر الرصيد في حساب Sandbox المعزول بعد التحقق من Webhook.")
                 : tx("Top-up submitted. EF Credits will appear after the verified payment webhook.", "تم إرسال طلب الشراء. سيظهر رصيد EF Credits بعد التحقق من Webhook الدفع.");
               if (status) status.textContent = message;
+              window.setTimeout(function () { refreshFreemiusBillingStatus(); }, 2000);
               showToast(message);
             },
             success: function () {
