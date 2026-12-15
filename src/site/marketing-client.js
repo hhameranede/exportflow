@@ -1314,7 +1314,8 @@ export const MARKETING_JS = `(function () {
             purchaseCompleted: async function () {
               subscriptionVerificationInProgress = true;
               button.disabled = true;
-              var message = tx("Sandbox purchase received. Waiting for verified subscription and monthly EF Credits…", "وصل طلب Sandbox. ننتظر التحقق من الاشتراك ورصيد EF Credits الشهري…");
+              try {
+                var message = tx("Sandbox purchase received. Waiting for verified subscription and monthly EF Credits…", "وصل طلب Sandbox. ننتظر التحقق من الاشتراك ورصيد EF Credits الشهري…");
               if (status) status.textContent = message;
               var pricingState = document.querySelector("[data-freemius-pricing-state]");
               if (pricingState) {
@@ -1335,8 +1336,11 @@ export const MARKETING_JS = `(function () {
               var resultMessage = verified
                 ? tx("Your " + plan + " subscription and EF Credits are verified and updated.", "تم التحقق من اشتراك " + plan + " وتحديث رصيد EF Credits.")
                 : tx("Verification is still processing. Your account will update automatically when the webhook is processed; you can also refresh the status.", "ما زال التحقق جارياً. سيتحدث الحساب بعد معالجة Webhook، ويمكنك أيضاً تحديث الحالة يدوياً.");
-              if (status) status.textContent = resultMessage;
-              if (pricingState) pricingState.textContent = resultMessage;
+                if (status) status.textContent = resultMessage;
+                if (pricingState) pricingState.textContent = resultMessage;
+              } finally {
+                subscriptionVerificationInProgress = false;
+              }
             },
             success: function () {
               var message = tx("Sandbox Checkout closed. Live billing remains disabled.", "تم إغلاق Sandbox Checkout. تبقى Live billing مغلقة.");
