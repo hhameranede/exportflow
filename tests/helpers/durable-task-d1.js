@@ -26,10 +26,11 @@ const MIGRATIONS = [
   "0021_extract_pdf_page_receipts.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", includePdfPageReceiptMigration = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const filename of MIGRATIONS) {
+    if (!includePdfPageReceiptMigration && filename === "0021_extract_pdf_page_receipts.sql") continue;
     sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
   }
 
