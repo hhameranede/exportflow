@@ -10,14 +10,16 @@ const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
 const TENANT = "tenant_alpha";
 
-function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10 } = {}) {
+function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10, additionalRules = [] } = {}) {
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v1','draft',?1,?1)",
   ).run(NOW);
-  sqlite.prepare(
+  const insertRule = sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('lifecycle-v1',?1,?2,?3,'exact',0,?4,'active')",
-  ).run(operation, unitCode, creditsPerUnit, maxUnits);
+  );
+  insertRule.run(operation, unitCode, creditsPerUnit, maxUnits);
+  for (const rule of additionalRules) insertRule.run(rule.operation ?? operation, rule.unitCode, rule.creditsPerUnit ?? creditsPerUnit, rule.maxUnits ?? maxUnits);
   sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v1'").run();
 }
 
@@ -525,11 +527,10 @@ test("PDF Extract reserves ten pages and settles only the verified parsed page c
 test("non-PDF Extract keeps the existing one-document charge and releases unused PDF ceiling", async () => {
   const fixture = createDurableTaskD1();
   try {
-    seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10 });
-    fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
-      "VALUES ('lifecycle-v1','extract','successful_document',1,'exact',0,1,'active')",
-    ).run();
+    seedPricing(fixture.sqlite, {
+      operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10,
+      additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 }],
+    });
     await seedAccount(fixture);
     const taskId = "task_extract_nonpdf_01";
     const receiptId = taskId + ":extract:source:1";
