@@ -41,6 +41,7 @@ id = "8ecff4c6355d40a1ae88b5744bc825a3"
 binding = "AUTH_DB"
 database_name = "exportflow-auth-production"
 database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"
+migrations_dir = "auth-migrations"
 
 [[d1_databases]]
 binding = "EXPORTFLOW_AUTH_DB"
