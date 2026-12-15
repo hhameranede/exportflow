@@ -887,7 +887,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '<a href="#account-connected" data-account-section-link>' + escapeHtml(c.connected) + '</a>' +
         '<a href="#account-security" data-account-section-link>' + escapeHtml(c.security) + '</a>' +
         '<a href="#account-billing" data-account-section-link data-account-topup-nav hidden>EF Credits</a>' +
-        '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>'
+        '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>' +
       '</nav>' +
       '<div class="ef-account-hero-row ef-workspace-bar ef-mb-20">' +
         '<div class="ef-account-identity">' +
