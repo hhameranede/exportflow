@@ -76,7 +76,7 @@ async function persistWebhookDiagnostic({ db, payloadHash, eventType, diagnostic
     "PAYMENT_ENVIRONMENT_NOT_SANDBOX",
     "PAYMENT_TYPE_MISMATCH",
   ]);
-  if (!allowedCodes.has(diagnosticCode) || !hasD1(db)) return false;
+  if (!allowedCodes.has(diagnosticCode) || !db || typeof db.prepare !== "function") return false;
   const safeEventType = typeof eventType === "string" && /^[a-z.]{1,80}$/.test(eventType)
     ? eventType
     : "unknown";
