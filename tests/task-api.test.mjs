@@ -200,7 +200,7 @@ test("REST Search creates one grounded output receipt and replays without a seco
   }
 });
 
-test("REST Search over-cap grounded output cannot create a billable candidate or receipt", async () => {
+test("REST Search fails closed when the adapter exceeds the requested result cap", async () => {
   const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
   const worker = createWorker({
     tenantTaskGateway: makeGateway(),
@@ -212,8 +212,10 @@ test("REST Search over-cap grounded output cannot create a billable candidate or
     });
     const task = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(task.state, "succeeded");
-    assert.equal(task.result.data.resultCount, 11);
+    assert.equal(task.state, "failed");
+    assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
+    assert.equal(task.result.status, "failed");
+    assert.equal(task.result.data.errorCode, "SEARCH_RESULT_LIMIT_EXCEEDED");
     assert.equal(task.usage.billableOutput, undefined);
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_alpha'",
