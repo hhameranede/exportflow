@@ -1,4 +1,5 @@
 import { getQuotaWindow } from "./plan-quota.js";
+import { SEARCH_LIMITS } from "./search.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
@@ -338,6 +339,7 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
       typeof result.data.answer !== "string" || !result.data.answer.trim() ||
       !Array.isArray(result.data.searchQueries) ||
       !Array.isArray(result.data.results) || result.data.results.length < 1 ||
+      result.data.results.length > SEARCH_LIMITS.maxResults ||
       result.data.resultCount !== result.data.results.length ||
       !Array.isArray(result.sources) || result.sources.length !== result.data.results.length) return null;
   const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
