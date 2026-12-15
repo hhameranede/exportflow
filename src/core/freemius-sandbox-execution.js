@@ -20,10 +20,10 @@ async function sandboxTenantId(actorId) {
 
 /**
  * Resolve an explicitly requested Production-hosted Freemius Sandbox task lane.
- * Authentication always happens against the normal tenant database first.
- * This helper then proves the caller is the active owner of that tenant and
- * maps that owner to exactly one paid-through Sandbox subscription and credit
- * account. It never creates tenants, grants credits, or mutates either D1.
+ * The actor comes from a verified Better Auth session (REST) or a verified
+ * OAuth subject (MCP), never from a different Production workspace owner.
+ * This helper is read-only and never creates tenants, grants credits, or
+ * mutates either D1.
  */
 export async function resolveFreemiusSandboxExecutionContext({
   env = {},
@@ -41,31 +41,26 @@ export async function resolveFreemiusSandboxExecutionContext({
       env.EF_CREDITS_BILLING_ENABLED === "true") {
     return failure("SANDBOX_EXECUTION_NOT_ISOLATED", 404);
   }
-  if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId.trim() ||
+  if (!identity || typeof identity.userId !== "string" || !identity.userId.trim() ||
       typeof now !== "string" || !Number.isFinite(Date.parse(now))) {
     return failure("SANDBOX_EXECUTION_IDENTITY_INVALID", 401);
   }
 
-  const authDb = env.EXPORTFLOW_AUTH_DB;
+  const authDb = env.AUTH_DB;
   const db = env.FREEMIUS_SANDBOX_DB;
   if (!hasD1(authDb) || !hasD1(db)) return failure("SANDBOX_EXECUTION_DATABASE_UNAVAILABLE");
 
-  let ownerRows;
+  const actorId = identity.userId.trim();
+  let authUser;
   try {
-    ownerRows = await authDb.prepare(
-      "SELECT user_id FROM tenant_memberships WHERE tenant_id=?1 AND role='owner' " +
-      "AND status='active' ORDER BY user_id LIMIT 2",
-    ).bind(identity.tenantId).all();
+    authUser = await authDb.prepare(
+      "SELECT id,emailVerified FROM user WHERE id=?1 LIMIT 1",
+    ).bind(actorId).first();
   } catch {
-    return failure("SANDBOX_OWNER_MEMBERSHIP_UNAVAILABLE");
+    return failure("SANDBOX_AUTH_USER_UNAVAILABLE");
   }
-  const owners = ownerRows?.results || [];
-  if (owners.length !== 1 || typeof owners[0].user_id !== "string" || !owners[0].user_id) {
-    return failure("SANDBOX_OWNER_MEMBERSHIP_AMBIGUOUS", 403);
-  }
-  const actorId = owners[0].user_id;
-  if (identity.userId !== undefined && identity.userId !== actorId) {
-    return failure("SANDBOX_OWNER_REQUIRED", 403);
+  if (!authUser || authUser.id !== actorId || Number(authUser.emailVerified) !== 1) {
+    return failure("VERIFIED_SANDBOX_ACCOUNT_REQUIRED", 401);
   }
 
   let tenantId;
@@ -73,6 +68,9 @@ export async function resolveFreemiusSandboxExecutionContext({
     tenantId = await sandboxTenantId(actorId);
   } catch {
     return failure("SANDBOX_EXECUTION_IDENTITY_UNAVAILABLE");
+  }
+  if (identity.tenantId !== undefined && identity.tenantId !== tenantId) {
+    return failure("SANDBOX_TENANT_IDENTITY_MISMATCH", 403);
   }
 
   const productId = env.FREEMIUS_SANDBOX_PRODUCT_ID;
