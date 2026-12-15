@@ -175,6 +175,11 @@ async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
     return { paidPeriodEndsAt, paidPeriodStartsAt };
   }
   const paidPeriodEndsAt = utcDate(license.expiration);
+  const paidPeriodLengthMs = Date.parse(paidPeriodEndsAt) - Date.parse(payment.createdAt);
+  if (payment.isRenewal && paidPeriodLengthMs < 30 * 24 * 60 * 60 * 1000 - 60 * 60 * 1000) {
+    // Do not mistake the old license expiry for the extended renewal period.
+    return null;
+  }
   return {
     paidPeriodEndsAt,
     paidPeriodStartsAt: new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString(),
