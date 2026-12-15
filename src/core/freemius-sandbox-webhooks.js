@@ -273,7 +273,7 @@ async function reconcilePendingSandboxPaymentsForLicense({
         mappedPlan === entitlement.plan_code &&
         payment.environment === 1 &&
         payment.type === "payment" &&
-        payment.billingCycle === 1 &&
+        (payment.billingCycle === null || payment.billingCycle === 1) &&
         entitlement.entitlement_type === "subscription";
       if (!matches) {
         summary.deferred += 1;
@@ -287,8 +287,11 @@ async function reconcilePendingSandboxPaymentsForLicense({
         summary.deferred += 1;
         continue;
       }
+      // The Retrieve a payment response does not document billing_cycle.
+      // The linked subscription was independently verified as monthly above.
+      const verifiedPayment = Object.freeze({ ...payment, billingCycle: 1 });
       const result = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
       });
       if (result.status !== "granted") {
         summary.deferred += 1;
@@ -599,8 +602,10 @@ async function handleSandboxPaymentEvent({
       if (!paidPeriodEndsAt) {
         return json({ error: "sandbox_subscription_period_unavailable" }, 503);
       }
+      // Only the verified subscription may supply the monthly billing cycle.
+      const verifiedPayment = Object.freeze({ ...observed, billingCycle: 1 });
       grantResult = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment: observed, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
       });
       if (grantResult.status === "granted") {
         processingStatus = "verified";
