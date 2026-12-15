@@ -16,34 +16,52 @@ function productionSandboxCheckoutConfigured(env,plan){const id=value=>typeof va
 export async function handleFreemiusProductionSandboxWebhook(request,env={},options={}){const u=new URL(request.url);if(u.pathname!=="/api/webhooks/freemius/sandbox")return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);const e=mapEnv(env);if(!hasD1(e.FREEMIUS_SANDBOX_DB)||!e.FREEMIUS_API_KEY||!e.FREEMIUS_SECRET_KEY||!e.FREEMIUS_PRODUCT_ID||!e.FREEMIUS_PLAN_DEVELOPER_ID||!e.FREEMIUS_PLAN_PRO_ID||!e.FREEMIUS_PUBLIC_KEY)return json({error:"sandbox_webhook_not_configured"},503);return handleFreemiusSandboxWebhook(request,e,{...options,mode:"production"});}
 export async function handleFreemiusProductionSandboxAccountRequest(request,env={}, {auth,FreemiusClient,now=()=>new Date().toISOString()}={}){const u=new URL(request.url);if(![CHECKOUT,TOPUP,STATUS].includes(u.pathname))return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);if(request.headers.get("origin")!==ORIGIN||(request.headers.get("sec-fetch-site")&&request.headers.get("sec-fetch-site")!=="same-origin"))return json({error:"origin_not_allowed"},403);const parsed=await body(request);if(parsed.response)return parsed.response;const keys=u.pathname===CHECKOUT?["plan"]:(u.pathname===TOPUP?["credits"]:[]);if(Object.keys(parsed.value).some(k=>!keys.includes(k))||(u.pathname===CHECKOUT&&typeof parsed.value.plan!=="string")||(u.pathname===TOPUP&&!Number.isSafeInteger(parsed.value.credits)))return json({error:"invalid_sandbox_request"},400);const authz=await verifiedCustomerSession(request,auth);if(authz.response)return authz.response;const db=env.FREEMIUS_SANDBOX_DB;if(!hasD1(db))return json({error:"sandbox_database_unavailable"},503);const timestamp=now();if(typeof timestamp!=="string"||!Number.isFinite(Date.parse(timestamp)))return json({error:"clock_unavailable"},503);const sandbox=mapEnv(env);if(u.pathname===CHECKOUT){if(!["developer","pro"].includes(parsed.value.plan))return json({error:"invalid_sandbox_plan"},400);if(!productionSandboxCheckoutConfigured(sandbox,parsed.value.plan))return json({error:"sandbox_checkout_not_configured"},503);}let tenant;try{tenant=await prepareTenant(db,authz.session.user.id,timestamp);}catch{return json({error:"sandbox_tenant_initialization_unavailable"},503);}if (u.pathname === STATUS) {
     try {
-      const row = await db.prepare(
-        "SELECT a.available_balance, a.reserved_balance, a.consumed_lifetime, a.account_status, " +
-        "e.plan_code, e.expiration, e.is_canceled " +
-        "FROM tenant_credit_accounts a LEFT JOIN freemius_entitlements e ON e.tenant_id=a.tenant_id " +
-        "WHERE a.tenant_id=?1 ORDER BY e.created_at DESC LIMIT 1",
-      ).bind(tenant).first();
-      const expiresAt = row?.expiration || null;
-      const paidThrough = expiresAt
-        ? Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt) > Date.parse(timestamp)
-        : Boolean(row?.plan_code && Number(row.is_canceled) === 0);
-      const subscriptionActive = Boolean(row?.plan_code && paidThrough);
-      const cancelAtPeriodEnd = Boolean(subscriptionActive && Number(row.is_canceled) === 1);
-      const subscriptionStatus = subscriptionActive
-        ? (cancelAtPeriodEnd ? "canceling" : "active")
-        : (row?.plan_code ? "expired" : "none");
+      const [account, entitlementRows] = await Promise.all([
+        db.prepare(
+          "SELECT available_balance, reserved_balance, consumed_lifetime, account_status " +
+          "FROM tenant_credit_accounts WHERE tenant_id=?1 LIMIT 1",
+        ).bind(tenant).first(),
+        db.prepare(
+          "SELECT e.plan_code, e.expiration, e.is_canceled, e.created_at " +
+          "FROM freemius_entitlements e " +
+          "JOIN tenant_memberships m ON m.tenant_id=e.tenant_id AND m.user_id=e.user_id " +
+          "WHERE e.tenant_id=?1 AND e.product_id=?2 AND e.entitlement_type='subscription' " +
+          "AND e.plan_code IN ('developer','pro') AND e.plan_id IN (?3,?4) " +
+          "AND m.role='owner' AND m.status='active' " +
+          "ORDER BY e.created_at DESC, e.license_id DESC LIMIT 10",
+        ).bind(tenant, sandbox.FREEMIUS_PRODUCT_ID,
+          sandbox.FREEMIUS_PLAN_DEVELOPER_ID, sandbox.FREEMIUS_PLAN_PRO_ID).all(),
+      ]);
+      const entitlements = entitlementRows?.results || [];
+      const isPaidThrough = (item) => item?.expiration
+        ? Number.isFinite(Date.parse(item.expiration)) && Date.parse(item.expiration) > Date.parse(timestamp)
+        : Number(item?.is_canceled) === 0;
+      const activeEntitlements = entitlements.filter(isPaidThrough);
+      const unambiguous = activeEntitlements.length === 1;
+      const selected = unambiguous ? activeEntitlements[0] : (entitlements[0] || null);
+      const expiresAt = selected?.expiration || null;
+      const subscriptionActive = unambiguous;
+      const cancelAtPeriodEnd = Boolean(subscriptionActive && Number(selected?.is_canceled) === 1);
+      const subscriptionStatus = activeEntitlements.length > 1
+        ? "ambiguous"
+        : (subscriptionActive
+          ? (cancelAtPeriodEnd ? "canceling" : "active")
+          : (selected ? "expired" : "none"));
       const credits = {
-        available: Number(row?.available_balance || 0),
-        reserved: Number(row?.reserved_balance || 0),
-        consumedLifetime: Number(row?.consumed_lifetime || 0),
-        accountStatus: row?.account_status || null,
+        available: Number(account?.available_balance || 0),
+        reserved: Number(account?.reserved_balance || 0),
+        consumedLifetime: Number(account?.consumed_lifetime || 0),
+        accountStatus: account?.account_status || null,
       };
-      const planCode = row?.plan_code || null;
+      const planCode = selected?.plan_code || null;
       return json({
         sandboxTenantReady: true,
         subscription: {
           planCode,
           status: subscriptionStatus,
           active: subscriptionActive,
+          eligibleForTopups: unambiguous && ["developer", "pro"].includes(planCode) &&
+            account?.account_status === "active",
           cancelAtPeriodEnd,
           expiresAt,
         },
