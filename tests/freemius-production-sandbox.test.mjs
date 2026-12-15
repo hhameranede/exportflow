@@ -654,3 +654,55 @@ END;
     assert.throws(() => fixture.sqlite.prepare("DELETE FROM freemius_webhook_diagnostics").run(), /FREEMIUS_WEBHOOK_DIAGNOSTICS_APPEND_ONLY/);
   } finally { fixture.close(); }
 });
+
+test("active Sandbox status mirrors only OAuth tenant metadata into the normal identity D1", async () => {
+  const { fixture, env, auth, request } = setup();
+  const identityFixture = createDurableTaskD1({ tenantIds: [] });
+  try {
+    const checkout = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "pro" }),
+      env, { auth, FreemiusClient: FakeFreemius, now: () => NOW });
+    assert.equal(checkout.status, 200);
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id,tenant_id,user_id,product_id,plan_id,plan_code,pricing_id,freemius_user_id,entitlement_type,expiration,is_canceled,created_at,updated_at) " +
+      "VALUES ('sandbox-pro-license',?1,'user_owner','48408','85902','pro','501','7001','subscription','2027-01-16T00:00:00.000Z',0,?2,?2)",
+    ).run(tenantId, NOW);
+
+    env.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "true";
+    env.EXPORTFLOW_AUTH_DB = identityFixture.db;
+    const status = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/status", {}),
+      env, { auth, now: () => NOW });
+    assert.equal(status.status, 200);
+    const mirroredTenant = identityFixture.sqlite.prepare(
+      "SELECT tenant_id,plan_code,status FROM tenants WHERE tenant_id=?1",
+    ).get(tenantId);
+    assert.deepEqual(mirroredTenant, { tenant_id: tenantId, plan_code: "sandbox", status: "active" });
+    const mirroredOwner = identityFixture.sqlite.prepare(
+      "SELECT user_id,role,status,membership_version FROM tenant_memberships WHERE tenant_id=?1",
+    ).get(tenantId);
+    assert.deepEqual(mirroredOwner, {
+      user_id: "user_owner", role: "owner", status: "active", membership_version: 1,
+    });
+    const quotaPolicy = identityFixture.sqlite.prepare(
+      "SELECT quota_period,request_limit,policy_version,status FROM plan_policies WHERE plan_code='sandbox'",
+    ).get();
+    assert.deepEqual(quotaPolicy, {
+      quota_period: "monthly", request_limit: 1000,
+      policy_version: "freemius-sandbox-execution-v1", status: "active",
+    });
+    assert.equal(identityFixture.sqlite.prepare(
+      "SELECT count(*) AS count FROM tenant_credit_accounts WHERE tenant_id=?1",
+    ).get(tenantId).count, 0);
+    assert.equal(identityFixture.sqlite.prepare(
+      "SELECT count(*) AS count FROM tasks WHERE tenant_id=?1",
+    ).get(tenantId).count, 0);
+  } finally {
+    fixture.close();
+    identityFixture.close();
+  }
+});
