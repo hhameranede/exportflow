@@ -22,7 +22,7 @@ const PLAN = {
 
 function seedAccount(fixture) {
   fixture.sqlite.prepare(
-    "INSERT INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) " +
+    "INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) " +
     "VALUES ('tenant_alpha', 0, 0, 0, 'active', 0, ?)",
   ).run(PAYMENT_AT);
 }
