@@ -3028,6 +3028,7 @@ export const MARKETING_JS = `(function () {
       var msg = data && data.error && data.error.message ? data.error.message : tx("Workspace request failed.", "تعذر تنفيذ طلب مساحة العمل.");
       var err = new Error(msg);
       err.status = response.status;
+      err.code = data && data.error && typeof data.error === "object" ? data.error.code || null : null;
       throw err;
     }
     return data;
@@ -3120,12 +3121,14 @@ export const MARKETING_JS = `(function () {
     var loading = document.querySelector("[data-workspace-loading]");
     if (loading) loading.hidden = false;
     shell.hidden = true;
+    var sessionVerified = false;
     try {
       var sessionResponse = await authRequest("get-session");
       if (!sessionResponse || !sessionResponse.user) {
         window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
         return;
       }
+      sessionVerified = true;
       populateAccountIdentity(shell, sessionResponse.user);
       updateAuthHeader(sessionResponse.user);
 
@@ -3243,7 +3246,32 @@ export const MARKETING_JS = `(function () {
         });
       }
     } catch (_err) {
-      if (loading) loading.textContent = tx("Sign in to access your Execution Workspace.", "سجّل الدخول للوصول إلى مساحة التنفيذ.");
+      var status = Number(_err && _err.status) || 0;
+      var code = _err && _err.code ? String(_err.code) : "";
+      if (status === 401 && !sessionVerified) {
+        window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
+        return;
+      }
+      if (loading) {
+        if (code === "EMAIL_VERIFICATION_REQUIRED") {
+          loading.textContent = tx(
+            "Your account is signed in, but email verification is required before workspace access.",
+            "حسابك مسجل الدخول، لكن يلزم تأكيد البريد الإلكتروني قبل استعمال مساحة العمل."
+          );
+        } else if (sessionVerified) {
+          var detail = status ? " (HTTP " + status + (code ? " · " + code : "") + ")" : "";
+          loading.textContent = tx(
+            "Your session is active, but workspace data could not be loaded. Refresh and try again." + detail,
+            "جلسة الدخول نشطة، لكن تعذر تحميل بيانات مساحة العمل. حدّث الصفحة وحاول مجدداً." + detail
+          );
+        } else {
+          var authDetail = status ? " (HTTP " + status + (code ? " · " + code : "") + ")" : "";
+          loading.textContent = tx(
+            "The account service could not verify your session right now. Refresh and try again." + authDetail,
+            "تعذر على خدمة الحساب التحقق من جلستك حالياً. حدّث الصفحة وحاول مجدداً." + authDetail
+          );
+        }
+      }
     }
   }
 
