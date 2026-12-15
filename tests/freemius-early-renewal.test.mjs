@@ -28,6 +28,12 @@ function seedAccount(fixture) {
 }
 
 function seedProductionPolicy(fixture, planCode, amount) {
+  if (!fixture.sqlite.prepare("SELECT plan_code FROM plan_policies WHERE plan_code = ?").get(planCode)) {
+    fixture.sqlite.prepare(
+      "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+      "VALUES (?, 'monthly', 100, 'early-renewal-quota', 'active', ?, ?)",
+    ).run(planCode, PAYMENT_AT, PAYMENT_AT);
+  }
   const version = "early-renewal-v1";
   fixture.sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version, status, effective_at, created_at) VALUES (?, 'draft', ?, ?)",
