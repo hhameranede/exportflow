@@ -594,6 +594,7 @@ test("web_search fails closed when the adapter exceeds the requested result cap"
     const body = await response.json();
     const task = body.result.structuredContent;
     assert.equal(response.status, 200);
+    assert.equal(body.result.isError, true, "MCP must surface a failed Search task as a tool error");
     assert.equal(task.state, "failed");
     assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
     assert.equal(task.result.status, "failed");
