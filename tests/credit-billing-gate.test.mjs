@@ -89,7 +89,7 @@ test("enabled gate only accepts units backed by durable output receipt contracts
   const unsupported = [
     { operation: "fetch", unitCode: "page" },
     { operation: "extract", unitCode: "successful_resource" },
-    { operation: "extract", unitCode: "successful_document" },
+    { operation: "extract", unitCode: "successful_pdf_document" },
     { operation: "crawl", unitCode: "successful_document" },
     { operation: "map", unitCode: "successful_map_call" },
     { operation: "search", unitCode: "search_result" },
