@@ -743,14 +743,16 @@ test("Sandbox top-up safely retries an acknowledged manual-review payment when F
     ).get();
     assert.equal(receipt.payment_id, "9003");
     assert.equal(receipt.tenant_id, "tenant_alpha");
+    // The original intake event is append-only; the grant claim and receipt
+    // are the proof that reconciliation completed it.
     const eventRow = fixture.sqlite.prepare(
       "SELECT processing_status, credit_action_status, failure_code, tenant_id " +
       "FROM freemius_payment_events WHERE payload_sha256 = ?",
     ).get(payloadHash);
-    assert.equal(eventRow.processing_status, "verified");
-    assert.equal(eventRow.credit_action_status, "granted");
-    assert.equal(eventRow.failure_code, null);
-    assert.equal(eventRow.tenant_id, "tenant_alpha");
+    assert.equal(eventRow.processing_status, "manual_review");
+    assert.equal(eventRow.credit_action_status, "manual_review");
+    assert.equal(eventRow.failure_code, "TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD");
+    assert.equal(eventRow.tenant_id, null);
   } finally { fixture.close(); }
 });
 
