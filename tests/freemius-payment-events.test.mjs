@@ -305,6 +305,44 @@ test("each successful monthly renewal grants one Pro allowance per Freemius paym
   }
 });
 
+test("early monthly renewal within the final 24 hours defers the allowance until the next period", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture, "123", { planId: "85902", planCode: "pro" });
+    seedMonthlyCreditPolicy(fixture, "pro", 25000);
+    const paymentData = payment({
+      plan_id: "85902",
+      is_renewal: true,
+      created: "2026-12-14 21:15:00",
+    });
+    const subscriptionData = subscription({
+      plan_id: "85902",
+      next_payment: "2027-01-14 21:15:00",
+    });
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest({ type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl: paymentAndSubscriptionFetch(paymentData, subscriptionData), now: () => "2026-12-14T21:15:00.000Z" },
+    );
+    assert.deepEqual(await response.json(), {
+      ok: true,
+      monthlyGrantPending: true,
+      activatesAt: "2026-12-15T21:15:00.000Z",
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT paid_period_starts_at FROM freemius_credit_grant_claims WHERE payment_id='9001'",
+    ).get().paid_period_starts_at, "2026-12-15T21:15:00.000Z");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'",
+    ).get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("cancelled monthly subscription uses the verified Freemius license expiration as paid-period end", async () => {
   const fixture = createDurableTaskD1();
   try {
