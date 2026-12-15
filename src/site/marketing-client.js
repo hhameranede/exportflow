@@ -3167,7 +3167,7 @@ export const MARKETING_JS = `(function () {
       var sandboxPlanCode = String(sandboxSubscription.planCode || "").toLowerCase();
       var sandboxReady = Boolean(
         authConfig && authConfig.efCreditsSandboxEnabled === true &&
-        currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.sandboxOAuthWorkspaceReady === true &&
+        currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.sandboxTenantReady === true &&
         sandboxSubscription.active === true &&
         (sandboxPlanCode === "developer" || sandboxPlanCode === "pro")
       );
