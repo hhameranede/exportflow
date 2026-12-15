@@ -272,3 +272,34 @@ test("Live Worker cron settles due claims only behind the Live billing flag", as
     fixture.close();
   }
 });
+
+
+test("new period identity checks legacy payment claims that predate migration 0019", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    seedProductionPolicy(fixture, "developer", PLAN.developer.amount);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_credit_grant_claims " +
+      "(payment_id, subscription_id, license_id, tenant_id, plan_code, billing_cycle, is_renewal, " +
+      "payment_created_at, paid_period_ends_at, monthly_allowance, policy_version, idempotency_key, created_at) " +
+      "VALUES ('8999', '8001', '123', 'tenant_alpha', 'developer', 1, 0, ?, ?, 5000, 'early-renewal-v1', 'legacy-period-claim-8999', ?)",
+    ).run(PAYMENT_AT, "2027-01-15T12:00:00.000Z", PAYMENT_AT);
+
+    const result = await grantMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: productionPayment("developer", "9003"),
+      entitlement: productionEntitlement("developer"),
+      paidPeriodStartsAt: PAYMENT_AT,
+      paidPeriodEndsAt: "2027-01-15T12:00:00.000Z",
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(result.status, "manual_review");
+    assert.equal(result.failureCode, "MONTHLY_PERIOD_ALREADY_CLAIMED");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_claims",
+    ).get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
