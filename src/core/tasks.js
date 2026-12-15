@@ -165,7 +165,7 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
-function billableOutputCandidate({ id, operation, state, result, usage }) {
+function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
   if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
 
   let unitCode;
@@ -184,8 +184,14 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
       const pdfEvidence = result.data.fieldEvidence;
       if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
           !pdfEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
-      unitCode = "successful_pdf_page";
-      successfulUnits = pageCount;
+      if (pdfPageMeteringEnabled === true) {
+        unitCode = "successful_pdf_page";
+        successfulUnits = pageCount;
+      } else {
+        // The regular tenant D1 keeps the legacy one-document receipt schema.
+        // Page billing is enabled only for the isolated Sandbox D1 after its migration.
+        unitCode = "successful_document";
+      }
     } else {
       unitCode = "successful_document";
     }
@@ -513,7 +519,10 @@ export async function executeWebTask(input, options = {}) {
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
       const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
-      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      const outputCandidate = billableOutputCandidate({
+        id, operation, state, result, usage,
+        pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
+      });
       if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
