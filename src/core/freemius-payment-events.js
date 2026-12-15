@@ -143,10 +143,11 @@ async function fetchMonthlyPeriodEnd({ config, payment, fetchImpl }) {
   if (subscription.nextPayment) {
     const paidPeriodEndsAt = subscription.nextPayment;
     const paymentToBoundaryMs = Date.parse(paidPeriodEndsAt) - Date.parse(payment.createdAt);
-    // Normal recurring payments begin their new period at payment creation.
-    // If an active renewal moves the next payment more than 35 days out, use
-    // Freemius's documented 30-day extension to derive the deferred start.
-    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 31 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000
+    // For a monthly renewal, the next paid period starts 30 days before
+    // Freemius's updated next_payment. Compare against that boundary directly:
+    // the previous 31-day-plus-one-hour threshold missed renewals in the final
+    // 24 hours of the existing paid period.
+    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 30 * 24 * 60 * 60 * 1000
       ? new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
       : payment.createdAt;
     return { paidPeriodEndsAt, paidPeriodStartsAt };
