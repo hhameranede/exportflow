@@ -137,6 +137,12 @@ export async function grantMonthlyCreditsForVerifiedPayment({ db, payment, entit
       }
       return { status: "granted", replayed: true, amount: expectedAmount, ledgerEntryId: existingReceipt.ledger_entry_id };
     }
+    // A pre-0019 early-renewal claim has no persisted period start. If its
+    // grant receipt is absent, do not infer a boundary and issue a second
+    // grant on webhook replay; require explicit reconciliation instead.
+    if (existingClaim.paid_period_starts_at == null && existingClaim.is_renewal === 1) {
+      return { status: "manual_review", failureCode: "LEGACY_EARLY_RENEWAL_CLAIM_REQUIRES_REVIEW" };
+    }
   }
 
   const policy = existingClaim
