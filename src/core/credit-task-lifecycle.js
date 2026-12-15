@@ -299,7 +299,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     return {
       enabled: true, settled: true, replayed: true,
       settledAmount: Number(reservation.settled_amount),
-      successfulUnits: actualUnits, receiptSetSha256: digest,
+      successfulUnits: actualUnits, receiptCount: rows.length, receiptSetSha256: digest,
     };
   }
 
@@ -337,6 +337,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     replayed: result.replayed === true,
     settledAmount: amount,
     successfulUnits: actualUnits,
+    receiptCount: rows.length,
     receiptSetSha256: digest,
   };
 }
