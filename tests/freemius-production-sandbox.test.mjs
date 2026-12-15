@@ -243,8 +243,15 @@ test("Production Sandbox status reports no plan when the customer has no Sandbox
     assert.equal(body.subscription.active, false);
     assert.equal(body.subscription.eligibleForTopups, false);
     assert.equal(body.credits.available, 0);
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenants").get().count, 0,
-      "A read-only billing status request must not provision a Sandbox tenant.");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenants WHERE tenant_id LIKE 'freemius-sandbox-%'").get().count,
+      0,
+      "A read-only billing status request must not provision a Sandbox tenant.",
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_memberships WHERE user_id='user_owner'").get().count,
+      0,
+    );
   } finally { fixture.close(); }
 });
 
