@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { resolveFreemiusSandboxExecutionContext } from "../src/core/freemius-sandbox-execution.js";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
+import { executeDurableTask } from "../src/core/task-store.js";
 
 const OWNER = "owner-user-123";
 const SANDBOX_TENANT = "freemius-sandbox-" + createHash("sha256").update(OWNER).digest("hex").slice(0, 32);
@@ -187,4 +190,171 @@ test("never enables the Sandbox lane when a global Live billing gate is on", asy
   });
   assert.equal(result.ok, false);
   assert.equal(result.code, "SANDBOX_EXECUTION_NOT_ISOLATED");
+});
+
+
+test("verified Sandbox execution reserves and settles EF Credits in its isolated D1", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: [] });
+  const taskId = "sandbox_credit_e2e_001";
+  const receiptId = taskId + ":fetch:source:1";
+  const responseDigest = "f".repeat(64);
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+      "VALUES ('sandbox','monthly',1000,'freemius-sandbox-execution-v1','active',?1,?1)",
+    ).run(NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) VALUES (?1,'sandbox','active',?2,?2)",
+    ).run(SANDBOX_TENANT, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO tenant_memberships (membership_id,user_id,tenant_id,role,status,created_by,created_at,updated_at) " +
+      "VALUES (?1,?2,?3,'owner','active',?2,?4,?4)",
+    ).run("sandbox-owner-e2e", OWNER, SANDBOX_TENANT, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id,tenant_id,user_id,product_id,plan_id,plan_code,pricing_id,freemius_user_id,entitlement_type,expiration,is_canceled,created_at,updated_at) " +
+      "VALUES ('sandbox-license-e2e',?1,?2,'48408','85616','developer','501','7001','subscription','2027-01-16T00:00:00.000Z',0,?3,?3)",
+    ).run(SANDBOX_TENANT, OWNER, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) " +
+      "VALUES ('sandbox-e2e-v1','draft',?1,?1)",
+    ).run(NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('sandbox-e2e-v1','fetch','successful_resource',3,'exact',0,10,'active')",
+    ).run();
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='sandbox-e2e-v1'",
+    ).run();
+
+    const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
+    await ledger.grant({
+      tenantId: SANDBOX_TENANT,
+      amount: 100,
+      idempotencyKey: "sandbox-e2e-initial-grant",
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+    });
+
+    const runtimeEnv = env({
+      AUTH_DB: fakeDb({ authUser: { id: OWNER, emailVerified: 1 } }),
+      FREEMIUS_SANDBOX_DB: fixture.db,
+    });
+    const execution = await resolveFreemiusSandboxExecutionContext({
+      env: runtimeEnv,
+      identity: { userId: OWNER, scopes: ["tasks:fetch"], authMethod: "sandbox-session" },
+      operation: "fetch",
+      now: NOW,
+    });
+    assert.equal(execution.ok, true);
+    assert.equal(execution.db, fixture.db);
+    assert.equal(execution.identity.tenantId, SANDBOX_TENANT);
+    assert.equal(execution.creditEnv.EF_CREDITS_BILLING_ENABLED, "true");
+    assert.equal(execution.balance.available, 100);
+
+    const candidateRows = [{
+      id: receiptId,
+      digest: responseDigest,
+      status: 200,
+      bytes: 120,
+    }];
+    const receiptSetSha256 = createHash("sha256")
+      .update("exportflow-credit-receipt-set-v1:" + JSON.stringify(candidateRows))
+      .digest("hex");
+    let adapterCalls = 0;
+    const result = await executeDurableTask({
+      db: execution.db,
+      identity: execution.identity,
+      creditEnv: execution.creditEnv,
+      input: {
+        goal: "Fetch one public page",
+        operation: "fetch",
+        url: "https://example.com/",
+      },
+      idempotencyKey: "sandbox-credit-e2e-key-001",
+      now: () => NOW,
+      idFactory: () => taskId,
+      executeTask: async (_input, options) => {
+        adapterCalls += 1;
+        return {
+          id: options.idFactory(),
+          state: "succeeded",
+          execution: { path: "request", operation: "fetch", adapterId: "http.fetch.v1" },
+          timestamps: { createdAt: NOW, startedAt: NOW, completedAt: NOW },
+          usage: {
+            billableOutput: {
+              schemaVersion: 1,
+              billingStatus: "candidate_not_billable",
+              operation: "fetch",
+              unitCode: "successful_resource",
+              successfulUnits: 1,
+              sourceReceiptIds: [receiptId],
+              receiptCount: 1,
+              receiptSetSha256,
+            },
+          },
+          events: [],
+          errors: [],
+          result: {
+            status: "succeeded",
+            data: { httpStatus: 200, body: "ok" },
+            sources: [{
+              url: "https://example.com/",
+              retrievedAt: NOW,
+              evidence: [{
+                type: "http_response",
+                status: 200,
+                bytes: 120,
+                responseSha256: responseDigest,
+              }],
+            }],
+            warnings: [],
+          },
+        };
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.task.state, "succeeded");
+    assert.equal(result.task.usage.billableOutput.receiptCount, 1);
+    assert.equal(adapterCalls, 1);
+
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations " +
+      "WHERE tenant_id=?1 AND task_id=?2",
+    ).get(SANDBOX_TENANT, taskId);
+    assert.deepEqual({ ...reservation }, {
+      status: "settled",
+      reserved_amount: 3,
+      settled_amount: 3,
+      released_amount: 0,
+    });
+    const account = await ledger.getAccount(SANDBOX_TENANT);
+    assert.equal(account.available_balance, 97);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 3);
+
+    const replay = await executeDurableTask({
+      db: execution.db,
+      identity: execution.identity,
+      creditEnv: execution.creditEnv,
+      input: {
+        goal: "Fetch one public page",
+        operation: "fetch",
+        url: "https://example.com/",
+      },
+      idempotencyKey: "sandbox-credit-e2e-key-001",
+      now: () => NOW,
+      idFactory: () => taskId,
+      executeTask: async () => {
+        throw new Error("A replay must not execute the adapter again.");
+      },
+    });
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(adapterCalls, 1);
+    const reconciliation = await ledger.reconcile(SANDBOX_TENANT);
+    assert.equal(reconciliation.ok, true);
+  } finally {
+    fixture.close();
+  }
 });
