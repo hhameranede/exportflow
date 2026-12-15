@@ -1148,8 +1148,15 @@ export const MARKETING_JS = `(function () {
   }
 
   function updateAuthHeader(user) {
+    var previousAuthUserId = currentAuthUser && currentAuthUser.id;
     currentAuthUser = user || null;
-    if (!user) currentFreemiusSandboxStatus = null;
+    if (!user || (previousAuthUserId && user.id !== previousAuthUserId)) {
+      currentFreemiusSandboxStatus = null;
+      try {
+        window.sessionStorage.removeItem("ef-sandbox-fetch-idempotency-key");
+        window.sessionStorage.removeItem("ef-sandbox-fetch-task-id");
+      } catch (_storageError) {}
+    }
     var link = document.querySelector("[data-auth-header-link]");
     var workspaceLink = document.querySelector("[data-auth-workspace-link]");
     var headerSignout = document.querySelector("[data-auth-header-signout]");
@@ -3174,21 +3181,43 @@ export const MARKETING_JS = `(function () {
       if (sandboxCard) sandboxCard.hidden = !sandboxReady;
       if (sandboxReady && sandboxButton && !sandboxButton.dataset.bound) {
         sandboxButton.dataset.bound = "true";
-        var sandboxKeyBytes = new Uint8Array(16);
-        if (window.crypto && typeof window.crypto.getRandomValues === "function") {
-          window.crypto.getRandomValues(sandboxKeyBytes);
-        } else {
-          sandboxButton.disabled = true;
-          authMessage(sandboxStatus, tx(
-            "Secure idempotency-key generation is unavailable in this browser.",
-            "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
-          ), "error");
+        var sandboxIdempotencyKey = "";
+        var storedSandboxTaskId = "";
+        try {
+          sandboxIdempotencyKey = window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key") || "";
+          storedSandboxTaskId = window.sessionStorage.getItem("ef-sandbox-fetch-task-id") || "";
+        } catch (_storageReadError) {}
+        if (!sandboxIdempotencyKey) {
+          var sandboxKeyBytes = new Uint8Array(16);
+          if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+            window.crypto.getRandomValues(sandboxKeyBytes);
+            sandboxIdempotencyKey = Array.from(sandboxKeyBytes, function (value) {
+              return value.toString(16).padStart(2, "0");
+            }).join("");
+            try { window.sessionStorage.setItem("ef-sandbox-fetch-idempotency-key", sandboxIdempotencyKey); } catch (_storageWriteError) {}
+          } else {
+            sandboxButton.disabled = true;
+            authMessage(sandboxStatus, tx(
+              "Secure idempotency-key generation is unavailable in this browser.",
+              "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
+            ), "error");
+          }
         }
-        var sandboxIdempotencyKey = Array.from(sandboxKeyBytes, function (value) {
-          return value.toString(16).padStart(2, "0");
-        }).join("");
+        var sandboxTaskAccepted = Boolean(storedSandboxTaskId);
+        if (storedSandboxTaskId) {
+          sandboxButton.disabled = true;
+          if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
+            id: storedSandboxTaskId,
+            state: "previously-submitted",
+            operation: "fetch",
+            url: "https://example.com/"
+          }, null, 2);
+          authMessage(sandboxStatus, tx(
+            "A Sandbox Fetch was already submitted in this tab. Task ID: " + storedSandboxTaskId,
+            "تم إرسال Sandbox Fetch مسبقاً في علامة التبويب هذه. معرّف المهمة: " + storedSandboxTaskId
+          ), "success");
+        }
         if (!sandboxButton.disabled) {
-          var sandboxTaskAccepted = false;
           sandboxButton.addEventListener("click", function () {
             showInlineConfirm({
               hostEl: sandboxButton.parentElement,
@@ -3242,6 +3271,7 @@ export const MARKETING_JS = `(function () {
                     "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
                   ), taskState === "succeeded" ? "success" : "warning");
                   sandboxTaskAccepted = true;
+                  try { window.sessionStorage.setItem("ef-sandbox-fetch-task-id", taskId); } catch (_storageWriteError) {}
                 } catch (error) {
                   sandboxTaskAccepted = false;
                   authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
