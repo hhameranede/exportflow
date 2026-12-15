@@ -166,7 +166,19 @@ async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
       numericId(license.pricing_id) !== payment.pricingId ||
       Number(license.environment) !== 1) return null;
 
-  return utcDate(subscription.next_payment) || utcDate(license.expiration);
+  if (utcDate(subscription.next_payment)) {
+    const paidPeriodEndsAt = utcDate(subscription.next_payment);
+    const paymentToBoundaryMs = Date.parse(paidPeriodEndsAt) - Date.parse(payment.createdAt);
+    const paidPeriodStartsAt = payment.isRenewal && paymentToBoundaryMs > 35 * 24 * 60 * 60 * 1000
+      ? new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
+      : payment.createdAt;
+    return { paidPeriodEndsAt, paidPeriodStartsAt };
+  }
+  const paidPeriodEndsAt = utcDate(license.expiration);
+  return {
+    paidPeriodEndsAt,
+    paidPeriodStartsAt: new Date(Date.parse(paidPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString(),
+  };
 }
 
 async function findLocalOwner({ authDb, tenantDb, email }) {
@@ -280,10 +292,10 @@ async function reconcilePendingSandboxPaymentsForLicense({
         continue;
       }
 
-      const paidPeriodEndsAt = await fetchSandboxMonthlyPeriodEnd({
+      const paidPeriod = await fetchSandboxMonthlyPeriodEnd({
         config, payment, fetchImpl,
       });
-      if (!paidPeriodEndsAt) {
+      if (!paidPeriod?.paidPeriodEndsAt || !paidPeriod?.paidPeriodStartsAt) {
         summary.deferred += 1;
         continue;
       }
@@ -291,7 +303,10 @@ async function reconcilePendingSandboxPaymentsForLicense({
       // The linked subscription was independently verified as monthly above.
       const verifiedPayment = Object.freeze({ ...payment, billingCycle: 1 });
       const result = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement,
+        paidPeriodStartsAt: paidPeriod.paidPeriodStartsAt,
+        paidPeriodEndsAt: paidPeriod.paidPeriodEndsAt,
+        now,
       });
       if (result.status !== "granted") {
         summary.deferred += 1;
@@ -593,19 +608,22 @@ async function handleSandboxPaymentEvent({
       if (!entitlement) {
         failureCode = "ENTITLEMENT_MAPPING_NOT_FOUND";
       } else {
-      let paidPeriodEndsAt;
+      let paidPeriod;
       try {
-        paidPeriodEndsAt = await fetchSandboxMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+        paidPeriod = await fetchSandboxMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
       } catch {
         return json({ error: "sandbox_subscription_period_verification_unavailable" }, 503);
       }
-      if (!paidPeriodEndsAt) {
+      if (!paidPeriod?.paidPeriodEndsAt || !paidPeriod?.paidPeriodStartsAt) {
         return json({ error: "sandbox_subscription_period_unavailable" }, 503);
       }
       // Only the verified subscription may supply the monthly billing cycle.
       const verifiedPayment = Object.freeze({ ...observed, billingCycle: 1 });
       grantResult = await grantSandboxMonthlyCreditsForVerifiedPayment({
-        db, payment: verifiedPayment, entitlement, paidPeriodEndsAt, now,
+        db, payment: verifiedPayment, entitlement,
+        paidPeriodStartsAt: paidPeriod.paidPeriodStartsAt,
+        paidPeriodEndsAt: paidPeriod.paidPeriodEndsAt,
+        now,
       });
       if (grantResult.status === "granted") {
         processingStatus = "verified";
