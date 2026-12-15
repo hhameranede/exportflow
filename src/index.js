@@ -457,6 +457,16 @@ export function createWorker(options = {}) {
         const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
         await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
       }
+
+      const now = options.now || (() => new Date().toISOString());
+      if (env?.FREEMIUS_PRODUCTION_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+        const { settleDueMonthlyCreditGrants } = await import("./core/freemius-credit-grants.js");
+        await settleDueMonthlyCreditGrants({ db: env.EXPORTFLOW_AUTH_DB, now, limit: 100 });
+      }
+      if (env?.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" && env?.FREEMIUS_SANDBOX_DB) {
+        const { settleDueSandboxMonthlyCreditGrants } = await import("./core/freemius-sandbox-monthly-grants.js");
+        await settleDueSandboxMonthlyCreditGrants({ db: env.FREEMIUS_SANDBOX_DB, now, limit: 100 });
+      }
     },
     async fetch(request, env = {}) {
       try {
