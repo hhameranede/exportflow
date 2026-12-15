@@ -1297,9 +1297,14 @@ export const MARKETING_JS = `(function () {
             plan_id: checkoutData.planId,
             public_key: checkoutData.publicKey
           });
+          var baselineStatus = await refreshFreemiusBillingStatus();
+          if (!baselineStatus) throw new Error(tx("Could not verify your current subscription before Checkout.", "تعذر التحقق من حالة اشتراكك قبل Checkout."));
+          var baselineAvailable = Number(baselineStatus.credits && baselineStatus.credits.available != null
+            ? baselineStatus.credits.available
+            : baselineStatus.availableBalance || 0);
           await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
-            purchaseCompleted: function () {
-              var message = tx("Sandbox purchase received. Your plan will appear after webhook verification. Refresh the subscription status to check.", "وصل طلب الاشتراك في Sandbox. ستظهر خطتك بعد التحقق من Webhook. حدّث حالة الاشتراك للتأكد.");
+            purchaseCompleted: async function () {
+              var message = tx("Sandbox purchase received. Waiting for verified subscription and monthly EF Credits…", "وصل طلب Sandbox. ننتظر التحقق من الاشتراك ورصيد EF Credits الشهري…");
               if (status) status.textContent = message;
               var pricingState = document.querySelector("[data-freemius-pricing-state]");
               if (pricingState) {
@@ -1308,6 +1313,20 @@ export const MARKETING_JS = `(function () {
               }
               document.querySelectorAll("[data-freemius-pricing-refresh]").forEach(function (button) { button.hidden = false; });
               showToast(message);
+              var verified = await refreshFreemiusBillingStatusUntil(function (data) {
+                var subscription = data && data.subscription && typeof data.subscription === "object" ? data.subscription : {};
+                var planCode = String(subscription.planCode || data && data.planCode || "").toLowerCase();
+                var active = subscription.active === true || data && data.subscriptionActive === true;
+                var available = Number(data && data.credits && data.credits.available != null
+                  ? data.credits.available
+                  : data && data.availableBalance || 0);
+                return active && planCode === String(plan).toLowerCase() && available > baselineAvailable;
+              });
+              var resultMessage = verified
+                ? tx("Your " + plan + " subscription and EF Credits are verified and updated.", "تم التحقق من اشتراك " + plan + " وتحديث رصيد EF Credits.")
+                : tx("Verification is still processing. Your account will update automatically when the webhook is processed; you can also refresh the status.", "ما زال التحقق جارياً. سيتحدث الحساب بعد معالجة Webhook، ويمكنك أيضاً تحديث الحالة يدوياً.");
+              if (status) status.textContent = resultMessage;
+              if (pricingState) pricingState.textContent = resultMessage;
             },
             success: function () {
               var message = tx("Sandbox Checkout closed. Live billing remains disabled.", "تم إغلاق Sandbox Checkout. تبقى Live billing مغلقة.");
@@ -1363,13 +1382,32 @@ export const MARKETING_JS = `(function () {
             product_id: data.productId,
             public_key: data.publicKey
           });
+          var baselineAvailable = null;
+          if (mode === "sandbox") {
+            var baselineStatus = await refreshFreemiusBillingStatus();
+            if (!baselineStatus) throw new Error(tx("Could not verify your Sandbox balance before Checkout.", "تعذر التحقق من رصيد Sandbox قبل Checkout."));
+            baselineAvailable = Number(baselineStatus.credits && baselineStatus.credits.available != null
+              ? baselineStatus.credits.available
+              : baselineStatus.availableBalance || 0);
+          }
           await checkout.open(Object.assign({}, data.checkoutOptions, {
-            purchaseCompleted: function () {
+            purchaseCompleted: async function () {
               var message = mode === "sandbox"
-                ? tx("Sandbox top-up submitted. Credits will appear in the isolated Sandbox account after webhook verification.", "تم إرسال Sandbox top-up. سيظهر الرصيد في حساب Sandbox المعزول بعد التحقق من Webhook.")
+                ? tx("Sandbox top-up submitted. Waiting for verified EF Credits…", "تم إرسال Sandbox top-up. ننتظر التحقق من رصيد EF Credits…")
                 : tx("Top-up submitted. EF Credits will appear after the verified payment webhook.", "تم إرسال طلب الشراء. سيظهر رصيد EF Credits بعد التحقق من Webhook الدفع.");
               if (status) status.textContent = message;
               showToast(message);
+              if (mode === "sandbox") {
+                var verified = await refreshFreemiusBillingStatusUntil(function (current) {
+                  var available = Number(current && current.credits && current.credits.available != null
+                    ? current.credits.available
+                    : current && current.availableBalance || 0);
+                  return available >= baselineAvailable + credits;
+                });
+                if (status) status.textContent = verified
+                  ? tx("Sandbox EF Credits verified and added to your available balance.", "تم التحقق من EF Credits وإضافتها إلى رصيدك المتاح.")
+                  : tx("Verification is still processing. Your Sandbox balance will refresh after the webhook is processed.", "ما زال التحقق جارياً. سيتحدث رصيد Sandbox بعد معالجة Webhook.");
+              }
             },
             success: function () {
               var message = mode === "sandbox"
@@ -1446,6 +1484,18 @@ export const MARKETING_JS = `(function () {
         }
       });
     });
+  }
+
+  async function refreshFreemiusBillingStatusUntil(isVerified) {
+    var maxAttempts = 6;
+    for (var attempt = 0; attempt < maxAttempts; attempt += 1) {
+      var data = await refreshFreemiusBillingStatus();
+      if (data && isVerified(data)) return true;
+      if (attempt + 1 < maxAttempts) {
+        await new Promise(function (resolve) { window.setTimeout(resolve, 2000); });
+      }
+    }
+    return false;
   }
 
   function bindFreemiusBillingRefresh() {
