@@ -74,7 +74,7 @@ function makeWorker(options = {}) {
     if (options.useSharedTaskExecution) {
       return executeSharedWebTask(input, {
         ...taskOptions,
-        executeAdapter: options.executeAdapter,
+        searchAdapter: options.searchAdapter,
       });
     }
     return options.taskResult || { id: "task_test_123", state: "succeeded" };
@@ -467,9 +467,11 @@ test("2026-07-28 validates per-request metadata and mirrored HTTP headers", asyn
   assert.deepEqual(unsupportedBody.error.data.supported, [MODERN_PROTOCOL, "2025-11-25", "2025-06-18", "2025-03-26"]);
 });
 
-function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
-  return async (adapterId, input, options = {}) => {
-    assert.equal(adapterId, "web.search.v1");
+function createGroundedSearchAdapter({ resultCount = 1, onExecute = () => {} } = {}) {
+  return {
+    id: "web.search.v1",
+    async execute(input, options = {}) {
+      onExecute();
     const results = Array.from({ length: resultCount }, (_, index) => ({
       url: "https://example.com/mcp-result-" + (index + 1),
       title: "MCP grounded result " + (index + 1),
@@ -510,6 +512,7 @@ function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
       })),
       warnings: [],
     };
+    },
   };
 }
 
@@ -517,10 +520,7 @@ test("web_search persists one durable Search receipt and replays without a secon
   let adapterCalls = 0;
   const { worker, env, calls } = makeWorker({
     useSharedTaskExecution: true,
-    executeAdapter: async (...args) => {
-      adapterCalls += 1;
-      return createGroundedSearchAdapter()(...args);
-    },
+    searchAdapter: createGroundedSearchAdapter({ onExecute: () => { adapterCalls += 1; } }),
   });
   const request = () => makeRequest(jsonRpc("tools/call", {
     name: "web_search",
