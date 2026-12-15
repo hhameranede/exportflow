@@ -207,6 +207,8 @@ test("authentication remains disabled without a dedicated D1 binding and server 
     tenantOAuthConfigured: false,
     googleEnabled: false,
     emailPasswordEnabled: false,
+    efCreditsTopupsEnabled: false,
+    efCreditsSandboxTopupsEnabled: false,
   });
 });
 
