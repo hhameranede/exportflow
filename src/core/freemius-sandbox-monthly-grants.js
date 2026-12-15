@@ -95,12 +95,6 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   const derivedPeriodStart = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
   let periodStartsAt = utcDate(suppliedPeriodStartsAt) ||
     (payment.isRenewal ? derivedPeriodStart : paymentCreatedAt);
-  if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
-      Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000 ||
-      Date.parse(periodStartsAt) > Date.parse(periodEndsAt)) {
-    return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_PERIOD_INVALID" };
-  }
-
   const idempotencyKey = "freemius-sandbox-monthly-payment-" + paymentId;
   const expected = {
     paymentId, subscriptionId, licenseId, tenantId: entitlement.tenant_id,
@@ -135,6 +129,13 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
       ? null
       : storedPeriodStartsAt;
     expected.paidPeriodEndsAt = storedPeriodEndsAt;
+  }
+  if (!priorClaim && (
+    Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
+    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000 ||
+    Date.parse(periodStartsAt) > Date.parse(periodEndsAt)
+  )) {
+    return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_PERIOD_INVALID" };
   }
   if (priorClaim && !sameClaim(priorClaim, expected)) {
     return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_CLAIM_MISMATCH" };
