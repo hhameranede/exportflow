@@ -515,16 +515,12 @@ function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
 
 test("web_search persists one durable Search receipt and replays without a second adapter call", async () => {
   let adapterCalls = 0;
-  const fixtureEnv = {
-    MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-  };
   const { worker, env, calls } = makeWorker({
     useSharedTaskExecution: true,
     executeAdapter: async (...args) => {
       adapterCalls += 1;
       return createGroundedSearchAdapter()(...args);
     },
-    env: fixtureEnv,
   });
   const request = () => makeRequest(jsonRpc("tools/call", {
     name: "web_search",
