@@ -392,8 +392,8 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
     }
 
     const active = await db.prepare(
-      "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 AND is_canceled = 0 " +
-      "AND (expiration IS NULL OR expiration > ?2) LIMIT 1",
+      "SELECT license_id FROM freemius_entitlements WHERE tenant_id = ?1 " +
+      "AND (expiration > ?2 OR (is_canceled = 0 AND expiration IS NULL)) LIMIT 1",
     ).bind(ownerRows[0].tenant_id, now).first();
     if (active) return json({ error: "active_subscription_exists" }, 409);
 
