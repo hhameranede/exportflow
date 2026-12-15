@@ -522,22 +522,37 @@ test("PDF Extract reserves ten pages and settles only the verified parsed page c
   }
 });
 
-test("non-PDF Extract releases its reservation without charging", async () => {
+test("non-PDF Extract keeps the existing one-document charge and releases unused PDF ceiling", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10 });
+    seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 });
     await seedAccount(fixture);
     const taskId = "task_extract_nonpdf_01";
-    await reserveTaskCredits({
+    const receiptId = taskId + ":extract:source:1";
+    const reservation = await reserveTaskCredits({
       env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
       taskId, operation: "extract", input: { url: "https://example.com/data.csv" }, expiresAt: EXPIRY, now: () => NOW,
     });
-    seedTask(fixture.sqlite, { taskId, operation: "extract", usage: {} });
+    assert.equal(reservation.reservedAmount, 10);
+    seedTask(fixture.sqlite, { taskId, operation: "extract", usage: { billableOutput: candidate(
+      "extract", "successful_document", [receiptId], { digest: "e".repeat(64) },
+    ) } });
+    insertSourceReceipt(fixture.sqlite, { id: receiptId, taskId, operation: "extract", unitCode: "successful_document", digest: "e".repeat(64) });
     const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
-    assert.equal(settled.released, true);
+    assert.equal(settled.settledAmount, 1);
+    assert.equal(settled.successfulUnits, 1);
+    assert.equal(settled.receiptCount, 1);
+    const reservationRow = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.equal(reservationRow.status, "settled");
+    assert.equal(reservationRow.reserved_amount, 10);
+    assert.equal(reservationRow.settled_amount, 1);
+    assert.equal(reservationRow.released_amount, 9);
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
-    assert.equal(account.available_balance, 1000);
+    assert.equal(account.available_balance, 999);
     assert.equal(account.reserved_balance, 0);
-    assert.equal(account.consumed_lifetime, 0);
+    assert.equal(account.consumed_lifetime, 1);
   } finally { fixture.close(); }
 });
