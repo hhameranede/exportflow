@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
+import { createWorker } from "../src/index.js";
 import {
   grantMonthlyCreditsForVerifiedPayment,
   settleDueMonthlyCreditGrants,
@@ -182,3 +183,86 @@ for (const planCode of ["developer", "pro"]) {
     }
   });
 }
+
+
+test("one-minute Worker cron expires the old lot before settling a due Production Sandbox renewal", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    const ledger = createCreditLedger({ db: fixture.db, now: () => PAYMENT_AT });
+    await ledger.grant({
+      tenantId: "tenant_alpha",
+      amount: PLAN.developer.amount,
+      idempotencyKey: "cron-old-period-developer",
+      reasonCode: "PLAN_ALLOWANCE",
+      actorType: "payment",
+      expiresAt: PERIOD_START,
+    });
+    const pending = await grantSandboxMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: sandboxPayment("developer"),
+      entitlement: sandboxEntitlement("developer"),
+      paidPeriodEndsAt: PERIOD_END,
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(pending.status, "deferred");
+
+    const worker = createWorker({ now: () => PERIOD_START });
+    await worker.scheduled({}, {
+      FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+      FREEMIUS_SANDBOX_DB: fixture.db,
+    });
+    const account = await createCreditLedger({ db: fixture.db, now: () => PERIOD_START }).getAccount("tenant_alpha");
+    assert.equal(account.available_balance, PLAN.developer.amount);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_monthly_credit_grant_receipts",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='expiry'",
+    ).get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("Live Worker cron settles due claims only behind the Live billing flag", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedAccount(fixture);
+    seedProductionPolicy(fixture, "pro", PLAN.pro.amount);
+    const ledger = createCreditLedger({ db: fixture.db, now: () => PAYMENT_AT });
+    await ledger.grant({
+      tenantId: "tenant_alpha",
+      amount: PLAN.pro.amount,
+      idempotencyKey: "cron-live-old-period-pro",
+      reasonCode: "PLAN_ALLOWANCE",
+      actorType: "payment",
+      expiresAt: PERIOD_START,
+    });
+    const pending = await grantMonthlyCreditsForVerifiedPayment({
+      db: fixture.db,
+      payment: productionPayment("pro"),
+      entitlement: productionEntitlement("pro"),
+      paidPeriodEndsAt: PERIOD_END,
+      now: () => PAYMENT_AT,
+    });
+    assert.equal(pending.status, "deferred");
+
+    const worker = createWorker({ now: () => PERIOD_START });
+    await worker.scheduled({}, { EXPORTFLOW_AUTH_DB: fixture.db });
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START }).getAccount("tenant_alpha")).available_balance, PLAN.pro.amount,
+      "Live pending claims stay untouched while the Live flag is false");
+
+    await worker.scheduled({}, {
+      FREEMIUS_PRODUCTION_ENABLED: "true",
+      EXPORTFLOW_AUTH_DB: fixture.db,
+    });
+    const account = await createCreditLedger({ db: fixture.db, now: () => PERIOD_START }).getAccount("tenant_alpha");
+    assert.equal(account.available_balance, PLAN.pro.amount);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts",
+    ).get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
