@@ -266,16 +266,18 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     if (!Number.isInteger(status) || status < 200 || status >= 300 ||
         typeof result.data?.body !== "string" || result.sources.length !== 1) return null;
   } else if (operation === "extract") {
-    const pageCount = result.data?.totalPages;
-    const sourceEvidence = result.sources[0]?.evidence;
-    const documentEvidence = Array.isArray(sourceEvidence)
-      ? sourceEvidence.find((item) => item?.type === "pdf_document") : null;
-    if (result.data?.format !== "pdf" || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
-        !result.data?.fields || typeof result.data.fields !== "object" || Array.isArray(result.data.fields) ||
+    if (!result.data?.fields || typeof result.data.fields !== "object" || Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
-        result.data.truncated === true || result.sources.length !== 1 ||
-        documentEvidence?.parser !== "unpdf" || documentEvidence.totalPages !== pageCount || documentEvidence.truncated !== false ||
-        !result.data.fieldEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
+        result.data.truncated === true || result.sources.length !== 1) return null;
+    if (result.data.format === "pdf") {
+      const pageCount = result.data.totalPages;
+      const sourceEvidence = result.sources[0]?.evidence;
+      const documentEvidence = Array.isArray(sourceEvidence)
+        ? sourceEvidence.find((item) => item?.type === "pdf_document") : null;
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+          documentEvidence?.parser !== "unpdf" || documentEvidence.totalPages !== pageCount || documentEvidence.truncated !== false ||
+          !result.data.fieldEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
+    }
   }
 
   let source;
@@ -308,7 +310,9 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
 
   const unitCode = operation === "fetch"
     ? "successful_resource"
-    : operation === "extract" ? "successful_pdf_page" : "successful_map";
+    : operation === "extract"
+      ? (result.data.format === "pdf" ? "successful_pdf_page" : "successful_document")
+      : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
     tenantId,
@@ -377,7 +381,7 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
 }
 
 function taskOutputReceiptInsert(db, receipt) {
-  if (receipt.operation === "extract") {
+  if (receipt.unitCode === "successful_pdf_page") {
     return db.prepare(
       "INSERT OR IGNORE INTO task_extract_output_receipts " +
       "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at) " +
@@ -407,7 +411,7 @@ function taskSearchOutputReceiptInsert(db, receipt) {
 }
 
 async function verifyTaskOutputReceipt(db, receipt) {
-  const stored = receipt.operation === "extract"
+  const stored = receipt.unitCode === "successful_pdf_page"
     ? await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
       "FROM task_extract_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
@@ -426,7 +430,7 @@ async function verifyTaskOutputReceipt(db, receipt) {
     stored.source_digest === receipt.sourceDigest &&
     Number(stored.source_status) === receipt.sourceStatus &&
     Number(stored.response_bytes) === receipt.responseBytes &&
-    (receipt.operation !== "extract" ||
+    (receipt.unitCode !== "successful_pdf_page" ||
       (stored.extraction_format === receipt.extractionFormat && Number(stored.page_count) === receipt.pageCount)) &&
     stored.billing_status === receipt.billingStatus &&
     stored.created_at === receipt.createdAt);
