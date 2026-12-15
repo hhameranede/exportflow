@@ -886,7 +886,8 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '<a href="#account-profile" data-account-section-link aria-current="location">' + escapeHtml(c.profile) + '</a>' +
         '<a href="#account-connected" data-account-section-link>' + escapeHtml(c.connected) + '</a>' +
         '<a href="#account-security" data-account-section-link>' + escapeHtml(c.security) + '</a>' +
-        '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>' +
+        '<a href="#account-billing" data-account-section-link data-account-topup-nav hidden>EF Credits</a>' +
+        '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>'
       '</nav>' +
       '<div class="ef-account-hero-row ef-workspace-bar ef-mb-20">' +
         '<div class="ef-account-identity">' +
@@ -960,6 +961,18 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
                 '<button type="submit" class="ef-btn ef-btn-secondary ef-btn-sm">' + escapeHtml(c.changePasswordBtn) + '</button>' +
                 '<p class="ef-form-banner" data-password-change-status role="status" aria-live="polite"></p>' +
               '</form>' +
+            '</div>' +
+          '</article>' +
+          '<article id="account-billing" class="ef-account-card" tabindex="-1" data-freemius-topup-section hidden>' +
+            '<div class="ef-account-card-head"><div><h2>EF Credits</h2><p class="ef-acc-card-desc">' + (locale === "ar" ? "اشحن رصيدك بباقة لمرة واحدة. الرصيد المشترى لا تنتهي صلاحيته ولا يُضاف إلا بعد التحقق من الدفع." : "Buy a one-time top-up. Purchased credits do not expire and are added only after payment verification.") + '</p></div></div>' +
+            '<div class="ef-account-stack">' +
+              '<div class="ef-profile-actions">' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
+                '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+              '</div>' +
+              '<p class="ef-form-banner" data-freemius-topup-status role="status" aria-live="polite"></p>' +
             '</div>' +
           '</article>' +
         '</div>' +
