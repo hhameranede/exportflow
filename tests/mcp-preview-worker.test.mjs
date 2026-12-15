@@ -71,6 +71,12 @@ function makeWorker(options = {}) {
   const calls = { tasks: [], limits: [], auth: [], reservations: [] };
   const executeWebTask = async (input, taskOptions) => {
     calls.tasks.push({ input, taskOptions });
+    if (options.useSharedTaskExecution) {
+      return executeSharedWebTask(input, {
+        ...taskOptions,
+        searchAdapter: options.searchAdapter,
+      });
+    }
     return options.taskResult || { id: "task_test_123", state: "succeeded" };
   };
   const tenantTaskGateway = options.useRealGateway
@@ -459,6 +465,147 @@ test("2026-07-28 validates per-request metadata and mirrored HTTP headers", asyn
   const unsupportedBody = await unsupportedVersion.json();
   assert.equal(unsupportedBody.error.code, -32022);
   assert.deepEqual(unsupportedBody.error.data.supported, [MODERN_PROTOCOL, "2025-11-25", "2025-06-18", "2025-03-26"]);
+});
+
+function createGroundedSearchAdapter({ resultCount = 1, onExecute = () => {} } = {}) {
+  return {
+    id: "web.search.v1",
+    async execute(input, options = {}) {
+      onExecute();
+    const results = Array.from({ length: resultCount }, (_, index) => ({
+      url: "https://example.com/mcp-result-" + (index + 1),
+      title: "MCP grounded result " + (index + 1),
+      snippet: "Deterministic MCP Search acceptance result.",
+      rank: index + 1,
+    }));
+    options.onUsageReceipt?.({
+      schemaVersion: 1,
+      transport: "websocket",
+      requestCount: 1,
+      outcome: "response",
+      responseBodyBytesRead: 256,
+      bytesSource: "websocket_message_utf8",
+      elapsedMs: 12,
+      elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
+      errorCode: null,
+      httpStatus: 200,
+      groundedResultCount: results.length,
+      searchQueryCount: 1,
+      searchQueryCountKnown: true,
+    });
+    return {
+      status: "succeeded",
+      data: {
+        query: input.query,
+        source: "web",
+        engine: "exportflow-search",
+        answer: "Deterministic MCP grounded Search answer.",
+        searchQueries: [input.query],
+        resultCount: results.length,
+        results,
+        cacheStatus: null,
+      },
+      sources: results.map((result) => ({
+        url: result.url,
+        title: result.title,
+        evidence: [{ type: "web_search_result", query: input.query, rank: result.rank }],
+      })),
+      warnings: [],
+    };
+    },
+  };
+}
+
+test("web_search persists one durable Search receipt and replays without a second adapter call", async () => {
+  let adapterCalls = 0;
+  const { worker, env, calls } = makeWorker({
+    useSharedTaskExecution: true,
+    searchAdapter: createGroundedSearchAdapter({ onExecute: () => { adapterCalls += 1; } }),
+  });
+  const request = () => makeRequest(jsonRpc("tools/call", {
+    name: "web_search",
+    arguments: {
+      query: "ExportFlow MCP acceptance fixture",
+      limit: 10,
+      idempotencyKey: "mcp-search-task-0001",
+    },
+  }), { headers: {
+    "cf-connecting-ip": "203.0.113.44",
+    authorization: "Bearer " + TENANT_TOKEN,
+  } });
+  try {
+    const first = await worker.fetch(request(), env);
+    const firstBody = await first.json();
+    const task = firstBody.result.structuredContent;
+    assert.equal(first.status, 200);
+    assert.equal(firstBody.result.isError, undefined);
+    assert.equal(task.state, "succeeded");
+    assert.equal(task.execution.adapterId, "web.search.v1");
+    assert.equal(task.result.data.resultCount, 1);
+    assert.equal(task.usage.billableOutput.billingStatus, "candidate_not_billable");
+    assert.equal(task.usage.billableOutput.operation, "search");
+    assert.equal(task.usage.billableOutput.unitCode, "successful_search_request");
+    assert.equal(task.usage.billableOutput.successfulUnits, 1);
+    const receipt = env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
+      "SELECT receipt_id,operation,unit_code,successful_units,grounded_result_count,transport,bytes_source,billing_status " +
+      "FROM task_search_output_receipts WHERE tenant_id='tenant_test_001' AND task_id=?1",
+    ).get(task.id);
+    assert.equal(receipt.receipt_id, task.id + ":search:request:1");
+    assert.equal(receipt.operation, "search");
+    assert.equal(receipt.unit_code, "successful_search_request");
+    assert.equal(receipt.successful_units, 1);
+    assert.equal(receipt.grounded_result_count, 1);
+    assert.equal(receipt.transport, "websocket");
+    assert.equal(receipt.bytes_source, "websocket_message_utf8");
+    assert.equal(receipt.billing_status, "candidate_not_billable");
+
+    const replay = await worker.fetch(request(), env);
+    const replayBody = await replay.json();
+    assert.equal(replay.status, 200);
+    assert.equal(replayBody.result.structuredContent.id, task.id);
+    assert.equal(adapterCalls, 1);
+    assert.equal(calls.tasks.length, 1, "idempotency prevents a second shared task execution");
+    assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_test_001'",
+    ).get().count, 1);
+  } finally {
+    // The fixture is created by makeWorker; the test environment exposes its D1 handle.
+    env.EXPORTFLOW_AUTH_DB?.sqlite?.close?.();
+  }
+});
+
+test("web_search fails closed when the adapter exceeds the requested result cap", async () => {
+  const { worker, env } = makeWorker({
+    useSharedTaskExecution: true,
+    searchAdapter: createGroundedSearchAdapter({ resultCount: 11 }),
+  });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_search",
+    arguments: {
+      query: "ExportFlow MCP over-cap acceptance fixture",
+      limit: 10,
+      idempotencyKey: "mcp-search-overcap-0001",
+    },
+  }), { headers: {
+    "cf-connecting-ip": "203.0.113.45",
+    authorization: "Bearer " + TENANT_TOKEN,
+  } }), env);
+  try {
+    const body = await response.json();
+    const task = body.result.structuredContent;
+    assert.equal(response.status, 200);
+    assert.equal(body.result.isError, true, "MCP must surface a failed Search task as a tool error");
+    assert.equal(task.state, "failed");
+    assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
+    assert.equal(task.result.status, "failed");
+    assert.equal(task.result.data.errorCode, "SEARCH_RESULT_LIMIT_EXCEEDED");
+    assert.equal(task.usage.billableOutput, undefined);
+    assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_test_001'",
+    ).get().count, 0);
+  } finally {
+    env.EXPORTFLOW_AUTH_DB?.sqlite?.close?.();
+  }
 });
 
 test("web_fetch delegates to shared task execution and applies weighted rate limiting", async () => {
