@@ -28,6 +28,7 @@ async function sandboxTenantId(actorId) {
 export async function resolveFreemiusSandboxExecutionContext({
   env = {},
   identity,
+  operation,
   now = new Date().toISOString(),
 } = {}) {
   if (env.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED !== "true") {
@@ -136,6 +137,33 @@ export async function resolveFreemiusSandboxExecutionContext({
       !Number.isSafeInteger(plan.request_limit) || plan.request_limit < 1 ||
       typeof plan.policy_version !== "string" || !plan.policy_version) {
     return failure("SANDBOX_REQUEST_QUOTA_POLICY_UNAVAILABLE");
+  }
+
+  if (operation && operation !== "research") {
+    const unitCode = ({
+      fetch: "successful_resource",
+      map: "successful_map",
+      crawl: "successful_crawl_page",
+      extract: "successful_document",
+      search: "successful_search_request",
+    })[operation];
+    if (!unitCode) return failure("SANDBOX_OPERATION_UNSUPPORTED", 400);
+    let policy;
+    let rule;
+    try {
+      policy = await db.prepare(
+        "SELECT policy_version FROM credit_rate_policies " +
+        "WHERE status='active' AND effective_at <= ?1 ORDER BY effective_at DESC LIMIT 1",
+      ).bind(now).first();
+      if (!policy) return failure("CREDIT_PRICING_POLICY_NOT_ACTIVE", 409);
+      rule = await db.prepare(
+        "SELECT 1 AS active FROM credit_rate_rules " +
+        "WHERE policy_version=?1 AND operation=?2 AND unit_code=?3 AND status='active' LIMIT 1",
+      ).bind(policy.policy_version, operation, unitCode).first();
+    } catch {
+      return failure("SANDBOX_PRICING_POLICY_UNAVAILABLE");
+    }
+    if (!rule) return failure("CREDIT_RATE_RULE_NOT_ACTIVE", 409);
   }
 
   const sandboxIdentity = Object.freeze({
