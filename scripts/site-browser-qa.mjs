@@ -790,6 +790,37 @@ async function checkLocalAccountLifecycle(browser) {
     "Reloading the Workspace must not create a second Sandbox task in the same tab");
   assert.equal(await sandboxFetchButton.isDisabled(), true,
     "A previously submitted Sandbox task must remain locked after reload");
+
+  await page.addInitScript(() => {
+    const originalGetItem = Storage.prototype.getItem;
+    const originalSetItem = Storage.prototype.setItem;
+    const protectedKeys = new Set([
+      "ef-sandbox-fetch-idempotency-key",
+      "ef-sandbox-fetch-task-id"
+    ]);
+    Storage.prototype.getItem = function (key) {
+      if (protectedKeys.has(String(key))) {
+        throw new DOMException("Session storage blocked by browser policy", "SecurityError");
+      }
+      return originalGetItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (protectedKeys.has(String(key))) {
+        throw new DOMException("Session storage blocked by browser policy", "SecurityError");
+      }
+      return originalSetItem.call(this, key, value);
+    };
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => {
+    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
+    return Boolean(status && status.textContent.includes("Browser session storage is required"));
+  }, null, { timeout: 12000 });
+  assert.equal(await sandboxFetchButton.isDisabled(), true,
+    "Sandbox Fetch must fail closed when session storage is blocked");
+  assert.equal(sandboxTaskRequestCount, 1,
+    "Blocked session storage must not submit another Sandbox task");
+
   await page.unroute("**/api/auth/config");
   await page.unroute("**/api/auth/freemius/sandbox/status");
   await page.unroute("**/api/v1/sandbox/tasks");
