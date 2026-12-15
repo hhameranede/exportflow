@@ -431,6 +431,7 @@ test("Production Sandbox webhook diagnoses a missing payment ID without attempti
 
 test("Production Sandbox persists payload-free webhook diagnostics idempotently", async () => {
   const { fixture, env } = setup();
+  env.AUTH_DB = fixture.db;
   try {
     fixture.sqlite.exec(`-- Append-only, payload-free diagnostics for signed/unsigned Freemius webhook intake failures.
 -- Never store raw webhook bodies, signatures, customer data, or provider responses.
