@@ -504,7 +504,7 @@ async function handleSandboxPaymentEvent({
     ).bind(parsed.paymentId).first();
     if (receipt) return json({ ok: true, duplicate: true }, 200);
   }
-  if (!parsed.paymentId) return json({ ok: true, manualReview: true }, 200);
+  if (!parsed.paymentId) return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_EVENT_ID_MISSING_OR_INVALID" }, 200);
 
   let observed;
   try {
@@ -518,9 +518,20 @@ async function handleSandboxPaymentEvent({
   } catch {
     return json({ error: "sandbox_payment_verification_unavailable" }, 503);
   }
-  if (!observed || observed.id !== parsed.paymentId || observed.productId !== config.productId ||
-      observed.environment !== 1 || !parsed.expectedTypes.has(observed.type)) {
-    return json({ ok: true, manualReview: true }, 200);
+  if (!observed) {
+    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_DATA_INVALID" }, 200);
+  }
+  if (observed.id !== parsed.paymentId) {
+    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_API_ID_MISMATCH" }, 200);
+  }
+  if (observed.productId !== config.productId) {
+    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_PRODUCT_ID_MISMATCH" }, 200);
+  }
+  if (observed.environment !== 1) {
+    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX" }, 200);
+  }
+  if (!parsed.expectedTypes.has(observed.type)) {
+    return json({ ok: true, manualReview: true, diagnosticCode: "PAYMENT_TYPE_MISMATCH" }, 200);
   }
 
   let grantResult = null;
@@ -685,7 +696,7 @@ export async function handleFreemiusSandboxWebhook(request, env = {}, {
   } catch {
     validSignature = false;
   }
-  if (!validSignature) return json({ ok: true }, 200);
+  if (!validSignature) return json({ ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" }, 200);
 
   const timestamp = isoOrNull(now());
   if (!timestamp) return json({ error: "clock_unavailable" }, 503);
