@@ -48,6 +48,7 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   payment,
   entitlement,
   paidPeriodEndsAt,
+  paidPeriodStartsAt: suppliedPeriodStartsAt = null,
   now = () => new Date().toISOString(),
 } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
@@ -92,9 +93,10 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   // Initial payments start immediately. An early monthly renewal extends the
   // paid-through boundary by 30 days, so its next period starts 30 days before end.
   const derivedPeriodStart = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const periodStartsAt = payment.isRenewal ? derivedPeriodStart : paymentCreatedAt;
+  const periodStartsAt = utcDate(suppliedPeriodStartsAt) ||
+    (payment.isRenewal ? derivedPeriodStart : paymentCreatedAt);
   if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
-      (payment.isRenewal && Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000)) {
+      Date.parse(periodStartsAt) > Date.parse(periodEndsAt)) {
     return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_PERIOD_INVALID" };
   }
 
@@ -172,7 +174,7 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   }
 
   const isEarlyRenewal = payment.isRenewal === true &&
-    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 2 * 24 * 60 * 60 * 1000;
+    Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt);
   if (isEarlyRenewal && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
     return { status: "deferred", failureCode: "SANDBOX_EARLY_RENEWAL_ALLOWANCE_PENDING", amount: expectedAmount, activatesAt: periodStartsAt };
   }
