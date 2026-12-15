@@ -744,3 +744,123 @@ test("Sandbox top-up accepts omitted lifetime-only fields and rejects explicit r
     ).get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("retryable Sandbox Top-up uses append-only grant receipts instead of mutating the payment journal", async () => {
+  const { fixture, env } = setup();
+  const event = {
+    type: "payment.created",
+    objects: { payment: { id: "9012" } },
+  };
+  const payload = JSON.stringify(event);
+  const digest = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(payload),
+  ));
+  const payloadHash = [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  let providerReads = 0;
+  const payment = {
+    id: "9012",
+    plugin_id: "48408",
+    license_id: "9876",
+    plan_id: "86546",
+    pricing_id: PRICING[1500],
+    user_id: "7001",
+    gross: "2.99",
+    currency: "usd",
+    environment: 1,
+    type: "payment",
+    bound_payment_id: null,
+    subscription_id: null,
+    billing_cycle: null,
+    is_renewal: null,
+    created: "2026-12-14 10:00:00",
+  };
+  const license = {
+    id: "9876",
+    plugin_id: "48408",
+    plan_id: "86546",
+    pricing_id: PRICING[1500],
+    user_id: "7001",
+    environment: 1,
+  };
+  const fetchImpl = async (url) => {
+    providerReads += 1;
+    const target = String(url);
+    if (target.includes("/payments/9012.json")) {
+      return new Response(JSON.stringify(payment), { status: 200 });
+    }
+    if (target.includes("/licenses/9876.json")) {
+      return new Response(JSON.stringify(license), { status: 200 });
+    }
+    throw new Error("Unexpected Freemius API resource in test.");
+  };
+
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_payment_events " +
+      "(payload_sha256,event_type,payment_id,original_payment_id,license_id,tenant_id,payment_type," +
+      "gross_amount,currency,environment,processing_status,credit_action_status,failure_code,received_at,processed_at) " +
+      "VALUES (?1,'payment.created','9012',NULL,'9876',NULL,'payment','2.99','usd',1," +
+      "'manual_review','manual_review','TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD',?2,?2)",
+    ).run(payloadHash, NOW);
+
+    const first = await signedWebhook(env, event, fetchImpl);
+    assert.equal(first.status, 200);
+    assert.deepEqual(await first.json(), {
+      ok: true,
+      creditGranted: true,
+      credits: 1500,
+      replayed: false,
+    });
+    assert.equal(providerReads, 2);
+
+    const originalEvent = fixture.sqlite.prepare(
+      "SELECT processing_status,credit_action_status,failure_code FROM freemius_payment_events WHERE payload_sha256=?1",
+    ).get(payloadHash);
+    assert.deepEqual({ ...originalEvent }, {
+      processing_status: "manual_review",
+      credit_action_status: "manual_review",
+      failure_code: "TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD",
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_topup_grant_claims WHERE payment_id='9012'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_sandbox_topup_grant_receipts WHERE payment_id='9012'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE idempotency_key='freemius-sandbox-topup-9012' " +
+      "AND entry_type='grant' AND reason_code='CREDIT_TOPUP' AND amount=1500",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 1500);
+
+    assert.throws(
+      () => fixture.sqlite.prepare(
+        "UPDATE freemius_payment_events SET failure_code=NULL WHERE payload_sha256=?1",
+      ).run(payloadHash),
+      /FREEMIUS_PAYMENT_EVENT_APPEND_ONLY/,
+    );
+
+    const replay = await signedWebhook(env, event, fetchImpl);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), {
+      ok: true,
+      duplicate: true,
+      creditGranted: true,
+      credits: 1500,
+      replayed: true,
+    });
+    assert.equal(providerReads, 2);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 1500);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE idempotency_key='freemius-sandbox-topup-9012'",
+    ).get().count, 1);
+  } finally {
+    fixture.close();
+  }
+});
