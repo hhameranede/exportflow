@@ -208,10 +208,34 @@ test("authentication remains disabled without a dedicated D1 binding and server 
     googleEnabled: false,
     emailPasswordEnabled: false,
     efCreditsTopupsEnabled: false,
+    efCreditsSandboxEnabled: false,
     efCreditsSandboxTopupsEnabled: false,
   });
 });
 
+
+test("Production Sandbox account status requires the isolated Sandbox configuration", () => {
+  const base = {
+    BETTER_AUTH_URL: "https://exportflow.me",
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    FREEMIUS_SANDBOX_DB: createD1BindingStub(),
+    FREEMIUS_SANDBOX_PRODUCT_ID: "48408",
+    FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID: "85616",
+    FREEMIUS_SANDBOX_PLAN_PRO_ID: "85902",
+    FREEMIUS_SANDBOX_PUBLIC_KEY: "sandbox-public-key",
+    FREEMIUS_SANDBOX_API_KEY: "sandbox-api-key",
+    FREEMIUS_SANDBOX_SECRET_KEY: "sandbox-secret-key",
+  };
+  assert.equal(getAuthFeatureStatus(base).efCreditsSandboxEnabled, true);
+  assert.equal(getAuthFeatureStatus(base).efCreditsSandboxTopupsEnabled, false);
+  assert.equal(getAuthFeatureStatus({
+    ...base,
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+  }).efCreditsSandboxEnabled, false);
+});
 
 test("authentication fails closed when AUTH_DB is not a D1 binding", () => {
   const secret = "a-long-test-secret-that-is-not-a-real-credential";

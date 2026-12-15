@@ -162,20 +162,132 @@ test("Production Sandbox stays closed while any Live billing gate is enabled", a
   } finally { fixture.close(); }
 });
 
-test("Production Sandbox status reads only the isolated ledger", async () => {
+test("Production Sandbox status returns subscription and full EF Credit balances from the isolated ledger", async () => {
   const { fixture, env, auth, authorizeOwner, request } = setup();
   try {
     await handleFreemiusProductionSandboxAccountRequest(
       request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
       env, { auth, authorizeOwner, FreemiusClient: FakeFreemius, now: () => NOW });
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
     fixture.sqlite.prepare(
-      "UPDATE tenant_credit_accounts SET available_balance=5000 WHERE tenant_id=(SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner')",
-    ).run();
+      "UPDATE tenant_credit_accounts SET available_balance=5000, reserved_balance=125, consumed_lifetime=875 " +
+      "WHERE tenant_id=?1",
+    ).run(tenantId);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('987', ?1, 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
+      "'subscription', '2027-01-14 10:00:00', 0, ?2, ?2)",
+    ).run(tenantId, NOW);
     const response = await handleFreemiusProductionSandboxAccountRequest(
       request("/api/auth/freemius/sandbox/status", {}),
       env, { auth, authorizeOwner, now: () => NOW });
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).availableBalance, 5000);
+    const body = await response.json();
+    assert.equal(body.subscription.planCode, "developer");
+    assert.equal(body.subscription.status, "active");
+    assert.equal(body.subscription.active, true);
+    assert.equal(body.subscription.eligibleForTopups, true);
+    assert.deepEqual(body.credits, {
+      available: 5000, reserved: 125, consumedLifetime: 875, accountStatus: "active",
+    });
+    assert.equal(body.availableBalance, 5000);
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox status fails closed when active subscriptions are ambiguous", async () => {
+  const { fixture, env, auth, authorizeOwner, request } = setup();
+  try {
+    await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "developer" }),
+      env, { auth, authorizeOwner, FreemiusClient: FakeFreemius, now: () => NOW });
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('987', ?1, 'user_owner', '48408', '85616', 'developer', '501', '7001', " +
+      "'subscription', '2027-01-14 10:00:00', 0, ?2, ?2)",
+    ).run(tenantId, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('988', ?1, 'user_owner', '48408', '85902', 'pro', '502', '7001', " +
+      "'subscription', '2027-01-14 10:00:00', 0, ?2, ?2)",
+    ).run(tenantId, NOW);
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/status", {}),
+      env, { auth, authorizeOwner, now: () => NOW });
+    const body = await response.json();
+    assert.equal(body.subscription.status, "ambiguous");
+    assert.equal(body.subscription.active, false);
+    assert.equal(body.subscription.eligibleForTopups, false);
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox status reports no plan when the customer has no Sandbox entitlement", async () => {
+  const { fixture, env, auth, authorizeOwner, request } = setup();
+  try {
+    const response = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/status", {}),
+      env, { auth, authorizeOwner, now: () => NOW });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.subscription.status, "none");
+    assert.equal(body.subscription.active, false);
+    assert.equal(body.subscription.eligibleForTopups, false);
+    assert.equal(body.credits.available, 0);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenants WHERE tenant_id LIKE 'freemius-sandbox-%'").get().count,
+      0,
+      "A read-only billing status request must not provision a Sandbox tenant.",
+    );
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_memberships WHERE user_id='user_owner'").get().count,
+      0,
+    );
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox status preserves paid-through access after cancellation", async () => {
+  const { fixture, env, auth, authorizeOwner, request } = setup();
+  try {
+    await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/checkout-options", { plan: "pro" }),
+      env, { auth, authorizeOwner, FreemiusClient: FakeFreemius, now: () => NOW });
+    const tenantId = fixture.sqlite.prepare(
+      "SELECT tenant_id FROM tenant_memberships WHERE user_id='user_owner' AND role='owner' AND status='active'",
+    ).get().tenant_id;
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_entitlements " +
+      "(license_id, tenant_id, user_id, product_id, plan_id, plan_code, pricing_id, freemius_user_id, " +
+      "entitlement_type, expiration, is_canceled, created_at, updated_at) " +
+      "VALUES ('988', ?1, 'user_owner', '48408', '85902', 'pro', '502', '7001', " +
+      "'subscription', '2027-01-14 10:00:00', 1, ?2, ?2)",
+    ).run(tenantId, NOW);
+    const activeResponse = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/status", {}),
+      env, { auth, authorizeOwner, now: () => NOW });
+    const active = await activeResponse.json();
+    assert.equal(active.subscriptionActive, true);
+    assert.equal(active.subscription.status, "canceling");
+    assert.equal(active.subscription.cancelAtPeriodEnd, true);
+
+    fixture.sqlite.prepare(
+      "UPDATE freemius_entitlements SET expiration='2026-12-14 10:00:00' WHERE license_id='988'",
+    ).run();
+    const expiredResponse = await handleFreemiusProductionSandboxAccountRequest(
+      request("/api/auth/freemius/sandbox/status", {}),
+      env, { auth, authorizeOwner, now: () => NOW });
+    const expired = await expiredResponse.json();
+    assert.equal(expired.subscriptionActive, false);
+    assert.equal(expired.subscription.status, "expired");
   } finally { fixture.close(); }
 });
 

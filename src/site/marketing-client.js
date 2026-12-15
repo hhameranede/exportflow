@@ -1299,8 +1299,14 @@ export const MARKETING_JS = `(function () {
           });
           await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
             purchaseCompleted: function () {
-              var message = tx("Sandbox purchase received. ExportFlow will activate access only after webhook verification.", "وصل طلب الاشتراك في Sandbox. سيتم تفعيل الوصول فقط بعد التحقق من Webhook.");
+              var message = tx("Sandbox purchase received. Your plan will appear after webhook verification. Refresh the subscription status to check.", "وصل طلب الاشتراك في Sandbox. ستظهر خطتك بعد التحقق من Webhook. حدّث حالة الاشتراك للتأكد.");
               if (status) status.textContent = message;
+              var pricingState = document.querySelector("[data-freemius-pricing-state]");
+              if (pricingState) {
+                pricingState.hidden = false;
+                pricingState.textContent = message;
+              }
+              document.querySelectorAll("[data-freemius-pricing-refresh]").forEach(function (button) { button.hidden = false; });
               showToast(message);
             },
             success: function () {
@@ -1440,6 +1446,118 @@ export const MARKETING_JS = `(function () {
         }
       });
     });
+  }
+
+  function bindFreemiusBillingRefresh() {
+    document.querySelectorAll("[data-freemius-account-refresh], [data-freemius-pricing-refresh]").forEach(function (button) {
+      if (button.dataset.freemiusBillingRefreshBound === "true") return;
+      button.dataset.freemiusBillingRefreshBound = "true";
+      button.addEventListener("click", async function (event) {
+        event.preventDefault();
+        await refreshFreemiusBillingStatus();
+      });
+    });
+  }
+
+  async function refreshFreemiusBillingStatus() {
+    var statusBanner = document.querySelector("[data-freemius-account-status]");
+    var pricingBanner = document.querySelector("[data-freemius-pricing-state]");
+    var refreshButtons = Array.from(document.querySelectorAll("[data-freemius-account-refresh], [data-freemius-pricing-refresh]"));
+    var purchaseButtons = Array.from(document.querySelectorAll("[data-freemius-production-sandbox-plan], [data-freemius-production-plan]"));
+    var topupContent = document.querySelector("[data-freemius-topup-content]");
+    var topupOptions = document.querySelector("[data-freemius-topup-options]");
+    var topupEligibility = document.querySelector("[data-freemius-topup-eligibility]");
+
+    if (!currentAuthUser || !currentAuthUser.id) return null;
+    refreshButtons.forEach(function (button) { button.disabled = true; });
+    purchaseButtons.forEach(function (button) { button.disabled = true; });
+    if (statusBanner) statusBanner.textContent = tx("Checking your subscription and EF Credits…", "جارٍ التحقق من الاشتراك ورصيد EF Credits…");
+    if (pricingBanner) {
+      pricingBanner.hidden = false;
+      pricingBanner.textContent = tx("Checking your current plan…", "جارٍ التحقق من خطتك الحالية…");
+    }
+
+    try {
+      var data = await authRequest("freemius/sandbox/status", "POST", {});
+      var subscription = data && data.subscription && typeof data.subscription === "object" ? data.subscription : {};
+      var creditData = data && data.credits && typeof data.credits === "object" ? data.credits : {};
+      var planCode = String(subscription.planCode || data.planCode || "").toLowerCase();
+      var planName = planCode === "developer" ? "Developer" : planCode === "pro" ? "Pro" :
+        (planCode ? planCode.charAt(0).toUpperCase() + planCode.slice(1) : tx("No active plan", "لا توجد خطة نشطة"));
+      var active = subscription.active === true || data.subscriptionActive === true;
+      var ambiguous = subscription.status === "ambiguous";
+      var eligibleForTopups = subscription.eligibleForTopups === true ||
+        (!Object.prototype.hasOwnProperty.call(subscription, "eligibleForTopups") && active);
+      var canceling = subscription.cancelAtPeriodEnd === true || subscription.status === "canceling";
+      var expiration = subscription.expiresAt || data.expiration || "";
+      var available = Number(creditData.available != null ? creditData.available : data.availableBalance || 0);
+      var reserved = Number(creditData.reserved || 0);
+      var consumed = Number(creditData.consumedLifetime || 0);
+      var locale = root.getAttribute("lang") || "en";
+      var number = function (value) {
+        return Number.isFinite(value) ? new Intl.NumberFormat(locale).format(value) : "0";
+      };
+      var statusLabel = active
+        ? (canceling
+          ? tx("Canceling — access remains active through the paid period", "تم إلغاء التجديد — يبقى الوصول فعالاً حتى نهاية الفترة المدفوعة")
+          : tx("Active", "نشط"))
+        : (ambiguous
+          ? tx("Multiple active subscriptions — support review required", "يوجد أكثر من اشتراك نشط — يلزم التحقق من الدعم")
+          : (planCode ? tx("Expired", "منتهي") : tx("No active subscription", "لا يوجد اشتراك نشط")));
+      if (active && canceling && expiration) statusLabel += " · " + String(expiration).slice(0, 10);
+
+      var setText = function (selector, value) {
+        document.querySelectorAll(selector).forEach(function (element) { element.textContent = String(value); });
+      };
+      setText("[data-freemius-plan-name]", planName);
+      setText("[data-freemius-subscription-state]", statusLabel);
+      setText("[data-freemius-credit-available]", number(available));
+      setText("[data-freemius-credit-reserved]", number(reserved));
+      setText("[data-freemius-credit-consumed]", number(consumed));
+
+      document.querySelectorAll("[data-freemius-expiration-row]").forEach(function (element) {
+        element.hidden = !expiration;
+      });
+      setText("[data-freemius-expiration]", expiration ? String(expiration).slice(0, 10) : "");
+
+      if (statusBanner) {
+        statusBanner.textContent = active
+          ? tx("Your subscription is verified. EF Credits below reflect the isolated Sandbox account.", "تم التحقق من اشتراكك. رصيد EF Credits أدناه خاص بحساب Sandbox المعزول.")
+          : tx("No active Developer or Pro subscription was found for this account.", "لم نعثر على اشتراك Developer أو Pro نشط لهذا الحساب.");
+      }
+      if (pricingBanner) {
+        pricingBanner.hidden = false;
+        pricingBanner.textContent = active
+          ? tx("Current plan: " + planName + " · Available EF Credits: " + number(available), "الخطة الحالية: " + planName + " · رصيد EF Credits المتاح: " + number(available))
+          : tx("No active subscription is linked to this account. Choose a plan below.", "لا يوجد اشتراك نشط مرتبط بهذا الحساب. اختر خطتك أدناه.");
+      }
+
+      purchaseButtons.forEach(function (button) {
+        button.hidden = active;
+        button.disabled = ambiguous;
+      });
+      var topupsEnabled = Boolean(authConfig && (authConfig.efCreditsTopupsEnabled || authConfig.efCreditsSandboxTopupsEnabled));
+      if (topupContent) topupContent.hidden = !topupsEnabled;
+      if (topupOptions) topupOptions.hidden = !eligibleForTopups;
+      if (topupEligibility) topupEligibility.hidden = eligibleForTopups || !topupsEnabled;
+      return data;
+    } catch (_error) {
+      var message = tx(
+        "We could not verify your current subscription. Refresh the status before starting another checkout.",
+        "تعذر التحقق من اشتراكك الحالي. حدّث الحالة قبل بدء Checkout آخر."
+      );
+      if (statusBanner) statusBanner.textContent = message;
+      if (pricingBanner) {
+        pricingBanner.hidden = false;
+        pricingBanner.textContent = message;
+      }
+      purchaseButtons.forEach(function (button) { button.disabled = true; });
+      if (topupOptions) topupOptions.hidden = true;
+      if (topupEligibility) topupEligibility.hidden = true;
+      return null;
+    } finally {
+      refreshButtons.forEach(function (button) { button.disabled = false; });
+    }
   }
 
   function setAccountConfig(config) {
@@ -3246,11 +3364,12 @@ export const MARKETING_JS = `(function () {
       authConfig = await authRequest("config");
       setAccountConfig(authConfig);
       var topupsEnabled = Boolean(authConfig && authConfig.efCreditsTopupsEnabled === true);
+      var sandboxBillingEnabled = Boolean(authConfig && authConfig.efCreditsSandboxEnabled === true);
       var sandboxTopupsEnabled = Boolean(authConfig && authConfig.efCreditsSandboxTopupsEnabled === true);
-      document.querySelectorAll("[data-freemius-topup-section]").forEach(function (element) {
-        element.hidden = !(topupsEnabled || sandboxTopupsEnabled);
+      document.querySelectorAll("[data-account-billing-section], [data-account-billing-nav]").forEach(function (element) {
+        element.hidden = !sandboxBillingEnabled;
       });
-      document.querySelectorAll("[data-account-topup-nav]").forEach(function (element) {
+      document.querySelectorAll("[data-freemius-topup-content]").forEach(function (element) {
         element.hidden = !(topupsEnabled || sandboxTopupsEnabled);
       });
       document.querySelectorAll("[data-freemius-topup-live]").forEach(function (element) {
@@ -3259,6 +3378,10 @@ export const MARKETING_JS = `(function () {
       document.querySelectorAll("[data-freemius-topup-sandbox]").forEach(function (element) {
         element.hidden = !sandboxTopupsEnabled;
       });
+      bindFreemiusBillingRefresh();
+      if (sandboxBillingEnabled && currentAuthUser && currentAuthUser.id) {
+        await refreshFreemiusBillingStatus();
+      }
     } catch (_e) {
       authConfig = null;
       setAccountConfig(null);

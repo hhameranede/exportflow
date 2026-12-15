@@ -204,6 +204,15 @@ export function getAuthFeatureStatus(env = {}) {
         "FREEMIUS_TOPUP_PRICING_2000_ID", "FREEMIUS_TOPUP_PRICING_3000_ID",
         "FREEMIUS_TOPUP_PRICING_4000_ID", "FREEMIUS_PUBLIC_KEY", "FREEMIUS_API_KEY",
         "FREEMIUS_SECRET_KEY"].every((key) => isNonEmptyString(env[key])),
+    efCreditsSandboxEnabled: env.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" &&
+      env.BETTER_AUTH_URL === "https://exportflow.me" &&
+      env.FREEMIUS_PRODUCTION_ENABLED !== "true" &&
+      env.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED !== "true" &&
+      env.EF_CREDITS_BILLING_ENABLED !== "true" &&
+      isD1Binding(env.FREEMIUS_SANDBOX_DB) &&
+      ["FREEMIUS_SANDBOX_PRODUCT_ID", "FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID",
+        "FREEMIUS_SANDBOX_PLAN_PRO_ID", "FREEMIUS_SANDBOX_PUBLIC_KEY",
+        "FREEMIUS_SANDBOX_API_KEY", "FREEMIUS_SANDBOX_SECRET_KEY"].every((key) => isNonEmptyString(env[key])),
     efCreditsSandboxTopupsEnabled: env.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" &&
       env.FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED === "true" &&
       env.FREEMIUS_PRODUCTION_ENABLED !== "true" &&
