@@ -527,6 +527,35 @@ async function handleSandboxPaymentEvent({
   ).bind(payloadHash).first();
   const retryableTopup = prior?.processing_status === "manual_review" &&
     typeof prior.failure_code === "string" && prior.failure_code.startsWith("TOPUP_");
+
+  // The payment-event journal is append-only. A prior retryable Top-up event
+  // is considered reconciled only when its immutable claim, receipt and ledger
+  // grant agree. This also makes duplicate provider deliveries safe without
+  // rewriting the original manual-review intake row.
+  if (retryableTopup && parsed.paymentId) {
+    const grantedReceipt = await db.prepare(
+      "SELECT c.credits, r.tenant_id, r.ledger_entry_id " +
+      "FROM freemius_sandbox_topup_grant_receipts AS r " +
+      "JOIN freemius_sandbox_topup_grant_claims AS c " +
+      "ON c.payment_id = r.payment_id AND c.tenant_id = r.tenant_id " +
+      "JOIN credit_ledger_entries AS l " +
+      "ON l.entry_id = r.ledger_entry_id AND l.tenant_id = r.tenant_id " +
+      "AND l.idempotency_key = c.idempotency_key " +
+      "AND l.entry_type = 'grant' AND l.reason_code = 'CREDIT_TOPUP' " +
+      "AND l.amount = c.credits " +
+      "WHERE r.payment_id = ?1 AND c.environment = 1 LIMIT 1",
+    ).bind(parsed.paymentId).first();
+    if (grantedReceipt) {
+      return json({
+        ok: true,
+        duplicate: true,
+        creditGranted: true,
+        credits: Number(grantedReceipt.credits),
+        replayed: true,
+      }, 200);
+    }
+  }
+
   if (prior && prior.failure_code !== "ENTITLEMENT_MAPPING_NOT_FOUND" && !retryableTopup) {
     return json({ ok: true, duplicate: true }, 200);
   }
@@ -677,14 +706,9 @@ async function handleSandboxPaymentEvent({
     observed.licenseId, grantTenantId, observed.type, observed.grossAmount,
     observed.currency, processingStatus, creditActionStatus, failureCode, timestamp,
   ).run();
-  if (retryableTopup && processingStatus === "verified" && creditActionStatus === "granted") {
-    await db.prepare(
-      "UPDATE freemius_payment_events SET tenant_id = ?1, processing_status = ?2, " +
-      "credit_action_status = ?3, failure_code = NULL, processed_at = ?4 " +
-      "WHERE payload_sha256 = ?5 AND processing_status = 'manual_review' " +
-      "AND failure_code LIKE 'TOPUP_%'",
-    ).bind(grantTenantId, processingStatus, creditActionStatus, timestamp, payloadHash).run();
-  }
+  // Keep the original payment-event intake row immutable. A successful retry
+  // is proven by the Top-up claim + receipt + CREDIT_TOPUP ledger entry above;
+  // duplicate deliveries use that evidence instead of editing this journal row.
 
   return json({
     ok: true,
