@@ -117,14 +117,14 @@ function paymentData(value) {
   const currency = typeof payment.currency === "string" ? payment.currency.trim().toLowerCase() : "";
   const environment = Number(payment.environment);
   const type = typeof payment.type === "string" ? payment.type : "";
-  const billingCycle = Number(payment.billing_cycle);
+  const billingCycle = payment.billing_cycle == null ? null : Number(payment.billing_cycle);
   if (!id || !productId || !licenseId || !planId || !pricingId || !userId ||
       !Number.isFinite(gross) || gross < 0 || !/^[a-z]{3}$/.test(currency) ||
       !Number.isInteger(environment) || ![0, 1].includes(environment) ||
       !["payment", "refund", "disputed", "won_dispute", "lost_dispute", "chargeback"].includes(type) ||
       (payment.bound_payment_id != null && !boundPaymentId) ||
       (payment.subscription_id != null && !subscriptionId) ||
-      !Number.isInteger(billingCycle)) return null;
+      (billingCycle !== null && !Number.isInteger(billingCycle))) return null;
   return Object.freeze({
     id, productId, licenseId, planId, pricingId, userId, boundPaymentId,
     grossAmount: String(payment.gross), currency, environment, type,
@@ -135,7 +135,8 @@ function paymentData(value) {
 }
 
 async function fetchSandboxMonthlyPeriodEnd({ config, payment, fetchImpl }) {
-  if (!payment?.subscriptionId || payment.billingCycle !== 1) return null;
+  if (!payment?.subscriptionId ||
+      (payment.billingCycle !== null && payment.billingCycle !== 1)) return null;
   const rawSubscription = await fetchFreemiusApiResource({
     productId: config.productId,
     apiKey: config.apiKey,
