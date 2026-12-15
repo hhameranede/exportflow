@@ -9,6 +9,18 @@ workers_dev = true
 preview_urls = false
 keep_vars = true
 
+# Sandbox execution is wired but remains disabled until the candidate rate policy is reviewed.
+[vars]
+BETTER_AUTH_URL = "https://exportflow.me"
+FREEMIUS_PRODUCTION_SANDBOX_ENABLED = "true"
+FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"
+FREEMIUS_PRODUCTION_ENABLED = "false"
+FREEMIUS_PRODUCTION_CHECKOUT_ENABLED = "false"
+EF_CREDITS_BILLING_ENABLED = "false"
+FREEMIUS_SANDBOX_PRODUCT_ID = "48408"
+FREEMIUS_SANDBOX_PLAN_DEVELOPER_ID = "85616"
+FREEMIUS_SANDBOX_PLAN_PRO_ID = "85902"
+
 [[kv_namespaces]]
 binding = "SCREENSHOT_CACHE"
 id = "8ecff4c6355d40a1ae88b5744bc825a3"
@@ -17,6 +29,17 @@ id = "8ecff4c6355d40a1ae88b5744bc825a3"
 binding = "EXPORTFLOW_AUTH_DB"
 database_name = "exportflow-tenant-production"
 database_id = "535fce81-b961-4097-b83f-c87e56c390bb"
+
+# Read-only identity lookup and isolated Sandbox ledger/task storage for the explicit MCP Sandbox lane.
+[[d1_databases]]
+binding = "AUTH_DB"
+database_name = "exportflow-auth-production"
+database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"
+
+[[d1_databases]]
+binding = "FREEMIUS_SANDBOX_DB"
+database_name = "exportflow-freemius-sandbox-production"
+database_id = "a1ff5b03-5db3-4568-994a-7a1e4920fb25"
 
 [[ratelimits]]
 name = "MCP_RATE_LIMITER"
