@@ -115,7 +115,7 @@ export function handleWebsiteRequest(request, url, env = {}) {
   const marketingRoute = resolveMarketingRoute(pathname === "/index.html" ? "/" : pathname);
   if (marketingRoute) {
     const privateAccountRoute = AUTH_ROUTES.some(([authPath]) => authPath === marketingRoute.path);
-    const checkoutCsp = marketingRoute.path === "/pricing" &&
+    const checkoutCsp = ["/pricing", "/account"].includes(marketingRoute.path) &&
       (isFreemiusSandboxPreviewHost(request.url, env) || isFreemiusProductionHost(request.url, env) || isFreemiusProductionSandboxHost(request.url, env))
       ? {
           "content-security-policy": "default-src 'self'; script-src 'self' https://checkout.freemius.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://checkout.freemius.com https://*.freemius.com; connect-src 'self' https://checkout.freemius.com https://api.freemius.com https://*.freemius.com; frame-src https://checkout.freemius.com https://*.freemius.com; base-uri 'none'; form-action 'self' https://checkout.freemius.com",
