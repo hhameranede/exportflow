@@ -726,7 +726,7 @@ async function checkLocalAccountLifecycle(browser) {
       contentType: "application/json",
       body: JSON.stringify({
         sandboxTenantReady: true,
-        sandboxOAuthWorkspaceReady: true,
+        sandboxOAuthWorkspaceReady: false,
         subscription: { planCode: "pro", status: "active", active: true, eligibleForTopups: true },
         credits: { available: 35500, reserved: 0, consumedLifetime: 0 },
         availableBalance: 35500,
