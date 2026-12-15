@@ -484,7 +484,7 @@ test("PDF Extract reserves ten pages and settles only the verified parsed page c
   for (const pageCount of [1, 5, 10]) {
     const fixture = createDurableTaskD1();
     try {
-      seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10 });
+      seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10, additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 }] });
       await seedAccount(fixture);
       const taskId = "task_extract_pages_" + pageCount;
       const receiptId = taskId + ":extract:source:1";
