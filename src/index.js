@@ -464,7 +464,7 @@ export function createWorker(options = {}) {
         const url = new URL(request.url);
         const sandboxTaskLane = url.pathname.startsWith("/api/v1/sandbox/");
         const taskPath = sandboxTaskLane
-          ? url.pathname.replace(/^\\/api\\/v1\\/sandbox(?=\\/)/, "/api/v1")
+          ? url.pathname.replace(/^\/api\/v1\/sandbox(?=\/)/, "/api/v1")
           : url.pathname;
         const resolveTaskContext = async (identity) => {
           if (!sandboxTaskLane) return { ok: true, db: env?.EXPORTFLOW_AUTH_DB, identity, creditEnv: env };
@@ -583,8 +583,10 @@ export function createWorker(options = {}) {
           if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
             ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
           });
+          const execution = await resolveTaskContext(auth.identity);
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const found = await getDurableTask({
-            db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: crawlPagesMatch[1],
+            db: execution.db, tenantId: execution.identity.tenantId, taskId: crawlPagesMatch[1],
             ...(options.now ? { now: options.now } : {}),
           });
           if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
@@ -596,7 +598,7 @@ export function createWorker(options = {}) {
           if (cursor !== undefined && !/^c1_[0-9]{1,12}$/.test(cursor)) return json({ error: { code: "INVALID_PAGE_CURSOR", message: "cursor must be a valid Crawl continuation cursor." } }, 400);
           try {
             const result = await getCrawlCoordinatorPages(env?.CRAWL_COORDINATOR, {
-              taskId: found.task.id, tenantId: auth.identity.tenantId, cursor, limit,
+              taskId: found.task.id, tenantId: execution.identity.tenantId, cursor, limit,
             });
             return json(result, 200, { "cache-control": "no-store" });
           } catch {
@@ -613,9 +615,11 @@ export function createWorker(options = {}) {
               ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
             });
           }
+          const execution = await resolveTaskContext(auth.identity);
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           try {
             const quote = await quoteCreditTask({
-              env, db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId,
+              env: execution.creditEnv, db: execution.db, tenantId: execution.identity.tenantId,
               taskId: creditQuoteMatch[1], ...(options.now ? { now: typeof options.now === "function" ? options.now() : options.now } : {}),
             });
             return json(quote, 200, { "cache-control": "no-store" });
@@ -656,9 +660,11 @@ export function createWorker(options = {}) {
               ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
             });
           }
+          const execution = await resolveTaskContext(auth.identity);
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const found = await getDurableTask({
-            db: env?.EXPORTFLOW_AUTH_DB,
-            tenantId: auth.identity.tenantId,
+            db: execution.db,
+            tenantId: execution.identity.tenantId,
             taskId: taskReadMatch[1],
             ...(options.now ? { now: options.now } : {}),
           });
@@ -667,7 +673,7 @@ export function createWorker(options = {}) {
           if (task.execution?.operation === "crawl" && task.state === "running") {
             try {
               task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
-                taskId: task.id, tenantId: auth.identity.tenantId,
+                taskId: task.id, tenantId: execution.identity.tenantId,
               }) };
             } catch {
               return json({ error: { code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "Crawl progress is temporarily unavailable." } }, 503);
@@ -777,10 +783,12 @@ export function createWorker(options = {}) {
             return json({ error: { code: scopeAuth.code, message: scopeAuth.message } }, scopeAuth.httpStatus);
           }
 
+          const execution = await resolveTaskContext(auth.identity);
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
           const outcome = await executeDurableTask({
-            db: env?.EXPORTFLOW_AUTH_DB,
-            identity: auth.identity,
-            creditEnv: env,
+            db: execution.db,
+            identity: execution.identity,
+            creditEnv: execution.creditEnv,
             input: contract,
             idempotencyKey: request.headers.get("idempotency-key") || undefined,
             signal: request.signal,
