@@ -274,9 +274,11 @@ export async function settleDueMonthlyCreditGrants({ db, now = () => new Date().
       continue;
     }
     const policy = await db.prepare(
-      "SELECT monthly_allowance FROM credit_plan_grants " +
-      "WHERE plan_code = ?1 AND policy_version = ?2 AND status IN ('active', 'retired') " +
-      "AND effective_at <= ?3 LIMIT 1",
+      "SELECT g.monthly_allowance FROM credit_plan_grants AS g " +
+      "JOIN credit_rate_policies AS p ON p.policy_version = g.policy_version " +
+      "WHERE g.plan_code = ?1 AND g.policy_version = ?2 " +
+      "AND g.status IN ('active', 'retired') AND p.status IN ('active', 'retired') " +
+      "AND g.effective_at <= ?3 AND p.effective_at <= ?3 LIMIT 1",
     ).bind(claim.plan_code, claim.policy_version, claim.payment_created_at).first();
     if (!policy || Number(policy.monthly_allowance) !== Number(claim.monthly_allowance)) {
       summary.deferred += 1;
