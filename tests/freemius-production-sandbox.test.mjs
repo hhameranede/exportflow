@@ -208,7 +208,7 @@ test("Production Sandbox webhook verifies the shared Freemius signature and safe
       env,
     );
     assert.equal(invalid.status, 200);
-    assert.deepEqual(await invalid.json(), { ok: true });
+    assert.deepEqual(await invalid.json(), { ok: true, diagnosticCode: "WEBHOOK_SIGNATURE_INVALID" });
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_webhook_events").get().count, 0);
   } finally { fixture.close(); }
 });
@@ -367,5 +367,63 @@ test("Production-hosted Sandbox webhook verifies a license, grants Developer EF 
     // receipt are the immutable proof that reconciliation completed it.
     assert.equal(receipt.processing_status, "manual_review");
     assert.equal(receipt.credit_action_status, "manual_review");
+  } finally { fixture.close(); }
+});
+
+
+test("Production Sandbox webhook exposes a safe diagnostic when the provider payment is not Sandbox", async () => {
+  const { fixture, env } = setup();
+  try {
+    env.AUTH_DB = fixture.db;
+    const event = { type: "payment.created", objects: { payment: { id: "9010" } } };
+    const body = JSON.stringify(event);
+    const signature = createHmac("sha256", env.FREEMIUS_SANDBOX_SECRET_KEY).update(body).digest("hex");
+    const payment = {
+      id: "9010", plugin_id: "48408", license_id: "987", plan_id: "85616",
+      pricing_id: "501", user_id: "7001", gross: "9.99", currency: "usd",
+      environment: 0, type: "payment", bound_payment_id: null,
+      subscription_id: "7010", billing_cycle: 1, is_renewal: false,
+      created: "2026-12-14 10:00:00",
+    };
+    const response = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": signature },
+        body,
+      }),
+      env,
+      { fetchImpl: async () => new Response(JSON.stringify(payment), { status: 200 }), now: () => NOW },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true, manualReview: true, diagnosticCode: "PAYMENT_ENVIRONMENT_NOT_SANDBOX",
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
+  } finally { fixture.close(); }
+});
+
+test("Production Sandbox webhook diagnoses a missing payment ID without attempting provider lookup", async () => {
+  const { fixture, env } = setup();
+  try {
+    env.AUTH_DB = fixture.db;
+    const event = { type: "payment.created", objects: { payment: {} } };
+    const body = JSON.stringify(event);
+    const signature = createHmac("sha256", env.FREEMIUS_SANDBOX_SECRET_KEY).update(body).digest("hex");
+    let fetchCalled = false;
+    const response = await handleFreemiusProductionSandboxWebhook(
+      new Request(ORIGIN + "/api/webhooks/freemius/sandbox", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-signature": signature },
+        body,
+      }),
+      env,
+      { fetchImpl: async () => { fetchCalled = true; throw new Error("unexpected lookup"); }, now: () => NOW },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      ok: true, manualReview: true, diagnosticCode: "PAYMENT_EVENT_ID_MISSING_OR_INVALID",
+    });
+    assert.equal(fetchCalled, false);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
   } finally { fixture.close(); }
 });
