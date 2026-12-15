@@ -73,9 +73,19 @@ export async function handleFreemiusProductionSandboxAccountRequest(
     return json({ error: "origin_not_allowed" }, 403);
   }
 
+  // The top-up handler owns its request-body parsing and validation. Do not
+  // consume the body here: Request bodies are one-shot, and parsing them twice
+  // caused the delegated handler to return invalid_json for every Production
+  // Sandbox top-up attempt.
+  if (url.pathname === TOPUP) {
+    return await handleFreemiusSandboxTopupCheckoutOptions(
+      request, mapEnv(env), auth, { FreemiusClient, now, mode: "production" },
+    ) || json({ error: "sandbox_topup_unavailable" }, 503);
+  }
+
   const parsed = await body(request);
   if (parsed.response) return parsed.response;
-  const allowedKeys = url.pathname === CHECKOUT ? ["plan"] : (url.pathname === TOPUP ? ["credits"] : []);
+  const allowedKeys = ["plan"];
   if (Object.keys(parsed.value).some((key) => !allowedKeys.includes(key)) ||
       (url.pathname === CHECKOUT && typeof parsed.value.plan !== "string") ||
       (url.pathname === TOPUP && !Number.isSafeInteger(parsed.value.credits))) {
@@ -217,12 +227,6 @@ export async function handleFreemiusProductionSandboxAccountRequest(
     } catch {
       return json({ error: "sandbox_status_unavailable" }, 503);
     }
-  }
-
-  if (url.pathname === TOPUP) {
-    return await handleFreemiusSandboxTopupCheckoutOptions(
-      request, sandbox, auth, { FreemiusClient, now, mode: "production" },
-    ) || json({ error: "sandbox_topup_unavailable" }, 503);
   }
 
   try {
