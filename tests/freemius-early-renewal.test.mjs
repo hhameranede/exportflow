@@ -332,7 +332,7 @@ test("Sandbox renewal replay keeps the persisted period after Freemius advances 
       now: () => PERIOD_START,
     });
     assert.equal(settled.status, "granted");
-    assert.equal(settled.replayed, false);
+    assert.equal(settled.replayed, true);
     assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START })
       .getAccount("tenant_alpha")).available_balance, PLAN.developer.amount);
 
