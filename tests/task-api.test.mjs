@@ -102,9 +102,11 @@ function postSearchTask(idempotencyKey, limit = 10) {
   });
 }
 
-function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
-  return async (adapterId, input, options = {}) => {
-    assert.equal(adapterId, "web.search.v1");
+function createGroundedSearchAdapter({ resultCount = 1, onExecute = () => {} } = {}) {
+  return {
+    id: "web.search.v1",
+    async execute(input, options = {}) {
+      onExecute();
     const results = Array.from({ length: resultCount }, (_, index) => ({
       url: "https://example.com/result-" + (index + 1),
       title: "Grounded result " + (index + 1),
@@ -145,6 +147,7 @@ function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
       })),
       warnings: [],
     };
+    },
   };
 }
 
@@ -153,10 +156,7 @@ test("REST Search creates one grounded output receipt and replays without a seco
   let adapterCalls = 0;
   const worker = createWorker({
     tenantTaskGateway: makeGateway(),
-    executeAdapter: async (...args) => {
-      adapterCalls += 1;
-      return createGroundedSearchAdapter()( ...args );
-    },
+    searchAdapter: createGroundedSearchAdapter({ onExecute: () => { adapterCalls += 1; } }),
   });
   try {
     const first = await worker.fetch(postSearchTask("rest-search-task-0001"), {
@@ -206,7 +206,7 @@ test("REST Search rejects a limit above the hard cap before invoking the adapter
   let adapterCalls = 0;
   const worker = createWorker({
     tenantTaskGateway: makeGateway(),
-    executeAdapter: async () => { adapterCalls += 1; throw new Error("must not execute"); },
+    searchAdapter: { id: "web.search.v1", async execute() { adapterCalls += 1; throw new Error("must not execute"); } },
   });
   try {
     const response = await worker.fetch(postSearchTask("rest-search-limit-0001", 11), {
