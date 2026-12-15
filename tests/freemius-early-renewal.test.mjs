@@ -250,8 +250,8 @@ test("Live Worker cron settles due claims only behind the Live billing flag", as
 
     const worker = createWorker({ now: () => PERIOD_START });
     await worker.scheduled({}, { EXPORTFLOW_AUTH_DB: fixture.db });
-    assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START }).getAccount("tenant_alpha")).available_balance, PLAN.pro.amount,
-      "Live pending claims stay untouched while the Live flag is false");
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => PERIOD_START }).getAccount("tenant_alpha")).available_balance, 0,
+      "the old lot expires, but the new Live claim is not settled while the Live flag is false");
 
     await worker.scheduled({}, {
       FREEMIUS_PRODUCTION_ENABLED: "true",
