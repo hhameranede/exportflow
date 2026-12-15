@@ -140,7 +140,7 @@ export async function grantTopupCreditsForVerifiedPayment({
     };
   }
   const entitlement = entitlements[0];
-  if (!entitlement.tenant_id || entitlement.license_id !== licenseId || entitlement.freemius_user_id !== userId ||
+  if (!entitlement.tenant_id || entitlement.freemius_user_id !== userId ||
       !["developer", "pro"].includes(entitlement.plan_code) ||
       !Object.values(config.subscriptionPlanIds).includes(entitlement.plan_id)) {
     return { status: "manual_review", failureCode: "TOPUP_ENTITLEMENT_MAPPING_INVALID" };

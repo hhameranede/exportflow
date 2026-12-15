@@ -178,11 +178,11 @@ test("top-up remains fail-closed unless its explicit feature flag is enabled", a
 });
 
 
-test("top-up rejects a paid license that does not match the tenant's active subscription", async () => {
+test("top-up rejects a payment that belongs to a different Freemius user", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPaidOwner(fixture);
-    const payment = paymentFor(TIERS[0], { license_id: "9876" });
+    const payment = paymentFor(TIERS[0], { user_id: "7002" });
     const response = await handleFreemiusPaymentWebhook(signedRequest(payment.id), envFor(fixture), {
       fetchImpl: fetchPayment(payment), now: () => NOW,
     });
