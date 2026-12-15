@@ -1288,6 +1288,7 @@ export const MARKETING_JS = `(function () {
           return;
         }
         button.disabled = true;
+        var subscriptionVerificationInProgress = false;
         if (status) status.textContent = tx("Preparing secure Sandbox Checkout…", "نحضّر Sandbox Checkout بأمان…");
         try {
           var checkoutData = await authRequest("freemius/sandbox/checkout-options", "POST", { plan: plan });
@@ -1311,6 +1312,8 @@ export const MARKETING_JS = `(function () {
           button.disabled = true;
           await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
             purchaseCompleted: async function () {
+              subscriptionVerificationInProgress = true;
+              button.disabled = true;
               var message = tx("Sandbox purchase received. Waiting for verified subscription and monthly EF Credits…", "وصل طلب Sandbox. ننتظر التحقق من الاشتراك ورصيد EF Credits الشهري…");
               if (status) status.textContent = message;
               var pricingState = document.querySelector("[data-freemius-pricing-state]");
@@ -1346,7 +1349,7 @@ export const MARKETING_JS = `(function () {
             ? error.message
             : tx("Sandbox Checkout is unavailable.", "Sandbox Checkout غير متاح حالياً.");
         } finally {
-          button.disabled = false;
+          if (!subscriptionVerificationInProgress) button.disabled = false;
         }
       });
     });
@@ -1374,6 +1377,7 @@ export const MARKETING_JS = `(function () {
         if (![1500, 2000, 3000, 4000].includes(credits)) return;
 
         var buttons = Array.from(document.querySelectorAll("[data-freemius-topup-credits]"));
+        var topupVerificationInProgress = false;
         buttons.forEach(function (item) { item.disabled = true; });
         if (status) status.textContent = mode === "sandbox"
           ? tx("Preparing Sandbox EF Credits test checkout…", "جارٍ تجهيز Sandbox Checkout لاختبار EF Credits…")
@@ -1390,7 +1394,6 @@ export const MARKETING_JS = `(function () {
             public_key: data.publicKey
           });
           var baselineAvailable = null;
-          var topupVerificationPromise = null;
           if (mode === "sandbox") {
             var baselineStatus = await refreshFreemiusBillingStatus();
             if (!baselineStatus) throw new Error(tx("Could not verify your Sandbox balance before Checkout.", "تعذر التحقق من رصيد Sandbox قبل Checkout."));
@@ -1399,27 +1402,30 @@ export const MARKETING_JS = `(function () {
               : baselineStatus.availableBalance || 0);
           }
           await checkout.open(Object.assign({}, data.checkoutOptions, {
-            purchaseCompleted: function () {
+            purchaseCompleted: async function () {
               var message = mode === "sandbox"
                 ? tx("Sandbox top-up submitted. Waiting for verified EF Credits…", "تم إرسال Sandbox top-up. ننتظر التحقق من رصيد EF Credits…")
                 : tx("Top-up submitted. EF Credits will appear after the verified payment webhook.", "تم إرسال طلب الشراء. سيظهر رصيد EF Credits بعد التحقق من Webhook الدفع.");
               if (status) status.textContent = message;
               showToast(message);
               if (mode === "sandbox") {
+                topupVerificationInProgress = true;
                 var topupButtons = Array.from(document.querySelectorAll("[data-freemius-topup-credits]"));
                 topupButtons.forEach(function (item) { item.disabled = true; });
-                topupVerificationPromise = refreshFreemiusBillingStatusUntil(function (current) {
-                  var available = Number(current && current.credits && current.credits.available != null
-                    ? current.credits.available
-                    : current && current.availableBalance || 0);
-                  return available >= baselineAvailable + credits;
-                }).then(function (verified) {
+                try {
+                  var verified = await refreshFreemiusBillingStatusUntil(function (current) {
+                    var available = Number(current && current.credits && current.credits.available != null
+                      ? current.credits.available
+                      : current && current.availableBalance || 0);
+                    return available >= baselineAvailable + credits;
+                  });
                   if (status) status.textContent = verified
                     ? tx("Sandbox EF Credits verified and added to your available balance.", "تم التحقق من EF Credits وإضافتها إلى رصيدك المتاح.")
                     : tx("Verification is still processing. Your Sandbox balance will refresh after the webhook is processed.", "ما زال التحقق جارياً. سيتحدث رصيد Sandbox بعد معالجة Webhook.");
-                }).finally(function () {
+                } finally {
+                  topupVerificationInProgress = false;
                   topupButtons.forEach(function (item) { item.disabled = false; });
-                });
+                }
               }
             },
             success: function () {
@@ -1430,7 +1436,6 @@ export const MARKETING_JS = `(function () {
               showToast(message);
             }
           }));
-          if (topupVerificationPromise) await topupVerificationPromise;
         } catch (error) {
           var code = error && (error.code || error.message);
           var message = code === "active_subscription_required"
@@ -1438,7 +1443,9 @@ export const MARKETING_JS = `(function () {
             : (error && error.message ? error.message : tx("EF Credits top-up is temporarily unavailable.", "شحن EF Credits غير متاح مؤقتاً."));
           if (status) status.textContent = message;
         } finally {
-          buttons.forEach(function (item) { item.disabled = false; });
+          if (!topupVerificationInProgress) {
+            buttons.forEach(function (item) { item.disabled = false; });
+          }
         }
       });
     });
