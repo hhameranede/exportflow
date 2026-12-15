@@ -709,7 +709,75 @@ async function checkLocalAccountLifecycle(browser) {
     "The shared header should retain the authenticated session during a workspace API failure");
   await page.unroute("**/api/v1/workspace/overview");
 
+  let sandboxTaskRequestCount = 0;
+  let sandboxTaskPayload = null;
+  let sandboxTaskHeaders = null;
+  await page.route("**/api/auth/config", async (route) => {
+    const response = await route.fetch();
+    const config = await response.json();
+    await route.fulfill({
+      response,
+      body: JSON.stringify({ ...config, efCreditsSandboxEnabled: true })
+    });
+  });
+  await page.route("**/api/auth/freemius/sandbox/status", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        sandboxTenantReady: true,
+        sandboxOAuthWorkspaceReady: true,
+        subscription: { planCode: "pro", status: "active", active: true, eligibleForTopups: true },
+        credits: { available: 35500, reserved: 0, consumedLifetime: 0 },
+        availableBalance: 35500,
+        planCode: "pro",
+        subscriptionActive: true
+      })
+    });
+  });
+  await page.route("**/api/v1/sandbox/tasks", async (route) => {
+    sandboxTaskRequestCount += 1;
+    sandboxTaskPayload = route.request().postDataJSON();
+    sandboxTaskHeaders = await route.request().allHeaders();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "sandbox-browser-qa-task",
+        state: "succeeded",
+        execution: { operation: "fetch", state: "succeeded" }
+      })
+    });
+  });
+
   await page.goto(baseUrl + "/workspace", { waitUntil: "domcontentloaded" });
+  const sandboxFetchButton = page.locator("[data-ws-sandbox-fetch-run]");
+  await sandboxFetchButton.waitFor({ state: "visible", timeout: 12000 });
+  page.once("dialog", (dialog) => dialog.accept());
+  await sandboxFetchButton.click();
+  await page.waitForFunction(() => {
+    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
+    return Boolean(status && status.textContent.includes("Sandbox Fetch submitted"));
+  }, null, { timeout: 12000 });
+  assert.equal(sandboxTaskRequestCount, 1, "Sandbox acceptance control should submit exactly one request");
+  assert.deepEqual(sandboxTaskPayload, {
+    goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
+    url: "https://example.com/",
+    operation: "fetch",
+    limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
+  }, "Sandbox acceptance request must use the fixed bounded Fetch contract");
+  assert.match(sandboxTaskHeaders["idempotency-key"] || "", /^ef-sandbox-fetch-[0-9a-f]{32}$/,
+    "Sandbox acceptance request must carry a stable random idempotency key");
+  assert.equal(sandboxTaskHeaders.authorization, undefined,
+    "Sandbox acceptance must use the verified account session, not an API key");
+  assert.equal(sandboxTaskHeaders["sec-fetch-site"], "same-origin",
+    "Sandbox acceptance request must remain same-origin");
+  assert.equal(await sandboxFetchButton.isDisabled(), true,
+    "The acceptance button must stay disabled after one task is accepted");
+  await page.unroute("**/api/auth/config");
+  await page.unroute("**/api/auth/freemius/sandbox/status");
+  await page.unroute("**/api/v1/sandbox/tasks");
+
   try {
     await page.waitForFunction(() => {
       const shell = document.querySelector("[data-workspace-shell]");
