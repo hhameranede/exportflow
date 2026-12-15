@@ -11,6 +11,9 @@ keep_vars = true
 
 [vars]
 BETTER_AUTH_URL = "https://exportflow.me"
+AUTH_EMAIL_PROVIDER = "resend"
+AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
+AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
 
 [browser]
 binding = "BROWSER"
