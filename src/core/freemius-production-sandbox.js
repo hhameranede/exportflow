@@ -142,7 +142,7 @@ export async function handleFreemiusProductionSandboxAccountRequest(
 
   if (url.pathname === STATUS) {
     try {
-      const [account, entitlementRows] = await Promise.all([
+      const [account, activeRows, latestEntitlement] = await Promise.all([
         db.prepare(
           "SELECT available_balance, reserved_balance, consumed_lifetime, account_status " +
           "FROM tenant_credit_accounts WHERE tenant_id=?1 LIMIT 1",
@@ -153,22 +153,33 @@ export async function handleFreemiusProductionSandboxAccountRequest(
           "JOIN tenant_memberships m ON m.tenant_id=e.tenant_id AND m.user_id=e.user_id " +
           "WHERE e.tenant_id=?1 AND e.product_id=?2 AND e.entitlement_type='subscription' " +
           "AND e.plan_code IN ('developer','pro') AND e.plan_id IN (?3,?4) " +
-          "AND m.role='owner' AND m.status='active' " +
-          "ORDER BY e.created_at DESC, e.license_id DESC LIMIT 10",
+          "AND (e.expiration > ?5 OR (e.is_canceled=0 AND e.expiration IS NULL)) " +
+          "AND m.user_id=?6 AND m.role='owner' AND m.status='active' " +
+          "ORDER BY e.license_id ASC LIMIT 2",
         ).bind(
-          tenant,
-          sandbox.FREEMIUS_PRODUCT_ID,
-          sandbox.FREEMIUS_PLAN_DEVELOPER_ID,
-          sandbox.FREEMIUS_PLAN_PRO_ID,
+          tenant, sandbox.FREEMIUS_PRODUCT_ID,
+          sandbox.FREEMIUS_PLAN_DEVELOPER_ID, sandbox.FREEMIUS_PLAN_PRO_ID,
+          timestamp, authz.session.user.id,
         ).all(),
+        db.prepare(
+          "SELECT e.plan_code, e.expiration, e.is_canceled, e.created_at " +
+          "FROM freemius_entitlements e " +
+          "JOIN tenant_memberships m ON m.tenant_id=e.tenant_id AND m.user_id=e.user_id " +
+          "WHERE e.tenant_id=?1 AND e.product_id=?2 AND e.entitlement_type='subscription' " +
+          "AND e.plan_code IN ('developer','pro') AND e.plan_id IN (?3,?4) " +
+          "AND m.user_id=?5 AND m.role='owner' AND m.status='active' " +
+          "ORDER BY e.created_at DESC, e.license_id DESC LIMIT 1",
+        ).bind(
+          tenant, sandbox.FREEMIUS_PRODUCT_ID,
+          sandbox.FREEMIUS_PLAN_DEVELOPER_ID, sandbox.FREEMIUS_PLAN_PRO_ID,
+          authz.session.user.id,
+        ).first(),
       ]);
-      const entitlements = entitlementRows?.results || [];
-      const isPaidThrough = (item) => item?.expiration
-        ? Number.isFinite(Date.parse(item.expiration)) && Date.parse(item.expiration) > Date.parse(timestamp)
-        : Number(item?.is_canceled) === 0;
-      const activeEntitlements = entitlements.filter(isPaidThrough);
+      const activeEntitlements = activeRows?.results || [];
       const unambiguous = activeEntitlements.length === 1;
-      const selected = unambiguous ? activeEntitlements[0] : (entitlements[0] || null);
+      const selected = unambiguous
+        ? activeEntitlements[0]
+        : (activeEntitlements[0] || latestEntitlement || null);
       const expiration = selected?.expiration || null;
       const subscriptionActive = unambiguous;
       const cancelAtPeriodEnd = Boolean(subscriptionActive && Number(selected?.is_canceled) === 1);
