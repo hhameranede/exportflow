@@ -62,7 +62,7 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   const planId = numericId(payment?.planId);
   const userId = numericId(payment?.userId);
   const paymentCreatedAt = utcDate(payment?.createdAt);
-  const periodEndsAt = utcDate(paidPeriodEndsAt);
+  let periodEndsAt = utcDate(paidPeriodEndsAt);
   const planCode = entitlement?.plan_code;
   const expectedAmount = ALLOWANCES[planCode];
 
@@ -93,7 +93,7 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   // Initial payments start immediately. An early monthly renewal extends the
   // paid-through boundary by 30 days, so its next period starts 30 days before end.
   const derivedPeriodStart = new Date(Date.parse(periodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const periodStartsAt = utcDate(suppliedPeriodStartsAt) ||
+  let periodStartsAt = utcDate(suppliedPeriodStartsAt) ||
     (payment.isRenewal ? derivedPeriodStart : paymentCreatedAt);
   if (Date.parse(periodStartsAt) < Date.parse(paymentCreatedAt) - 35 * 24 * 60 * 60 * 1000 ||
       Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt) + 35 * 24 * 60 * 60 * 1000 ||
@@ -113,6 +113,29 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   const priorClaim = await db.prepare(
     "SELECT * FROM freemius_sandbox_monthly_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
   ).bind(paymentId).first();
+  if (priorClaim) {
+    // The provider's current next_payment can advance after this payment's
+    // period begins. A replay must use the immutable period captured by the
+    // original claim, not reinterpret the old payment against today's state.
+    const storedPeriodEndsAt = utcDate(priorClaim.paid_period_ends_at);
+    const storedPeriodStartsAt = utcDate(priorClaim.paid_period_starts_at) ||
+      (priorClaim.is_renewal === 1
+        ? new Date(Date.parse(storedPeriodEndsAt) - 30 * 24 * 60 * 60 * 1000).toISOString()
+        : utcDate(priorClaim.payment_created_at));
+    if (!storedPeriodEndsAt || !storedPeriodStartsAt ||
+        Date.parse(storedPeriodStartsAt) > Date.parse(storedPeriodEndsAt)) {
+      return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_CLAIM_PERIOD_INVALID" };
+    }
+    periodEndsAt = storedPeriodEndsAt;
+    periodStartsAt = storedPeriodStartsAt;
+    // Pre-0019 claims legitimately have a NULL start column. Preserve that
+    // immutable value for claim comparison while using the derived boundary
+    // only for safe replay/settlement decisions below.
+    expected.paidPeriodStartsAt = priorClaim.paid_period_starts_at == null
+      ? null
+      : storedPeriodStartsAt;
+    expected.paidPeriodEndsAt = storedPeriodEndsAt;
+  }
   if (priorClaim && !sameClaim(priorClaim, expected)) {
     return { status: "manual_review", failureCode: "SANDBOX_MONTHLY_CLAIM_MISMATCH" };
   }
@@ -191,6 +214,11 @@ export async function grantSandboxMonthlyCreditsForVerifiedPayment({
   const isEarlyRenewal = payment.isRenewal === true &&
     Date.parse(periodStartsAt) > Date.parse(paymentCreatedAt);
   if (isEarlyRenewal && Date.parse(periodStartsAt) > Date.parse(timestamp)) {
+    if (priorClaim && priorClaim.paid_period_starts_at == null) {
+      // A legacy append-only claim cannot be backfilled with the new start
+      // column, so the cron cannot safely discover it as a due claim.
+      return { status: "manual_review", failureCode: "LEGACY_SANDBOX_RENEWAL_CLAIM_REQUIRES_REVIEW" };
+    }
     return { status: "deferred", failureCode: "SANDBOX_EARLY_RENEWAL_ALLOWANCE_PENDING", amount: expectedAmount, activatesAt: periodStartsAt };
   }
 
