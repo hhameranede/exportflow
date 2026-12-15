@@ -525,10 +525,12 @@ async function handleSandboxPaymentEvent({
   const prior = await db.prepare(
     "SELECT processing_status, failure_code FROM freemius_payment_events WHERE payload_sha256 = ?1 LIMIT 1",
   ).bind(payloadHash).first();
-  if (prior) {
-    if (prior.failure_code !== "ENTITLEMENT_MAPPING_NOT_FOUND") {
-      return json({ ok: true, duplicate: true }, 200);
-    }
+  const retryableTopup = prior?.processing_status === "manual_review" &&
+    typeof prior.failure_code === "string" && prior.failure_code.startsWith("TOPUP_");
+  if (prior && prior.failure_code !== "ENTITLEMENT_MAPPING_NOT_FOUND" && !retryableTopup) {
+    return json({ ok: true, duplicate: true }, 200);
+  }
+  if (prior && prior.failure_code === "ENTITLEMENT_MAPPING_NOT_FOUND") {
     const receipt = await db.prepare(
       "SELECT payment_id FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id = ?1 LIMIT 1",
     ).bind(parsed.paymentId).first();
@@ -675,6 +677,14 @@ async function handleSandboxPaymentEvent({
     observed.licenseId, grantTenantId, observed.type, observed.grossAmount,
     observed.currency, processingStatus, creditActionStatus, failureCode, timestamp,
   ).run();
+  if (retryableTopup && processingStatus === "verified" && creditActionStatus === "granted") {
+    await db.prepare(
+      "UPDATE freemius_payment_events SET tenant_id = ?1, processing_status = ?2, " +
+      "credit_action_status = ?3, failure_code = NULL, processed_at = ?4 " +
+      "WHERE payload_sha256 = ?5 AND processing_status = 'manual_review' " +
+      "AND failure_code LIKE 'TOPUP_%'",
+    ).bind(grantTenantId, processingStatus, creditActionStatus, timestamp, payloadHash).run();
+  }
 
   return json({
     ok: true,

@@ -102,10 +102,17 @@ export async function grantTopupCreditsForVerifiedPayment({
       grossCents === null || !createdAt) {
     return { status: "manual_review", failureCode: "TOPUP_PAYMENT_IDENTITY_INVALID" };
   }
+  // Freemius' Retrieve a payment response may omit billing_cycle and
+  // is_renewal for lifetime one-off purchases. Independently verified absence
+  // of subscription/bound-payment IDs plus the configured one-off plan,
+  // pricing ID, exact amount, currency, and environment establish the lane.
+  // Explicit recurring or renewal signals remain rejected.
+  const oneOffSignalsValid = expectedEnvironment === 1
+    ? ((payment.billingCycle === null || payment.billingCycle === 0) && payment.isRenewal !== true)
+    : (payment.billingCycle === 0 && payment.isRenewal === false);
   if (payment.type !== "payment" || payment.environment !== expectedEnvironment ||
       payment.currency !== "usd" || payment.boundPaymentId !== null ||
-      payment.subscriptionId !== null ||
-      payment.billingCycle !== 0 || payment.isRenewal !== false) {
+      payment.subscriptionId !== null || !oneOffSignalsValid) {
     return { status: "manual_review", failureCode: "TOPUP_PAYMENT_NOT_ONE_OFF_EXPECTED_ENVIRONMENT_USD" };
   }
   if (productId !== config.productId || planId !== config.planId) {
