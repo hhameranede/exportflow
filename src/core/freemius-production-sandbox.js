@@ -56,6 +56,59 @@ async function prepareTenant(db, actorId, at) {
   }
   return tenant;
 }
+async function ensureSandboxOAuthTenant(db, actorId, tenantId, at) {
+  if (!hasD1(db) || typeof actorId !== "string" || !actorId ||
+      typeof tenantId !== "string" || !tenantId.startsWith("freemius-sandbox-") ||
+      !Number.isFinite(Date.parse(at))) throw new Error("SANDBOX_OAUTH_TENANT_INVALID");
+  const suffix = tenantId.slice("freemius-sandbox-".length);
+  await db.batch([
+    db.prepare(
+      "INSERT OR IGNORE INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+      "VALUES ('sandbox','monthly',1000,'freemius-sandbox-execution-v1','active',?1,?1)",
+    ).bind(at),
+    db.prepare(
+      "INSERT OR IGNORE INTO tenants (tenant_id,plan_code,status,created_at,updated_at) " +
+      "VALUES (?1,'sandbox','active',?2,?2)",
+    ).bind(tenantId, at),
+    db.prepare(
+      "INSERT OR IGNORE INTO tenant_memberships (membership_id,user_id,tenant_id,role,status,created_by,created_at,updated_at) " +
+      "VALUES (?1,?2,?3,'owner','active',?2,?4,?4)",
+    ).bind("freemius-sandbox-owner-" + suffix, actorId, tenantId, at),
+    db.prepare(
+      "INSERT OR IGNORE INTO tenant_admin_audit_log (event_id,actor_id,action,resource_type,resource_id,details_json,created_at) " +
+      "VALUES (?1,?2,'freemius_sandbox_oauth_workspace_mirrored','sandbox_tenant',?3,?4,?5)",
+    ).bind("freemius-sandbox-oauth-mirror-" + suffix, actorId, tenantId, JSON.stringify({ environment: "freemius-sandbox" }), at),
+    // Migration 0006 auto-creates an empty credit account for every tenant.
+    // This OAuth-only identity mirror must not retain a credit account: all
+    // Sandbox balances, grants, reservations and ledger entries live in the
+    // dedicated FREEMIUS_SANDBOX_DB. Delete only a provably empty shell.
+    db.prepare(
+      "DELETE FROM tenant_credit_accounts WHERE tenant_id=?1 " +
+      "AND available_balance=0 AND reserved_balance=0 AND consumed_lifetime=0 " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_grant_lots WHERE tenant_id=?1) " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_reservations WHERE tenant_id=?1) " +
+      "AND NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE tenant_id=?1)",
+    ).bind(tenantId),
+  ]);
+  const owners = await db.prepare(
+    "SELECT user_id FROM tenant_memberships WHERE tenant_id=?1 AND role='owner' " +
+    "AND status='active' ORDER BY user_id LIMIT 2",
+  ).bind(tenantId).all();
+  const rows = owners?.results || [];
+  if (rows.length !== 1 || rows[0].user_id !== actorId) {
+    throw new Error("SANDBOX_OAUTH_TENANT_OWNER_MISMATCH");
+  }
+  const policy = await db.prepare(
+    "SELECT quota_period,request_limit,policy_version,status FROM plan_policies " +
+    "WHERE plan_code='sandbox' LIMIT 1",
+  ).first();
+  if (!policy || policy.status !== "active" || policy.quota_period !== "monthly" ||
+      Number(policy.request_limit) !== 1000 ||
+      policy.policy_version !== "freemius-sandbox-execution-v1") {
+    throw new Error("SANDBOX_OAUTH_PLAN_POLICY_MISMATCH");
+  }
+}
+
 async function verifiedCustomerSession(request,auth){if(!auth?.api?.getSession)return {response:json({error:"auth_unavailable"},503)};let session;try{session=await auth.api.getSession({headers:request.headers,query:{disableCookieCache:true}});}catch{return {response:json({error:"auth_session_unavailable"},503)};}const user=session?.user;const email=typeof user?.email==="string"?user.email.trim():"";const at=email.indexOf("@");if(typeof user?.id!=="string"||!user.id.trim()||user.emailVerified!==true||at<1||at!==email.lastIndexOf("@")||email.slice(at+1).indexOf(".")<1||email.endsWith("."))return {response:json({error:"verified_customer_session_required"},401)};return {session};}
 function productionSandboxCheckoutConfigured(env,plan){const id=value=>typeof value==="string"&&/^[1-9][0-9]{0,19}$/.test(value.trim());if(!id(env.FREEMIUS_PRODUCT_ID)||!id(env.FREEMIUS_PLAN_DEVELOPER_ID)||typeof env.FREEMIUS_PUBLIC_KEY!=="string"||!env.FREEMIUS_PUBLIC_KEY.trim()||typeof env.FREEMIUS_API_KEY!=="string"||!env.FREEMIUS_API_KEY.trim()||typeof env.FREEMIUS_SECRET_KEY!=="string"||!env.FREEMIUS_SECRET_KEY.trim())return false;if(plan==="pro")return id(env.FREEMIUS_PLAN_PRO_ID)&&env.FREEMIUS_PLAN_PRO_ID.trim()!==env.FREEMIUS_PLAN_DEVELOPER_ID.trim();return plan==="developer";}
 export async function handleFreemiusProductionSandboxWebhook(request,env={},options={}){const u=new URL(request.url);if(u.pathname!=="/api/webhooks/freemius/sandbox")return null;if(request.method!=="POST")return json({error:"method_not_allowed"},405);if(u.origin!==ORIGIN||!enabled(env))return json({error:"not_found"},404);const e=mapEnv(env);if(!hasD1(e.FREEMIUS_SANDBOX_DB)||!e.FREEMIUS_API_KEY||!e.FREEMIUS_SECRET_KEY||!e.FREEMIUS_PRODUCT_ID||!e.FREEMIUS_PLAN_DEVELOPER_ID||!e.FREEMIUS_PLAN_PRO_ID||!e.FREEMIUS_PUBLIC_KEY)return json({error:"sandbox_webhook_not_configured"},503);return handleFreemiusSandboxWebhook(request,e,{...options,mode:"production"});}
@@ -204,8 +257,18 @@ export async function handleFreemiusProductionSandboxAccountRequest(
         accountStatus: account?.account_status || null,
       };
       const planCode = selected?.plan_code || null;
+      let sandboxOAuthWorkspaceReady = false;
+      if (subscriptionActive && env.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED === "true") {
+        try {
+          await ensureSandboxOAuthTenant(env.EXPORTFLOW_AUTH_DB, authz.session.user.id, tenant, timestamp);
+          sandboxOAuthWorkspaceReady = true;
+        } catch {
+          // Keep account status and balance visible; MCP OAuth setup remains unavailable until the mirror is healthy.
+        }
+      }
       return json({
         sandboxTenantReady: true,
+        sandboxOAuthWorkspaceReady,
         subscription: {
           planCode,
           status: subscriptionStatus,

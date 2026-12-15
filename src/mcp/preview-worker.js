@@ -2,6 +2,7 @@ import { UNTRUSTED_CONTENT } from "../core/content-trust.js";
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
 import { quoteCreditTask } from "../core/credit-quote.js";
+import { resolveFreemiusSandboxExecutionContext } from "../core/freemius-sandbox-execution.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
@@ -470,7 +471,27 @@ export function createExportFlowPreviewWorker({
       }, true);
     }
 
+    const sandboxLaneRequested = new URL(request.url).searchParams.get("lane") === "sandbox";
+    if (!sandboxLaneRequested &&
+        typeof auth.identity?.tenantId === "string" &&
+        auth.identity.tenantId.startsWith("freemius-sandbox-")) {
+      return toolContent({ error: "SANDBOX_LANE_REQUIRED", message: "Use the explicit Sandbox MCP lane for this account." }, true);
+    }
+    let taskDb = env?.EXPORTFLOW_AUTH_DB;
+    let taskIdentity = auth.identity;
+    let taskCreditEnv = env;
+    if (sandboxLaneRequested) {
+      const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
+      const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
+      const execution = await resolveFreemiusSandboxExecutionContext({ env, identity: auth.identity, operation, now: timestamp });
+      if (!execution.ok) return toolContent({ error: execution.code, message: "Sandbox task execution is unavailable." }, true);
+      taskDb = execution.db;
+      taskIdentity = execution.identity;
+      taskCreditEnv = execution.creditEnv;
+    }
+
     if (name === "web_screenshot") {
+      if (sandboxLaneRequested) return toolContent({ error: "SANDBOX_OPERATION_UNSUPPORTED", message: "Screenshots are not part of the EF Credits Sandbox task lane." }, true);
       if (typeof sharedTenantTaskGateway.reserve !== "function") {
         return toolContent({ error: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota reservation is unavailable." }, true);
       }
@@ -526,7 +547,7 @@ export function createExportFlowPreviewWorker({
     if (name === "web_credit_quote") {
       try {
         const quote = await quoteCreditTask({
-          env, db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId,
+          env: taskCreditEnv, db: taskDb, tenantId: taskIdentity.tenantId, taskId: args.taskId,
         });
         return toolContent(quote, false);
       } catch (error) {
@@ -537,8 +558,8 @@ export function createExportFlowPreviewWorker({
 
     if (name === "web_task_status") {
       const found = await getDurableTask({
-        db: env?.EXPORTFLOW_AUTH_DB,
-        tenantId: auth.identity.tenantId,
+        db: taskDb,
+        tenantId: taskIdentity.tenantId,
         taskId: args.taskId,
       });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
@@ -546,7 +567,7 @@ export function createExportFlowPreviewWorker({
       if (task.execution?.operation === "crawl" && task.state === "running") {
         try {
           task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
-            taskId: task.id, tenantId: auth.identity.tenantId,
+            taskId: task.id, tenantId: taskIdentity.tenantId,
           }) };
         } catch {
           return toolContent({ error: "CRAWL_COORDINATOR_UNAVAILABLE", message: "Crawl progress is temporarily unavailable." }, true);
@@ -556,7 +577,7 @@ export function createExportFlowPreviewWorker({
     }
     if (name === "web_crawl_pages") {
       const found = await getDurableTask({
-        db: env?.EXPORTFLOW_AUTH_DB, tenantId: auth.identity.tenantId, taskId: args.taskId,
+        db: taskDb, tenantId: taskIdentity.tenantId, taskId: args.taskId,
       });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
       if (found.task.execution?.operation !== "crawl") {
@@ -564,7 +585,7 @@ export function createExportFlowPreviewWorker({
       }
       try {
         const pages = await getCrawlCoordinatorPages(env?.CRAWL_COORDINATOR, {
-          taskId: args.taskId, tenantId: auth.identity.tenantId, cursor: args.cursor, limit: args.limit ?? 10,
+          taskId: args.taskId, tenantId: taskIdentity.tenantId, cursor: args.cursor, limit: args.limit ?? 10,
         });
         return toolContent(pages, false);
       } catch {
@@ -597,9 +618,9 @@ export function createExportFlowPreviewWorker({
     if (args.cacheMode !== undefined) input.cacheMode = args.cacheMode;
 
     const outcome = await executeDurableTask({
-      db: env?.EXPORTFLOW_AUTH_DB,
-      identity: auth.identity,
-      creditEnv: env,
+      db: taskDb,
+      identity: taskIdentity,
+      creditEnv: taskCreditEnv,
       input,
       idempotencyKey: args.idempotencyKey || request.headers.get("idempotency-key") || undefined,
       signal: request.signal,
