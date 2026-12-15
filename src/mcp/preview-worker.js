@@ -471,7 +471,7 @@ export function createExportFlowPreviewWorker({
       }, true);
     }
 
-    const sandboxLaneRequested = new URL(request.url).pathname === "/mcp/sandbox";
+    const sandboxLaneRequested = new URL(request.url).searchParams.get("lane") === "sandbox";
     let taskDb = env?.EXPORTFLOW_AUTH_DB;
     let taskIdentity = auth.identity;
     let taskCreditEnv = env;
@@ -922,7 +922,7 @@ export function createExportFlowPreviewWorker({
           },
         });
       }
-      if (url.pathname !== MCP_PATH && url.pathname !== "/mcp/sandbox") return jsonResponse({ error: "not_found" }, 404);
+      if (url.pathname !== MCP_PATH) return jsonResponse({ error: "not_found" }, 404);
       if (!validateOrigin(request)) return respond(jsonResponse({ error: "origin_not_allowed" }, 403), { errorCategory: "origin_not_allowed" });
       if (request.method === "OPTIONS") {
         const origin = request.headers.get("origin");
