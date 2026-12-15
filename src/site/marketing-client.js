@@ -1485,6 +1485,9 @@ export const MARKETING_JS = `(function () {
       var planName = planCode === "developer" ? "Developer" : planCode === "pro" ? "Pro" :
         (planCode ? planCode.charAt(0).toUpperCase() + planCode.slice(1) : tx("No active plan", "لا توجد خطة نشطة"));
       var active = subscription.active === true || data.subscriptionActive === true;
+      var ambiguous = subscription.status === "ambiguous";
+      var eligibleForTopups = subscription.eligibleForTopups === true ||
+        (!Object.prototype.hasOwnProperty.call(subscription, "eligibleForTopups") && active);
       var canceling = subscription.cancelAtPeriodEnd === true || subscription.status === "canceling";
       var expiration = subscription.expiresAt || data.expiration || "";
       var available = Number(creditData.available != null ? creditData.available : data.availableBalance || 0);
@@ -1498,7 +1501,9 @@ export const MARKETING_JS = `(function () {
         ? (canceling
           ? tx("Canceling — access remains active through the paid period", "تم إلغاء التجديد — يبقى الوصول فعالاً حتى نهاية الفترة المدفوعة")
           : tx("Active", "نشط"))
-        : (planCode ? tx("Expired", "منتهي") : tx("No active subscription", "لا يوجد اشتراك نشط"));
+        : (ambiguous
+          ? tx("Multiple active subscriptions — support review required", "يوجد أكثر من اشتراك نشط — يلزم التحقق من الدعم")
+          : (planCode ? tx("Expired", "منتهي") : tx("No active subscription", "لا يوجد اشتراك نشط")));
       if (active && canceling && expiration) statusLabel += " · " + String(expiration).slice(0, 10);
 
       var setText = function (selector, value) {
@@ -1529,12 +1534,12 @@ export const MARKETING_JS = `(function () {
 
       purchaseButtons.forEach(function (button) {
         button.hidden = active;
-        button.disabled = false;
+        button.disabled = ambiguous;
       });
       var topupsEnabled = Boolean(authConfig && (authConfig.efCreditsTopupsEnabled || authConfig.efCreditsSandboxTopupsEnabled));
       if (topupContent) topupContent.hidden = !topupsEnabled;
-      if (topupOptions) topupOptions.hidden = !active;
-      if (topupEligibility) topupEligibility.hidden = active || !topupsEnabled;
+      if (topupOptions) topupOptions.hidden = !eligibleForTopups;
+      if (topupEligibility) topupEligibility.hidden = eligibleForTopups || !topupsEnabled;
       return data;
     } catch (_error) {
       var message = tx(
