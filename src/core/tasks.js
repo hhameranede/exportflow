@@ -2,6 +2,7 @@ import { chooseExecutionPath } from "./router.js";
 import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
+import { SEARCH_LIMITS } from "./search.js";
 import { createResearchPipeline } from "./research.js";
 import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
@@ -200,6 +201,7 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     if (typeof result.data?.answer !== "string" || !result.data.answer.trim() ||
         !Array.isArray(result.data?.searchQueries) ||
         !Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
+        result.data.resultCount > SEARCH_LIMITS.maxResults ||
         results.length !== result.data.resultCount || sources.length !== results.length ||
         !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
         !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
