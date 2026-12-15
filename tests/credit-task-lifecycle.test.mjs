@@ -526,7 +526,10 @@ test("non-PDF Extract keeps the existing one-document charge and releases unused
   const fixture = createDurableTaskD1();
   try {
     seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10 });
-    seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 });
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('lifecycle-v1','extract','successful_document',1,'exact',0,1,'active')",
+    ).run();
     await seedAccount(fixture);
     const taskId = "task_extract_nonpdf_01";
     const receiptId = taskId + ":extract:source:1";
