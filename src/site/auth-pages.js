@@ -873,6 +873,13 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
               '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.historyTitle) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.historyDesc) + '</p></div><button type="button" class="ef-code-btn" data-ws-history-clear>' + escapeHtml(c.historyClear) + '</button></div>' +
               '<ul class="ef-session-list" data-ws-history-list aria-live="polite"></ul>' +
             '</article>' +
+            '<article class="ef-account-card" data-ws-sandbox-acceptance hidden>' +
+              '<div class="ef-account-card-head"><div><h2>' + escapeHtml(locale === "ar" ? "اختبار EF Credits في Sandbox" : "Sandbox EF Credits acceptance") + '</h2><p class="ef-acc-card-desc">' + escapeHtml(locale === "ar" ? "يرسل طلب Fetch واحداً محدوداً إلى example.com عبر جلسة حسابك، دون API Key. قد يستهلك رصيد EF Credits في حساب Sandbox وفق سياسة التسعير النشطة." : "Submits one bounded Fetch to example.com using your verified account session, with no API key. It may consume Sandbox EF Credits under the active rate policy.") + '</p></div><span class="ef-badge ef-badge-dev"><span>Sandbox only</span></span></div>' +
+              '<p class="ef-acc-card-desc">' + escapeHtml(locale === "ar" ? "طلب واحد فقط. لن يتم الإرسال إلا بعد تأكيدك." : "One request only. Nothing is submitted until you confirm.") + '</p>' +
+              '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-ws-sandbox-fetch-run>' + escapeHtml(locale === "ar" ? "نفّذ Sandbox Fetch واحداً" : "Run one Sandbox Fetch") + '</button>' +
+              '<p class="ef-form-banner" data-ws-sandbox-fetch-status role="status" aria-live="polite"></p>' +
+              '<pre class="ef-code-pre ef-demo-pre"><code data-ws-sandbox-fetch-output>' + escapeHtml(locale === "ar" ? "لم يتم إرسال أي مهمة Sandbox." : "No Sandbox task submitted.") + '</code></pre>' +
+            '</article>' +
           '</div>' +
         '</div>' +
       '</div>';
