@@ -429,9 +429,6 @@ export async function handleFreemiusPaymentWebhook(
             const paidPeriod = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
             paidPeriodStartsAt = paidPeriod?.paidPeriodStartsAt ?? null;
             paidPeriodEndsAt = paidPeriod?.paidPeriodEndsAt ?? null;
-            if (!paidPeriodStartsAt || !paidPeriodEndsAt) {
-              return json({ error: "subscription_period_verification_unavailable" }, 503);
-            }
           } catch {
             return json({ error: "subscription_period_verification_unavailable" }, 503);
           }
