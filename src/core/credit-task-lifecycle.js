@@ -144,7 +144,7 @@ export async function createTaskReceiptSetDigest(receipts) {
 
 async function findTaskReservation(db, tenantId, taskId) {
   return db.prepare(
-    "SELECT reservation_id,tenant_id,task_id,operation,reserved_amount,status,pricing_policy_version,expires_at " +
+    "SELECT reservation_id,tenant_id,task_id,operation,reserved_amount,settled_amount,status,pricing_policy_version,expires_at " +
     "FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2 ORDER BY created_at DESC LIMIT 1",
   ).bind(tenantId, taskId).first();
 }
@@ -298,6 +298,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   if (reservation.status === "settled") {
     return {
       enabled: true, settled: true, replayed: true,
+      settledAmount: Number(reservation.settled_amount),
       successfulUnits: actualUnits, receiptSetSha256: digest,
     };
   }
