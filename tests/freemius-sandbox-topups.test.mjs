@@ -181,6 +181,30 @@ test("Sandbox top-up checkout rejects disabled flags, unverified users, and miss
   } finally { noEntitlement.fixture.close(); }
 });
 
+test("Canceled Sandbox subscription remains eligible for top-ups through its paid-through expiration", async () => {
+  const { fixture, env, auth, request } = setup();
+  try {
+    fixture.sqlite.prepare(
+      "UPDATE freemius_entitlements SET is_canceled = 1, expiration = ? WHERE license_id = '987'",
+    ).run("2027-01-16T02:42:34.000Z");
+    const stillPaid = await handleFreemiusSandboxTopupCheckoutOptions(request(1500), env, auth, {
+      FreemiusClient: FakeFreemius,
+      now: () => NOW,
+    });
+    assert.equal(stillPaid.status, 200);
+
+    fixture.sqlite.prepare(
+      "UPDATE freemius_entitlements SET expiration = ? WHERE license_id = '987'",
+    ).run("2026-12-14T11:59:59.000Z");
+    const expired = await handleFreemiusSandboxTopupCheckoutOptions(request(1500), env, auth, {
+      FreemiusClient: FakeFreemius,
+      now: () => NOW,
+    });
+    assert.equal(expired.status, 409);
+    assert.deepEqual(await expired.json(), { error: "active_subscription_required" });
+  } finally { fixture.close(); }
+});
+
 test("Sandbox top-up checkout rejects client-supplied pricing and cross-origin requests", async () => {
   const { fixture, env, auth } = setup();
   try {
@@ -257,6 +281,9 @@ test("Sandbox license webhook creates only an environment-1 Preview entitlement"
 test("Sandbox payment webhook grants exactly once from verified environment-1 payment data", async () => {
   const { fixture, env } = setup();
   try {
+    fixture.sqlite.prepare(
+      "UPDATE freemius_entitlements SET is_canceled = 1, expiration = ? WHERE license_id = '987'",
+    ).run("2027-01-16T02:42:34.000Z");
     const payment = {
       id: "9001",
       plugin_id: "48408",

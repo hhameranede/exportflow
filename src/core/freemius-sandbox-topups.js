@@ -63,7 +63,7 @@ export async function createFreemiusSandboxTopupCheckoutOptions({
     "JOIN tenant_memberships AS m ON m.tenant_id = e.tenant_id AND m.user_id = e.user_id " +
     "WHERE e.tenant_id = ?1 AND e.product_id = ?2 AND e.entitlement_type = 'subscription' " +
     "AND e.plan_code IN ('developer', 'pro') AND e.plan_id IN (?3, ?4) " +
-    "AND e.is_canceled = 0 AND (e.expiration IS NULL OR e.expiration > ?5) " +
+    "AND (e.expiration > ?5 OR (e.is_canceled = 0 AND e.expiration IS NULL)) " +
     "AND m.user_id = ?6 AND m.role = 'owner' AND m.status = 'active' " +
     "ORDER BY e.license_id ASC LIMIT 2",
   ).bind(
