@@ -499,6 +499,9 @@ test("PDF Extract reserves ten pages and settles only the verified parsed page c
       const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
       assert.equal(settled.settledAmount, pageCount);
       assert.equal(settled.successfulUnits, pageCount);
+      const replayed = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(replayed.replayed, true);
+      assert.equal(replayed.successfulUnits, pageCount);
       const reservationRow = fixture.sqlite.prepare(
         "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
       ).get(TENANT, taskId);
