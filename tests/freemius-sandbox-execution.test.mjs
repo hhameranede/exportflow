@@ -19,25 +19,22 @@ function fakeDb({ ownerRows = [{ user_id: OWNER }], membershipRows = [{
 }} = {}) {
   return {
     prepare(sql) {
-      return {
-        bind() {
-          return {
-            async all() {
-              if (sql.includes("SELECT user_id FROM tenant_memberships")) return { results: ownerRows };
-              if (sql.includes("SELECT m.tenant_id,m.user_id")) return { results: membershipRows };
-              if (sql.includes("SELECT license_id,plan_code")) return { results: entitlements };
-              return { results: [] };
-            },
-            async first() {
-              if (sql.includes("SELECT account_status")) return account;
-              if (sql.includes("SELECT plan_code,quota_period")) return plan;
-              if (sql.includes("SELECT policy_version FROM credit_rate_policies")) return activePolicy;
-              if (sql.includes("SELECT 1 AS active FROM credit_rate_rules")) return activeRule;
-              return null;
-            },
-          };
+      const statement = {
+        async all() {
+          if (sql.includes("SELECT user_id FROM tenant_memberships")) return { results: ownerRows };
+          if (sql.includes("SELECT m.tenant_id,m.user_id")) return { results: membershipRows };
+          if (sql.includes("SELECT license_id,plan_code")) return { results: entitlements };
+          return { results: [] };
+        },
+        async first() {
+          if (sql.includes("SELECT account_status")) return account;
+          if (sql.includes("SELECT plan_code,quota_period")) return plan;
+          if (sql.includes("SELECT policy_version FROM credit_rate_policies")) return activePolicy;
+          if (sql.includes("SELECT 1 AS active FROM credit_rate_rules")) return activeRule;
+          return null;
         },
       };
+      return { ...statement, bind() { return statement; } };
     },
     async batch() { return []; },
   };
