@@ -47,5 +47,6 @@ VALUES
   ('candidate-2026-12-15-v2', 'fetch',   'successful_resource', 1, 'exact', 0, 10000, 'active'),
   ('candidate-2026-12-15-v2', 'map',     'successful_map',      1, 'exact', 0,     1, 'active'),
   ('candidate-2026-12-15-v2', 'crawl',   'successful_crawl_page', 1, 'exact', 0, 10000, 'active'),
+  ('candidate-2026-12-15-v2', 'extract', 'successful_document', 1, 'exact', 0,     1, 'active'),
   ('candidate-2026-12-15-v2', 'extract', 'successful_pdf_page',  1, 'exact', 0,    10, 'active'),
   ('candidate-2026-12-15-v2', 'search',  'successful_search_request', 2, 'exact', 0, 1, 'active');
