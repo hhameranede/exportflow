@@ -171,7 +171,8 @@ jobs:
             freemius_webhook_events: ["payload_sha256", "event_type", "license_id", "processing_status", "received_at"],
             freemius_entitlements: ["license_id", "tenant_id", "user_id", "product_id", "plan_id", "plan_code", "pricing_id", "freemius_user_id", "expiration", "is_canceled"],
             freemius_payment_events: ["payload_sha256", "event_type", "payment_id", "license_id", "tenant_id", "environment", "processing_status", "credit_action_status"],
-            freemius_sandbox_monthly_credit_grant_claims: ["payment_id", "subscription_id", "license_id", "tenant_id", "freemius_user_id", "product_id", "plan_id", "plan_code", "billing_cycle", "environment", "paid_period_ends_at", "monthly_allowance", "idempotency_key"],
+            freemius_credit_grant_claims: ["payment_id", "subscription_id", "license_id", "tenant_id", "plan_code", "billing_cycle", "payment_created_at", "paid_period_starts_at", "paid_period_ends_at", "monthly_allowance", "policy_version", "idempotency_key"],
+            freemius_sandbox_monthly_credit_grant_claims: ["payment_id", "subscription_id", "license_id", "tenant_id", "freemius_user_id", "product_id", "plan_id", "plan_code", "billing_cycle", "environment", "paid_period_starts_at", "paid_period_ends_at", "monthly_allowance", "idempotency_key"],
             freemius_sandbox_topup_grant_claims: ["payment_id", "tenant_id", "freemius_user_id", "product_id", "plan_id", "pricing_id", "credits", "gross_cents", "currency", "environment", "idempotency_key"],
           };
           for (const [table, columns] of Object.entries(requiredColumns)) {
@@ -179,8 +180,16 @@ jobs:
             const absent = columns.filter((column) => !actual.has(column));
             assert.deepEqual(absent, [], "Dedicated Sandbox D1 table " + table + " is missing required columns.");
           }
+          const requiredIndexes = [
+            "idx_freemius_monthly_claims_subscription_period",
+            "idx_freemius_sandbox_monthly_claims_subscription_period",
+          ];
+          const indexRows = await query("SELECT name FROM sqlite_master WHERE type='index'");
+          const indexNames = new Set(indexRows.map((row) => row.name));
+          const missingIndexes = requiredIndexes.filter((name) => !indexNames.has(name));
+          assert.deepEqual(missingIndexes, [], "Dedicated Sandbox D1 is missing monthly period idempotency indexes.");
           console.log("Dedicated Production Sandbox D1 schema verified: " + required.length +
-            " tables, " + requiredTriggers.length + " append-only guards, and critical billing columns.");
+            " tables, " + requiredTriggers.length + " append-only guards, critical billing columns, and period indexes.");
           NODE
 
       - name: Deploy only the official Platform Worker
