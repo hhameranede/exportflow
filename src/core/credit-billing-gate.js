@@ -1,7 +1,7 @@
 const BILLABLE_UNITS_BY_OPERATION = new Map([
   ["fetch", new Set(["successful_resource"])],
   ["crawl", new Set(["successful_crawl_page"])],
-  ["extract", new Set(["successful_document"])],
+  ["extract", new Set(["successful_pdf_page"])],
   ["map", new Set(["successful_map"])],
   ["search", new Set(["successful_search_request"])],
 ]);
