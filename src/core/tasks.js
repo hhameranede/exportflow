@@ -174,14 +174,19 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
         !Array.isArray(result.sources) || result.sources.length < 1) return null;
     unitCode = "successful_resource";
   } else if (operation === "extract") {
-    const pageCount = result.data?.totalPages;
-    const pdfEvidence = result.data?.fieldEvidence;
-    if (result.data?.format !== "pdf" || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
-        !result.data?.fields || typeof result.data.fields !== "object" || Array.isArray(result.data.fields) ||
-        !Array.isArray(pdfEvidence) || pdfEvidence.length < 1 ||
-        !pdfEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
-    unitCode = "successful_pdf_page";
-    successfulUnits = pageCount;
+    if (!result.data?.fields || typeof result.data.fields !== "object" || Array.isArray(result.data.fields) ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+        result.data.truncated === true) return null;
+    if (result.data.format === "pdf") {
+      const pageCount = result.data.totalPages;
+      const pdfEvidence = result.data.fieldEvidence;
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+          !pdfEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
+      unitCode = "successful_pdf_page";
+      successfulUnits = pageCount;
+    } else {
+      unitCode = "successful_document";
+    }
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
