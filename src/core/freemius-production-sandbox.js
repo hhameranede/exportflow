@@ -246,15 +246,18 @@ export async function handleFreemiusProductionSandboxAccountRequest(
         accountStatus: account?.account_status || null,
       };
       const planCode = selected?.plan_code || null;
+      let sandboxOAuthWorkspaceReady = false;
       if (subscriptionActive && env.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED === "true") {
         try {
           await ensureSandboxOAuthTenant(env.EXPORTFLOW_AUTH_DB, authz.session.user.id, tenant, timestamp);
+          sandboxOAuthWorkspaceReady = true;
         } catch {
-          return json({ error: "sandbox_oauth_workspace_unavailable" }, 503);
+          // Keep account status and balance visible; MCP OAuth setup remains unavailable until the mirror is healthy.
         }
       }
       return json({
         sandboxTenantReady: true,
+        sandboxOAuthWorkspaceReady,
         subscription: {
           planCode,
           status: subscriptionStatus,
