@@ -167,16 +167,21 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
   if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
 
   let unitCode;
+  let successfulUnits = 1;
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
     if (!Number.isInteger(status) || status < 200 || status >= 300 ||
         !Array.isArray(result.sources) || result.sources.length < 1) return null;
     unitCode = "successful_resource";
   } else if (operation === "extract") {
-    if (!result.data?.fields || typeof result.data.fields !== "object" ||
-        Array.isArray(result.data.fields) ||
-        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
-    unitCode = "successful_document";
+    const pageCount = result.data?.totalPages;
+    const pdfEvidence = result.data?.fieldEvidence;
+    if (result.data?.format !== "pdf" || !Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+        !result.data?.fields || typeof result.data.fields !== "object" || Array.isArray(result.data.fields) ||
+        !Array.isArray(pdfEvidence) || pdfEvidence.length < 1 ||
+        !pdfEvidence.some((item) => item?.sourceType === "pdf" && item.pageCount === pageCount && item.truncated === false)) return null;
+    unitCode = "successful_pdf_page";
+    successfulUnits = pageCount;
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
@@ -227,8 +232,8 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     reasonCode: "NO_APPROVED_RATE_POLICY",
     operation,
     unitCode,
-    successfulUnits: 1,
-    sourceReceiptIds: [id + ":" + operation + ":success:1"],
+    successfulUnits,
+    sourceReceiptIds: [id + ":" + operation + ":source:1"],
   });
 }
 
