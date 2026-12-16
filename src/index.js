@@ -995,7 +995,7 @@ export function createWorker(options = {}) {
         if (url.pathname.startsWith("/api/v1/workspace/")) {
           const message = typeof error?.message === "string"
             ? error.message
-                .replace(/(access_token|refresh_token|client_secret|password|authorization|cookie|set-cookie)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[redacted]")
+                .replace(/(access_token|refresh_token|client_secret|password|authorization|cookie|set-cookie)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
                 .slice(0, 300)
             : "Unclassified Workspace error";
           console.error("[exportflow-workspace-api-error]", JSON.stringify({
