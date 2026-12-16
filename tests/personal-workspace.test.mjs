@@ -66,11 +66,10 @@ function createDb({ freePlan = true, existing = null } = {}) {
       return {
         bind(...values) { params = values; return this; },
         async first() {
-          if (sql.includes("SELECT membership_id, tenant_id, role, status FROM tenant_memberships") &&
-              sql.includes("tenant_id = ?2")) {
+          if (sql.includes("FROM tenant_memberships AS m") && sql.includes("tenant_id = ?2")) {
             return memberships.get(params[0] + ":" + params[1]) || null;
           }
-          if (sql.includes("SELECT membership_id, tenant_id, role, status FROM tenant_memberships")) {
+          if (sql.includes("FROM tenant_memberships AS m")) {
             return [...memberships.values()].find(
               (row) => row.user_id === params[0] && row.status === "active",
             ) || null;
