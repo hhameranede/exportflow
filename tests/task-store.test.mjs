@@ -558,7 +558,7 @@ test("durable output receipt and terminal Task commit roll back atomically on re
       billableOutput: {
         schemaVersion: 1,
         billingStatus: "candidate_not_billable",
-        reasonCode: "NO_APPROVED_RATE_POLICY",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
         operation: "fetch",
         unitCode: "successful_resource",
         successfulUnits: 1,
@@ -635,7 +635,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     } } },
     resourceMetrics: { providerTokenUsage: { "web.search.v1": { promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42 } } },
     billableOutput: {
-      schemaVersion: 1, billingStatus: "candidate_not_billable", reasonCode: "NO_APPROVED_RATE_POLICY",
+      schemaVersion: 1, billingStatus: "candidate_not_billable", reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
       operation: "search", unitCode: "successful_search_request", successfulUnits: 1,
       sourceReceiptIds: ["task_search_0001:search:success:1"],
     },
