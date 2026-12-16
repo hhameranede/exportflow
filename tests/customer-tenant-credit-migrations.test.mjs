@@ -211,7 +211,7 @@ test("customer Free grant reversal records its source and remains idempotent", a
       "SELECT entry_type,amount,available_delta,reserved_delta,consumed_delta,related_entry_id " +
       "FROM credit_ledger_entries WHERE idempotency_key='free-monthly-reversal-001'",
     ).get();
-    assert.deepEqual(reversal, {
+    assert.deepEqual({ ...reversal }, {
       entry_type: "adjustment",
       amount: -250,
       available_delta: -250,
