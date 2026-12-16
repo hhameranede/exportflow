@@ -442,6 +442,7 @@ function buildAuthOptions(env, status) {
             });
             if (selected) return false;
             if (!isContinuation) {
+              await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
               const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
               if (memberships.length === 1) {
                 const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
@@ -613,6 +614,7 @@ async function handleTenantOAuthApi(request, env, auth) {
 
   if (url.pathname === "/api/auth/tenant/list") {
     try {
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       return textResponse({
         tenants: memberships.map((member) => ({
@@ -1043,6 +1045,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     details = { clientId, scopes };
   } else {
     try {
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       if (memberships.length === 0) {
         return fail(403, "No workspace access", "Your account is not a member of an active ExportFlow workspace.");
