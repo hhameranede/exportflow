@@ -462,15 +462,13 @@ export function createWorker(options = {}) {
         await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
       }
 
-      // The monthly Free grant sweep runs four times on UTC day one. Each grant
-      // is ledger-idempotent, so later runs recover partial failures safely.
+      // Daily UTC recovery sweep for missed monthly Free grants. The ledger key
+      // is month-scoped, so repeated sweeps cannot double-credit a tenant.
       const scheduledAt = new Date(
         options.now ? options.now() : (_controller?.scheduledTime ?? Date.now()),
       );
       if (env?.EXPORTFLOW_AUTH_DB &&
-          scheduledAt.getUTCDate() === 1 &&
-          [0, 6, 12, 18].includes(scheduledAt.getUTCHours()) &&
-          scheduledAt.getUTCMinutes() === 0) {
+          scheduledAt.getUTCHours() === 0 && scheduledAt.getUTCMinutes() === 0) {
         const summary = await grantMonthlyFreeCreditsSweep({
           db: env.EXPORTFLOW_AUTH_DB,
           now: () => scheduledAt.toISOString(),
