@@ -25,11 +25,21 @@ const MIGRATIONS = [
   "0018_freemius_webhook_diagnostics.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
-  for (const filename of MIGRATIONS) {
-    sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
+  if (customerTenantMigrations) {
+    for (const filename of [
+      "0001_free_plan_policy.sql",
+      "0002_customer_ef_credit_ledger.sql",
+      "0003_customer_credit_grant_lots.sql",
+    ]) {
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+    }
+  } else {
+    for (const filename of MIGRATIONS) {
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
+    }
   }
 
   const db = {
