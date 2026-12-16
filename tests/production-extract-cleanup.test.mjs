@@ -52,7 +52,7 @@ test("Production acceptance cleanup removes the empty EF account before its tena
   assert.match(sql[accountDelete], /available_balance = 0 AND reserved_balance = 0 AND consumed_lifetime = 0/);
   assert.deepEqual(result, {
     plans: 0, tenants: 0, credit_accounts: 0, keys: 0, usage: 0,
-    tasks: 0, events: 0, reservations: 0, ledger_entries: 0,
+    tasks: 0, events: 0, reservations: 0, allocations: 0, ledger_entries: 0,
     grant_lots: 0, plan_grants: 0,
   });
 });
