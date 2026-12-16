@@ -62,7 +62,7 @@ export async function provisionPersonalWorkspace({
   }
 
   try {
-    await db.batch([
+    const batchResults = await db.batch([
       db.prepare(
         "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) " +
         "SELECT ?2, 'free', 'active', ?3, ?3 " +
@@ -93,10 +93,11 @@ export async function provisionPersonalWorkspace({
     throw new Error("PERSONAL_WORKSPACE_PROVISIONING_INCOMPLETE");
   }
 
+  const created = Number(batchResults?.[1]?.meta?.changes ?? batchResults?.[1]?.changes ?? 0) === 1;
   return Object.freeze({
     tenantId: membership.tenant_id,
     role: membership.role,
-    created: true,
-    reason: "personal_workspace_provisioned",
+    created,
+    reason: created ? "personal_workspace_provisioned" : "personal_workspace_already_provisioned",
   });
 }
