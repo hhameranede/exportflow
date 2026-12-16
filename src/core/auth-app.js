@@ -14,6 +14,7 @@ import {
   storeOAuthTenantSelection,
 } from "./tenant-membership.js";
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
+import { provisionPersonalWorkspace } from "./personal-workspace.js";
 import { handleFreemiusProductionCheckoutOptions, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
@@ -361,6 +362,32 @@ function buildAuthOptions(env, status) {
     },
   };
 
+  if (isD1Binding(env.EXPORTFLOW_AUTH_DB)) {
+    const tenantDb = env.EXPORTFLOW_AUTH_DB;
+    const provision = async (userId) => {
+      if (typeof userId !== "string" || !userId.trim()) {
+        throw new Error("PERSONAL_WORKSPACE_USER_ID_INVALID");
+      }
+      await provisionPersonalWorkspace({ db: tenantDb, userId });
+    };
+    options.databaseHooks = {
+      user: {
+        create: {
+          after: async (user) => {
+            await provision(user?.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          after: async (session) => {
+            await provision(session?.userId);
+          },
+        },
+      },
+    };
+  }
+
   options.plugins = [twoFactor({
     issuer: "ExportFlow",
     allowPasswordless: true,
@@ -415,6 +442,7 @@ function buildAuthOptions(env, status) {
             });
             if (selected) return false;
             if (!isContinuation) {
+              await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
               const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
               if (memberships.length === 1) {
                 const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
@@ -586,6 +614,7 @@ async function handleTenantOAuthApi(request, env, auth) {
 
   if (url.pathname === "/api/auth/tenant/list") {
     try {
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       return textResponse({
         tenants: memberships.map((member) => ({
@@ -1016,6 +1045,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     details = { clientId, scopes };
   } else {
     try {
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       if (memberships.length === 0) {
         return fail(403, "No workspace access", "Your account is not a member of an active ExportFlow workspace.");

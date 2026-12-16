@@ -47,6 +47,7 @@ migrations_dir = "auth-migrations"
 binding = "EXPORTFLOW_AUTH_DB"
 database_name = "exportflow-tenant-production"
 database_id = "535fce81-b961-4097-b83f-c87e56c390bb"
+migrations_dir = "tenant-migrations"
 
 # Dedicated Production-hosted Freemius Sandbox store. Environment-1 records stay outside customer tenant data.
 [[d1_databases]]

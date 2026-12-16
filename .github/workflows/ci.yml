@@ -1457,6 +1457,11 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
      run: npx --yes wrangler@4.171.1 d1 migrations apply exportflow-auth-production --remote --config wrangler.toml
+   - name: Apply isolated onboarding migrations to Production tenant D1
+     env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+     run: npx --yes wrangler@4.171.1 d1 migrations apply exportflow-tenant-production --remote --config wrangler.toml
    - name: Apply migrations to the dedicated Production Freemius Sandbox D1 only
      env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
