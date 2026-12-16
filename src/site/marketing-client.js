@@ -1059,6 +1059,7 @@ export const MARKETING_JS = `(function () {
   }
 
   var currentAuthUser = null;
+  var currentFreemiusSandboxStatus = null;
 
   function localeHref(path) {
     var lang = root.getAttribute("lang") || "en";
@@ -1147,7 +1148,15 @@ export const MARKETING_JS = `(function () {
   }
 
   function updateAuthHeader(user) {
+    var previousAuthUserId = currentAuthUser && currentAuthUser.id;
     currentAuthUser = user || null;
+    if (!user || (previousAuthUserId && user.id !== previousAuthUserId)) {
+      currentFreemiusSandboxStatus = null;
+      try {
+        window.sessionStorage.removeItem("ef-sandbox-fetch-idempotency-key");
+        window.sessionStorage.removeItem("ef-sandbox-fetch-task-id");
+      } catch (_storageError) {}
+    }
     var link = document.querySelector("[data-auth-header-link]");
     var workspaceLink = document.querySelector("[data-auth-workspace-link]");
     var headerSignout = document.querySelector("[data-auth-header-signout]");
@@ -1561,6 +1570,7 @@ export const MARKETING_JS = `(function () {
 
     try {
       var data = await authRequest("freemius/sandbox/status", "POST", {});
+      currentFreemiusSandboxStatus = data;
       var subscription = data && data.subscription && typeof data.subscription === "object" ? data.subscription : {};
       var creditData = data && data.credits && typeof data.credits === "object" ? data.credits : {};
       var planCode = String(subscription.planCode || data.planCode || "").toLowerCase();
@@ -1624,6 +1634,7 @@ export const MARKETING_JS = `(function () {
       if (topupEligibility) topupEligibility.hidden = eligibleForTopups || !topupsEnabled;
       return data;
     } catch (_error) {
+      currentFreemiusSandboxStatus = null;
       var message = tx(
         "We could not verify your current subscription. Refresh the status before starting another checkout.",
         "تعذر التحقق من اشتراكك الحالي. حدّث الحالة قبل بدء Checkout آخر."
@@ -2074,11 +2085,19 @@ export const MARKETING_JS = `(function () {
     cancelBtn.className = "ef-code-btn";
     cancelBtn.textContent = options.cancelLabel || tx("Cancel", "إلغاء");
 
+    function restoreTrigger() {
+      if (!document.body.contains(triggerBtn)) return;
+      var keepDisabled = typeof options.keepTriggerDisabled === "function"
+        ? options.keepTriggerDisabled() === true
+        : options.keepTriggerDisabled === true;
+      triggerBtn.hidden = false;
+      triggerBtn.disabled = keepDisabled;
+      if (!keepDisabled) triggerBtn.focus();
+    }
+
     function dismiss() {
       if (box.parentNode) box.parentNode.removeChild(box);
-      triggerBtn.hidden = false;
-      triggerBtn.disabled = false;
-      triggerBtn.focus();
+      restoreTrigger();
     }
 
     cancelBtn.addEventListener("click", dismiss);
@@ -2095,10 +2114,7 @@ export const MARKETING_JS = `(function () {
         await options.onConfirm();
       } finally {
         if (box.parentNode) box.parentNode.removeChild(box);
-        if (document.body.contains(triggerBtn)) {
-          triggerBtn.hidden = false;
-          triggerBtn.disabled = false;
-        }
+        restoreTrigger();
       }
     });
 
@@ -3028,6 +3044,7 @@ export const MARKETING_JS = `(function () {
       var msg = data && data.error && data.error.message ? data.error.message : tx("Workspace request failed.", "تعذر تنفيذ طلب مساحة العمل.");
       var err = new Error(msg);
       err.status = response.status;
+      err.code = data && data.error && typeof data.error === "object" ? data.error.code || null : null;
       throw err;
     }
     return data;
@@ -3120,12 +3137,14 @@ export const MARKETING_JS = `(function () {
     var loading = document.querySelector("[data-workspace-loading]");
     if (loading) loading.hidden = false;
     shell.hidden = true;
+    var sessionVerified = false;
     try {
       var sessionResponse = await authRequest("get-session");
       if (!sessionResponse || !sessionResponse.user) {
         window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
         return;
       }
+      sessionVerified = true;
       populateAccountIdentity(shell, sessionResponse.user);
       updateAuthHeader(sessionResponse.user);
 
@@ -3144,6 +3163,156 @@ export const MARKETING_JS = `(function () {
       }
 
       await refreshData();
+
+      var sandboxCard = shell.querySelector("[data-ws-sandbox-acceptance]");
+      var sandboxButton = shell.querySelector("[data-ws-sandbox-fetch-run]");
+      var sandboxStatus = shell.querySelector("[data-ws-sandbox-fetch-status]");
+      var sandboxOutput = shell.querySelector("[data-ws-sandbox-fetch-output]");
+      var sandboxSubscription = currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.subscription
+        ? currentFreemiusSandboxStatus.subscription
+        : {};
+      var sandboxPlanCode = String(sandboxSubscription.planCode || "").toLowerCase();
+      var sandboxReady = Boolean(
+        authConfig && authConfig.efCreditsSandboxEnabled === true &&
+        currentFreemiusSandboxStatus && currentFreemiusSandboxStatus.sandboxTenantReady === true &&
+        sandboxSubscription.active === true &&
+        (sandboxPlanCode === "developer" || sandboxPlanCode === "pro")
+      );
+      if (sandboxCard) sandboxCard.hidden = !sandboxReady;
+      if (sandboxReady && sandboxButton && !sandboxButton.dataset.bound) {
+        sandboxButton.dataset.bound = "true";
+        var sandboxIdempotencyKey = "";
+        var storedSandboxTaskId = "";
+        var sandboxStorageReady = true;
+        try {
+          sandboxIdempotencyKey = window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key") || "";
+          storedSandboxTaskId = window.sessionStorage.getItem("ef-sandbox-fetch-task-id") || "";
+          if (sandboxIdempotencyKey && !/^[0-9a-f]{32}$/.test(sandboxIdempotencyKey)) {
+            sandboxStorageReady = false;
+          }
+        } catch (_storageReadError) {
+          sandboxStorageReady = false;
+        }
+        if (sandboxStorageReady && !sandboxIdempotencyKey) {
+          var sandboxKeyBytes = new Uint8Array(16);
+          if (window.crypto && typeof window.crypto.getRandomValues === "function") {
+            window.crypto.getRandomValues(sandboxKeyBytes);
+            sandboxIdempotencyKey = Array.from(sandboxKeyBytes, function (value) {
+              return value.toString(16).padStart(2, "0");
+            }).join("");
+            try {
+              window.sessionStorage.setItem("ef-sandbox-fetch-idempotency-key", sandboxIdempotencyKey);
+              if (window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key") !== sandboxIdempotencyKey) {
+                sandboxStorageReady = false;
+              }
+            } catch (_storageWriteError) {
+              sandboxStorageReady = false;
+            }
+          }
+        }
+        if (!sandboxStorageReady) {
+          sandboxButton.disabled = true;
+          authMessage(sandboxStatus, tx(
+            "Browser session storage is required to prevent duplicate Sandbox requests. Enable site storage and reload before submitting.",
+            "يلزم تفعيل Session Storage في المتصفح لمنع تكرار طلبات Sandbox. فعّل تخزين الموقع ثم أعد تحميل الصفحة قبل الإرسال."
+          ), "error");
+        } else if (!sandboxIdempotencyKey) {
+          sandboxButton.disabled = true;
+          authMessage(sandboxStatus, tx(
+            "Secure idempotency-key generation is unavailable in this browser.",
+            "تعذر إنشاء مفتاح idempotency آمن في هذا المتصفح."
+          ), "error");
+        }
+        var sandboxTaskAccepted = Boolean(storedSandboxTaskId);
+        if (storedSandboxTaskId) {
+          sandboxButton.disabled = true;
+          if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
+            id: storedSandboxTaskId,
+            state: "previously-submitted",
+            operation: "fetch",
+            url: "https://example.com/"
+          }, null, 2);
+          authMessage(sandboxStatus, tx(
+            "A Sandbox Fetch was already submitted in this tab. Task ID: " + storedSandboxTaskId,
+            "تم إرسال Sandbox Fetch مسبقاً في علامة التبويب هذه. معرّف المهمة: " + storedSandboxTaskId
+          ), "success");
+        }
+        if (sandboxStorageReady && !sandboxButton.disabled) {
+          sandboxButton.addEventListener("click", function () {
+            showInlineConfirm({
+              hostEl: sandboxButton.parentElement,
+              triggerBtn: sandboxButton,
+              label: tx("Confirm Sandbox Fetch", "تأكيد Sandbox Fetch"),
+              message: tx(
+                "This submits one bounded Fetch to example.com using your verified session. It may consume Sandbox EF Credits.",
+                "سيتم إرسال طلب Fetch واحد محدود إلى example.com عبر جلستك الموثّقة، وقد يستهلك رصيد Sandbox EF Credits."
+              ),
+              confirmLabel: tx("Run Fetch", "تنفيذ Fetch"),
+              keepTriggerDisabled: function () { return sandboxTaskAccepted; },
+              onConfirm: async function () {
+                sandboxButton.disabled = true;
+                authMessage(sandboxStatus, tx("Submitting one Sandbox Fetch…", "جارٍ إرسال Sandbox Fetch واحد…"));
+                try {
+                  var response = await fetch("/api/v1/sandbox/tasks", {
+                    method: "POST",
+                    credentials: "same-origin",
+                    cache: "no-store",
+                    headers: {
+                      "accept": "application/json",
+                      "content-type": "application/json",
+                      "idempotency-key": "ef-sandbox-fetch-" + sandboxIdempotencyKey
+                    },
+                    body: JSON.stringify({
+                      goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
+                      url: "https://example.com/",
+                      operation: "fetch",
+                      limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
+                    })
+                  });
+                  var result = null;
+                  try { result = await response.json(); } catch (_parseError) {}
+                  if (!response.ok) {
+                    var failure = result && result.error && typeof result.error === "object" ? result.error : {};
+                    var message = typeof failure.message === "string" ? failure.message : tx("Sandbox Fetch request failed.", "فشل طلب Sandbox Fetch.");
+                    var code = typeof failure.code === "string" ? " · " + failure.code : "";
+                    throw new Error(message + " (HTTP " + response.status + code + ")");
+                  }
+                  var taskId = result && typeof result.id === "string" ? result.id : "unknown";
+                  var taskState = result && typeof result.state === "string" ? result.state : "accepted";
+                  if (sandboxOutput) sandboxOutput.textContent = JSON.stringify({
+                    id: taskId,
+                    state: taskState,
+                    operation: "fetch",
+                    url: "https://example.com/",
+                    httpStatus: response.status
+                  }, null, 2);
+                  authMessage(sandboxStatus, tx(
+                    "Sandbox Fetch submitted. Task ID: " + taskId + " · state: " + taskState + ". Verify its reservation and ledger in Sandbox D1.",
+                    "تم إرسال Sandbox Fetch. معرّف المهمة: " + taskId + " · الحالة: " + taskState + ". تحقّق من الحجز وLedger في Sandbox D1."
+                  ), taskState === "succeeded" ? "success" : "warning");
+                  sandboxTaskAccepted = true;
+                  try {
+                    window.sessionStorage.setItem("ef-sandbox-fetch-task-id", taskId);
+                    if (window.sessionStorage.getItem("ef-sandbox-fetch-task-id") !== taskId) {
+                      throw new Error("Sandbox task ID could not be verified in session storage.");
+                    }
+                  } catch (_storageWriteError) {
+                    authMessage(sandboxStatus, tx(
+                      "Sandbox Fetch was submitted, but its task ID could not be saved. Keep this tab open and do not submit another request.",
+                      "تم إرسال Sandbox Fetch، لكن تعذر حفظ معرّف المهمة. أبقِ علامة التبويب مفتوحة ولا ترسل طلباً آخر."
+                    ), "warning");
+                  }
+                } catch (error) {
+                  sandboxTaskAccepted = false;
+                  authMessage(sandboxStatus, error && error.message ? error.message : tx("Sandbox Fetch failed.", "فشل Sandbox Fetch."), "error");
+                  sandboxButton.disabled = false;
+                }
+              }
+            });
+          });
+        }
+      }
+
       if (loading) loading.hidden = true;
       shell.hidden = false;
 
@@ -3243,7 +3412,32 @@ export const MARKETING_JS = `(function () {
         });
       }
     } catch (_err) {
-      if (loading) loading.textContent = tx("Sign in to access your Execution Workspace.", "سجّل الدخول للوصول إلى مساحة التنفيذ.");
+      var status = Number(_err && _err.status) || 0;
+      var code = _err && _err.code ? String(_err.code) : "";
+      if (status === 401 && !sessionVerified) {
+        window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
+        return;
+      }
+      if (loading) {
+        if (code === "EMAIL_VERIFICATION_REQUIRED") {
+          loading.textContent = tx(
+            "Your account is signed in, but email verification is required before workspace access.",
+            "حسابك مسجل الدخول، لكن يلزم تأكيد البريد الإلكتروني قبل استعمال مساحة العمل."
+          );
+        } else if (sessionVerified) {
+          var detail = status ? " (HTTP " + status + (code ? " · " + code : "") + ")" : "";
+          loading.textContent = tx(
+            "Your session is active, but workspace data could not be loaded. Refresh and try again." + detail,
+            "جلسة الدخول نشطة، لكن تعذر تحميل بيانات مساحة العمل. حدّث الصفحة وحاول مجدداً." + detail
+          );
+        } else {
+          var authDetail = status ? " (HTTP " + status + (code ? " · " + code : "") + ")" : "";
+          loading.textContent = tx(
+            "The account service could not verify your session right now. Refresh and try again." + authDetail,
+            "تعذر على خدمة الحساب التحقق من جلستك حالياً. حدّث الصفحة وحاول مجدداً." + authDetail
+          );
+        }
+      }
     }
   }
 

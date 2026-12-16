@@ -991,7 +991,21 @@ export function createWorker(options = {}) {
         }
 
         return json({ error: "not_found" }, 404);
-      } catch {
+      } catch (error) {
+        const errorPath = new URL(request.url).pathname;
+        if (errorPath.startsWith("/api/v1/workspace/")) {
+          const errorCode = typeof error?.code === "string" && /^[A-Z0-9_-]{1,64}$/i.test(error.code)
+            ? error.code
+            : null;
+          console.error("[exportflow-workspace-api-error]", JSON.stringify({
+            method: request.method,
+            path: errorPath,
+            name: typeof error?.name === "string" && /^[A-Za-z0-9_$.-]{1,80}$/.test(error.name)
+              ? error.name
+              : "Error",
+            code: errorCode,
+          }));
+        }
         return json(
           { error: { code: "INTERNAL_ERROR", message: "Unexpected internal error." } },
           500,
