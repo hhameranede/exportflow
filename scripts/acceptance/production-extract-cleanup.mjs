@@ -16,14 +16,9 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
   const tenant = sql(tenantId);
   const plan = sql(planCode);
 
-  await d1("DELETE FROM task_events WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM tasks WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM tenant_request_usage WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM api_keys WHERE tenant_id = " + tenant);
-
-  // Customer EF ledger entries, grant lots, reservations and allocations are
-  // financial provenance. They are intentionally append-only and must never
-  // be deleted by an acceptance cleanup. Fail closed if any unexpectedly exist.
+  // Preflight every EF-credit dependency before deleting even ordinary task
+  // rows. If a synthetic run unexpectedly creates financial state, preserve
+  // both that provenance and the task records that explain it.
   const creditArtifacts = await d1(
     "SELECT " +
       "(SELECT COUNT(*) FROM credit_reservations WHERE tenant_id = " + tenant + ") AS reservations, " +
@@ -32,7 +27,9 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
         "WHERE reservation.tenant_id = " + tenant + ") AS allocations, " +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id = " + tenant + ") AS ledger_entries, " +
       "(SELECT COUNT(*) FROM credit_grant_lots WHERE tenant_id = " + tenant + ") AS grant_lots, " +
-      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants",
+      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants, " +
+      "(SELECT COUNT(*) FROM tenant_credit_accounts WHERE tenant_id = " + tenant +
+        " AND (available_balance <> 0 OR reserved_balance <> 0 OR consumed_lifetime <> 0)) AS non_zero_accounts",
   );
   const artifacts = creditArtifacts[0] || {};
   const artifactCounts = {
@@ -41,11 +38,17 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
     ledgerEntries: count(artifacts, "ledger_entries"),
     grantLots: count(artifacts, "grant_lots"),
     planGrants: count(artifacts, "plan_grants"),
+    nonZeroAccounts: count(artifacts, "non_zero_accounts"),
   };
   assert.ok(
     Object.values(artifactCounts).every((value) => value === 0),
-    "Refusing to delete a synthetic tenant with EF credit provenance: " + JSON.stringify(artifactCounts),
+    "Refusing Production acceptance cleanup because EF credit state exists: " + JSON.stringify(artifactCounts),
   );
+
+  await d1("DELETE FROM task_events WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM tasks WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM tenant_request_usage WHERE tenant_id = " + tenant);
+  await d1("DELETE FROM api_keys WHERE tenant_id = " + tenant);
 
   await d1(
     "DELETE FROM tenant_credit_accounts WHERE tenant_id = " + tenant +
@@ -84,7 +87,7 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
         "WHERE reservation.tenant_id = " + tenant + ") AS allocations, " +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id = " + tenant + ") AS ledger_entries, " +
       "(SELECT COUNT(*) FROM credit_grant_lots WHERE tenant_id = " + tenant + ") AS grant_lots, " +
-      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants",
+      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants";
   );
   const row = remaining[0] || {};
   const counts = Object.fromEntries(
