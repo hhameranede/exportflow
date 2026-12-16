@@ -310,7 +310,7 @@ test("REST task execution is persisted and an idempotent retry returns the origi
     assert.equal(first.state, "succeeded");
     assert.equal(first.usage.billableOutput.schemaVersion, 1);
     assert.equal(first.usage.billableOutput.billingStatus, "candidate_not_billable");
-    assert.equal(first.usage.billableOutput.reasonCode, "NO_APPROVED_RATE_POLICY");
+    assert.equal(first.usage.billableOutput.reasonCode, "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE");
     assert.equal(first.usage.billableOutput.operation, "fetch");
     assert.equal(first.usage.billableOutput.unitCode, "successful_resource");
     assert.equal(first.usage.billableOutput.successfulUnits, 1);
