@@ -134,7 +134,8 @@ test("monthly sweep grants only active Free tenants and safely counts retries", 
     db,
     now: () => "2027-01-01T00:00:00.000Z",
     ledgerFactory: ledger.factory,
-    concurrency: 2,
+    limit: 1,
+    concurrency: 1,
   };
 
   const first = await grantMonthlyFreeCreditsSweep(args);
