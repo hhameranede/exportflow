@@ -42,8 +42,11 @@ export async function provisionPersonalWorkspace({
   const createdAt = timestampValue(now);
 
   const existing = await db.prepare(
-    "SELECT membership_id, tenant_id, role, status FROM tenant_memberships " +
-    "WHERE user_id = ?1 AND status = 'active' ORDER BY created_at ASC, tenant_id ASC LIMIT 1",
+    "SELECT m.membership_id, m.tenant_id, m.role, m.status FROM tenant_memberships AS m " +
+    "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+    "JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
+    "WHERE m.user_id = ?1 AND m.status = 'active' AND t.status = 'active' AND p.status = 'active' " +
+    "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 1",
   ).bind(userId).first();
 
   if (existing) {
@@ -85,8 +88,10 @@ export async function provisionPersonalWorkspace({
   }
 
   const membership = await db.prepare(
-    "SELECT membership_id, tenant_id, role, status FROM tenant_memberships " +
-    "WHERE user_id = ?1 AND tenant_id = ?2 LIMIT 1",
+    "SELECT m.membership_id, m.tenant_id, m.role, m.status FROM tenant_memberships AS m " +
+    "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+    "JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
+    "WHERE m.user_id = ?1 AND m.tenant_id = ?2 AND t.status = 'active' AND p.status = 'active' LIMIT 1",
   ).bind(userId, tenantId).first();
 
   if (!membership || membership.status !== "active" || membership.role !== "owner") {
