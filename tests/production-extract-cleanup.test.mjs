@@ -28,7 +28,7 @@ function createD1({ creditArtifacts = {} } = {}) {
       if (statement.startsWith("SELECT (SELECT COUNT(*) FROM plan_policies")) {
         return [{
           plans: 0, tenants: 0, credit_accounts: 0, keys: 0, usage: 0,
-          tasks: 0, events: 0, reservations: 0, allocations: 0, ledger_entries: 0,
+          tasks: 0, events: 0, output_receipts: 0, reservations: 0, allocations: 0, ledger_entries: 0,
           grant_lots: 0, plan_grants: 0,
         }];
       }
@@ -56,7 +56,7 @@ test("Production acceptance cleanup preflights EF credits before deleting tenant
   assert.match(sql[accountDelete], /available_balance = 0 AND reserved_balance = 0 AND consumed_lifetime = 0/);
   assert.deepEqual(result, {
     plans: 0, tenants: 0, credit_accounts: 0, keys: 0, usage: 0,
-    tasks: 0, events: 0, reservations: 0, allocations: 0, ledger_entries: 0,
+    tasks: 0, events: 0, output_receipts: 0, reservations: 0, allocations: 0, ledger_entries: 0,
     grant_lots: 0, plan_grants: 0,
   });
 });
