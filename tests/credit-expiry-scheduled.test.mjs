@@ -95,3 +95,18 @@ test("Worker scheduled event grants the Free monthly allowance once per UTC peri
     fixture.close();
   }
 });
+
+
+test("Worker scheduled event skips customer D1 safely before its EF Credits migrations exist", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async all() { return { results: [] }; },
+      };
+    },
+    async batch() { throw new Error("No ledger writes should occur before migrations."); },
+  };
+  const worker = createWorker({ now: () => NOW });
+  await assert.doesNotReject(() => worker.scheduled({}, { EXPORTFLOW_AUTH_DB: db }));
+});
