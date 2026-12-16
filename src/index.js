@@ -994,16 +994,16 @@ export function createWorker(options = {}) {
       } catch (error) {
         const errorPath = new URL(request.url).pathname;
         if (errorPath.startsWith("/api/v1/workspace/")) {
-          const message = typeof error?.message === "string"
-            ? error.message
-                .replace(/(access_token|refresh_token|client_secret|password|authorization|cookie|set-cookie)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
-                .slice(0, 300)
-            : "Unclassified Workspace error";
+          const errorCode = typeof error?.code === "string" && /^[A-Z0-9_-]{1,64}$/i.test(error.code)
+            ? error.code
+            : null;
           console.error("[exportflow-workspace-api-error]", JSON.stringify({
             method: request.method,
             path: errorPath,
-            name: typeof error?.name === "string" ? error.name.slice(0, 80) : "Error",
-            message,
+            name: typeof error?.name === "string" && /^[A-Za-z0-9_$.-]{1,80}$/.test(error.name)
+              ? error.name
+              : "Error",
+            code: errorCode,
           }));
         }
         return json(
