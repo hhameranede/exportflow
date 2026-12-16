@@ -62,7 +62,7 @@ function createCustomerTenantDb() {
   return { db, sqlite, close: () => sqlite.close() };
 }
 
-test("customer tenant migrations install the ledger without Freemius payment tables", () => {
+test("customer tenant migrations install the ledger and isolated Live Freemius schema", () => {
   const fixture = createCustomerTenantDb();
   try {
     const tables = new Set(fixture.sqlite.prepare(
@@ -79,8 +79,8 @@ test("customer tenant migrations install the ledger without Freemius payment tab
       "credit_reservation_allocations",
     ]) assert.ok(tables.has(table), "Missing customer credit table: " + table);
 
-    assert.equal(tables.has("freemius_credit_grant_claims"), false);
-    assert.equal(tables.has("freemius_payment_events"), false);
+    assert.equal(tables.has("freemius_credit_grant_claims"), true);
+    assert.equal(tables.has("freemius_payment_events"), true);
 
     const ledgerColumns = new Set(fixture.sqlite.prepare("PRAGMA table_info(credit_ledger_entries)").all().map((row) => row.name));
     assert.ok(ledgerColumns.has("related_entry_id"), "Customer ledger must support compensating grant reversals");
