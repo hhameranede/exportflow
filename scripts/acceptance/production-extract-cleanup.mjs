@@ -87,7 +87,7 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
         "WHERE reservation.tenant_id = " + tenant + ") AS allocations, " +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id = " + tenant + ") AS ledger_entries, " +
       "(SELECT COUNT(*) FROM credit_grant_lots WHERE tenant_id = " + tenant + ") AS grant_lots, " +
-      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants";
+      "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants",
   );
   const row = remaining[0] || {};
   const counts = Object.fromEntries(
