@@ -1601,8 +1601,8 @@ jobs:
   env:
    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
    CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-   EXPECTED_PLATFORM_VERSION: c00231c9-fa33-4ac2-859b-feaab0eef611
-   EXPECTED_MCP_VERSION: 1794c5f0-3b62-4ed9-b515-32c3fba9d62e
+   EXPECTED_PLATFORM_VERSION: 7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62
+   EXPECTED_MCP_VERSION: 72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b
   steps:
    - uses: actions/checkout@v4
      with:
