@@ -94,7 +94,8 @@ test("new customer Free tenants receive an active EF account and one expiring 1,
     const account = fixture.sqlite.prepare(
       "SELECT available_balance,account_status FROM tenant_credit_accounts WHERE tenant_id='tenant_free_new'",
     ).get();
-    assert.deepEqual(account, { available_balance: 0, account_status: "active" });
+    assert.equal(account.available_balance, 0);
+    assert.equal(account.account_status, "active");
 
     const args = {
       db: fixture.db,
