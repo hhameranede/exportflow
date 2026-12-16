@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { grantMonthlyFreeCreditsForTenant } from "../src/core/free-monthly-credit-grants.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const BASE_MIGRATIONS = [
@@ -18,6 +19,7 @@ const CUSTOMER_MIGRATIONS = [
   "0001_free_plan_policy.sql",
   "0002_customer_ef_credit_ledger.sql",
   "0003_customer_credit_grant_lots.sql",
+  "0004_customer_credit_grant_reversals.sql",
 ];
 
 function createCustomerTenantDb() {
@@ -78,6 +80,9 @@ test("customer tenant migrations install the ledger without Freemius payment tab
 
     assert.equal(tables.has("freemius_credit_grant_claims"), false);
     assert.equal(tables.has("freemius_payment_events"), false);
+
+    const ledgerColumns = new Set(fixture.sqlite.prepare("PRAGMA table_info(credit_ledger_entries)").all().map((row) => row.name));
+    assert.ok(ledgerColumns.has("related_entry_id"), "Customer ledger must support compensating grant reversals");
   } finally {
     fixture.close();
   }
@@ -155,6 +160,67 @@ test("customer Free grant path refuses paid tenants", async () => {
       "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_paid'",
     ).get();
     assert.equal(balance.available_balance, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("customer Free grant reversal records its source and remains idempotent", async () => {
+  const fixture = createCustomerTenantDb();
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) " +
+      "VALUES ('tenant_free_reversal','free','active','2026-12-16T10:00:00.000Z','2026-12-16T10:00:00.000Z')",
+    ).run();
+
+    const now = () => "2026-12-16T10:00:00.000Z";
+    await grantMonthlyFreeCreditsForTenant({
+      db: fixture.db,
+      tenantId: "tenant_free_reversal",
+      now,
+    });
+    let id = 0;
+    const ledger = createCreditLedger({
+      db: fixture.db,
+      now,
+      idFactory: () => "customer-reversal-" + (++id),
+    });
+    const first = await ledger.reverseGrant({
+      tenantId: "tenant_free_reversal",
+      grantIdempotencyKey: "free-monthly-2026-12-tenant_free_reversal",
+      amount: 250,
+      idempotencyKey: "free-monthly-reversal-001",
+      reasonCode: "ADMIN_CORRECTION",
+      actorType: "admin",
+    });
+    assert.equal(first.replayed, false);
+    assert.equal(first.reversedAmount, 250);
+
+    const replay = await ledger.reverseGrant({
+      tenantId: "tenant_free_reversal",
+      grantIdempotencyKey: "free-monthly-2026-12-tenant_free_reversal",
+      amount: 250,
+      idempotencyKey: "free-monthly-reversal-001",
+      reasonCode: "ADMIN_CORRECTION",
+      actorType: "admin",
+    });
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.entry.related_entry_id, first.sourceGrantEntryId);
+
+    const reversal = fixture.sqlite.prepare(
+      "SELECT entry_type,amount,available_delta,reserved_delta,consumed_delta,related_entry_id " +
+      "FROM credit_ledger_entries WHERE idempotency_key='free-monthly-reversal-001'",
+    ).get();
+    assert.deepEqual(reversal, {
+      entry_type: "adjustment",
+      amount: -250,
+      available_delta: -250,
+      reserved_delta: 0,
+      consumed_delta: 0,
+      related_entry_id: first.sourceGrantEntryId,
+    });
+    assert.equal((await ledger.getAccount("tenant_free_reversal")).available_balance, 750);
+    assert.equal((await ledger.reconcile("tenant_free_reversal")).ok, true);
   } finally {
     fixture.close();
   }
