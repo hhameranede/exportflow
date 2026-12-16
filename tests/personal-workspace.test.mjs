@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { provisionPersonalWorkspace } from "../src/core/personal-workspace.js";
 
-function createDb({ freePlan = true, existing = null } = {}) {
+function createDb({ freePlan = true, existing = null, beforeBatch = null } = {}) {
   const tenants = new Map();
   const memberships = new Map();
   if (existing) {
@@ -19,6 +19,7 @@ function createDb({ freePlan = true, existing = null } = {}) {
     tenants,
     memberships,
     async batch(statements) {
+      if (beforeBatch) await beforeBatch({ tenants, memberships });
       const results = [];
       for (const statement of statements) {
         const { sql, params } = statement;
@@ -122,6 +123,38 @@ test("retries and concurrent signup/session hooks converge on one personal works
   assert.equal(db.memberships.size, 1);
   assert.equal(new Set(results.map((item) => item.tenantId)).size, 1);
   assert.equal(results.every((item) => item.role === "owner"), true);
+});
+
+test("a membership accepted during provisioning wins without failing account creation", async () => {
+  const db = createDb({
+    beforeBatch: ({ tenants, memberships }) => {
+      tenants.set("tenant_invited", {
+        tenant_id: "tenant_invited",
+        plan_code: "free",
+        status: "active",
+      });
+      memberships.set("user_raced:tenant_invited", {
+        membership_id: "invited-membership",
+        user_id: "user_raced",
+        tenant_id: "tenant_invited",
+        role: "member",
+        status: "active",
+      });
+    },
+  });
+
+  const result = await provisionPersonalWorkspace({
+    db,
+    userId: "user_raced",
+    cryptoImpl: deterministicCrypto,
+  });
+
+  assert.equal(result.tenantId, "tenant_invited");
+  assert.equal(result.role, "member");
+  assert.equal(result.created, false);
+  assert.equal(result.reason, "active_membership_won_provisioning_race");
+  assert.equal(db.tenants.size, 1);
+  assert.equal(db.memberships.size, 1);
 });
 
 test("an existing active membership is preserved and never auto-joins another tenant", async () => {
