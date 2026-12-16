@@ -18,6 +18,7 @@ function createDb(tenants) {
           }
           throw new Error("Unexpected first() query: " + sql);
         },
+        async run() { return { success: true, meta: { changes: 1 } }; },
         async all() {
           if (sql.includes("SELECT tenant_id FROM tenants")) {
             const limit = params[0];
