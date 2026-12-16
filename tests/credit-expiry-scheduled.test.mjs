@@ -65,7 +65,7 @@ test("Worker scheduled event expires due monthly EF grant lots without changing 
 
 
 test("Worker scheduled event grants the Free monthly allowance once per UTC period", async () => {
-  const fixture = createDurableTaskD1({ planCode: "free", quotaPeriod: "monthly" });
+  const fixture = createDurableTaskD1({ planCode: "free", quotaPeriod: "monthly", customerTenantMigrations: true });
   try {
     const worker = createWorker({ now: () => "2027-01-01T00:00:00.000Z" });
     await worker.scheduled({}, { EXPORTFLOW_AUTH_DB: fixture.db });
