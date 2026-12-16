@@ -64,6 +64,8 @@ function createDb({ freePlan = true, existing = null } = {}) {
     prepare(sql) {
       let params = [];
       return {
+        sql,
+        get params() { return params; },
         bind(...values) { params = values; return this; },
         async first() {
           if (sql.includes("FROM tenant_memberships AS m") && sql.includes("tenant_id = ?2")) {
