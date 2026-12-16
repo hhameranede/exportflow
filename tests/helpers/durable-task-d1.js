@@ -80,10 +80,12 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   };
 
   const timestamp = "2026-11-24T10:00:00.000Z";
-  db.prepare(
-    "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
-    "VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?5)",
-  ).bind(planCode, quotaPeriod, requestLimit, policyVersion, timestamp).run();
+  if (!customerTenantMigrations || planCode !== "free") {
+    db.prepare(
+      "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+      "VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?5)",
+    ).bind(planCode, quotaPeriod, requestLimit, policyVersion, timestamp).run();
+  }
 
   for (const tenantId of tenantIds) {
     db.prepare(
