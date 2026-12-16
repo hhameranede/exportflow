@@ -29,6 +29,9 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
+    for (const filename of MIGRATIONS.slice(0, 5)) {
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
+    }
     for (const filename of [
       "0001_free_plan_policy.sql",
       "0002_customer_ef_credit_ledger.sql",
