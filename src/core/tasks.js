@@ -224,7 +224,7 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
   return Object.freeze({
     schemaVersion: 1,
     billingStatus: "candidate_not_billable",
-    reasonCode: "NO_APPROVED_RATE_POLICY",
+    reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
     operation,
     unitCode,
     successfulUnits: 1,
