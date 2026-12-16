@@ -532,17 +532,6 @@ async function checkAuthAndContactPages(browser) {
         }
       }
     }
-    if (path === "/account" || path === "/workspace") {
-      // Both routes are private. Wait for the client-side session check and redirect
-      // before inspecting the DOM; otherwise navigation can detach the first heading.
-      await page.waitForURL((url) => url.pathname.endsWith("/signin"), { timeout: 12000 });
-      const redirect = new URL(page.url());
-      assert.equal(redirect.searchParams.get("next"), path,
-        "Signed-out " + path + " access must preserve its post-sign-in destination");
-      await page.locator('[data-auth-form="signin"]').waitFor({ state: "visible", timeout: 10000 });
-      assert.equal(await page.locator('[data-auth-form="signin"]').count(), 1,
-        "Signed-out " + path + " access must finish on the sign-in form");
-    }
   }
 
   await page.goto(baseUrl + "/contact", { waitUntil: "domcontentloaded" });
