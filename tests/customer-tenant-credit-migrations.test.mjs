@@ -125,12 +125,10 @@ test("new customer Free tenants receive an active EF account and one expiring 1,
     const lot = fixture.sqlite.prepare(
       "SELECT amount,available_amount,expires_at,status FROM credit_grant_lots WHERE tenant_id='tenant_free_new'",
     ).get();
-    assert.deepEqual(lot, {
-      amount: 1000,
-      available_amount: 1000,
-      expires_at: "2027-01-01T00:00:00.000Z",
-      status: "active",
-    });
+    assert.equal(lot.amount, 1000);
+    assert.equal(lot.available_amount, 1000);
+    assert.equal(lot.expires_at, "2027-01-01T00:00:00.000Z");
+    assert.equal(lot.status, "active");
   } finally {
     fixture.close();
   }
