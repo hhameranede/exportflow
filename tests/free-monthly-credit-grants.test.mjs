@@ -21,10 +21,11 @@ function createDb(tenants) {
         async run() { return { success: true, meta: { changes: 1 } }; },
         async all() {
           if (sql.includes("SELECT tenant_id FROM tenants")) {
-            const limit = params[0];
+            const cursor = params[0];
+            const limit = params[1];
             return {
               results: [...tenants.entries()]
-                .filter(([, row]) => row.plan_code === "free" && row.status === "active")
+                .filter(([tenantId, row]) => tenantId > cursor && row.plan_code === "free" && row.status === "active")
                 .map(([tenant_id]) => ({ tenant_id }))
                 .sort((a, b) => a.tenant_id.localeCompare(b.tenant_id))
                 .slice(0, limit),
