@@ -64,8 +64,9 @@ export async function provisionPersonalWorkspace({
     throw new TypeError("Secure membership ID generation failed.");
   }
 
+  let batchResults;
   try {
-    const batchResults = await db.batch([
+    batchResults = await db.batch([
       db.prepare(
         "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) " +
         "SELECT ?2, 'free', 'active', ?3, ?3 " +
