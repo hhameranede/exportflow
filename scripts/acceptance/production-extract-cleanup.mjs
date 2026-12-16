@@ -79,6 +79,9 @@ export async function cleanupProductionSyntheticTenant({ d1, tenantId, planCode 
       "(SELECT COUNT(*) FROM tasks WHERE tenant_id = " + tenant + ") AS tasks, " +
       "(SELECT COUNT(*) FROM task_events WHERE tenant_id = " + tenant + ") AS events, " +
       "(SELECT COUNT(*) FROM credit_reservations WHERE tenant_id = " + tenant + ") AS reservations, " +
+      "(SELECT COUNT(*) FROM credit_reservation_allocations AS allocation " +
+        "JOIN credit_reservations AS reservation ON reservation.reservation_id = allocation.reservation_id " +
+        "WHERE reservation.tenant_id = " + tenant + ") AS allocations, " +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id = " + tenant + ") AS ledger_entries, " +
       "(SELECT COUNT(*) FROM credit_grant_lots WHERE tenant_id = " + tenant + ") AS grant_lots, " +
       "(SELECT COUNT(*) FROM credit_plan_grants WHERE plan_code = " + plan + ") AS plan_grants",
