@@ -20,6 +20,7 @@ const CUSTOMER_MIGRATIONS = [
   "0002_customer_ef_credit_ledger.sql",
   "0003_customer_credit_grant_lots.sql",
   "0004_customer_credit_grant_reversals.sql",
+  "0005_customer_live_freemius_billing.sql",
 ];
 
 function createCustomerTenantDb() {
@@ -83,6 +84,81 @@ test("customer tenant migrations install the ledger without Freemius payment tab
 
     const ledgerColumns = new Set(fixture.sqlite.prepare("PRAGMA table_info(credit_ledger_entries)").all().map((row) => row.name));
     assert.ok(ledgerColumns.has("related_entry_id"), "Customer ledger must support compensating grant reversals");
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("customer Live Freemius migration is idempotent and keeps billing policy non-effective", () => {
+  const fixture = createCustomerTenantDb();
+  try {
+    const migration = readFileSync(
+      resolve(ROOT, "tenant-migrations", "0005_customer_live_freemius_billing.sql"),
+      "utf8",
+    );
+    fixture.sqlite.exec(migration);
+
+    const tables = new Set(fixture.sqlite.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    ).all().map((row) => row.name));
+    for (const table of [
+      "freemius_webhook_events",
+      "freemius_entitlements",
+      "freemius_deleted_licenses",
+      "freemius_payment_events",
+      "freemius_credit_grant_claims",
+      "freemius_credit_grant_receipts",
+    ]) assert.ok(tables.has(table), "Missing Live Freemius table: " + table);
+
+    const claimColumns = new Set(fixture.sqlite.prepare(
+      "PRAGMA table_info(freemius_credit_grant_claims)",
+    ).all().map((row) => row.name));
+    assert.ok(claimColumns.has("paid_period_ends_at"));
+
+    const policy = fixture.sqlite.prepare(
+      "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='live-target-2026-12-16-v1'",
+    ).get();
+    assert.deepEqual({ ...policy }, { status: "draft", effective_at: null });
+
+    const rules = fixture.sqlite.prepare(
+      "SELECT operation,unit_code,credits_per_unit,max_units FROM credit_rate_rules " +
+      "WHERE policy_version='live-target-2026-12-16-v1' ORDER BY operation,unit_code",
+    ).all();
+    assert.equal(rules.length, 6);
+    assert.deepEqual(
+      rules.map((row) => [row.operation, row.unit_code, row.credits_per_unit, row.max_units]),
+      [
+        ["crawl", "successful_crawl_page", 1, 10000],
+        ["extract", "successful_document", 1, 10000],
+        ["extract", "successful_pdf_page", 1, 10],
+        ["fetch", "successful_resource", 1, 10000],
+        ["map", "successful_map", 1, 1],
+        ["search", "successful_search_request", 2, 1],
+      ],
+    );
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM plan_policies WHERE plan_code IN ('developer','pro')",
+    ).get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE plan_code IN ('developer','pro')",
+    ).get().count, 0);
+
+    const foreignKeys = fixture.sqlite.prepare(
+      "PRAGMA foreign_key_list(freemius_credit_grant_receipts)",
+    ).all();
+    assert.ok(foreignKeys.some((row) => row.table === "credit_ledger_entries" && row.from === "ledger_entry_id"));
+    assert.ok(foreignKeys.some((row) => row.table === "freemius_credit_grant_claims" && row.from === "payment_id"));
+
+    // Re-applying the schema must not create duplicate rules or activate billing.
+    fixture.sqlite.exec(migration);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='live-target-2026-12-16-v1'",
+    ).get().count, 6);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT status FROM credit_rate_policies WHERE policy_version='live-target-2026-12-16-v1'",
+    ).get().status, "draft");
   } finally {
     fixture.close();
   }
