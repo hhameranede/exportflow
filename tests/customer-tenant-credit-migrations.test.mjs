@@ -92,9 +92,10 @@ test("new customer Free tenants receive an active EF account and one expiring 1,
     ).run();
 
     const beforeGrant = fixture.sqlite.prepare(
-      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_free_new'",
+      "SELECT available_balance,account_status FROM tenant_credit_accounts WHERE tenant_id='tenant_free_new'",
     ).get();
-    assert.equal(beforeGrant, undefined);
+    assert.equal(beforeGrant.available_balance, 0);
+    assert.equal(beforeGrant.account_status, "active");
 
     const args = {
       db: fixture.db,
@@ -153,7 +154,7 @@ test("customer Free grant path refuses paid tenants", async () => {
     const balance = fixture.sqlite.prepare(
       "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_paid'",
     ).get();
-    assert.equal(balance, undefined);
+    assert.equal(balance.available_balance, 0);
   } finally {
     fixture.close();
   }
