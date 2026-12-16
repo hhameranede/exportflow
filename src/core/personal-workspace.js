@@ -96,6 +96,26 @@ export async function provisionPersonalWorkspace({
   ).bind(userId, tenantId).first();
 
   if (!membership || membership.status !== "active" || membership.role !== "owner") {
+    // Another valid membership may have been accepted after the initial read
+    // but before this atomic batch. Respect that winner instead of failing
+    // account creation/session creation with a false provisioning error.
+    const racedMembership = await db.prepare(
+      "SELECT m.membership_id, m.tenant_id, m.role, m.status FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
+      "WHERE m.user_id = ?1 AND m.status = 'active' AND t.status = 'active' AND p.status = 'active' " +
+      "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 1",
+    ).bind(userId).first();
+
+    if (racedMembership?.status === "active") {
+      return Object.freeze({
+        tenantId: racedMembership.tenant_id,
+        role: racedMembership.role,
+        created: false,
+        reason: "active_membership_won_provisioning_race",
+      });
+    }
+
     throw new Error("PERSONAL_WORKSPACE_PROVISIONING_INCOMPLETE");
   }
 
