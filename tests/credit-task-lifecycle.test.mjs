@@ -10,14 +10,16 @@ const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
 const TENANT = "tenant_alpha";
 
-function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10 } = {}) {
+function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10, additionalRules = [] } = {}) {
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v1','draft',?1,?1)",
   ).run(NOW);
-  sqlite.prepare(
+  const insertRule = sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('lifecycle-v1',?1,?2,?3,'exact',0,?4,'active')",
-  ).run(operation, unitCode, creditsPerUnit, maxUnits);
+  );
+  insertRule.run(operation, unitCode, creditsPerUnit, maxUnits);
+  for (const rule of additionalRules) insertRule.run(rule.operation ?? operation, rule.unitCode, rule.creditsPerUnit ?? creditsPerUnit, rule.maxUnits ?? maxUnits);
   sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v1'").run();
 }
 
@@ -36,6 +38,7 @@ function candidate(operation, unitCode, ids, options = {}) {
     digest: options.digests?.[index] || options.digest || "c".repeat(64),
     status: operation === "search" ? null : (options.status ?? 200),
     bytes: options.responseBytes ?? (operation === "search" ? 256 : 120),
+    ...(options.pageCount !== undefined ? { extractionFormat: "pdf", pageCount: options.pageCount } : {}),
   })).sort((a, b) => a.id.localeCompare(b.id));
   const receiptSetSha256 = createHash("sha256")
     .update("exportflow-credit-receipt-set-v1:" + JSON.stringify(stable))
@@ -45,11 +48,18 @@ function candidate(operation, unitCode, ids, options = {}) {
     billingStatus: "candidate_not_billable",
     operation,
     unitCode,
-    successfulUnits: ids.length,
+    successfulUnits: options.successfulUnits ?? ids.length,
     sourceReceiptIds: ids,
     receiptCount: ids.length,
     receiptSetSha256,
   };
+}
+
+function insertExtractReceipt(sqlite, { id, taskId, pageCount = 1, digest = "c".repeat(64), status = 200 }) {
+  sqlite.prepare(
+    "INSERT INTO task_extract_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,'extract','successful_pdf_page',1,'pdf',?4,?5,?6,120,'candidate_not_billable',?7)",
+  ).run(id, TENANT, taskId, pageCount, digest, status, NOW);
 }
 
 function insertSourceReceipt(sqlite, { id, taskId, operation = "fetch", unitCode = "successful_resource", digest = "c".repeat(64), status = 200 }) {
@@ -337,42 +347,80 @@ test("conflicting pre-existing receipt cannot be settled on terminal Task replay
   } finally { fixture.close(); }
 });
 
-test("Search settles only from its persisted grounded WebSocket receipt", async () => {
-  const fixture = createDurableTaskD1();
-  try {
-    seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 5, maxUnits: 10 });
-    await seedAccount(fixture);
-    const taskId = "task_lifecycle_search_01";
-    const receiptId = taskId + ":search:request:1";
-    await reserveTaskCredits({
-      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
-      taskId, operation: "search", input: {}, expiresAt: EXPIRY, now: () => NOW,
-    });
-    seedTask(fixture.sqlite, {
-      taskId, operation: "search",
-      usage: { billableOutput: candidate("search", "successful_search_request", [receiptId], {
-        digest: "b".repeat(64), responseBytes: 256, groundedResultCount: 2,
-      }) },
-    });
-    fixture.sqlite.prepare(
-      "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units," +
-      "output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count," +
-      "search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
-      "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',2,NULL,0,'{}','candidate_not_billable',?5)",
-    ).run(receiptId, TENANT, taskId, "b".repeat(64), NOW);
+test("Search reserves and settles two EF for one or ten grounded results", async () => {
+  for (const groundedResultCount of [1, 10]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 2, maxUnits: 1 });
+      await seedAccount(fixture);
+      const taskId = "task_lifecycle_search_" + groundedResultCount;
+      const receiptId = taskId + ":search:request:1";
+      const reservation = await reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId, operation: "search", input: { limit: groundedResultCount }, expiresAt: EXPIRY, now: () => NOW,
+      });
+      assert.equal(reservation.reservedUnits, 1);
+      assert.equal(reservation.reservedAmount, 2);
+      seedTask(fixture.sqlite, {
+        taskId, operation: "search",
+        usage: { billableOutput: candidate("search", "successful_search_request", [receiptId], {
+          digest: "b".repeat(64), responseBytes: 256, groundedResultCount,
+        }) },
+      });
+      fixture.sqlite.prepare(
+        "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units," +
+        "output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count," +
+        "search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+        "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',?5,NULL,0,'{}','candidate_not_billable',?6)",
+      ).run(receiptId, TENANT, taskId, "b".repeat(64), groundedResultCount, NOW);
 
-    const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
-    assert.equal(settled.settledAmount, 5);
-    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
-    assert.equal(account.available_balance, 995);
-    assert.equal(account.reserved_balance, 0);
-    assert.equal(account.consumed_lifetime, 5);
-    const usage = JSON.parse(fixture.sqlite.prepare(
-      "SELECT usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2",
-    ).get(TENANT, taskId).usage_json);
-    assert.equal(usage.billableOutput.receiptCount, 1);
-    assert.match(usage.billableOutput.receiptSetSha256, /^[a-f0-9]{64}$/);
-  } finally { fixture.close(); }
+      const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(settled.settledAmount, 2);
+      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(account.available_balance, 998);
+      assert.equal(account.reserved_balance, 0);
+      assert.equal(account.consumed_lifetime, 2);
+      const replay = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(replay.replayed, true);
+    } finally { fixture.close(); }
+  }
+});
+
+test("Search settlement rejects 11 or 20 grounded results without consuming reserved credits", async () => {
+  for (const groundedResultCount of [11, 20]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 2, maxUnits: 1 });
+      await seedAccount(fixture);
+      const taskId = "task_lifecycle_search_over_" + groundedResultCount;
+      const receiptId = taskId + ":search:request:1";
+      const reservation = await reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId, operation: "search", input: { limit: 10 }, expiresAt: EXPIRY, now: () => NOW,
+      });
+      assert.equal(reservation.reservedAmount, 2);
+      seedTask(fixture.sqlite, {
+        taskId, operation: "search",
+        usage: { billableOutput: candidate("search", "successful_search_request", [receiptId], {
+          digest: "f".repeat(64), responseBytes: 256, groundedResultCount,
+        }) },
+      });
+      fixture.sqlite.prepare(
+        "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units," +
+        "output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count," +
+        "search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+        "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',?5,NULL,0,'{}','candidate_not_billable',?6)",
+      ).run(receiptId, TENANT, taskId, "f".repeat(64), groundedResultCount, NOW);
+      await assert.rejects(
+        settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW }),
+        (error) => error.code === "CREDIT_TASK_RECEIPT_INVALID",
+      );
+      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(account.available_balance, 998);
+      assert.equal(account.reserved_balance, 2);
+      assert.equal(account.consumed_lifetime, 0);
+    } finally { fixture.close(); }
+  }
 });
 
 test("retention cleanup releases expired Task reservations before deleting Task rows", async () => {
@@ -466,5 +514,108 @@ test("legacy D1 without EF Credits tables remains task-compatible while billing 
     assert.equal(fixture.sqlite.prepare(
       "SELECT task_id FROM tasks WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, expiredTaskId), undefined);
+  } finally { fixture.close(); }
+});
+
+
+test("PDF Extract reserves ten pages and settles only the verified parsed page count", async () => {
+  for (const pageCount of [1, 5, 10]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10, additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 }] });
+      await seedAccount(fixture);
+      const taskId = "task_extract_pages_" + pageCount;
+      const receiptId = taskId + ":extract:source:1";
+      const reservation = await reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId, operation: "extract", input: { url: "https://example.com/report.pdf" }, expiresAt: EXPIRY, now: () => NOW,
+      });
+      assert.equal(reservation.reservedUnits, 10);
+      assert.equal(reservation.reservedAmount, 10);
+      seedTask(fixture.sqlite, { taskId, operation: "extract", usage: { billableOutput: candidate(
+        "extract", "successful_pdf_page", [receiptId], { pageCount, successfulUnits: pageCount, digest: "d".repeat(64) },
+      ) } });
+      insertExtractReceipt(fixture.sqlite, { id: receiptId, taskId, pageCount, digest: "d".repeat(64) });
+      const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(settled.settledAmount, pageCount);
+      assert.equal(settled.successfulUnits, pageCount);
+      assert.equal(settled.receiptCount, 1);
+      const replayed = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(replayed.replayed, true);
+      assert.equal(replayed.successfulUnits, pageCount);
+      assert.equal(replayed.receiptCount, 1);
+      const reservationRow = fixture.sqlite.prepare(
+        "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId);
+      assert.equal(reservationRow.status, "settled");
+      assert.equal(reservationRow.reserved_amount, 10);
+      assert.equal(reservationRow.settled_amount, pageCount);
+      assert.equal(reservationRow.released_amount, 10 - pageCount);
+      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(account.available_balance, 1000 - pageCount);
+      assert.equal(account.reserved_balance, 0);
+      assert.equal(account.consumed_lifetime, pageCount);
+      const afterReplay = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(afterReplay.available_balance, 1000 - pageCount);
+      assert.equal(afterReplay.consumed_lifetime, pageCount);
+    } finally { fixture.close(); }
+  }
+});
+
+test("non-PDF Extract keeps the existing one-document charge and releases unused PDF ceiling", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10,
+      additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 1, maxUnits: 1 }],
+    });
+    await seedAccount(fixture);
+    const taskId = "task_extract_nonpdf_01";
+    const receiptId = taskId + ":extract:source:1";
+    const reservation = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+      taskId, operation: "extract", input: { url: "https://example.com/data.csv" }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    assert.equal(reservation.reservedAmount, 10);
+    seedTask(fixture.sqlite, { taskId, operation: "extract", usage: { billableOutput: candidate(
+      "extract", "successful_document", [receiptId], { digest: "e".repeat(64) },
+    ) } });
+    insertSourceReceipt(fixture.sqlite, { id: receiptId, taskId, operation: "extract", unitCode: "successful_document", digest: "e".repeat(64) });
+    const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+    assert.equal(settled.settledAmount, 1);
+    assert.equal(settled.successfulUnits, 1);
+    assert.equal(settled.receiptCount, 1);
+    const reservationRow = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.equal(reservationRow.status, "settled");
+    assert.equal(reservationRow.reserved_amount, 10);
+    assert.equal(reservationRow.settled_amount, 1);
+    assert.equal(reservationRow.released_amount, 9);
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 999);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 1);
+  } finally { fixture.close(); }
+});
+
+test("Extract reservation fails closed when the PDF ceiling cannot cover a non-PDF document rate", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 1, maxUnits: 10,
+      additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 11, maxUnits: 1 }],
+    });
+    await assert.rejects(
+      reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId: "task_extract_rate_guard", operation: "extract",
+        input: { url: "https://example.com/data.csv" }, expiresAt: EXPIRY, now: () => NOW,
+      }),
+      { code: "CREDIT_EXTRACT_RESERVATION_CEILING_INVALID" },
+    );
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservations WHERE tenant_id=?1",
+    ).get(TENANT).count, 0);
   } finally { fixture.close(); }
 });

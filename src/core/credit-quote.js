@@ -1,9 +1,10 @@
 import { calculateCredits } from "./credit-ledger.js";
 import { resolveCreditPricingRule } from "./credit-billing-gate.js";
+import { SEARCH_LIMITS } from "./search.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
   fetch: "successful_resource",
-  extract: "successful_document",
+  extract: "successful_pdf_page",
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
@@ -41,6 +42,21 @@ function verifyCommonReceipt(receipt, { tenantId, taskId, operation, unitCode })
 }
 
 async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
+    const result = await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status " +
+      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+    ).bind(tenantId, taskId).all();
+    const rows = result?.results || [];
+    if (rows.some((row) => !verifyCommonReceipt(row, { tenantId, taskId, operation, unitCode }) ||
+        row.extraction_format !== "pdf" || !Number.isSafeInteger(Number(row.page_count)) ||
+        Number(row.page_count) < 1 || Number(row.page_count) > 10 || !DIGEST.test(row.source_digest || "") ||
+        !Number.isInteger(Number(row.source_status)) || Number(row.source_status) < 200 || Number(row.source_status) >= 300 ||
+        !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 0)) {
+      throw quoteError("CREDIT_QUOTE_RECEIPT_INVALID");
+    }
+    return rows;
+  }
   if (operation === "search") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
@@ -54,6 +70,7 @@ async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
         row.bytes_source !== "websocket_message_utf8" ||
         !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 1 ||
         !Number.isSafeInteger(Number(row.grounded_result_count)) || Number(row.grounded_result_count) < 1 ||
+        Number(row.grounded_result_count) > SEARCH_LIMITS.maxResults ||
         ![0, 1].includes(Number(row.search_query_count_known)) ||
         (Number(row.search_query_count_known) === 1
           ? !Number.isSafeInteger(Number(row.search_query_count)) || Number(row.search_query_count) < 0
@@ -100,23 +117,33 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
     (task.operation === "crawl" && task.state === "partial");
   if (!quoteableState) throw quoteError("CREDIT_QUOTE_TASK_NOT_SUCCESSFUL");
 
-  const unitCode = UNIT_BY_OPERATION[task.operation];
-  if (!unitCode) throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
   const usage = parseUsage(task.usage_json);
   const candidate = usage.billableOutput;
+  const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
+  if (!unitCode || (task.operation === "extract" &&
+      !["successful_document", "successful_pdf_page"].includes(unitCode))) {
+    throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
+  }
   if (!candidate || candidate.schemaVersion !== 1 ||
       candidate.billingStatus !== "candidate_not_billable" ||
       candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
       !Number.isSafeInteger(candidate.successfulUnits) || candidate.successfulUnits < 1 ||
       !Array.isArray(candidate.sourceReceiptIds) ||
-      candidate.sourceReceiptIds.length !== candidate.successfulUnits ||
+      candidate.sourceReceiptIds.length !== (task.operation === "extract" && unitCode === "successful_pdf_page" ? 1 : candidate.successfulUnits) ||
       candidate.sourceReceiptIds.some((id) => !validText(id, 160)) ||
       new Set(candidate.sourceReceiptIds).size !== candidate.sourceReceiptIds.length) {
     throw quoteError("CREDIT_QUOTE_OUTPUT_NOT_BILLABLE");
   }
 
   const receipts = await readTaskReceipts(db, { tenantId, taskId, operation: task.operation, unitCode });
-  if (receipts.length !== candidate.successfulUnits) throw quoteError("CREDIT_QUOTE_RECEIPT_MISMATCH");
+  const receiptCount = candidate.receiptCount ?? receipts.length;
+  if (receipts.length !== receiptCount || receiptCount !== (task.operation === "extract" && unitCode === "successful_pdf_page" ? 1 : candidate.successfulUnits)) {
+    throw quoteError("CREDIT_QUOTE_RECEIPT_MISMATCH");
+  }
+  const billableUnits = task.operation === "extract" && unitCode === "successful_pdf_page"
+    ? receipts.reduce((total, receipt) => total + Number(receipt.page_count), 0)
+    : candidate.successfulUnits;
+  if (billableUnits !== candidate.successfulUnits) throw quoteError("CREDIT_QUOTE_RECEIPT_MISMATCH");
   const receiptIds = receipts.map((receipt) => receipt.receipt_id);
   const expectedIds = [...candidate.sourceReceiptIds].sort();
   if (receiptIds.length !== expectedIds.length ||
@@ -130,7 +157,7 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
   let credits;
   try {
     credits = calculateCredits({
-      units: candidate.successfulUnits,
+      units: billableUnits,
       creditsPerUnit: pricing.rule.creditsPerUnit,
       roundingMode: pricing.rule.roundingMode,
       minCharge: pricing.rule.minCharge,
