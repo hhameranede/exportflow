@@ -14,6 +14,7 @@ import {
   storeOAuthTenantSelection,
 } from "./tenant-membership.js";
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
+import { provisionPersonalWorkspace } from "./personal-workspace.js";
 import { handleFreemiusProductionCheckoutOptions, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
@@ -360,6 +361,32 @@ function buildAuthOptions(env, status) {
       },
     },
   };
+
+  if (isD1Binding(env.EXPORTFLOW_AUTH_DB)) {
+    const tenantDb = env.EXPORTFLOW_AUTH_DB;
+    const provision = async (userId) => {
+      if (typeof userId !== "string" || !userId.trim()) {
+        throw new Error("PERSONAL_WORKSPACE_USER_ID_INVALID");
+      }
+      await provisionPersonalWorkspace({ db: tenantDb, userId });
+    };
+    options.databaseHooks = {
+      user: {
+        create: {
+          after: async (user) => {
+            await provision(user?.id);
+          },
+        },
+      },
+      session: {
+        create: {
+          after: async (session) => {
+            await provision(session?.userId);
+          },
+        },
+      },
+    };
+  }
 
   options.plugins = [twoFactor({
     issuer: "ExportFlow",
