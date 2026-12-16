@@ -453,10 +453,31 @@ export function createWorker(options = {}) {
         all.indexOf(db) === index,
       );
       if (databases.length === 0) return;
-      const { createCreditLedger } = await import("./core/credit-ledger.js");
+      const [{ createCreditLedger }, { grantMonthlyFreeCreditsSweep }] = await Promise.all([
+        import("./core/credit-ledger.js"),
+        import("./core/free-monthly-credit-grants.js"),
+      ]);
       for (const db of databases) {
         const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
         await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      }
+
+      // The monthly Free grant sweep runs four times on UTC day one. Each grant
+      // is ledger-idempotent, so later runs recover partial failures safely.
+      const scheduledAt = new Date(
+        options.now ? options.now() : (_controller?.scheduledTime ?? Date.now()),
+      );
+      if (env?.EXPORTFLOW_AUTH_DB &&
+          scheduledAt.getUTCDate() === 1 &&
+          [0, 6, 12, 18].includes(scheduledAt.getUTCHours()) &&
+          scheduledAt.getUTCMinutes() === 0) {
+        const summary = await grantMonthlyFreeCreditsSweep({
+          db: env.EXPORTFLOW_AUTH_DB,
+          now: () => scheduledAt.toISOString(),
+        });
+        if (summary.failed > 0) {
+          console.error("[exportflow-free-credit-monthly-sweep]", JSON.stringify(summary));
+        }
       }
     },
     async fetch(request, env = {}) {
