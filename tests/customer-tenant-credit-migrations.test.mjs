@@ -256,7 +256,7 @@ test("customer Live migration preserves existing tenant balances, reservations, 
     insertTask("task_existing_search_01", "search", "e".repeat(64)).run("task_existing_search_01", "e".repeat(64), "f".repeat(64), "search", now);
     fixture.sqlite.prepare(
       "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,created_at) " +
-      "VALUES ('receipt_existing_fetch','tenant_existing_live','task_existing_fetch_01','fetch','successful_resource',1,?,200,42,?1)",
+      "VALUES ('receipt_existing_fetch','tenant_existing_live','task_existing_fetch_01','fetch','successful_resource',1,?1,200,42,?2)",
     ).run("1".repeat(64), now);
     fixture.sqlite.prepare(
       "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,created_at) " +
