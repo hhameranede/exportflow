@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { hasUrlFirstResearchPlatformContract, isUrlFirstResearchMcpTool, summarizeTaskFailure } from "./task-failure-diagnostics.mjs";
 import { verifyCrawlPageProvenance, verifyCrawlTaskSummary } from "./crawl-page-provenance.mjs";
+import { cleanupProductionSyntheticTenant } from "./production-extract-cleanup.mjs";
 
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
@@ -876,30 +877,7 @@ async function cleanupSyntheticBurstLimiter() {
 }
 
 async function cleanupSyntheticTenant() {
-  const tenant = sql(tenantId);
-  const plan = sql(planCode);
-  await d1("DELETE FROM task_events WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM tasks WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM tenant_request_usage WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM api_keys WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM tenants WHERE tenant_id = " + tenant);
-  await d1("DELETE FROM plan_policies WHERE plan_code = " + plan);
-
-  const remaining = await d1(
-    "SELECT " +
-      "(SELECT COUNT(*) FROM plan_policies WHERE plan_code = " + plan + ") AS plans, " +
-      "(SELECT COUNT(*) FROM tenants WHERE tenant_id = " + tenant + ") AS tenants, " +
-      "(SELECT COUNT(*) FROM api_keys WHERE tenant_id = " + tenant + ") AS keys, " +
-      "(SELECT COUNT(*) FROM tenant_request_usage WHERE tenant_id = " + tenant + ") AS usage, " +
-      "(SELECT COUNT(*) FROM tasks WHERE tenant_id = " + tenant + ") AS tasks, " +
-      "(SELECT COUNT(*) FROM task_events WHERE tenant_id = " + tenant + ") AS events",
-  );
-  const row = remaining[0] || {};
-  const counts = Object.fromEntries(
-    Object.entries(row).map(([key, value]) => [key, Number(value)]),
-  );
-  assert.ok(Object.values(counts).every((value) => value === 0), "Production synthetic D1 rows must be fully cleaned: " + JSON.stringify(counts));
-  return counts;
+  return cleanupProductionSyntheticTenant({ d1, tenantId, planCode });
 }
 
 async function main() {
