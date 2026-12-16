@@ -23,6 +23,7 @@ const MIGRATIONS = [
   "0016_freemius_credit_topups.sql",
   "0017_freemius_sandbox_credit_topups.sql",
   "0018_freemius_webhook_diagnostics.sql",
+  "0019_freemius_early_renewal_periods.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily" } = {}) {
