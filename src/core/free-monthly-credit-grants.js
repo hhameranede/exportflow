@@ -51,6 +51,9 @@ export async function grantMonthlyFreeCreditsForTenant({
 
   const period = monthlyPeriod(timestamp);
   const idempotencyKey = "free-monthly-" + period.period + "-" + tenantId;
+  await db.prepare(
+    "INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, updated_at) VALUES (?1, ?2)",
+  ).bind(tenantId, timestamp).run();
   const ledger = ledgerFactory({ db, now: () => timestamp });
   const grant = await ledger.grant({
     tenantId,
