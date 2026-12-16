@@ -806,3 +806,22 @@ test("localized OAuth browser routes are handled by the OAuth fail-closed page",
     }
   }
 });
+
+
+test("account and session creation hooks provision personal workspaces when tenant D1 is configured", () => {
+  const options = getAuthOptions({
+    AUTH_DB: createD1BindingStub(),
+    EXPORTFLOW_AUTH_DB: createD1BindingStub(),
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(typeof options.databaseHooks.user.create.after, "function");
+  assert.equal(typeof options.databaseHooks.session.create.after, "function");
+
+  const withoutTenantDatabase = getAuthOptions({
+    AUTH_DB: createD1BindingStub(),
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(withoutTenantDatabase.databaseHooks, undefined);
+});
