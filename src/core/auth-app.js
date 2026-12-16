@@ -280,7 +280,15 @@ function createEmailSender(env) {
 
 async function ensurePersonalWorkspace({ db, userId }) {
   const workspace = await provisionPersonalWorkspace({ db, userId });
-  await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
+  try {
+    await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
+  } catch (error) {
+    // Credit availability must not block account creation or sign-in. The
+    // daily idempotent sweep retries any missed Free grant after transient D1
+    // errors or while an additive customer-ledger migration is still pending.
+    const code = typeof error?.code === "string" ? error.code : "FREE_MONTHLY_GRANT_UNAVAILABLE";
+    console.error("[exportflow-free-monthly-grant-pending]", code);
+  }
   return workspace;
 }
 
