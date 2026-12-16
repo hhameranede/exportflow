@@ -93,31 +93,37 @@ export async function grantMonthlyFreeCreditsSweep({
     throw new TypeError("Free credit sweep bounds are invalid.");
   }
   const timestamp = normalizeNow(now());
-  const rows = await db.prepare(
-    "SELECT tenant_id FROM tenants WHERE plan_code = 'free' AND status = 'active' " +
-    "ORDER BY tenant_id ASC LIMIT ?1",
-  ).bind(limit).all();
-
-  const tenants = rows?.results || [];
-  const summary = { scanned: tenants.length, granted: 0, replayed: 0, failed: 0 };
-  for (let offset = 0; offset < tenants.length; offset += concurrency) {
-    const batch = tenants.slice(offset, offset + concurrency);
-    const results = await Promise.allSettled(batch.map((tenant) =>
-      grantMonthlyFreeCreditsForTenant({
-        db,
-        tenantId: tenant.tenant_id,
-        now: () => timestamp,
-        ledgerFactory,
-      })
-    ));
-    for (const result of results) {
-      if (result.status === "rejected") {
-        summary.failed += 1;
-      } else if (result.value.status === "granted") {
-        if (result.value.replayed) summary.replayed += 1;
-        else summary.granted += 1;
+  const summary = { scanned: 0, granted: 0, replayed: 0, failed: 0 };
+  let cursor = "";
+  while (true) {
+    const rows = await db.prepare(
+      "SELECT tenant_id FROM tenants WHERE plan_code = 'free' AND status = 'active' " +
+      "AND tenant_id > ?1 ORDER BY tenant_id ASC LIMIT ?2",
+    ).bind(cursor, limit).all();
+    const tenants = rows?.results || [];
+    if (tenants.length === 0) break;
+    summary.scanned += tenants.length;
+    for (let offset = 0; offset < tenants.length; offset += concurrency) {
+      const batch = tenants.slice(offset, offset + concurrency);
+      const results = await Promise.allSettled(batch.map((tenant) =>
+        grantMonthlyFreeCreditsForTenant({
+          db,
+          tenantId: tenant.tenant_id,
+          now: () => timestamp,
+          ledgerFactory,
+        })
+      ));
+      for (const result of results) {
+        if (result.status === "rejected") {
+          summary.failed += 1;
+        } else if (result.value.status === "granted") {
+          if (result.value.replayed) summary.replayed += 1;
+          else summary.granted += 1;
+        }
       }
     }
+    cursor = tenants[tenants.length - 1].tenant_id;
+    if (tenants.length < limit) break;
   }
   return summary;
 }
