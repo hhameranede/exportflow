@@ -453,10 +453,47 @@ export function createWorker(options = {}) {
         all.indexOf(db) === index,
       );
       if (databases.length === 0) return;
-      const { createCreditLedger } = await import("./core/credit-ledger.js");
+      const [{ createCreditLedger }, { grantMonthlyFreeCreditsSweep }] = await Promise.all([
+        import("./core/credit-ledger.js"),
+        import("./core/free-monthly-credit-grants.js"),
+      ]);
+      const requiredCreditTables = [
+        "tenant_credit_accounts",
+        "credit_reservations",
+        "credit_ledger_entries",
+        "credit_grant_lots",
+        "credit_reservation_allocations",
+      ];
+      let customerCreditSchemaReady = false;
       for (const db of databases) {
+        const schema = await db.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (" +
+          requiredCreditTables.map(() => "?").join(", ") + ")",
+        ).bind(...requiredCreditTables).all();
+        const available = new Set((schema?.results || []).map((row) => row.name));
+        const ready = requiredCreditTables.every((name) => available.has(name));
+        if (db === env?.EXPORTFLOW_AUTH_DB) customerCreditSchemaReady = ready;
+        // The customer tenant D1 predates the separate EF Credits migrations.
+        // Skip safely until its schema is explicitly applied via the guarded release.
+        if (!ready) continue;
         const ledger = createCreditLedger({ db, ...(options.now ? { now: options.now } : {}) });
         await ledger.expireDueGrantLots({ tenantLimit: 100, limit: 100 });
+      }
+
+      // Daily UTC recovery sweep for missed monthly Free grants. The ledger key
+      // is month-scoped, so repeated sweeps cannot double-credit a tenant.
+      const scheduledAt = new Date(
+        options.now ? options.now() : (_controller?.scheduledTime ?? Date.now()),
+      );
+      if (env?.EXPORTFLOW_AUTH_DB && customerCreditSchemaReady &&
+          scheduledAt.getUTCHours() === 0 && scheduledAt.getUTCMinutes() === 0) {
+        const summary = await grantMonthlyFreeCreditsSweep({
+          db: env.EXPORTFLOW_AUTH_DB,
+          now: () => scheduledAt.toISOString(),
+        });
+        if (summary.failed > 0) {
+          console.error("[exportflow-free-credit-monthly-sweep]", JSON.stringify(summary));
+        }
       }
     },
     async fetch(request, env = {}) {

@@ -62,3 +62,51 @@ test("Worker scheduled event expires due monthly EF grant lots without changing 
     fixture.close();
   }
 });
+
+
+test("Worker scheduled event grants the Free monthly allowance once per UTC period", async () => {
+  const fixture = createDurableTaskD1({ planCode: "free", quotaPeriod: "monthly", customerTenantMigrations: true });
+  try {
+    const worker = createWorker({ now: () => "2027-01-01T00:00:00.000Z" });
+    await worker.scheduled({}, { EXPORTFLOW_AUTH_DB: fixture.db });
+    await worker.scheduled({}, { EXPORTFLOW_AUTH_DB: fixture.db });
+
+    const account = fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 1000);
+
+    const grants = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries " +
+      "WHERE tenant_id='tenant_alpha' AND idempotency_key='free-monthly-2027-01-tenant_alpha'",
+    ).get();
+    assert.equal(grants.count, 1);
+
+    const lot = fixture.sqlite.prepare(
+      "SELECT amount,available_amount,expires_at,status FROM credit_grant_lots " +
+      "WHERE grant_entry_id=(SELECT entry_id FROM credit_ledger_entries " +
+      "WHERE tenant_id='tenant_alpha' AND idempotency_key='free-monthly-2027-01-tenant_alpha')",
+    ).get();
+    assert.equal(lot.amount, 1000);
+    assert.equal(lot.available_amount, 1000);
+    assert.equal(lot.expires_at, "2027-02-01T00:00:00.000Z");
+    assert.equal(lot.status, "active");
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("Worker scheduled event skips customer D1 safely before its EF Credits migrations exist", async () => {
+  const db = {
+    prepare() {
+      return {
+        bind() { return this; },
+        async all() { return { results: [] }; },
+      };
+    },
+    async batch() { throw new Error("No ledger writes should occur before migrations."); },
+  };
+  const worker = createWorker({ now: () => NOW });
+  await assert.doesNotReject(() => worker.scheduled({}, { EXPORTFLOW_AUTH_DB: db }));
+});

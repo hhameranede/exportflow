@@ -15,6 +15,7 @@ import {
 } from "./tenant-membership.js";
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
 import { provisionPersonalWorkspace } from "./personal-workspace.js";
+import { grantMonthlyFreeCreditsForTenant } from "./free-monthly-credit-grants.js";
 import { handleFreemiusProductionCheckoutOptions, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
@@ -277,6 +278,20 @@ function createEmailSender(env) {
   };
 }
 
+async function ensurePersonalWorkspace({ db, userId }) {
+  const workspace = await provisionPersonalWorkspace({ db, userId });
+  try {
+    await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
+  } catch (error) {
+    // Credit availability must not block account creation or sign-in. The
+    // daily idempotent sweep retries any missed Free grant after transient D1
+    // errors or while an additive customer-ledger migration is still pending.
+    const code = typeof error?.code === "string" ? error.code : "FREE_MONTHLY_GRANT_UNAVAILABLE";
+    console.error("[exportflow-free-monthly-grant-pending]", code);
+  }
+  return workspace;
+}
+
 function buildAuthOptions(env, status) {
   const binding = env.AUTH_DB;
   let baseUrl = (env.BETTER_AUTH_URL || "https://exportflow.me").trim();
@@ -368,7 +383,7 @@ function buildAuthOptions(env, status) {
       if (typeof userId !== "string" || !userId.trim()) {
         throw new Error("PERSONAL_WORKSPACE_USER_ID_INVALID");
       }
-      await provisionPersonalWorkspace({ db: tenantDb, userId });
+      await ensurePersonalWorkspace({ db: tenantDb, userId });
     };
     options.databaseHooks = {
       user: {
@@ -442,7 +457,7 @@ function buildAuthOptions(env, status) {
             });
             if (selected) return false;
             if (!isContinuation) {
-              await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
+              await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
               const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
               if (memberships.length === 1) {
                 const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
@@ -614,7 +629,7 @@ async function handleTenantOAuthApi(request, env, auth) {
 
   if (url.pathname === "/api/auth/tenant/list") {
     try {
-      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
+      await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       return textResponse({
         tenants: memberships.map((member) => ({
@@ -1045,7 +1060,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     details = { clientId, scopes };
   } else {
     try {
-      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
+      await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       if (memberships.length === 0) {
         return fail(403, "No workspace access", "Your account is not a member of an active ExportFlow workspace.");
