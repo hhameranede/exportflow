@@ -153,7 +153,7 @@ test("customer Free grant path refuses paid tenants", async () => {
     const balance = fixture.sqlite.prepare(
       "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_paid'",
     ).get();
-    assert.equal(balance.available_balance, 0);
+    assert.equal(balance, undefined);
   } finally {
     fixture.close();
   }
