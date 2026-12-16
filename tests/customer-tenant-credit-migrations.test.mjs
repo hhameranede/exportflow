@@ -91,11 +91,10 @@ test("new customer Free tenants receive an active EF account and one expiring 1,
       "VALUES ('tenant_free_new','free','active','2026-12-16T10:00:00.000Z','2026-12-16T10:00:00.000Z')",
     ).run();
 
-    const account = fixture.sqlite.prepare(
-      "SELECT available_balance,account_status FROM tenant_credit_accounts WHERE tenant_id='tenant_free_new'",
+    const beforeGrant = fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_free_new'",
     ).get();
-    assert.equal(account.available_balance, 0);
-    assert.equal(account.account_status, "active");
+    assert.equal(beforeGrant, undefined);
 
     const args = {
       db: fixture.db,
