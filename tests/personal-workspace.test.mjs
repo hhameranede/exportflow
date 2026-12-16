@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { provisionPersonalWorkspace } from "../src/core/personal-workspace.js";
+
+function createDb({ freePlan = true, existing = null } = {}) {
+  const tenants = new Map();
+  const memberships = new Map();
+  if (existing) {
+    tenants.set(existing.tenantId, { tenant_id: existing.tenantId, plan_code: "free", status: "active" });
+    memberships.set(existing.userId + ":" + existing.tenantId, {
+      membership_id: "existing-membership",
+      user_id: existing.userId,
+      tenant_id: existing.tenantId,
+      role: existing.role || "member",
+      status: "active",
+    });
+  }
+  return {
+    tenants,
+    memberships,
+    async batch(statements) {
+      const results = [];
+      for (const statement of statements) {
+        const { sql, params } = statement;
+        if (sql.includes("INSERT INTO tenants")) {
+          const [userId, tenantId, createdAt] = params;
+          const hasMembership = [...memberships.values()].some(
+            (row) => row.user_id === userId && row.status === "active",
+          );
+          const canCreate = freePlan && !hasMembership;
+          if (canCreate && !tenants.has(tenantId)) {
+            tenants.set(tenantId, { tenant_id: tenantId, plan_code: "free", status: "active", created_at: createdAt });
+            results.push({ meta: { changes: 1 } });
+          } else {
+            results.push({ meta: { changes: 0 } });
+          }
+        } else if (sql.includes("INSERT INTO tenant_memberships")) {
+          const [membershipId, userId, tenantId, createdAt] = params;
+          const hasMembership = [...memberships.values()].some(
+            (row) => row.user_id === userId && row.status === "active",
+          );
+          const tenant = tenants.get(tenantId);
+          const key = userId + ":" + tenantId;
+          if (tenant?.status === "active" && tenant.plan_code === "free" &&
+              !hasMembership && !memberships.has(key)) {
+            memberships.set(key, {
+              membership_id: membershipId,
+              user_id: userId,
+              tenant_id: tenantId,
+              role: "owner",
+              status: "active",
+              created_at: createdAt,
+            });
+            results.push({ meta: { changes: 1 } });
+          } else {
+            results.push({ meta: { changes: 0 } });
+          }
+        } else {
+          throw new Error("Unexpected batch statement.");
+        }
+      }
+      return results;
+    },
+    prepare(sql) {
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        async first() {
+          if (sql.includes("SELECT membership_id, tenant_id, role, status FROM tenant_memberships") &&
+              sql.includes("tenant_id = ?2")) {
+            return memberships.get(params[0] + ":" + params[1]) || null;
+          }
+          if (sql.includes("SELECT membership_id, tenant_id, role, status FROM tenant_memberships")) {
+            return [...memberships.values()].find(
+              (row) => row.user_id === params[0] && row.status === "active",
+            ) || null;
+          }
+          throw new Error("Unexpected query.");
+        },
+      };
+    },
+  };
+}
+
+const deterministicCrypto = {
+  subtle: globalThis.crypto.subtle,
+  randomUUID: () => "membership-test-id",
+};
+
+test("new verified-account identity receives a dedicated Free personal workspace and owner membership", async () => {
+  const db = createDb();
+  const result = await provisionPersonalWorkspace({
+    db,
+    userId: "user_new_1",
+    now: () => "2026-12-16T10:00:00.000Z",
+    cryptoImpl: deterministicCrypto,
+  });
+
+  assert.equal(result.created, true);
+  assert.equal(result.role, "owner");
+  assert.match(result.tenantId, /^tenant_personal_[a-f0-9]{40}$/);
+  assert.equal(db.tenants.get(result.tenantId).plan_code, "free");
+  assert.equal(db.memberships.get("user_new_1:" + result.tenantId).role, "owner");
+});
+
+test("retries and concurrent signup/session hooks converge on one personal workspace", async () => {
+  const db = createDb();
+  const args = {
+    db,
+    userId: "user_concurrent",
+    now: () => "2026-12-16T10:00:00.000Z",
+    cryptoImpl: deterministicCrypto,
+  };
+  const results = await Promise.all([
+    provisionPersonalWorkspace(args),
+    provisionPersonalWorkspace(args),
+    provisionPersonalWorkspace(args),
+  ]);
+
+  assert.equal(db.tenants.size, 1);
+  assert.equal(db.memberships.size, 1);
+  assert.equal(new Set(results.map((item) => item.tenantId)).size, 1);
+  assert.equal(results.every((item) => item.role === "owner"), true);
+});
+
+test("an existing active membership is preserved and never auto-joins another tenant", async () => {
+  const db = createDb({
+    existing: { userId: "user_member", tenantId: "tenant_shared", role: "member" },
+  });
+  const result = await provisionPersonalWorkspace({
+    db,
+    userId: "user_member",
+    cryptoImpl: deterministicCrypto,
+  });
+
+  assert.equal(result.tenantId, "tenant_shared");
+  assert.equal(result.role, "member");
+  assert.equal(result.created, false);
+  assert.equal(db.tenants.size, 1);
+  assert.equal(db.memberships.size, 1);
+});
+
+test("missing active Free policy fails closed without creating an orphan tenant", async () => {
+  const db = createDb({ freePlan: false });
+  await assert.rejects(
+    provisionPersonalWorkspace({
+      db,
+      userId: "user_without_free_policy",
+      cryptoImpl: deterministicCrypto,
+    }),
+    /PERSONAL_WORKSPACE_PROVISIONING_INCOMPLETE/,
+  );
+  assert.equal(db.tenants.size, 0);
+  assert.equal(db.memberships.size, 0);
+});
+
+test("invalid user IDs and missing tenant database are rejected", async () => {
+  await assert.rejects(provisionPersonalWorkspace({ db: {}, userId: "user" }), /tenant D1 binding/i);
+  await assert.rejects(
+    provisionPersonalWorkspace({ db: createDb(), userId: " user " }),
+    /valid Better Auth user ID/i,
+  );
+});
