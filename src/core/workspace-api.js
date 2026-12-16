@@ -69,40 +69,13 @@ function isSameOriginMutation(request, env = {}) {
   return false;
 }
 
-async function ensureWorkspaceSchema(db) {
+export async function ensureWorkspaceSchema(db) {
   if (!db || typeof db.prepare !== "function") return false;
-  if (typeof db.exec === "function") {
-    await db.exec(`
-      CREATE TABLE IF NOT EXISTS workspace_api_keys (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        name TEXT NOT NULL,
-        key_prefix TEXT NOT NULL,
-        key_hash TEXT NOT NULL UNIQUE,
-        scopes_json TEXT NOT NULL,
-        created_at TEXT NOT NULL,
-        last_used_at TEXT,
-        revoked_at TEXT
-      );
-      CREATE TABLE IF NOT EXISTS workspace_executions (
-        id TEXT PRIMARY KEY,
-        user_id TEXT NOT NULL,
-        goal TEXT NOT NULL,
-        requested_url TEXT NOT NULL,
-        operation TEXT NOT NULL,
-        mode TEXT NOT NULL,
-        adapter_id TEXT,
-        state TEXT NOT NULL,
-        http_status INTEGER,
-        duration_ms INTEGER,
-        response_bytes INTEGER,
-        final_url TEXT,
-        error_code TEXT,
-        created_at TEXT NOT NULL
-      );
-    `);
-    return true;
-  }
+
+  // Workspace tables are provisioned through auth-migrations/0001_workspace_tables.sql.
+  // Request handlers must only verify the schema: running DDL through D1.exec() on
+  // every authenticated request is a maintenance operation, can race across the
+  // parallel overview/keys/history requests, and can turn a healthy schema into 500s.
   try {
     await db.prepare("SELECT id FROM workspace_api_keys LIMIT 0").first();
     await db.prepare("SELECT id FROM workspace_executions LIMIT 0").first();
