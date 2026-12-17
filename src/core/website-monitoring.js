@@ -101,6 +101,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
       return {
         outcome: error?.name === "AbortError" ? "timeout" : "network_error",
         errorCode: error?.name === "AbortError" ? "MONITOR_TIMEOUT" : "MONITOR_NETWORK_ERROR",
+        errorName: error?.name === "AbortError" ? "AbortError" : error?.name === "TypeError" ? "TypeError" : "Error",
       };
     }
 
@@ -308,7 +309,15 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
   if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
     return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
   }
-  return { monitorId: monitor.monitor_id, checkId, outcome: result.outcome, statusCode: result.statusCode ?? null, latencyMs };
+  return {
+    monitorId: monitor.monitor_id,
+    checkId,
+    outcome: result.outcome,
+    statusCode: result.statusCode ?? null,
+    errorCode: result.errorCode ?? null,
+    errorName: result.errorName ?? null,
+    latencyMs,
+  };
 }
 
 /**
