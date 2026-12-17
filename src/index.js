@@ -19,6 +19,7 @@ export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
 export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
+import { handleWebsiteMonitoringRequest } from "./core/website-monitoring-control-plane.js";
 
 const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
   INVALID_TASK: 400,
@@ -628,7 +629,7 @@ export function createWorker(options = {}) {
           if (oauthPageResponse) return oauthPageResponse;
         }
 
-        const adminResponse = await tenantAdminHandler(request, env);
+        const monitoringResponse = await handleWebsiteMonitoringRequest(request, env, {\n          authenticate: (req, runtimeEnv, authOptions) => tenantTaskGateway.authenticate(req, runtimeEnv, authOptions),\n          ...(options.now ? { now: options.now } : {}),\n        });\n        if (monitoringResponse) return monitoringResponse;\n\n        const adminResponse = await tenantAdminHandler(request, env);
         if (adminResponse) return adminResponse;
 
         const workspaceResponse = await handleWorkspaceRequest(request, env, options);
