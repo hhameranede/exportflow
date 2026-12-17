@@ -179,7 +179,7 @@ export function createWebsiteMonitoringBilling({
       "UPDATE monitor_probe_reservations SET status='dispatching',dispatched_at=?1 " +
       "WHERE tenant_id=?2 AND reservation_id=?3 AND lease_token=?4 AND status='reserved' AND expires_at>?1 " +
       "AND EXISTS (SELECT 1 FROM monitors AS active WHERE active.monitor_id=monitor_probe_reservations.monitor_id " +
-      "AND active.tenant_id=?2 AND active.lease_token=?4 AND active.enabled=1)",
+      "AND active.tenant_id=?2 AND active.lease_token=?4 AND active.enabled=1 AND active.lease_expires_at>?1)",
     ).bind(timestamp, tenantId, reservationId, leaseToken).run();
     if (changes(result) === 1) return { dispatched: true, replayed: false };
     const current = await db.prepare(
@@ -187,8 +187,9 @@ export function createWebsiteMonitoringBilling({
     ).bind(tenantId, reservationId).first();
     if (current?.status === "dispatching" && current.lease_token === leaseToken) {
       const activeLease = await db.prepare(
-        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND lease_token=?3 AND enabled=1 LIMIT 1",
-      ).bind(current.monitor_id, tenantId, leaseToken).first();
+        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND lease_token=?3 " +
+        "AND enabled=1 AND lease_expires_at>?4 LIMIT 1",
+      ).bind(current.monitor_id, tenantId, leaseToken, timestamp).first();
       if (activeLease) return { dispatched: true, replayed: true };
       return { dispatched: false, reason: "lease_lost" };
     }
