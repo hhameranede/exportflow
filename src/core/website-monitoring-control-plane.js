@@ -205,6 +205,7 @@ export async function handleWebsiteMonitoringRequest(request, env = {}, {
   if (typeof authenticate !== "function") return send({ error: { code: "MONITOR_AUTH_UNAVAILABLE", message: "Monitoring authentication is unavailable." } }, 503);
   const auth = await authenticate(request, env, { requiredScope });
   if (!auth?.ok) return send({ error: { code: auth?.code || "UNAUTHORIZED", message: auth?.message || "Monitoring authorization failed." } }, auth?.httpStatus || 401);
+  if (typeof auth.identity?.tenantId === "string" && auth.identity.tenantId.startsWith("freemius-sandbox-")) return send({ error: { code: "SANDBOX_LANE_REQUIRED", message: "Website Monitoring is unavailable in the Freemius Sandbox lane." } }, 403);
   try {
     const db = env?.EXPORTFLOW_AUTH_DB;
     if (collection && request.method === "GET") return send(await listWebsiteMonitors({ db, identity: auth.identity }));
