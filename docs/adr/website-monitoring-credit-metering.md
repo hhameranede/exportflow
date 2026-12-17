@@ -17,7 +17,9 @@ The owner explicitly confirmed this customer billing rule in chat on 17 December
 - Monitoring settlements record the billable `monitor_probe` unit and immutable outcome receipt, but do not populate the generic `successfulUnits` field: a dispatched HTTP failure or timeout is billable without being a successful output.
 - monitor_probe_receipts is immutable and unique by tenant, monitor, and logical check ID. Ledger idempotency keys are scoped to the reservation ID; receipt uniqueness prevents duplicate charges for a retried logical check.
 - A logical check ID is derived from tenant + monitor + due timestamp, so lease retries reuse the same billing identity rather than charging a second probe.
-- Recovery settles stale dispatching reservations (the dispatch boundary is committed immediately before invoking fetch) and releases expired reserved holds. The small interval between the dispatch-state write and the actual fetch invocation is an unavoidable external-side-effect boundary; recovery errs against free network work if the Worker stops in that interval.
+- Reuse of an outstanding reservation is bound to the current active monitor lease. A stale scheduler lease cannot release a reservation after a newer lease has adopted it.
+- Recovery settles stale dispatching reservations (the dispatch boundary is committed immediately before invoking fetch) and releases expired reserved holds.
+- The owner explicitly accepted conservative settlement if the Worker stops after writing the dispatch marker but before `fetch()` is invoked. This narrow gap cannot be atomically coordinated with the external network side effect; recovery may therefore charge one EF even when the request did not leave the Worker.
 - If the HTTP dispatch completes but monitor history persistence fails, the immutable billing receipt is retained; a retry can persist the prior result without a second dispatch or charge.
 
 ## Activation gates
