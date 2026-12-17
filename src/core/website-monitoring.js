@@ -217,10 +217,14 @@ export async function runDueWebsiteMonitors({
   for (const row of due?.results || []) {
     const leaseToken = crypto.randomUUID();
     const leaseExpiry = new Date(Date.parse(scheduledAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
-    const monitor = await db.prepare(
+    const claim = await db.prepare(
       "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id=?3 AND enabled=1 " +
-      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4) RETURNING *",
-    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt).first();
+      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4)",
+    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt).run();
+    if (Number(claim?.meta?.changes ?? 0) !== 1) continue;
+    const monitor = await db.prepare(
+      "SELECT * FROM monitors WHERE monitor_id=?1 AND lease_token=?2 LIMIT 1",
+    ).bind(row.monitor_id, leaseToken).first();
     if (!monitor) continue;
     claimed += 1;
     try {
