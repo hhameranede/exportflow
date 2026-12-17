@@ -10,6 +10,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "repair/freemius-license-lifecycle-restack-20261217";
+// One-shot trigger for the isolated Monitoring live-scheduler Acceptance lane.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
 const EXPECTED_MARKER = ACCEPTANCE_MODE === "monitoring-live"
   ? "acceptance: run monitoring-live outbound scheduler acceptance"
