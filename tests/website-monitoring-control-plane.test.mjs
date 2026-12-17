@@ -232,6 +232,55 @@ test("tenant boundaries hide other tenants' monitor identifiers", async () => {
   }
 });
 
+test("monitor deletion trusts DELETE RETURNING rows rather than D1 changes metadata", async () => {
+  const f = fixture();
+  try {
+    const monitorId = "monitor_delete_returning_001";
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: identity(),
+      input: { url: "https://example.com/" },
+      id: () => monitorId,
+    });
+
+    const dbWithUnreliableChangeMetadata = {
+      prepare(sql) {
+        const statement = f.db.prepare(sql);
+        if (!sql.startsWith("DELETE FROM monitors")) return statement;
+        return {
+          bind(...params) {
+            const bound = statement.bind(...params);
+            return {
+              async all() {
+                const result = await bound.all();
+                return { ...result, meta: { changes: 0 } };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const deleted = await deleteWebsiteMonitor({
+      db: dbWithUnreliableChangeMetadata,
+      identity: identity(),
+      monitorId,
+    });
+    assert.deepEqual(deleted, { deleted: true, id: monitorId });
+    const remaining = await f.db.prepare(
+      "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2",
+    ).bind(monitorId, "tenant_alpha").first();
+    assert.equal(remaining, null);
+
+    await assert.rejects(
+      deleteWebsiteMonitor({ db: dbWithUnreliableChangeMetadata, identity: identity(), monitorId }),
+      error => error.code === "MONITOR_NOT_FOUND" && error.httpStatus === 404,
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test("REST handler requests dedicated scopes and supports bounded CRUD/history", async () => {
   const f = fixture();
   try {
