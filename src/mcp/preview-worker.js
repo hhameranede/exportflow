@@ -51,7 +51,9 @@ const TOOL_SCOPES = Object.freeze({
   web_task_status: "tasks:read",
   web_crawl_pages: "tasks:read",
   web_credit_quote: "tasks:read",
-  web_screenshot: "tasks:screenshot",\n  monitor_list: "monitors:read", monitor_history: "monitors:read",\n  monitor_create: "monitors:write", monitor_update: "monitors:write", monitor_delete: "monitors:write",
+  web_screenshot: "tasks:screenshot",
+  monitor_list: "monitors:read", monitor_history: "monitors:read",
+  monitor_create: "monitors:write", monitor_update: "monitors:write", monitor_delete: "monitors:write",
 });
 const MAX_URL_LENGTH = 2_048;
 
