@@ -84,7 +84,14 @@ export async function createWebsiteMonitor({ db, identity, input, now = () => ne
     validateIdentity(identity);
     await requireSchema(db);
     const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
-    const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input?.intervalSeconds ?? entitlement.minIntervalSeconds });
+    if (!input || typeof input !== "object" || Array.isArray(input) ||
+        Object.keys(input).some(key => !["url", "intervalSeconds"].includes(key))) {
+      fail("MONITOR_INPUT_INVALID", "Only url and intervalSeconds may be supplied when creating a monitor.", 400);
+    }
+    const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input.intervalSeconds ?? entitlement.minIntervalSeconds });
+    if (normalized.intervalSeconds < entitlement.minIntervalSeconds) {
+      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
+    }
     const active = await db.prepare(
       "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1",
     ).bind(identity.tenantId).all();
@@ -122,10 +129,14 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
     }
     const current = await db.prepare("SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).first();
     if (!current) fail("MONITOR_NOT_FOUND", "Monitor not found.", 404);
+    const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
     const normalized = validateWebsiteMonitorInput({
       url: input.url ?? current.target_url,
       intervalSeconds: input.intervalSeconds ?? Number(current.interval_seconds),
     });
+    if (normalized.intervalSeconds < entitlement.minIntervalSeconds) {
+      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
+    }
     const enabled = Object.hasOwn(input, "enabled") ? (input.enabled ? 1 : 0) : current.enabled;
     if (enabled === 1) {
       const active = await db.prepare(
