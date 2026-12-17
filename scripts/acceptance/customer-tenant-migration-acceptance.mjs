@@ -445,7 +445,7 @@ async function main() {
     databaseId = created.uuid;
     assert.ok(typeof databaseId === "string" && databaseId.length > 20,
       "Cloudflare did not return the temporary D1 database ID.");
-    writeFileSync(configPath, config.replace(
+    writeFileSync(configPath, config.replaceAll(
       'database_id = "00000000-0000-0000-0000-000000000000"',
       `database_id = "${databaseId}"`,
     ), "utf8");
