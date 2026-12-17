@@ -61,7 +61,7 @@ jobs:
           set -euo pipefail
           for migration in migrations/*.sql; do
             echo "Applying ${migration}"
-            npx --yes wrangler@4 d1 execute exportflow-pr388-remote-acceptance-20261217 --remote --file "${migration}" --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --yes
+            npx --yes wrangler@4 d1 execute exportflow-pr388-remote-acceptance-20261217-r5 --remote --file "${migration}" --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --yes
           done
 
       - name: Create one-time synthetic seed token
