@@ -15,8 +15,8 @@ EXPORTFLOW_ACCEPTANCE_RUN = "pr388-remote-20261217"
 
 [[d1_databases]]
 binding = "EXPORTFLOW_AUTH_DB"
-database_name = "exportflow-pr388-remote-acceptance-20261217-r6"
-database_id = "f06359ff-5a01-47b2-87f2-04c06a396ce4"
+database_name = "exportflow-pr388-remote-acceptance-20261217-r7"
+database_id = "03f43e15-69c6-4f33-b61c-5df7bc5ba2c4"
 
 [[ratelimits]]
 name = "MCP_RATE_LIMITER"
