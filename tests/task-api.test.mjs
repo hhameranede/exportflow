@@ -10,7 +10,7 @@ const identityA = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:screenshot"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:search", "tasks:screenshot"],
 });
 const identityB = Object.freeze({ ...identityA, tenantId: "tenant_beta" });
 
