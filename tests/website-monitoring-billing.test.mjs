@@ -193,6 +193,19 @@ test("a previous lease cannot release a reservation adopted by the current monit
       leaseToken: "lease_token_007",
     });
     setMonitorLease(f, "lease_token_008");
+    const staleRetry = await billing.reserve({
+      tenantId: "tenant_alpha",
+      monitorId: "monitor_001",
+      checkId: "check_logical_007",
+      leaseToken: "lease_token_007",
+    });
+    assert.equal(staleRetry.status, "lease_lost");
+    const stillReserved = f.sqlite.prepare(
+      "SELECT status,lease_token FROM monitor_probe_reservations WHERE reservation_id=?1",
+    ).get(first.reservationId);
+    assert.equal(stillReserved.status, "reserved");
+    assert.equal(stillReserved.lease_token, "lease_token_007");
+
     const adopted = await billing.reserve({
       tenantId: "tenant_alpha",
       monitorId: "monitor_001",
