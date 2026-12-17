@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "test/freemius-license-lifecycle-acceptance-20261217";
+const TARGET_BRANCH = "repair/freemius-license-lifecycle-restack-20261217";
 const EXPECTED_MARKER = "acceptance: run isolated customer-tenant migration rehearsal";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
