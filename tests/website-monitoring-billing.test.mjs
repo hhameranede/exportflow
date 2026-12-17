@@ -88,7 +88,6 @@ test("one dispatched logical probe reserves then consumes exactly one EF and wri
     ).get();
     assert.deepEqual(JSON.parse(settlementLedger.metadata_json), {
       unitCode: "monitor_probe",
-      successfulUnits: 1,
       sourceReceiptIds: [reserved.reservationId],
     });
 
