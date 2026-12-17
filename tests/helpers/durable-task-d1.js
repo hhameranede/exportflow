@@ -23,6 +23,7 @@ const MIGRATIONS = [
   "0016_freemius_credit_topups.sql",
   "0017_freemius_sandbox_credit_topups.sql",
   "0018_freemius_webhook_diagnostics.sql",
+  "0021_extract_pdf_page_receipts.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false } = {}) {
@@ -32,10 +33,15 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
     for (const filename of MIGRATIONS.slice(0, 5)) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
     }
+    for (const filename of ["0007_task_output_receipts.sql", "0008_task_search_output_receipts.sql"]) {
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
+    }
     for (const filename of [
       "0001_free_plan_policy.sql",
       "0002_customer_ef_credit_ledger.sql",
       "0003_customer_credit_grant_lots.sql",
+      "0004_customer_credit_grant_reversals.sql",
+      "0008_customer_pdf_page_receipts.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
     }
