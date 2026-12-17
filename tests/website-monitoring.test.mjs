@@ -19,6 +19,14 @@ function fixture() {
   return f;
 }
 
+function fakeResponse(status, headers = {}) {
+  return {
+    status,
+    headers: new Headers(headers),
+    body: { cancel: async () => {} },
+  };
+}
+
 function d1Fetch(db, fetchImpl, clock) {
   return runDueWebsiteMonitors({ db, fetchImpl, now: () => clock.value, batchSize: 5 });
 }
@@ -43,10 +51,7 @@ test("scheduler records an HTTP success without storing a response body", async 
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    const result = await d1Fetch(f.db, async () => new Response("must not be stored", {
-      status: 200,
-      headers: { etag: '"v1"', "content-type": "text/plain" },
-    }), clock);
+    const result = await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"v1"', "content-type": "text/plain" }), clock);
     assert.equal(result.claimed, 1);
     assert.equal(result.completed, 1);
     const monitor = f.sqlite.prepare("SELECT status,last_status_code,etag,consecutive_failures FROM monitors WHERE monitor_id='monitor_001'").get();
@@ -67,15 +72,12 @@ test("scheduler reuses safe HTTP validators and accepts a 304 response", async (
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    await d1Fetch(f.db, async () => new Response(null, {
-      status: 200,
-      headers: { etag: '"monitor-v1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" },
-    }), clock);
+    await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"monitor-v1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
     clock.value = "2026-12-17T00:06:01.000Z";
     let conditionalHeaders;
     const result = await d1Fetch(f.db, async (_url, init) => {
       conditionalHeaders = init.headers;
-      return new Response(null, { status: 304 });
+      return fakeResponse(304);
     }, clock);
     assert.equal(result.completed, 1);
     assert.equal(conditionalHeaders["if-none-match"], '"monitor-v1"');
@@ -92,7 +94,7 @@ test("two consecutive failures open one incident and two successes resolve it", 
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    const failedFetch = async () => new Response("not stored", { status: 503 });
+    const failedFetch = async () => fakeResponse(503);
     await d1Fetch(f.db, failedFetch, clock);
     clock.value = "2026-12-17T00:06:01.000Z";
     await d1Fetch(f.db, failedFetch, clock);
@@ -101,7 +103,7 @@ test("two consecutive failures open one incident and two successes resolve it", 
     assert.equal(incident.reason_code, "MONITOR_HTTP_ERROR");
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 1);
 
-    const successFetch = async () => new Response(null, { status: 204 });
+    const successFetch = async () => fakeResponse(204);
     clock.value = "2026-12-17T00:11:02.000Z";
     await d1Fetch(f.db, successFetch, clock);
     clock.value = "2026-12-17T00:16:03.000Z";
@@ -122,7 +124,7 @@ test("redirects to private or reserved destinations are blocked before a second 
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     const result = await d1Fetch(f.db, async () => {
       calls += 1;
-      return new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } });
+      return fakeResponse(302, { location: "http://127.0.0.1/admin" });
     }, clock);
     assert.equal(result.completed, 1);
     assert.equal(calls, 1);
@@ -154,10 +156,7 @@ test("conditional validators are sent on subsequent checks and safe redirects ar
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    await d1Fetch(f.db, async () => new Response(null, {
-      status: 200,
-      headers: { etag: '"release-1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" },
-    }), clock);
+    await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"release-1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
     clock.value = "2026-12-17T00:06:01.000Z";
     let calls = 0;
     const result = await d1Fetch(f.db, async (_url, init) => {
@@ -165,10 +164,10 @@ test("conditional validators are sent on subsequent checks and safe redirects ar
       if (calls === 1) {
         assert.equal(init.headers["if-none-match"], '"release-1"');
         assert.equal(init.headers["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
-        return new Response(null, { status: 302, headers: { location: "https://www.example.com/status" } });
+        return fakeResponse(302, { location: "https://www.example.com/status" });
       }
       assert.equal(_url, "https://www.example.com/status");
-      return new Response(null, { status: 304 });
+      return fakeResponse(304);
     }, clock);
     assert.equal(result.completed, 1);
     assert.equal(calls, 2);
@@ -185,7 +184,7 @@ test("deleting a monitor cascades its history and incident references cleanly", 
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    const failedFetch = async () => new Response(null, { status: 503 });
+    const failedFetch = async () => fakeResponse(503);
     await d1Fetch(f.db, failedFetch, clock);
     clock.value = "2026-12-17T00:06:01.000Z";
     await d1Fetch(f.db, failedFetch, clock);
