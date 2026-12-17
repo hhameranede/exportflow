@@ -331,7 +331,12 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_task_status: "tasks:read",
       web_crawl_pages: "tasks:read",
       web_credit_quote: "tasks:read",
-      web_screenshot: "tasks:screenshot",\n      monitor_list: "monitors:read",\n      monitor_history: "monitors:read",\n      monitor_create: "monitors:write",\n      monitor_update: "monitors:write",\n      monitor_delete: "monitors:write",
+      web_screenshot: "tasks:screenshot",
+      monitor_list: "monitors:read",
+      monitor_history: "monitors:read",
+      monitor_create: "monitors:write",
+      monitor_update: "monitors:write",
+      monitor_delete: "monitors:write",
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }
