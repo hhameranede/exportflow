@@ -98,17 +98,27 @@ export function createWebsiteMonitoringBilling({
       return { status: "dispatching", replayed: true, reservationId: prior.reservation_id };
     }
     if (prior?.status === "reserved" && prior.expires_at > timestamp) {
-      const updated = await db.prepare(
+      await db.prepare(
         "UPDATE monitor_probe_reservations SET lease_token=?1,expires_at=?2 " +
-        "WHERE reservation_id=?3 AND status='reserved'",
-      ).bind(leaseToken, expiresAt, prior.reservation_id).run();
+        "WHERE reservation_id=?3 AND tenant_id=?4 AND status='reserved' AND EXISTS (" +
+        "SELECT 1 FROM monitors AS active WHERE active.monitor_id=monitor_probe_reservations.monitor_id " +
+        "AND active.tenant_id=?4 AND active.lease_token=?1 AND active.enabled=1 AND active.lease_expires_at>?5)",
+      ).bind(leaseToken, expiresAt, prior.reservation_id, tenantId, timestamp).run();
       const current = await db.prepare(
-        "SELECT status,lease_token FROM monitor_probe_reservations WHERE reservation_id=?1",
-      ).bind(prior.reservation_id).first();
-      if (changes(updated) === 1 || (current?.status === "reserved" && current.lease_token === leaseToken)) {
+        "SELECT reservation.status,reservation.lease_token,EXISTS (" +
+        "SELECT 1 FROM monitors AS active WHERE active.monitor_id=reservation.monitor_id " +
+        "AND active.tenant_id=reservation.tenant_id AND active.lease_token=?2 " +
+        "AND active.enabled=1 AND active.lease_expires_at>?3) AS lease_active " +
+        "FROM monitor_probe_reservations AS reservation WHERE reservation.reservation_id=?1",
+      ).bind(prior.reservation_id, leaseToken, timestamp).first();
+      if (current?.status === "reserved" && current.lease_token === leaseToken && Number(current.lease_active) === 1) {
         return { status: "reserved", replayed: true, reservationId: prior.reservation_id };
       }
-      return { status: current?.status || "unavailable", replayed: true, reservationId: prior.reservation_id };
+      return {
+        status: current?.status === "reserved" ? "lease_lost" : current?.status || "unavailable",
+        replayed: true,
+        reservationId: prior.reservation_id,
+      };
     }
     if (prior?.status === "reserved" && prior.expires_at <= timestamp) {
       await release({ tenantId, reservationId: prior.reservation_id, reasonCode: "MONITORING_PROBE_NOT_DISPATCHED" });
@@ -268,9 +278,10 @@ export function createWebsiteMonitoringBilling({
     };
   }
 
-  async function release({ tenantId, reservationId, reasonCode = "MONITORING_PROBE_NOT_DISPATCHED" } = {}) {
+  async function release({ tenantId, reservationId, leaseToken, reasonCode = "MONITORING_PROBE_NOT_DISPATCHED" } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     textValue(reservationId, "reservationId", 8, 128);
+    if (leaseToken !== undefined) textValue(leaseToken, "leaseToken", 8, 128);
     if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(reasonCode)) throw new TypeError("Release reason code is invalid.");
     const existing = await db.prepare(
       "SELECT * FROM monitor_probe_reservations WHERE tenant_id=?1 AND reservation_id=?2 LIMIT 1",
@@ -278,6 +289,9 @@ export function createWebsiteMonitoringBilling({
     if (!existing) throw new Error("MONITOR_PROBE_RESERVATION_NOT_FOUND");
     if (existing.status === "released") return { replayed: true, status: "released" };
     if (existing.status !== "reserved") throw new Error("MONITOR_PROBE_RESERVATION_NOT_RELEASABLE");
+    if (leaseToken !== undefined && existing.lease_token !== leaseToken) {
+      throw new Error("MONITOR_PROBE_LEASE_MISMATCH");
+    }
     const timestamp = timestampValue(now());
     const lot = await db.prepare(
       "SELECT expires_at FROM credit_grant_lots WHERE grant_entry_id=?1 AND tenant_id=?2 LIMIT 1",
@@ -298,9 +312,10 @@ export function createWebsiteMonitoringBilling({
         "UPDATE tenant_credit_accounts SET reserved_balance=reserved_balance-1," +
         "available_balance=available_balance+?1,version=version+1,updated_at=?2 " +
         "WHERE tenant_id=?3 AND reserved_balance>=1 AND available_balance<=?4 " +
-        "AND EXISTS (SELECT 1 FROM monitor_probe_reservations WHERE reservation_id=?5 AND tenant_id=?3 AND status='reserved') " +
+        "AND EXISTS (SELECT 1 FROM monitor_probe_reservations WHERE reservation_id=?5 AND tenant_id=?3 AND status='reserved' " +
+        "AND (?7 IS NULL OR lease_token=?7)) " +
         "AND EXISTS (SELECT 1 FROM credit_grant_lots WHERE grant_entry_id=?6 AND tenant_id=?3 AND reserved_amount>=1)",
-        [availableRelease, timestamp, tenantId, MAX - availableRelease, reservationId, existing.grant_entry_id]),
+        [availableRelease, timestamp, tenantId, MAX - availableRelease, reservationId, existing.grant_entry_id, leaseToken ?? null]),
       statement(db,
         "UPDATE credit_grant_lots SET reserved_amount=reserved_amount-1,available_amount=available_amount+?1," +
         "expired_amount=expired_amount+?2,status=CASE WHEN ?2=1 THEN 'expired' WHEN available_amount+?1=0 AND reserved_amount-1=0 THEN 'depleted' ELSE status END " +
@@ -308,8 +323,9 @@ export function createWebsiteMonitoringBilling({
         [availableRelease, expired ? 1 : 0, existing.grant_entry_id, tenantId]),
       statement(db,
         "UPDATE monitor_probe_reservations SET status='released',released_at=?1 " +
-        "WHERE tenant_id=?2 AND reservation_id=?3 AND status='reserved' AND changes()=1",
-        [timestamp, tenantId, reservationId]),
+        "WHERE tenant_id=?2 AND reservation_id=?3 AND status='reserved' " +
+        "AND (?4 IS NULL OR lease_token=?4) AND changes()=1",
+        [timestamp, tenantId, reservationId, leaseToken ?? null]),
       statement(db,
         "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta," +
         "consumed_delta,idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
