@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       confirm_isolated_acceptance:
-        description: "Confirm creation and deletion of one temporary EU D1 and one temporary Worker"
+        description: "Confirm creation and deletion of two temporary EU D1s (Auth + Tenant) and one temporary Worker"
         required: true
         type: boolean
         default: false
