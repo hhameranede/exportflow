@@ -231,6 +231,16 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(calls.tasks.length, 0);
 });
 
+test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
+  const { worker, env } = makeWorker({ env: {
+    MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+  } });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.tools.some((tool) => tool.name.startsWith("monitor_")), false);
+});
+
 test("host guard rejects requests addressed to another hostname", async () => {
   const { worker, env } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("initialize"), { url: "https://other.example/mcp" }), env);
