@@ -495,6 +495,30 @@ export function createWorker(options = {}) {
           console.error("[exportflow-free-credit-monthly-sweep]", JSON.stringify(summary));
         }
       }
+
+      // Website Monitoring is opt-in and isolated from EF Credits maintenance.
+      // It remains inert until the additive tenant migration and rollout gate are ready.
+      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+        try {
+          const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
+          const summary = await runDueWebsiteMonitors({
+            db: env.EXPORTFLOW_AUTH_DB,
+            fetchImpl: options.monitorFetchImpl || globalThis.fetch,
+            now: () => scheduledAt.toISOString(),
+            batchSize: 5,
+          });
+          if (summary.status === "ok" && summary.completed > 0) {
+            console.log("[exportflow-website-monitoring]", JSON.stringify({
+              claimed: summary.claimed,
+              completed: summary.completed,
+            }));
+          }
+        } catch (error) {
+          console.error("[exportflow-website-monitoring]", JSON.stringify({
+            code: typeof error?.code === "string" ? error.code : "MONITORING_SCHEDULER_FAILED",
+          }));
+        }
+      }
     },
     async fetch(request, env = {}) {
       try {
