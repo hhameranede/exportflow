@@ -165,8 +165,8 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
 
   if (initialTarget) {
     const lease = await db.prepare(
-      "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 LIMIT 1",
-    ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken).first();
+      "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 AND lease_expires_at>?4 LIMIT 1",
+    ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken, timestamp()).first();
     if (!lease) return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
 
     const reservation = await billing.reserve({
@@ -189,8 +189,8 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
       return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
     } else if (reservation.status === "reserved") {
       const currentLease = await db.prepare(
-        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 LIMIT 1",
-      ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken).first();
+        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 AND lease_expires_at>?4 LIMIT 1",
+      ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken, timestamp()).first();
       if (!currentLease) {
         await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
         return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
