@@ -325,6 +325,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     assert(staleState?.status === "released",
       "Stale undispatched reservation did not reach the released state.");
 
+    // Exercise the real scheduler's default globalThis.fetch path; keep EF billing stubbed.
     const liveMonitorId = "mon_live_http_" + runId;
     const liveMonitor = monitorSql(liveMonitorId, tenantId, NOW);
     await run(db, liveMonitor[0], ...liveMonitor[1]);
