@@ -497,6 +497,10 @@ export function createExportFlowPreviewWorker({
     }
 
     if (name.startsWith("monitor_")) {
+      if (new URL(request.url).searchParams.get("lane") === "sandbox" ||
+          (typeof auth.identity?.tenantId === "string" && auth.identity.tenantId.startsWith("freemius-sandbox-"))) {
+        return toolContent({ error: "SANDBOX_LANE_REQUIRED", message: "Website Monitoring is unavailable in the Freemius Sandbox lane." }, true);
+      }
       try {
         const input = { db: env?.EXPORTFLOW_AUTH_DB, identity: auth.identity };
         let result;
