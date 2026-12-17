@@ -1,7 +1,7 @@
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const databaseId = process.env.PR388_D1_ID || "c7248dbe-5f3c-4a78-936c-381157800d96";
-const databaseName = "exportflow-pr388-remote-acceptance-20261217-r2";
+const databaseId = process.env.PR388_D1_ID || "d40be4c5-5115-45c1-a1e4-b4080566ccaa";
+const databaseName = "exportflow-pr388-remote-acceptance-20261217-r3";
 const platformWorker = "exportflow-pr388-remote-platform-20261217";
 const mcpWorker = "exportflow-pr388-remote-mcp-20261217";
 if (!accountId || !token) throw new Error("Cloudflare cleanup credentials are not configured.");
