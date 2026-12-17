@@ -499,7 +499,7 @@ export function createWorker(options = {}) {
 
       // Website Monitoring is opt-in and isolated from EF Credits maintenance.
       // It remains inert until the additive tenant migration and rollout gate are ready.
-      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
         try {
           const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
           const summary = await runDueWebsiteMonitors({
