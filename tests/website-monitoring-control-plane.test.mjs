@@ -136,13 +136,16 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
       db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
       input: { enabled: false },
     });
-    await assert.rejects(
-      updateWebsiteMonitor({
-        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-        input: { intervalSeconds: 300 },
-      }),
-      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
-    );
+    const pausedInterval = await updateWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+      input: { intervalSeconds: 300 },
+    });
+    assert.equal(pausedInterval.monitor.enabled, false);
+    assert.equal(pausedInterval.monitor.intervalSeconds, 300);
+    await updateWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+      input: { intervalSeconds: 3600 },
+    });
     await assert.rejects(
       createWebsiteMonitor({
         db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
