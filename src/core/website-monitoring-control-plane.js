@@ -2,6 +2,7 @@ import { validateWebsiteMonitorInput, WebsiteMonitoringError } from "./website-m
 import { readBoundedJsonBody } from "./task-contract.js";
 import {
   evaluateWebsiteMonitoringAdmission,
+  getWebsiteMonitoringEntitlement,
   WebsiteMonitoringEntitlementError,
 } from "./website-monitoring-entitlements.js";
 
@@ -82,7 +83,8 @@ export async function createWebsiteMonitor({ db, identity, input, now = () => ne
   try {
     validateIdentity(identity);
     await requireSchema(db);
-    const normalized = validateWebsiteMonitorInput(input);
+    const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
+    const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input?.intervalSeconds ?? entitlement.minIntervalSeconds });
     const active = await db.prepare(
       "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1",
     ).bind(identity.tenantId).all();
