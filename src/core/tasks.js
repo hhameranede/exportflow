@@ -587,7 +587,10 @@ export async function executeWebTask(input, options = {}) {
               : null,
       },
     );
-    const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+    const outputCandidate = billableOutputCandidate({
+      id, operation, state, result, usage,
+      pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
+    });
     if (outputCandidate) usage.billableOutput = outputCandidate;
     return buildTask({
       id, goal, requestedUrl, state, execution, createdAt, startedAt, completedAt,
