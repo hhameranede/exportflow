@@ -1,4 +1,5 @@
 import { validateWebsiteMonitorInput, WebsiteMonitoringError } from "./website-monitoring.js";
+import { readBoundedJsonBody } from "./task-contract.js";
 import {
   evaluateWebsiteMonitoringAdmission,
   WebsiteMonitoringEntitlementError,
