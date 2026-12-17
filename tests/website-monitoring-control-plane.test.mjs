@@ -77,7 +77,7 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
   }
 });
 
-test("monitor creation rechecks the tenant plan atomically after authentication", async () => {
+test("monitor writes recheck the current tenant plan atomically after authentication", async () => {
   const f = createDurableTaskD1({
     customerTenantMigrations: true,
     planCode: "developer",
@@ -85,18 +85,35 @@ test("monitor creation rechecks the tenant plan atomically after authentication"
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const identityValue = { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: identityValue,
+      input: { url: "https://example.com/", intervalSeconds: 900 },
+      id: () => "monitor_plan_race_001",
+    });
     f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id=?").run("tenant_plan_race");
+
     await assert.rejects(
       createWebsiteMonitor({
         db: f.db,
-        identity: { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:write"] },
-        input: { url: "https://example.com/", intervalSeconds: 900 },
-        id: () => "monitor_plan_race_001",
+        identity: identityValue,
+        input: { url: "https://example.org/", intervalSeconds: 900 },
+        id: () => "monitor_plan_race_002",
       }),
       error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
     );
-    const rows = await f.db.prepare("SELECT monitor_id FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
-    assert.deepEqual(rows.results, []);
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db,
+        identity: identityValue,
+        monitorId: "monitor_plan_race_001",
+        input: { url: "https://example.net/" },
+      }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+    const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
+    assert.deepEqual(rows.results, [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
   } finally {
     f.close();
   }
