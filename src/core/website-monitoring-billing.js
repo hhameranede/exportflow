@@ -86,7 +86,7 @@ export function createWebsiteMonitoringBilling({
     const expiresAt = new Date(Date.parse(timestamp) + 120_000).toISOString();
     const prior = await db.prepare(
       "SELECT * FROM monitor_probe_reservations WHERE tenant_id=?1 AND monitor_id=?2 AND logical_check_id=?3 " +
-      "ORDER BY created_at DESC,reservation_id DESC LIMIT 1",
+      "AND status IN ('reserved','dispatching','settled') ORDER BY created_at DESC,reservation_id DESC LIMIT 1",
     ).bind(tenantId, monitorId, checkId).first();
 
     if (prior?.status === "settled") {
@@ -132,7 +132,6 @@ export function createWebsiteMonitoringBilling({
     const metadata = JSON.stringify({
       unitCode: "monitor_probe",
       successfulUnits: 1,
-      sourceReceiptIds: [reservationId],
     });
     const entryId = textValue(idFactory(), "ledgerEntryId", 8, 128);
     const results = await db.batch([
@@ -295,7 +294,6 @@ export function createWebsiteMonitoringBilling({
     const metadata = JSON.stringify({
       unitCode: "monitor_probe",
       successfulUnits: 1,
-      sourceReceiptIds: [reservationId],
     });
     const results = await db.batch([
       statement(db,
