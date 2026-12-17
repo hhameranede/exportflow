@@ -4,20 +4,26 @@ import { createHash } from "node:crypto";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
+import { executeWebTask } from "../src/core/tasks.js";
+import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
 
 const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
 const TENANT = "tenant_alpha";
 
-function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10 } = {}) {
+function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10, additionalRules = [] } = {}) {
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v1','draft',?1,?1)",
   ).run(NOW);
-  sqlite.prepare(
+  const insertRule = sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('lifecycle-v1',?1,?2,?3,'exact',0,?4,'active')",
-  ).run(operation, unitCode, creditsPerUnit, maxUnits);
+  );
+  insertRule.run(operation, unitCode, creditsPerUnit, maxUnits);
+  for (const rule of additionalRules) {
+    insertRule.run(rule.operation ?? operation, rule.unitCode, rule.creditsPerUnit ?? creditsPerUnit, rule.maxUnits ?? maxUnits);
+  }
   sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v1'").run();
 }
 
@@ -468,3 +474,95 @@ test("legacy D1 without EF Credits tables remains task-compatible while billing 
     ).get(TENANT, expiredTaskId), undefined);
   } finally { fixture.close(); }
 });
+
+test("gated PDF page metering persists one immutable receipt and settles parsed pages in both D1 lanes", { skip: typeof globalThis.Iterator !== "function" }, async () => {
+  for (const customerTenantMigrations of [false, true]) {
+    const fixture = createDurableTaskD1({ customerTenantMigrations });
+    const pdfBytes = createSyntheticPdf(["Page one evidence", "Page two evidence"]);
+    const taskId = customerTenantMigrations ? "task_pdf_page_customer01" : "task_pdf_page_sandbox01";
+    let fetchCalls = 0;
+    try {
+      seedPricing(fixture.sqlite, {
+        operation: "extract",
+        unitCode: "successful_pdf_page",
+        creditsPerUnit: 2,
+        maxUnits: 10,
+        additionalRules: [{ unitCode: "successful_document", creditsPerUnit: 2, maxUnits: 1 }],
+      });
+      await seedAccount(fixture);
+      const options = {
+        db: fixture.db,
+        identity: {
+          tenantId: TENANT, planCode: "developer", policyVersion: "test-v1",
+          quotaPeriod: "daily", requestLimit: 10,
+        },
+        input: {
+          goal: "Extract bounded text from a PDF",
+          operation: "extract",
+          url: "https://example.com/report.pdf",
+          schema: {
+            type: "object",
+            properties: { content: { type: "string", "x-source": "pdf:text" } },
+            required: ["content"],
+          },
+        },
+        idempotencyKey: customerTenantMigrations ? "customer-pdf-page-e2e-001" : "sandbox-pdf-page-e2e-001",
+        executeTask: (input, context) => executeWebTask(input, {
+          ...context,
+          fetchImpl: async () => {
+            fetchCalls += 1;
+            return new Response(pdfBytes, {
+              status: 200,
+              headers: { "content-type": "application/pdf", "content-length": String(pdfBytes.byteLength) },
+            });
+          },
+        }),
+        now: () => NOW,
+        idFactory: () => taskId,
+        creditEnv: {
+          EF_CREDITS_BILLING_ENABLED: "true",
+          EF_CREDITS_PDF_PAGE_METERING_ENABLED: "true",
+        },
+      };
+
+      const result = await executeDurableTask(options);
+      assert.equal(result.ok, true);
+      assert.equal(result.task.state, "succeeded");
+      assert.equal(result.task.usage.billableOutput.unitCode, "successful_pdf_page");
+      assert.equal(result.task.usage.billableOutput.successfulUnits, 2);
+      assert.equal(result.task.usage.billableOutput.receiptCount, 1);
+
+      const receipt = fixture.sqlite.prepare(
+        "SELECT unit_code,page_count,extraction_format,billing_status FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId);
+      assert.equal(receipt.unit_code, "successful_pdf_page");
+      assert.equal(receipt.page_count, 2);
+      assert.equal(receipt.extraction_format, "pdf");
+      assert.equal(receipt.billing_status, "candidate_not_billable");
+
+      const reservation = fixture.sqlite.prepare(
+        "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId);
+      assert.equal(reservation.status, "settled");
+      assert.equal(reservation.reserved_amount, 20);
+      assert.equal(reservation.settled_amount, 4);
+      assert.equal(reservation.released_amount, 16);
+
+      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(account.available_balance, 996);
+      assert.equal(account.reserved_balance, 0);
+      assert.equal(account.consumed_lifetime, 4);
+
+      const replay = await executeDurableTask(options);
+      assert.equal(replay.ok, true);
+      assert.equal(replay.replayed, true);
+      assert.equal(fetchCalls, 1);
+      assert.equal(fixture.sqlite.prepare(
+        "SELECT COUNT(*) AS count FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId).count, 1);
+    } finally {
+      fixture.close();
+    }
+  }
+});
+
