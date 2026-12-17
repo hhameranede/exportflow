@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "test/customer-freemius-d1-webhook-20261217";
+const TARGET_BRANCH = "test/freemius-license-lifecycle-acceptance-20261217";
 const EXPECTED_MARKER = "acceptance: run isolated customer-tenant migration rehearsal";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
@@ -311,6 +311,18 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
   assert.equal(freemius.final?.remainingEntitlements, 0);
   assert.equal(freemius.final?.tenantPaymentReceipts, 6);
   assert.equal(freemius.final?.ledgerEntriesAfter, freemius.final?.ledgerEntriesBefore + 8);
+
+  const lifecycle = report.freemiusLifecycle;
+  assert.equal(lifecycle?.passed, true, "Freemius license lifecycle D1 Acceptance did not pass.");
+  assert.equal(lifecycle.eventReceipts, 13);
+  assert.equal(lifecycle.processedEvents, 11);
+  assert.equal(lifecycle.manualReviewEvents, 2);
+  assert.equal(lifecycle.duplicateDeliveryIdempotent, true);
+  assert.equal(lifecycle.ownershipChangeManualReview, true);
+  assert.equal(lifecycle.deletedLicenseTombstone, true);
+  assert.equal(lifecycle.ledgerEntriesAfter, lifecycle.ledgerEntriesBefore);
+  assert.equal(lifecycle.grantReceiptsAfter, lifecycle.grantReceiptsBefore);
+  assert.equal(lifecycle.final?.entitlementRemaining, 0);
   return {
     monitoring: {
       checks: monitoring.checks,
@@ -327,6 +339,16 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
       ledgerEntriesBefore: freemius.final.ledgerEntriesBefore,
       ledgerEntriesAfter: freemius.final.ledgerEntriesAfter,
       final: freemius.final,
+    },
+    freemiusLifecycle: {
+      eventReceipts: lifecycle.eventReceipts,
+      processedEvents: lifecycle.processedEvents,
+      manualReviewEvents: lifecycle.manualReviewEvents,
+      ledgerEntriesBefore: lifecycle.ledgerEntriesBefore,
+      ledgerEntriesAfter: lifecycle.ledgerEntriesAfter,
+      grantReceiptsBefore: lifecycle.grantReceiptsBefore,
+      grantReceiptsAfter: lifecycle.grantReceiptsAfter,
+      final: lifecycle.final,
     },
   };
 }
@@ -380,9 +402,22 @@ async function main() {
     "",
     "[vars]",
     `CUSTOMER_MIGRATION_ACCEPTANCE_TOKEN_SHA256 = "${tokenHash}"`,
+    'FREEMIUS_PRODUCTION_ENABLED = "true"',
+    'FREEMIUS_PRODUCT_ID = "48408"',
+    'FREEMIUS_PLAN_DEVELOPER_ID = "85616"',
+    'FREEMIUS_PLAN_PRO_ID = "85902"',
+    'FREEMIUS_PUBLIC_KEY = "pk_isolated_acceptance"',
+    'FREEMIUS_API_KEY = "mocked-freemius-api-key"',
+    'FREEMIUS_SECRET_KEY = "isolated-freemius-license-acceptance-secret"',
+    'EF_CREDITS_BILLING_ENABLED = "false"',
     "",
     "[[d1_databases]]",
     'binding = "EXPORTFLOW_AUTH_DB"',
+    `database_name = "${databaseName}"`,
+    'database_id = "00000000-0000-0000-0000-000000000000"',
+    "",
+    "[[d1_databases]]",
+    'binding = "AUTH_DB"',
     `database_name = "${databaseName}"`,
     'database_id = "00000000-0000-0000-0000-000000000000"',
     "",
