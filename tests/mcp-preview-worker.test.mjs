@@ -311,7 +311,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
-    assert.equal(tool.annotations.destructiveHint, false, `${tool.name} destructiveHint`);
+    assert.equal(tool.annotations.destructiveHint, tool.name === "monitor_delete", `${tool.name} destructiveHint`);
     assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
     assert.equal(tool.annotations.openWorldHint, true, `${tool.name} openWorldHint`);
   }
