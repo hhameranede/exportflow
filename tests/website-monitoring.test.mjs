@@ -150,6 +150,41 @@ test("cross-origin redirects do not forward origin-specific validators", async (
   }
 });
 
+test("a redirect is not dispatched after lease loss once the first request was charged", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    const result = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        f.sqlite.prepare(
+          "UPDATE monitors SET lease_token='newer-worker-lease' WHERE monitor_id='monitor_001'",
+        ).run();
+        return fakeResponse(302, { location: "https://www.iana.org/health" });
+      }
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(fetchCalls, 1);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    const receipt = f.sqlite.prepare(
+      "SELECT amount,outcome,error_code FROM monitor_probe_receipts",
+    ).get();
+    assert.equal(receipt.amount, 1);
+    assert.equal(receipt.outcome, "network_error");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
+    const account = f.sqlite.prepare(
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 999);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 1);
+  } finally {
+    f.close();
+  }
+});
+
 test("a monitor claimed by a newer lease cannot persist a stale check or incident", async () => {
   const f = fixture();
   try {
