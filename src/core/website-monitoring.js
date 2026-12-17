@@ -320,18 +320,6 @@ export async function runDueWebsiteMonitors({
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > WEBSITE_MONITORING_POLICY.maxBatchSize) {
     monitoringError("MONITOR_BATCH_SIZE_INVALID", "The scheduler batch size is outside the allowed range.", 500);
   }
-  if (billingEnabled !== true || !billing ||
-      typeof billing.reserve !== "function" || typeof billing.markDispatched !== "function" ||
-      typeof billing.settle !== "function" || typeof billing.release !== "function" ||
-      typeof billing.reconcile !== "function") {
-    return { status: "not_ready", reason: "monitoring_billing_not_enabled", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
-  }
-  try {
-    await billing.reconcile({ limit: 100 });
-  } catch {
-    return { status: "not_ready", reason: "monitoring_billing_reconciliation_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
-  }
-
   if (maxConcurrentChecksPerTenant === undefined) {
     return { status: "not_ready", reason: "concurrency_policy_unconfigured", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
   }
@@ -344,6 +332,18 @@ export async function runDueWebsiteMonitors({
     await db.prepare("SELECT monitor_id FROM monitors LIMIT 0").first();
   } catch {
     return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+
+  if (billingEnabled !== true || !billing ||
+      typeof billing.reserve !== "function" || typeof billing.markDispatched !== "function" ||
+      typeof billing.settle !== "function" || typeof billing.release !== "function" ||
+      typeof billing.reconcile !== "function" || typeof billing.getState !== "function") {
+    return { status: "not_ready", reason: "monitoring_billing_not_enabled", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+  try {
+    await billing.reconcile({ limit: 100 });
+  } catch {
+    return { status: "not_ready", reason: "monitoring_billing_reconciliation_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
   }
 
   const scheduledAt = now();
@@ -383,7 +383,13 @@ export async function runDueWebsiteMonitors({
       if (result.outcome !== "lease_lost") completed += 1;
       results.push(result);
     } catch {
-      const retryAt = new Date(Date.parse(now()) + 60_000).toISOString();
+      const checkId = await createLogicalCheckId(row.tenant_id, row.monitor_id, row.next_check_at);
+      const state = await billing.getState({
+        tenantId: row.tenant_id, monitorId: row.monitor_id, checkId,
+      }).catch(() => null);
+      const retryAt = state && ["dispatching", "settled"].includes(state.status)
+        ? row.next_check_at
+        : new Date(Date.parse(now()) + 60_000).toISOString();
       await db.prepare(
         "UPDATE monitors SET lease_token=NULL,lease_expires_at=NULL,next_check_at=?1,updated_at=?2 " +
         "WHERE monitor_id=?3 AND lease_token=?4",
