@@ -98,6 +98,47 @@ test("scheduler reuses safe HTTP validators and accepts a 304 response", async (
   }
 });
 
+test("cross-origin redirects do not forward origin-specific validators", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    await d1Fetch(f.db, async () => fakeResponse(200, {
+      etag: '"origin-validator"',
+      "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
+    }), clock);
+    clock.value = "2026-12-17T00:06:01.000Z";
+    let redirectHeaders;
+    let calls = 0;
+    const result = await d1Fetch(f.db, async (_url, init) => {
+      calls += 1;
+      if (calls === 1) {
+        return fakeResponse(302, { location: "https://status.example.net/health" });
+      }
+      redirectHeaders = init.headers;
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(result.completed, 1);
+    assert.equal(calls, 2);
+    assert.equal(redirectHeaders["if-none-match"], undefined);
+    assert.equal(redirectHeaders["if-modified-since"], undefined);
+  } finally {
+    f.close();
+  }
+});
+
+test("scheduler applies stable bounded positive jitter to the next due time", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    await d1Fetch(f.db, async () => fakeResponse(200), clock);
+    const monitor = f.sqlite.prepare("SELECT next_check_at FROM monitors WHERE monitor_id='monitor_001'").get();
+    const seconds = (Date.parse(monitor.next_check_at) - Date.parse(clock.value)) / 1000;
+    assert.ok(seconds >= 300 && seconds < 330);
+  } finally {
+    f.close();
+  }
+});
+
 test("two consecutive failures open one incident and two successes resolve it", async () => {
   const f = fixture();
   try {
