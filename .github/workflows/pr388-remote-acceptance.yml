@@ -1,9 +1,7 @@
 name: PR388 Remote Worker API Acceptance
 
 on:
-  push:
-    branches:
-      - acceptance/pr388-remote-20261217
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +16,7 @@ jobs:
     timeout-minutes: 25
     env:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-      PR388_D1_ID: 7dcb1000-ed1b-4457-b6ef-a5b3e1ed3293
+      PR388_D1_ID: f06359ff-5a01-47b2-87f2-04c06a396ce4
       PR388_PLATFORM_URL: https://exportflow-pr388-remote-platform-20261217.hhameranede.workers.dev
       PR388_MCP_URL: https://exportflow-pr388-remote-mcp-20261217.hhameranede.workers.dev/mcp
       PR388_PLATFORM_WORKER: exportflow-pr388-remote-platform-20261217
