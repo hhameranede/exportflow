@@ -214,13 +214,19 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
         return fetchImpl(...args);
       };
 
-      result = await probeUrl(monitor.target_url, {
-        fetchImpl: trackedFetch,
-        signal: new AbortController().signal,
-        etag: monitor.etag,
-        lastModified: monitor.last_modified,
-        initialTarget,
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), WEBSITE_MONITORING_POLICY.timeoutMs);
+      try {
+        result = await probeUrl(monitor.target_url, {
+          fetchImpl: trackedFetch,
+          signal: controller.signal,
+          etag: monitor.etag,
+          lastModified: monitor.last_modified,
+          initialTarget,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       latencyMs = Math.max(0, Date.now() - (networkStartedAt || startedAt));
 
       if (dispatchFailure) {
