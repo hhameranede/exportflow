@@ -28,9 +28,7 @@ function authorizeScope(identity, requiredScope) {
   if (typeof requiredScope !== "string" || !requiredScope.trim()) {
     return failure(500, "INVALID_REQUIRED_SCOPE", "An operation scope is required.");
   }
-  if (!identity.scopes.includes(requiredScope) &&
-      !identity.scopes.includes("tasks:*") &&
-      !identity.scopes.includes("*")) {
+  if (!hasTenantScope(identity.scopes, requiredScope)) {
     return failure(403, "INSUFFICIENT_SCOPE", "The credential does not have permission for this operation.");
   }
   return { ok: true, identity };
