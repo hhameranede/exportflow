@@ -114,7 +114,7 @@ test("monitor writes recheck the current tenant plan atomically after authentica
       error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
     );
     const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
-    assert.deepEqual(rows.results, [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
+    assert.deepEqual(rows.results.map(row => ({ ...row })), [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
     const secondTenantRows = await f.db.prepare("SELECT monitor_id FROM monitors WHERE tenant_id=?1").bind("tenant_plan_create_race").all();
     assert.deepEqual(secondTenantRows.results, []);
   } finally {
