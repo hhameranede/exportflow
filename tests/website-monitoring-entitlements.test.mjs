@@ -76,11 +76,13 @@ test("Developer minimum interval is 15 minutes and aggregate budget is enforced"
   assert.equal(two.reason, "monthly_check_budget_exceeded");
   assert.equal(two.projectedMonthlyChecks, 5760);
 
-  assert.throws(() => evaluateWebsiteMonitoringAdmission({
+  const belowFloor = evaluateWebsiteMonitoringAdmission({
     planCode: "developer",
     activeIntervalsSeconds: [],
     proposedIntervalSeconds: 600,
-  }), WebsiteMonitoringEntitlementError);
+  });
+  assert.equal(belowFloor.allowed, false);
+  assert.equal(belowFloor.reason, "interval_below_plan_minimum");
 });
 
 test("Pro allows a five-minute floor but aggregate budget limits two such monitors", () => {
@@ -107,7 +109,7 @@ test("paused monitors are excluded by the caller and updates replace the old int
   const updated = evaluateWebsiteMonitoringAdmission({
     planCode: "developer",
     activeIntervalsSeconds: [1800, 3600],
-    proposedIntervalSeconds: 900,
+    proposedIntervalSeconds: 1200,
   });
   assert.equal(updated.allowed, true);
   assert.equal(updated.projectedMonthlyChecks, 4320);
