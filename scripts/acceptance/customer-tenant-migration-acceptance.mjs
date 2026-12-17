@@ -291,7 +291,10 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
   assert.equal(monitoring.fetchCalls, 5);
   assert.equal(monitoring.reservations, 7);
   assert.equal(monitoring.receipts, 5);
-  assert.equal(monitoring.checks, 4);
+  assert.equal(monitoring.checks, 5);
+  assert.equal(monitoring.liveOutbound?.dispatches, 1);
+  assert.equal(monitoring.liveOutbound?.outcome, "up");
+  assert.ok(monitoring.liveOutbound?.statusCode >= 200 && monitoring.liveOutbound?.statusCode < 300);
   assert.equal(monitoring.final?.tenantStatus, "closed");
   assert.equal(monitoring.final?.accountStatus, "closed");
   assert.equal(monitoring.final?.availableBalance, 0);
@@ -327,6 +330,7 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
     monitoring: {
       checks: monitoring.checks,
       fetchCalls: monitoring.fetchCalls,
+      liveOutbound: monitoring.liveOutbound,
       reservations: monitoring.reservations,
       receipts: monitoring.receipts,
       ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
