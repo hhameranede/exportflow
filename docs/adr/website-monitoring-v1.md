@@ -35,6 +35,7 @@ Read-only inspection on 2026-12-17 found:
 - The current scheduled handler has no monitoring dispatch or Queue consumer.
 - Cloudflare account currently lists zero Queues. Do not assume a Queue exists.
 - Production tenant D1 is `exportflow-tenant-production`; read-only `sqlite_master` and `d1_migrations` inspection showed the existing tenant, task, quota, and EF Credits schema with migrations `0001`–`0004`. No monitoring tables were found.
+- The verified Production tenant migration `0004_customer_credit_grant_reversals.sql` already occupies sequence 0004. Monitoring therefore uses the additive `tenant-migrations/0005_website_monitoring.sql`; the test fixture now applies the existing 0004 migration before 0005 to mirror Production order.
 - Current repository README describes the task lifecycle as durable task state, not a general background-job engine. Do not reuse request-time task execution as a monitoring scheduler.
 - The account also contains isolated lab/preview Workers. Do not repurpose or delete them as part of Monitoring.
 
