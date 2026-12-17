@@ -53,6 +53,35 @@ test("Monitoring control-plane enablement does not run unmetered scheduled probe
   }
 });
 
+
+test("scheduler gate alone cannot run when the Monitoring API is disabled", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_api_off_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async () => {
+        fetchCalls += 1;
+        return new Response(null, { status: 200 });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 0);
+    const row = f.sqlite.prepare("SELECT status,last_check_at FROM monitors WHERE monitor_id='monitor_scheduler_api_off_001'").get();
+    assert.equal(row.status, "unknown");
+    assert.equal(row.last_check_at, null);
+  } finally {
+    f.close();
+  }
+});
+
 test("scheduled probes require the independent Monitoring scheduler gate", async () => {
   const f = fixture();
   try {
