@@ -26,7 +26,7 @@ const migrations = [
   "tenant-migrations/0005_website_monitoring.sql",
 ];
 let databaseId;
-let workerDeployed = false;
+let workerDeploymentAttempted = false;
 
 assert.ok(account && token, "Cloudflare Acceptance credentials are required.");
 
@@ -108,8 +108,8 @@ try {
   await run("npx", [...wrangler, "d1", "execute", databaseName, "--remote", "--file",
     resolve(process.cwd(), "cloudflare/monitoring-acceptance/seed.sql"), "--config", configPath], "Seed isolated D1");
 
+  workerDeploymentAttempted = true;
   const deployOutput = await run("npx", [...wrangler, "deploy", "--config", configPath], "Deploy temporary Monitoring Acceptance Worker");
-  workerDeployed = true;
   const urls = [...deployOutput.matchAll(/https:\/\/[^\s]+\.workers\.dev/g)].map(match => match[0].replace(/[),]+$/, ""));
   const baseUrl = urls.at(-1);
   assert.ok(baseUrl, "Wrangler did not report the temporary Worker workers.dev URL.");
@@ -174,13 +174,16 @@ try {
   console.log("PASS remote check-history query.");
   console.log("PASS Website Monitoring Cloudflare Runtime Acceptance.");
 } finally {
-  if (workerDeployed) {
+  if (workerDeploymentAttempted) {
     try {
       await api("DELETE", "/accounts/" + account + "/workers/scripts/" + workerName);
       console.log("Cleaned up run-scoped temporary Worker.");
     } catch (error) {
-      console.error("Temporary Worker cleanup failed: " + error.message);
-      throw error;
+      if (!error.message.includes("HTTP 404")) {
+        console.error("Temporary Worker cleanup failed: " + error.message);
+        throw error;
+      }
+      console.log("No temporary Worker resource existed to clean up.");
     }
   }
   if (databaseId) {
