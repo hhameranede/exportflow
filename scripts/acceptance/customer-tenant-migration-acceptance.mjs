@@ -454,6 +454,8 @@ async function main() {
     tenantDatabaseId = createdTenant.uuid;
     assert.ok(typeof tenantDatabaseId === "string" && tenantDatabaseId.length > 20,
       "Cloudflare did not return the temporary Tenant D1 database ID.");
+    assert.notEqual(authDatabaseId, tenantDatabaseId,
+      "Auth and Tenant acceptance bindings must use distinct D1 databases.");
     writeFileSync(configPath, config
       .replace('database_id = "11111111-1111-1111-1111-111111111111"',
         `database_id = "${authDatabaseId}"`)
