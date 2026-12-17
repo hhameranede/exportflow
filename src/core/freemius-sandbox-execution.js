@@ -178,7 +178,11 @@ export async function resolveFreemiusSandboxExecutionContext({
     ok: true,
     db,
     identity: sandboxIdentity,
-    creditEnv: Object.freeze({ ...env, EF_CREDITS_BILLING_ENABLED: "true" }),
+    creditEnv: Object.freeze({
+      ...env,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      EF_CREDITS_PDF_PAGE_METERING_ENABLED: "true",
+    }),
     subscription: Object.freeze({
       planCode: activeEntitlements[0].plan_code,
       expiresAt: activeEntitlements[0].expiration,

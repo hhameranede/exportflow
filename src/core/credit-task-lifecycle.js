@@ -50,6 +50,7 @@ function parseUsage(value) {
 }
 
 function requestedUnits(operation, input = {}) {
+  if (operation === "extract") return 10;
   if (operation !== "crawl") return 1;
   const value = input.maxPages === undefined ? 100 : input.maxPages;
   if (!Number.isSafeInteger(value) || value < 1 || value > 10_000) {
@@ -68,7 +69,14 @@ function releaseKey(taskId) {
   return "task-release:" + taskId;
 }
 
-async function receiptRows(db, { tenantId, taskId, operation }) {
+async function receiptRows(db, { tenantId, taskId, operation, unitCode }) {
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
+    const result = await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
+      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+    ).bind(tenantId, taskId).all();
+    return result?.results || [];
+  }
   if (operation === "search") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
@@ -88,6 +96,12 @@ function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
   if (row.tenant_id !== tenantId || row.task_id !== taskId || row.operation !== operation ||
       row.unit_code !== unitCode || Number(row.successful_units) !== 1 ||
       row.billing_status !== "candidate_not_billable") return false;
+  if (operation === "extract" && unitCode === "successful_pdf_page") {
+    return row.extraction_format === "pdf" && Number.isSafeInteger(Number(row.page_count)) &&
+      Number(row.page_count) >= 1 && Number(row.page_count) <= 10 && DIGEST.test(row.source_digest || "") &&
+      Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 && Number(row.source_status) < 300 &&
+      Number.isSafeInteger(Number(row.response_bytes)) && Number(row.response_bytes) >= 0;
+  }
   if (operation === "search") {
     return DIGEST.test(row.output_digest || "") && row.transport === "websocket" &&
       row.bytes_source === "websocket_message_utf8" &&
@@ -110,6 +124,9 @@ async function receiptSetDigest(rows) {
         : Number(row.sourceStatus))
       : Number(row.source_status),
     bytes: Number(row.response_bytes ?? row.responseBytes),
+    ...(row.page_count !== undefined || row.pageCount !== undefined
+      ? { extractionFormat: row.extraction_format ?? row.extractionFormat, pageCount: Number(row.page_count ?? row.pageCount) }
+      : {}),
   }));
   const bytes = new TextEncoder().encode("exportflow-credit-receipt-set-v1:" + JSON.stringify(stable));
   const hash = await crypto.subtle.digest("SHA-256", bytes);
@@ -147,10 +164,22 @@ export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, opera
   if (!(await hasCreditLedgerSchema(db))) {
     throw lifecycleError("CREDIT_BILLING_SCHEMA_UNAVAILABLE");
   }
-  const unitCode = UNIT_BY_OPERATION[operation];
-  const units = requestedUnits(operation, input);
+  const pdfPageMeteringEnabled = operation === "extract" && env.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true";
+  if (pdfPageMeteringEnabled) {
+    const table = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_extract_output_receipts' LIMIT 1").first();
+    if (!table) throw lifecycleError("CREDIT_PDF_PAGE_RECEIPT_SCHEMA_UNAVAILABLE");
+  }
+  const unitCode = pdfPageMeteringEnabled ? "successful_pdf_page" : UNIT_BY_OPERATION[operation];
+  const units = pdfPageMeteringEnabled ? 10 : operation === "extract" ? 1 : requestedUnits(operation, input);
   const timestamp = now();
   const gate = await resolveCreditBillingGate({ env, db, operation, unitCode, now: timestamp });
+  if (pdfPageMeteringEnabled) {
+    const documentGate = await resolveCreditBillingGate({ env, db, operation: "extract", unitCode: "successful_document", now: timestamp });
+    if (!documentGate.eligible || documentGate.policyVersion !== gate.policyVersion) throw lifecycleError("CREDIT_EXTRACT_RESERVATION_PRICING_INVALID");
+    const pageCeiling = calculateCredits({ units, ...gate.rule });
+    const documentCharge = calculateCredits({ units: 1, ...documentGate.rule });
+    if (documentCharge > pageCeiling) throw lifecycleError("CREDIT_EXTRACT_RESERVATION_CEILING_INVALID");
+  }
   if (!gate.eligible) throw lifecycleError("CREDIT_BILLING_NOT_ELIGIBLE");
   const ledger = createCreditLedger({ db, now });
   await ledger.reserve({
@@ -203,8 +232,11 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   ).bind(tenantId, taskId).first();
   if (!task) throw lifecycleError("CREDIT_TASK_NOT_FOUND");
   if (reservation.operation !== task.operation) throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
-  const unitCode = UNIT_BY_OPERATION[task.operation];
-  if (!unitCode || !BILLABLE_OPERATIONS.has(task.operation)) {
+  const usage = parseUsage(task.usage_json);
+  const candidate = usage?.billableOutput;
+  const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
+  if (!unitCode || !BILLABLE_OPERATIONS.has(task.operation) ||
+      (task.operation === "extract" && !["successful_document", "successful_pdf_page"].includes(unitCode))) {
     if (reservation.status === "settled") throw lifecycleError("CREDIT_SETTLED_OPERATION_INVALID");
     const ledger = createCreditLedger({ db, now });
     await ledger.release({
@@ -215,17 +247,17 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     return { enabled: true, settled: false, released: true, reason: "unsupported_operation" };
   }
 
-  const rows = await receiptRows(db, { tenantId, taskId, operation: task.operation });
+  const rows = await receiptRows(db, { tenantId, taskId, operation: task.operation, unitCode });
   if (rows.some((row) => !validateReceipt(row, { tenantId, taskId, operation: task.operation, unitCode }))) {
     throw lifecycleError("CREDIT_TASK_RECEIPT_INVALID");
   }
-  const usage = parseUsage(task.usage_json);
-  const candidate = usage?.billableOutput;
+  const pdfPageMode = task.operation === "extract" && unitCode === "successful_pdf_page";
+  const billableUnits = pdfPageMode ? rows.reduce((total, row) => total + Number(row.page_count), 0) : rows.length;
   if (rows.length > 0) {
     if (!candidate || candidate.schemaVersion !== 1 ||
         candidate.billingStatus !== "candidate_not_billable" ||
         candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
-        candidate.successfulUnits !== rows.length ||
+        candidate.successfulUnits !== billableUnits ||
         !Array.isArray(candidate.sourceReceiptIds) ||
         candidate.sourceReceiptIds.length !== rows.length ||
         typeof candidate.receiptSetSha256 !== "string" ||
@@ -278,7 +310,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   if (reservation.status === "settled") {
     return {
       enabled: true, settled: true, replayed: true,
-      successfulUnits: rows.length, receiptSetSha256: digest,
+      successfulUnits: billableUnits, receiptCount: rows.length, receiptSetSha256: digest,
     };
   }
 
@@ -290,7 +322,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   let amount;
   try {
     amount = calculateCredits({
-      units: rows.length,
+      units: billableUnits,
       creditsPerUnit: Number(rule.credits_per_unit),
       roundingMode: rule.rounding_mode,
       minCharge: Number(rule.min_charge),
@@ -306,7 +338,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     idempotencyKey: settlementKey(taskId),
     metadata: {
       unitCode,
-      successfulUnits: rows.length,
+      successfulUnits: billableUnits,
       sourceReceiptIds: rows.slice(0, 100).map((row) => row.receipt_id),
     },
   });
@@ -315,7 +347,8 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     settled: true,
     replayed: result.replayed === true,
     settledAmount: amount,
-    successfulUnits: rows.length,
+    successfulUnits: billableUnits,
+    receiptCount: rows.length,
     receiptSetSha256: digest,
   };
 }

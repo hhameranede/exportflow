@@ -163,10 +163,11 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
-function billableOutputCandidate({ id, operation, state, result, usage }) {
+function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
   if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
 
   let unitCode;
+  let successfulUnits = 1;
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
     if (!Number.isInteger(status) || status < 200 || status >= 300 ||
@@ -176,7 +177,17 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     if (!result.data?.fields || typeof result.data.fields !== "object" ||
         Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
-    unitCode = "successful_document";
+    if (result.data.format === "pdf" && pdfPageMeteringEnabled === true) {
+      const pageCount = result.data.totalPages;
+      const pdfEvidence = result.data.fieldEvidence;
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+          !pdfEvidence.some((item) => item?.sourceType === "pdf" &&
+            item.pageCount === pageCount && item.truncated === false)) return null;
+      unitCode = "successful_pdf_page";
+      successfulUnits = pageCount;
+    } else {
+      unitCode = "successful_document";
+    }
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
@@ -227,7 +238,7 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
     operation,
     unitCode,
-    successfulUnits: 1,
+    successfulUnits,
     sourceReceiptIds: [id + ":" + operation + ":success:1"],
   });
 }
@@ -482,7 +493,10 @@ export async function executeWebTask(input, options = {}) {
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
       const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
-      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      const outputCandidate = billableOutputCandidate({
+      id, operation, state, result, usage,
+      pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
+    });
       if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
