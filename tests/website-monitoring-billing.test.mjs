@@ -55,7 +55,8 @@ test("customer billing and Monitoring migrations apply together without activati
     const policy = f.sqlite.prepare(
       "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='live-target-2026-12-16-v1'",
     ).get();
-    assert.deepEqual(policy, { status: "draft", effective_at: null });
+    assert.equal(policy?.status, "draft");
+    assert.equal(policy?.effective_at, null);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 0);
