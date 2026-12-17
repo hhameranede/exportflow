@@ -20,9 +20,10 @@ function fixture() {
 }
 
 function fakeResponse(status, headers = {}) {
+  const normalizedHeaders = new Map(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]));
   return {
     status,
-    headers: new Headers(headers),
+    headers: { get: (name) => normalizedHeaders.get(String(name).toLowerCase()) ?? null },
     body: { cancel: async () => {} },
   };
 }
@@ -51,7 +52,14 @@ test("scheduler records an HTTP success without storing a response body", async 
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
-    const result = await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"v1"', "content-type": "text/plain" }), clock);
+    let fetchCalls = 0;
+    const result = await d1Fetch(f.db, async (url, init) => {
+      fetchCalls += 1;
+      assert.equal(url, "https://example.com/");
+      assert.equal(init.redirect, "manual");
+      return fakeResponse(200, { etag: '"v1"', "content-type": "text/plain" });
+    }, clock);
+    assert.equal(fetchCalls, 1);
     assert.equal(result.claimed, 1);
     assert.equal(result.completed, 1);
     const monitor = f.sqlite.prepare("SELECT status,last_status_code,etag,consecutive_failures FROM monitors WHERE monitor_id='monitor_001'").get();
