@@ -9,6 +9,7 @@ import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
 import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "../core/browser-screenshot.js";
 import { getOAuthRuntimeConfig } from "../core/oauth-config.js";
+import { listWebsiteMonitors, createWebsiteMonitor, updateWebsiteMonitor, deleteWebsiteMonitor, getWebsiteMonitorHistory } from "../core/website-monitoring-control-plane.js";
 
 const AUTH_SERVICE_JWKS_CACHE_KEY = Object.freeze({ purpose: "exportflow-auth-service-jwks" });
 
@@ -50,7 +51,7 @@ const TOOL_SCOPES = Object.freeze({
   web_task_status: "tasks:read",
   web_crawl_pages: "tasks:read",
   web_credit_quote: "tasks:read",
-  web_screenshot: "tasks:screenshot",
+  web_screenshot: "tasks:screenshot",\n  monitor_list: "monitors:read", monitor_history: "monitors:read",\n  monitor_create: "monitors:write", monitor_update: "monitors:write", monitor_delete: "monitors:write",
 });
 const MAX_URL_LENGTH = 2_048;
 
@@ -143,6 +144,21 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_crawl_pages", title: "Read paginated Crawl page content",
     description: "Reads up to ten retained page bodies from a Crawl Task using its continuation cursor. Requires tasks:read and the same tenant that created the Task.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
+  { name: "monitor_list", title: "List website monitors",
+    description: "Lists the authenticated tenant's Website Monitoring resources. Requires monitors:read.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  { name: "monitor_create", title: "Create a website monitor",
+    description: "Creates a bounded HTTP(S) availability monitor for a public URL. Requires monitors:write.",
+    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, intervalSeconds: { type: "integer", minimum: 300, maximum: 86400 } }, required: ["url"], additionalProperties: false } },
+  { name: "monitor_update", title: "Update or pause a website monitor",
+    description: "Updates a monitor URL or interval, or pauses/resumes it with enabled. Requires monitors:write.",
+    inputSchema: { type: "object", properties: { monitorId: { type: "string", minLength: 8, maxLength: 64 }, url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, intervalSeconds: { type: "integer", minimum: 300, maximum: 86400 }, enabled: { type: "boolean" } }, required: ["monitorId"], additionalProperties: false } },
+  { name: "monitor_delete", title: "Delete a website monitor",
+    description: "Deletes a monitor and its associated history. Requires monitors:write.",
+    inputSchema: { type: "object", properties: { monitorId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["monitorId"], additionalProperties: false } },
+  { name: "monitor_history", title: "Read website monitor history",
+    description: "Reads bounded check or incident history for a tenant-owned monitor. Requires monitors:read.",
+    inputSchema: { type: "object", properties: { monitorId: { type: "string", minLength: 8, maxLength: 64 }, kind: { type: "string", enum: ["checks", "incidents"] }, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["monitorId"], additionalProperties: false } },
   { name: "web_fetch", title: "Fetch a public web page",
     description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
@@ -312,7 +328,7 @@ function validateToolArguments(name, args) {
   const allowed = {
     web_task_status: ["taskId"],
     web_crawl_pages: ["taskId", "cursor", "limit"],
-    web_credit_quote: ["taskId"],
+    web_credit_quote: ["taskId"],\n    monitor_list: [], monitor_create: ["url", "intervalSeconds"],\n    monitor_update: ["monitorId", "url", "intervalSeconds", "enabled"],\n    monitor_delete: ["monitorId"], monitor_history: ["monitorId", "kind", "limit"],
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "limit", "cacheMode", "idempotencyKey"],
@@ -324,6 +340,13 @@ function validateToolArguments(name, args) {
   if (["web_task_status", "web_crawl_pages", "web_credit_quote"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
   if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^c1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Crawl continuation cursor.";
   if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+  if (["monitor_update", "monitor_delete", "monitor_history"].includes(name) && (typeof args.monitorId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.monitorId))) return "monitorId must be a valid monitor identifier.";
+  if (name === "monitor_create" && (typeof args.url !== "string" || args.url.length > MAX_URL_LENGTH)) return "url must be a valid public HTTP(S) URL.";
+  if (name === "monitor_update" && Object.hasOwn(args, "url") && (typeof args.url !== "string" || args.url.length > MAX_URL_LENGTH)) return "url must be a valid public HTTP(S) URL.";
+  if (["monitor_create", "monitor_update"].includes(name) && args.intervalSeconds !== undefined && (!Number.isSafeInteger(args.intervalSeconds) || args.intervalSeconds < 300 || args.intervalSeconds > 86400)) return "intervalSeconds must be an integer from 300 to 86400.";
+  if (name === "monitor_update" && args.enabled !== undefined && typeof args.enabled !== "boolean") return "enabled must be a boolean.";
+  if (name === "monitor_history" && args.kind !== undefined && !["checks", "incidents"].includes(args.kind)) return "kind must be checks or incidents.";
+  if (name === "monitor_history" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100)) return "limit must be from 1 to 100.";
   if (args.idempotencyKey !== undefined && (typeof args.idempotencyKey !== "string" || !/^[\x21-\x7E]{8,128}$/.test(args.idempotencyKey))) return "idempotencyKey must contain 8 to 128 visible ASCII characters without spaces.";
   if (["web_fetch", "web_map", "web_crawl", "web_extract"].includes(name) && !isValidHttpUrl(args.url)) return "url must be a valid credential-free HTTP(S) URL.";
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
@@ -469,6 +492,21 @@ export function createExportFlowPreviewWorker({
         message: auth.message,
         retryAfterSec: auth.retryAfterSec ?? null,
       }, true);
+    }
+
+    if (name.startsWith("monitor_")) {
+      try {
+        const input = { db: env?.EXPORTFLOW_AUTH_DB, identity: auth.identity };
+        let result;
+        if (name === "monitor_list") result = await listWebsiteMonitors(input);
+        else if (name === "monitor_create") result = await createWebsiteMonitor({ ...input, input: args });
+        else if (name === "monitor_update") result = await updateWebsiteMonitor({ ...input, monitorId: args.monitorId, input: Object.fromEntries(Object.entries(args).filter(([key]) => key !== "monitorId")) });
+        else if (name === "monitor_delete") result = await deleteWebsiteMonitor({ ...input, monitorId: args.monitorId });
+        else result = await getWebsiteMonitorHistory({ ...input, monitorId: args.monitorId, kind: args.kind || "checks", limit: args.limit ?? 50 });
+        return toolContent(result, false);
+      } catch (error) {
+        return toolContent({ error: error?.code || "MONITORING_UNAVAILABLE", message: error?.httpStatus >= 500 ? "Website Monitoring is temporarily unavailable." : (error?.message || "Monitoring request failed.") }, true);
+      }
     }
 
     const sandboxLaneRequested = new URL(request.url).searchParams.get("lane") === "sandbox";
