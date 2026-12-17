@@ -43,6 +43,9 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
   const tenantId = "qa_monitoring_" + runId;
   const tenantBeta = "qa_monitoring_beta_" + runId;
   const monitorId = "mon_main_" + runId;
+  const redirectMonitorId = "mon_redirect_" + runId;
+  const networkMonitorId = "mon_network_" + runId;
+  const timeoutMonitorId = "mon_timeout_" + runId;
   const releaseMonitorId = "mon_release_" + runId;
   const recoveryMonitorId = "mon_recover_" + runId;
   const staleMonitorId = "mon_stale_" + runId;
@@ -162,6 +165,95 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       Number((await first(db, "SELECT COUNT(*) AS count FROM monitor_probe_receipts WHERE tenant_id=?1", tenantId))?.count) === 1,
       "A duplicate logical check created a second receipt or outbound request.");
 
+    const redirectMonitor = monitorSql(redirectMonitorId, tenantId, NOW);
+    await run(db, redirectMonitor[0], ...redirectMonitor[1]);
+    let redirectCalls = 0;
+    const redirectResult = await runDueWebsiteMonitors({
+      db,
+      fetchImpl: async (url, init = {}) => {
+        redirectCalls += 1;
+        fetchCalls += 1;
+        assert(init.redirect === "manual", "Monitoring redirect handling must remain manual.");
+        if (redirectCalls === 1) {
+          assert(String(url) === "https://example.com/", "Redirect test started at an unexpected URL.");
+          return new Response(null, { status: 302, headers: { location: "/health" } });
+        }
+        assert(String(url) === "https://example.com/health", "Same-origin redirect target changed.");
+        return new Response(null, { status: 204 });
+      },
+      now: () => NOW,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 2,
+      billing,
+      billingEnabled: true,
+    });
+    assert(redirectResult.status === "ok" && redirectResult.claimed === 1 &&
+      redirectResult.completed === 1 && redirectCalls === 2,
+      "The bounded same-origin redirect path did not complete exactly two HTTP requests.");
+    const redirectReservation = await first(db,
+      "SELECT * FROM monitor_probe_reservations WHERE tenant_id=?1 AND monitor_id=?2",
+      tenantId, redirectMonitorId);
+    const redirectReceipt = await first(db,
+      "SELECT * FROM monitor_probe_receipts WHERE tenant_id=?1 AND monitor_id=?2",
+      tenantId, redirectMonitorId);
+    const redirectCheck = await first(db,
+      "SELECT outcome,status_code,redirect_count FROM monitor_checks WHERE tenant_id=?1 AND monitor_id=?2",
+      tenantId, redirectMonitorId);
+    assert(redirectReservation?.status === "settled" && redirectReceipt?.amount === 1 &&
+      redirectCheck?.outcome === "up" && redirectCheck?.status_code === 204 &&
+      redirectCheck?.redirect_count === 1,
+      "Redirect hops must share one logical reservation, one receipt, and one settlement.");
+
+    const networkMonitor = monitorSql(networkMonitorId, tenantId, NOW);
+    await run(db, networkMonitor[0], ...networkMonitor[1]);
+    const networkResult = await runDueWebsiteMonitors({
+      db,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        throw new TypeError("synthetic network failure");
+      },
+      now: () => NOW,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 2,
+      billing,
+      billingEnabled: true,
+    });
+    assert(networkResult.status === "ok" && networkResult.completed === 1 &&
+      networkResult.results?.[0]?.outcome === "network_error",
+      "A dispatched network failure was not recorded as a billable outcome.");
+    const networkReceipt = await first(db,
+      "SELECT outcome,error_code FROM monitor_probe_receipts WHERE tenant_id=?1 AND monitor_id=?2",
+      tenantId, networkMonitorId);
+    assert(networkReceipt?.outcome === "network_error" &&
+      networkReceipt?.error_code === "MONITOR_NETWORK_ERROR",
+      "Network failure did not produce its immutable settlement receipt.");
+
+    const timeoutMonitor = monitorSql(timeoutMonitorId, tenantId, NOW);
+    await run(db, timeoutMonitor[0], ...timeoutMonitor[1]);
+    const timeoutResult = await runDueWebsiteMonitors({
+      db,
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        const error = new Error("synthetic timeout");
+        error.name = "AbortError";
+        throw error;
+      },
+      now: () => NOW,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 2,
+      billing,
+      billingEnabled: true,
+    });
+    assert(timeoutResult.status === "ok" && timeoutResult.completed === 1 &&
+      timeoutResult.results?.[0]?.outcome === "timeout",
+      "A dispatched timeout was not recorded as a billable outcome.");
+    const timeoutReceipt = await first(db,
+      "SELECT outcome,error_code FROM monitor_probe_receipts WHERE tenant_id=?1 AND monitor_id=?2",
+      tenantId, timeoutMonitorId);
+    assert(timeoutReceipt?.outcome === "timeout" &&
+      timeoutReceipt?.error_code === "MONITOR_TIMEOUT",
+      "Timeout did not produce its immutable settlement receipt.");
+
     const releaseLease = "lease_release_" + runId;
     const releaseMonitor = monitorSql(
       releaseMonitorId, tenantId, "2026-12-18T00:00:00.000Z", releaseLease, leaseExpiry);
@@ -253,8 +345,8 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     const account = await first(db,
       "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id=?1",
       tenantId);
-    assert(account?.available_balance === 8 && account?.reserved_balance === 0 &&
-      account?.consumed_lifetime === 2,
+    assert(account?.available_balance === 5 && account?.reserved_balance === 0 &&
+      account?.consumed_lifetime === 5,
       "Monitoring lifecycle did not conserve the tenant EF account.");
     const counts = await first(db,
       "SELECT (SELECT COUNT(*) FROM monitor_probe_reservations WHERE tenant_id=?1) AS reservations," +
@@ -262,7 +354,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       "(SELECT COUNT(*) FROM monitor_checks WHERE tenant_id=?1) AS checks," +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id=?1) AS ledger_entries",
       tenantId);
-    assert(counts?.reservations === 4 && counts?.receipts === 2 && counts?.checks === 1,
+    assert(counts?.reservations === 7 && counts?.receipts === 5 && counts?.checks === 4,
       "Monitoring reservation/receipt/history counts do not match the expected lifecycle.");
 
     let receiptUpdateRejected = false;
@@ -289,6 +381,9 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       checks: {
         scheduledDispatch: "one mocked HTTP 503; reserve -> dispatch -> settle; exactly one EF consumed",
         duplicateLogicalCheck: "reused the immutable receipt; no second fetch, reservation, or charge",
+        sameOriginRedirect: "two mocked HTTP requests shared one logical reservation and one EF settlement",
+        networkFailure: "dispatched network failure settled once with a network_error receipt",
+        timeout: "dispatched timeout settled once with a timeout receipt",
         preDispatchCancellation: "released the held EF; no settled receipt created",
         interruptedDispatch: "reconciled to one conservative network_error settlement receipt",
         staleUndispatchedHold: "bounded reconciliation released the expired reservation",
@@ -369,7 +464,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     finalAccount?.consumed_lifetime === 2 &&
     finalTenant?.status === "closed" &&
     finalBeta?.status === "closed" &&
-    finalLedger === beforeLedger + 9;
+    finalLedger === beforeLedger + 16;
 
   return {
     ...report,
