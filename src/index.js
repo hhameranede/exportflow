@@ -629,7 +629,13 @@ export function createWorker(options = {}) {
           if (oauthPageResponse) return oauthPageResponse;
         }
 
-        const monitoringResponse = await handleWebsiteMonitoringRequest(request, env, {\n          authenticate: (req, runtimeEnv, authOptions) => tenantTaskGateway.authenticate(req, runtimeEnv, authOptions),\n          ...(options.now ? { now: options.now } : {}),\n        });\n        if (monitoringResponse) return monitoringResponse;\n\n        const adminResponse = await tenantAdminHandler(request, env);
+        const monitoringResponse = await handleWebsiteMonitoringRequest(request, env, {
+          authenticate: (req, runtimeEnv, authOptions) => tenantTaskGateway.authenticate(req, runtimeEnv, authOptions),
+          ...(options.now ? { now: options.now } : {}),
+        });
+        if (monitoringResponse) return monitoringResponse;
+
+        const adminResponse = await tenantAdminHandler(request, env);
         if (adminResponse) return adminResponse;
 
         const workspaceResponse = await handleWorkspaceRequest(request, env, options);
