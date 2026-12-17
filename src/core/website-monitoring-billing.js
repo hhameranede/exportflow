@@ -130,10 +130,9 @@ export function createWebsiteMonitoringBilling({
       policyVersion: WEBSITE_MONITORING_BILLING_POLICY_VERSION,
     }));
     const metadata = JSON.stringify({
-      operation: "website_monitoring",
-      monitorId,
-      logicalCheckId: checkId,
-      policyVersion: WEBSITE_MONITORING_BILLING_POLICY_VERSION,
+      unitCode: "monitor_probe",
+      successfulUnits: 1,
+      sourceReceiptIds: [reservationId],
     });
     const entryId = textValue(idFactory(), "ledgerEntryId", 8, 128);
     const results = await db.batch([
@@ -218,11 +217,9 @@ export function createWebsiteMonitoringBilling({
       type: "website-monitoring-settlement", reservationId, outcome, statusCode, latencyMs, errorCode,
     }));
     const metadata = JSON.stringify({
-      operation: "website_monitoring",
-      monitorId: existing.monitor_id,
-      logicalCheckId: existing.logical_check_id,
-      policyVersion: existing.policy_version,
-      outcome,
+      unitCode: "monitor_probe",
+      successfulUnits: 1,
+      sourceReceiptIds: [reservationId],
     });
     const results = await db.batch([
       statement(db,
@@ -290,11 +287,9 @@ export function createWebsiteMonitoringBilling({
       type: "website-monitoring-release", reservationId, reasonCode, expired,
     }));
     const metadata = JSON.stringify({
-      operation: "website_monitoring",
-      monitorId: existing.monitor_id,
-      logicalCheckId: existing.logical_check_id,
-      policyVersion: existing.policy_version,
-      reasonCode,
+      unitCode: "monitor_probe",
+      successfulUnits: 1,
+      sourceReceiptIds: [reservationId],
     });
     const results = await db.batch([
       statement(db,
@@ -327,6 +322,16 @@ export function createWebsiteMonitoringBilling({
       throw new Error("MONITOR_PROBE_RELEASE_CONFLICT");
     }
     return { replayed: false, status: "released", releasedAmount: availableRelease, expiredAmount: expired ? 1 : 0 };
+  }
+
+  async function getState({ tenantId, monitorId, checkId }) {
+    textValue(tenantId, "tenantId", 1, 128);
+    textValue(monitorId, "monitorId", 8, 64);
+    textValue(checkId, "checkId", 8, 64);
+    return db.prepare(
+      "SELECT status,reservation_id FROM monitor_probe_reservations WHERE tenant_id=?1 AND monitor_id=?2 AND logical_check_id=?3 " +
+      "ORDER BY created_at DESC,reservation_id DESC LIMIT 1",
+    ).bind(tenantId, monitorId, checkId).first();
   }
 
   async function reconcile({ limit = 100 } = {}) {
@@ -372,5 +377,5 @@ export function createWebsiteMonitoringBilling({
     };
   }
 
-  return Object.freeze({ reserve, markDispatched, settle, release, getReceipt, reconcile });
+  return Object.freeze({ reserve, markDispatched, settle, release, getReceipt, getState, reconcile });
 }
