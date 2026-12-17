@@ -174,8 +174,12 @@ export async function deleteWebsiteMonitor({ db, identity, monitorId }) {
     validateIdentity(identity);
     validateId(monitorId);
     await requireSchema(db);
-    const result = await db.prepare("DELETE FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).run();
-    if (Number(result?.meta?.changes ?? 0) !== 1) fail("MONITOR_NOT_FOUND", "Monitor not found.", 404);
+    const result = await db.prepare(
+      "DELETE FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 RETURNING monitor_id",
+    ).bind(monitorId, identity.tenantId).all();
+    if (result?.results?.[0]?.monitor_id !== monitorId) {
+      fail("MONITOR_NOT_FOUND", "Monitor not found.", 404);
+    }
     return { deleted: true, id: monitorId };
   } catch (error) { normalizeError(error); }
 }
