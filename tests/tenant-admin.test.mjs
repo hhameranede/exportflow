@@ -144,6 +144,14 @@ test("API keys can be issued with Search, Research, Screenshot and read-only tas
   assert.deepEqual(JSON.parse(db.calls[0][0].params[3]), scopes);
 });
 
+test("API keys can be issued with dedicated Website Monitoring scopes", async () => {
+  const { service, db } = makeService();
+  const scopes = ["monitors:read", "monitors:write"];
+  const result = await service.issueApiKey({ tenantId: "tenant_alpha", scopes });
+  assert.deepEqual(result.scopes, scopes);
+  assert.deepEqual(JSON.parse(db.calls[0][0].params[3]), scopes);
+});
+
 test("API key issue rejects unknown and duplicate scopes before any D1 write", async () => {
   const { service, db } = makeService();
   await assert.rejects(
