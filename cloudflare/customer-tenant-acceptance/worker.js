@@ -1,5 +1,6 @@
 import { runFreemiusPaymentAcceptance } from "../task-acceptance/freemius-payment-probe.js";
 import { runWebsiteMonitoringAcceptance } from "./website-monitoring-probe.js";
+import { runFreemiusLicenseLifecycleAcceptance } from "./freemius-license-lifecycle-probe.js";
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -55,10 +56,15 @@ async function handle(request, env) {
     const db = env?.EXPORTFLOW_AUTH_DB;
     const monitoring = await runWebsiteMonitoringAcceptance({ db, runId: input.runId });
     const freemius = await runFreemiusPaymentAcceptance({ db, runId: input.runId });
+    const freemiusLifecycle = await runFreemiusLicenseLifecycleAcceptance({
+      db, authDb: env?.AUTH_DB, runId: input.runId,
+    });
     const report = {
-      passed: monitoring?.passed === true && freemius?.passed === true,
+      passed: monitoring?.passed === true && freemius?.passed === true &&
+        freemiusLifecycle?.passed === true,
       monitoring,
       freemius,
+      freemiusLifecycle,
     };
     return json(report, report.passed === true ? 200 : 500);
   } catch (error) {
@@ -66,6 +72,7 @@ async function handle(request, env) {
     const safePrefix = [
       "WEBSITE_MONITORING_ACCEPTANCE_ASSERTION:",
       "FREMIUS_PAYMENT_ACCEPTANCE_ASSERTION:",
+      "FREMIUS_LICENSE_LIFECYCLE_ACCEPTANCE_ASSERTION:",
     ].find((prefix) => message.startsWith(prefix));
     const detail = safePrefix ? message.slice(0, 220) : "unclassified_runtime_failure";
     console.error("Customer-tenant migration Acceptance failed", {
