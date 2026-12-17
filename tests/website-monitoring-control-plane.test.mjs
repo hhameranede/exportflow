@@ -46,6 +46,19 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
       db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
       input: { enabled: false },
     });
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+        input: { intervalSeconds: 300 },
+      }),
+      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
+    );
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
+      }),
+      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
+    );
     const second = await createWebsiteMonitor({
       db: f.db, identity: identity(), input: { url: "https://example.org/" },
       id: () => "monitor_alpha_002",
@@ -84,25 +97,64 @@ test("tenant boundaries hide other tenants' monitor identifiers", async () => {
   }
 });
 
-test("REST handler requests dedicated scopes and returns bounded tenant results", async () => {
+test("REST handler requests dedicated scopes and supports bounded CRUD/history", async () => {
   const f = fixture();
   try {
     const required = [];
-    const handler = (request, env) => handleWebsiteMonitoringRequest(request, env, {
+    const handler = (request, env, identityValue = identity()) => handleWebsiteMonitoringRequest(request, env, {
       authenticate: async (_request, _env, options) => {
         required.push(options.requiredScope);
-        return { ok: true, identity: identity() };
+        return { ok: true, identity: identityValue };
       },
       now: () => "2026-12-17T12:00:00.000Z",
     });
+    const env = { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" };
     const create = await handler(new Request("https://exportflow.me/api/v1/monitors", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ url: "https://example.com/" }),
-    }), { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" });
+    }), env);
     assert.equal(create.status, 201);
-    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" });
+    const created = await create.json();
+    const monitorId = created.monitor.id;
+
+    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), env);
     assert.equal(list.status, 200);
-    assert.deepEqual(required, ["monitors:write", "monitors:read"]);
+    assert.equal((await list.json()).monitors.length, 1);
+
+    const pause = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId, {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    }), env);
+    assert.equal(pause.status, 200);
+    assert.equal((await pause.json()).monitor.enabled, false);
+
+    const history = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId + "/checks?limit=10"), env);
+    assert.equal(history.status, 200);
+    assert.deepEqual((await history.json()).checks, []);
+
+    const remove = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId, { method: "DELETE" }), env);
+    assert.equal(remove.status, 200);
+    assert.equal((await remove.json()).deleted, true);
+
+    assert.deepEqual(required, ["monitors:write", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
+  } finally {
+    f.close();
+  }
+});
+
+test("REST Monitoring rejects missing scopes and the Freemius Sandbox lane", async () => {
+  const f = fixture();
+  try {
+    const env = { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" };
+    const noScope = await handleWebsiteMonitoringRequest(new Request("https://exportflow.me/api/v1/monitors"), env, {
+      authenticate: async () => ({ ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "Scope required." }),
+    });
+    assert.equal(noScope.status, 403);
+    const sandbox = await handleWebsiteMonitoringRequest(new Request("https://exportflow.me/api/v1/monitors"), env, {
+      authenticate: async () => ({ ok: true, identity: identity("freemius-sandbox-tenant") }),
+    });
+    assert.equal(sandbox.status, 403);
+    assert.equal((await sandbox.json()).error.code, "SANDBOX_LANE_REQUIRED");
   } finally {
     f.close();
   }
