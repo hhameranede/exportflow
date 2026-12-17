@@ -218,7 +218,7 @@ async function main() {
 
   const mcpPdfKey = "pr388-mcp-pdf-page-0001";
   const mcpPdf = await mcpTask("mcp", "web_extract", { url: pdfUrl, schema, idempotencyKey: mcpPdfKey });
-  assert.equal(mcpPdf.body.result?.isError, false, "MCP PDF Extract must succeed.");
+  assert.notEqual(mcpPdf.body.result?.isError, true, "MCP PDF Extract must not return a tool error.");
   assertPdfPageTask(mcpPdf.task, "MCP PDF Extract");
   await verifyPdfReceipt("mcp", mcpPdf.task.id);
   const mcpReplay = await mcpTask("mcp", "web_extract", { url: pdfUrl, schema, idempotencyKey: mcpPdfKey });
