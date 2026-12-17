@@ -875,6 +875,7 @@ export function createWorker(options = {}) {
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
+              searchAdapter: options.searchAdapter,
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
