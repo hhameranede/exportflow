@@ -66,8 +66,23 @@ async function request(path, { tenant = "tenant_alpha", method = "GET", body } =
   return { status: response.status, payload };
 }
 try {
-  console.log("Applying tenant migrations to a disposable local D1 database...");
-  await run("npx", [...wrangler, "d1", "migrations", "apply", database, "--local", ...common], "Local D1 tenant migrations");
+  console.log("Applying the same base and customer-tenant SQL migrations used by the Node D1 fixtures...");
+  const migrationFiles = [
+    "migrations/0001_tenant_auth_quota.sql",
+    "migrations/0002_guard_quota_period_transitions.sql",
+    "migrations/0003_tenant_admin_audit_log.sql",
+    "migrations/0004_tenant_oauth_memberships.sql",
+    "migrations/0005_durable_task_lifecycle.sql",
+    "tenant-migrations/0001_free_plan_policy.sql",
+    "tenant-migrations/0002_customer_ef_credit_ledger.sql",
+    "tenant-migrations/0003_customer_credit_grant_lots.sql",
+    "tenant-migrations/0004_customer_credit_grant_reversals.sql",
+    "tenant-migrations/0005_website_monitoring.sql",
+  ];
+  for (const file of migrationFiles) {
+    await run("npx", [...wrangler, "d1", "execute", database, "--local", "--file", resolve(root, file), ...common],
+      "Local D1 migration " + file);
+  }
   await run("npx", [...wrangler, "d1", "execute", database, "--local", "--file", resolve(root, "cloudflare/monitoring-acceptance/seed.sql"), ...common], "Local D1 acceptance seed");
   startWorker();
   await waitForWorker();
