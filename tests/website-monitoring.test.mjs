@@ -10,7 +10,7 @@ import {
 
 function fixture() {
   const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
-  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0004_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
     "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
