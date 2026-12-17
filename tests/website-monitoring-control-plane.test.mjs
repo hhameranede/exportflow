@@ -77,6 +77,31 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
   }
 });
 
+test("monitor creation rechecks the tenant plan atomically after authentication", async () => {
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "developer",
+    tenantIds: ["tenant_plan_race"],
+  });
+  try {
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id=?").run("tenant_plan_race");
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db,
+        identity: { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:write"] },
+        input: { url: "https://example.com/", intervalSeconds: 900 },
+        id: () => "monitor_plan_race_001",
+      }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+    const rows = await f.db.prepare("SELECT monitor_id FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
+    assert.deepEqual(rows.results, []);
+  } finally {
+    f.close();
+  }
+});
+
 test("tenant boundaries hide other tenants' monitor identifiers", async () => {
   const f = fixture();
   try {
