@@ -305,13 +305,21 @@ async function main() {
   assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "This Acceptance runner is restricted to its isolated feature branch.");
-  assert.equal(process.env.GITHUB_EVENT_NAME, "push",
-    "The one-shot marker must be a branch push, not a pull-request or default-branch run.");
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
-  const event = JSON.parse((await import("node:fs")).readFileSync(eventPath, "utf8"));
-  assert.equal(event.head_commit?.message, EXPECTED_MARKER,
-    "The exact one-shot Acceptance commit marker is missing.");
+  const eventName = process.env.GITHUB_EVENT_NAME;
+  if (eventName === "push") {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
+    const event = JSON.parse((await import("node:fs")).readFileSync(eventPath, "utf8"));
+    assert.equal(event.head_commit?.message, EXPECTED_MARKER,
+      "The exact one-shot Acceptance commit marker is missing.");
+  } else if (eventName === "workflow_dispatch") {
+    assert.equal(process.env.ACCEPTANCE_TARGET_SHA, process.env.GITHUB_SHA,
+      "Manual Acceptance target SHA must exactly equal the checked-out commit.");
+    assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
+      "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
+  } else {
+    throw new Error("Only the exact marker push or confirmed exact-SHA manual dispatch may run Acceptance.");
+  }
   const runId = safeRunId();
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
   const databaseName = "ef_customer_migration_acceptance_" + resourceSuffix;
@@ -449,20 +457,19 @@ async function main() {
     primaryError = error;
   } finally {
     if (workerCreated || databaseId) {
-      if (workerCreated) {
+      {
+        const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
         try {
-          await cloudflareRequest("DELETE",
-            "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName);
+          const existingWorker = await cloudflareRequest("GET", workerPath, undefined, { allowNotFound: true });
+          if (!existingWorker.notFound) {
+            await cloudflareRequest("DELETE", workerPath, undefined, { allowNotFound: true });
+          }
         } catch (error) {
           cleanupErrors.push("Worker deletion failed: " + String(error?.message || error).slice(0, 200));
         }
         try {
-          const scripts = await cloudflareRequest(
-            "GET", "/accounts/" + ACCOUNT_ID + "/workers/scripts",
-          );
-          const list = Array.isArray(scripts) ? scripts : (scripts.scripts || []);
-          assert.equal(list.some((item) => item.id === workerName || item.name === workerName), false,
-            "Temporary Worker still appears in the account script inventory.");
+          const absent = await cloudflareRequest("GET", workerPath, undefined, { allowNotFound: true });
+          assert.equal(absent.notFound, true, "Temporary Worker still exists after cleanup.");
         } catch (error) {
           cleanupErrors.push("Worker absence verification failed: " + String(error?.message || error).slice(0, 200));
         }
