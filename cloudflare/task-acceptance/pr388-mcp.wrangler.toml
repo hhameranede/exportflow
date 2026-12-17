@@ -16,7 +16,12 @@ EXPORTFLOW_ACCEPTANCE_RUN = "pr388-remote-20261217"
 [[d1_databases]]
 binding = "EXPORTFLOW_AUTH_DB"
 database_name = "exportflow-pr388-remote-acceptance-20261217"
-database_id = "40b5ca46-641f-484c-80e7-d7531ab99f88"
+database_id = "e3c6a975-8ceb-4843-9382-d294b431eea4"
+
+[[ratelimits]]
+name = "MCP_RATE_LIMITER"
+namespace_id = "38820261217"
+simple = { limit = 30, period = 60 }
 
 [[durable_objects.bindings]]
 name = "TENANT_BURST_LIMITER"
