@@ -184,6 +184,97 @@ test("verified monthly payment.created grants the Developer allowance once", asy
 });
 
 
+
+test("Live Freemius payment and refund paths run against the complete customer-tenant migration chain", async () => {
+  const fixture = createDurableTaskD1({
+    customerTenantMigrations: true,
+    customerPdfPageMigrations: true,
+  });
+  try {
+    seedEntitlement(fixture);
+    seedMonthlyCreditPolicy(fixture);
+    const fetchImpl = async (url) => {
+      const value = String(url);
+      if (value.endsWith("/payments/9001.json")) {
+        return new Response(JSON.stringify(payment()), { status: 200 });
+      }
+      if (value.endsWith("/payments/9002.json")) {
+        return new Response(JSON.stringify(payment({
+          id: "9002", type: "refund", bound_payment_id: "9001", gross: 19,
+        })), { status: 200 });
+      }
+      if (value.endsWith("/subscriptions/8001.json")) {
+        return new Response(JSON.stringify(subscription()), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const paymentResponse = await handleFreemiusPaymentWebhook(
+      signedRequest({ id: "customer-payment-9001", type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await paymentResponse.json(), {
+      ok: true, creditGranted: true, credits: 5000, replayed: false,
+    });
+
+    const duplicateResponse = await handleFreemiusPaymentWebhook(
+      signedRequest({ id: "customer-payment-9001", type: "payment.created", objects: { payment: { id: 9001 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await duplicateResponse.json(), { ok: true, duplicate: true });
+
+    const refundResponse = await handleFreemiusPaymentWebhook(
+      signedRequest({ id: "customer-refund-9002", type: "payment.refund", objects: { payment: { id: 9002 } } }),
+      envFor(fixture),
+      { fetchImpl, now: () => NOW },
+    );
+    assert.deepEqual(await refundResponse.json(), { ok: true, manualReview: true });
+
+    const tables = new Set(fixture.sqlite.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    ).all().map((row) => row.name));
+    for (const table of [
+      "freemius_entitlements", "freemius_payment_events",
+      "freemius_credit_grant_claims", "freemius_credit_grant_receipts",
+      "credit_grant_lots", "credit_ledger_entries",
+    ]) assert.ok(tables.has(table), "Missing customer-tenant billing table: " + table);
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant' AND amount=5000",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get().available_balance, 5000);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_claims WHERE payment_id='9001'",
+    ).get().count, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts WHERE payment_id='9001'",
+    ).get().count, 1);
+
+    const refund = fixture.sqlite.prepare(
+      "SELECT payment_id, original_payment_id, tenant_id, payment_type, processing_status, credit_action_status, failure_code " +
+      "FROM freemius_payment_events WHERE payment_id='9002'",
+    ).get();
+    assert.deepEqual({ ...refund }, {
+      payment_id: "9002",
+      original_payment_id: "9001",
+      tenant_id: "tenant_alpha",
+      payment_type: "refund",
+      processing_status: "verified",
+      credit_action_status: "manual_review",
+      failure_code: "CREDIT_REVERSAL_MAPPING_NOT_ENABLED",
+    });
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries",
+    ).get().count, 1, "refund remains manual review and does not mutate the grant ledger");
+  } finally {
+    fixture.close();
+  }
+});
+
 test("same-effective-time monthly policies select the newest immutable revision", async () => {
   const fixture = createDurableTaskD1();
   try {
