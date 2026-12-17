@@ -1,0 +1,553 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
+const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
+const TARGET_BRANCH = "test/customer-freemius-d1-webhook-20261217";
+const EXPECTED_MARKER = "acceptance: run isolated customer-tenant migration rehearsal";
+const PRESERVE_TENANT = "tenant_migration_preserve";
+const PRESERVE_TASK = "task_migration_preserve_01";
+const CREATED_AT = "2026-12-17T00:00:00.000Z";
+const SNAPSHOT_QUERIES = {
+  preservedTenant: `SELECT tenant_id, plan_code, status, created_at, updated_at FROM tenants WHERE tenant_id='${PRESERVE_TENANT}'`,
+  preservedUsage: `SELECT tenant_id, window_id, plan_code, policy_version, request_limit, requests_used, updated_at FROM tenant_request_usage WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY window_id`,
+  preservedAccount: `SELECT tenant_id, currency, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at FROM tenant_credit_accounts WHERE tenant_id='${PRESERVE_TENANT}'`,
+  preservedTasks: `SELECT * FROM tasks WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY task_id`,
+  preservedTaskEvents: `SELECT * FROM task_events WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY task_id, revision`,
+  preservedTaskReceipts: `SELECT * FROM task_output_receipts WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY receipt_id`,
+  preservedSearchReceipts: `SELECT * FROM task_search_output_receipts WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY receipt_id`,
+  preservedLedger: `SELECT * FROM credit_ledger_entries WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY entry_id`,
+  preservedGrantLots: `SELECT * FROM credit_grant_lots WHERE tenant_id='${PRESERVE_TENANT}' ORDER BY grant_entry_id`,
+  preservedPlanPolicies: "SELECT plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at FROM plan_policies WHERE plan_code IN ('free','qa_daily') ORDER BY plan_code",
+};
+
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function safeRunId() {
+  const id = String(process.env.GITHUB_RUN_ID || "");
+  const attempt = String(process.env.GITHUB_RUN_ATTEMPT || "1");
+  assert.match(id, /^\d{1,12}$/, "GITHUB_RUN_ID is missing or invalid.");
+  assert.match(attempt, /^\d{1,3}$/, "GITHUB_RUN_ATTEMPT is invalid.");
+  return id + "-" + attempt;
+}
+
+async function cloudflareRequest(method, path, payload, { allowNotFound = false } = {}) {
+  const response = await fetch("https://api.cloudflare.com/client/v4" + path, {
+    method,
+    headers: {
+      authorization: "Bearer " + API_TOKEN,
+      accept: "application/json",
+      "content-type": "application/json",
+    },
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+  });
+  const raw = await response.text();
+  let body;
+  try { body = raw ? JSON.parse(raw) : {}; } catch { body = { raw: raw.slice(0, 200) }; }
+  if (allowNotFound && response.status === 404) return { notFound: true };
+  if (!response.ok || body.success === false) {
+    const errors = Array.isArray(body.errors) ? body.errors.map((item) => ({
+      code: item.code,
+      message: String(item.message || "").slice(0, 160),
+    })) : [];
+    throw new Error("Cloudflare API " + method + " " + path + " failed (HTTP " +
+      response.status + "): " + JSON.stringify(errors));
+  }
+  return body.result ?? body;
+}
+
+async function d1Query(databaseId, sql) {
+  const result = await cloudflareRequest(
+    "POST",
+    "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId + "/query",
+    { sql },
+  );
+  const first = Array.isArray(result) ? result[0] : result;
+  return first?.results || [];
+}
+
+function wrangler(args) {
+  execFileSync("npx", ["--yes", "wrangler@4", ...args], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      CLOUDFLARE_ACCOUNT_ID: ACCOUNT_ID,
+      CLOUDFLARE_API_TOKEN: API_TOKEN,
+    },
+    stdio: "inherit",
+    timeout: 180_000,
+  });
+}
+
+function migrationFile(path) {
+  const file = resolve(ROOT, path);
+  assert.ok(existsSync(file), "Required migration file is missing: " + path);
+  return file;
+}
+
+async function applyMigration(databaseName, configPath, path) {
+  console.log("Applying isolated migration " + path);
+  wrangler([
+    "d1", "execute", databaseName, "--remote", "--file",
+    migrationFile(path), "--config", configPath, "--yes",
+  ]);
+}
+
+async function snapshot(databaseId) {
+  const value = {};
+  for (const [key, sql] of Object.entries(SNAPSHOT_QUERIES)) {
+    const rows = await d1Query(databaseId, sql);
+    value[key] = rows;
+  }
+  return { value, digest: sha256(JSON.stringify(value)) };
+}
+
+function seedSql() {
+  const digestFetch = "a".repeat(64);
+  const digestSearch = "b".repeat(64);
+  const fingerprint = "c".repeat(64);
+  return `
+INSERT INTO plan_policies
+  (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at)
+VALUES
+  ('qa_daily', 'daily', 1000, 'qa-daily-migration-acceptance-v1', 'active',
+   '${CREATED_AT}', '${CREATED_AT}');
+
+INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at)
+VALUES ('${PRESERVE_TENANT}', 'free', 'active', '${CREATED_AT}', '${CREATED_AT}');
+
+INSERT INTO tasks (
+  task_id, tenant_id, idempotency_key_hash, request_hash, operation, state,
+  quota_period, quota_window_id, plan_code, policy_version, quota_limit,
+  quota_used, quota_remaining, quota_reset_at, created_at, updated_at,
+  started_at, completed_at, lease_expires_at, expires_at, attempt_count,
+  revision, response_json, result_available, error_code, usage_json, execution_json
+) VALUES (
+  '${PRESERVE_TASK}', '${PRESERVE_TENANT}', '${"d".repeat(64)}', '${"e".repeat(64)}',
+  'fetch', 'accepted', 'monthly', '2026-12', 'free', 'free-v1', 1000,
+  0, 1000, '2027-01-01T00:00:00.000Z', '${CREATED_AT}', '${CREATED_AT}',
+  NULL, NULL, NULL, '2027-01-17T00:00:00.000Z', 0, 0,
+  NULL, 0, NULL, '{}', '{}'
+);
+
+UPDATE tasks
+SET state='running', revision=1, started_at='${CREATED_AT}', updated_at='${CREATED_AT}'
+WHERE task_id='${PRESERVE_TASK}' AND tenant_id='${PRESERVE_TENANT}';
+
+UPDATE tasks
+SET state='succeeded', revision=2, completed_at='${CREATED_AT}',
+    updated_at='${CREATED_AT}', response_json='{"ok":true,"synthetic":true}',
+    result_available=1
+WHERE task_id='${PRESERVE_TASK}' AND tenant_id='${PRESERVE_TENANT}';
+
+INSERT INTO task_output_receipts (
+  receipt_id, tenant_id, task_id, operation, unit_code, successful_units,
+  source_digest, source_status, response_bytes, billing_status, created_at
+) VALUES (
+  'receipt_migration_preserve_01', '${PRESERVE_TENANT}', '${PRESERVE_TASK}',
+  'fetch', 'successful_resource', 1, '${digestFetch}', 200, 64,
+  'candidate_not_billable', '${CREATED_AT}'
+);
+
+INSERT INTO task_search_output_receipts (
+  receipt_id, tenant_id, task_id, operation, unit_code, successful_units,
+  output_digest, transport, response_bytes, bytes_source, grounded_result_count,
+  search_query_count, search_query_count_known, provider_token_usage_json,
+  billing_status, created_at
+) VALUES (
+  'search_receipt_migration_preserve_01', '${PRESERVE_TENANT}', '${PRESERVE_TASK}',
+  'search', 'successful_search_request', 1, '${digestSearch}', 'websocket', 80,
+  'websocket_message_utf8', 2, 1, 1, '{}', 'candidate_not_billable', '${CREATED_AT}'
+);
+
+INSERT INTO credit_ledger_entries (
+  entry_id, tenant_id, entry_type, amount, available_delta, reserved_delta,
+  consumed_delta, task_id, reservation_id, idempotency_key, operation_fingerprint,
+  pricing_policy_version, reason_code, actor_type, created_at, metadata_json
+) VALUES (
+  'grant_migration_preserve_01', '${PRESERVE_TENANT}', 'grant', 123, 123, 0,
+  0, NULL, NULL, 'migration-preserve-grant-01', '${fingerprint}',
+  NULL, 'OWNER_TEST_GRANT', 'owner', '${CREATED_AT}', '{}'
+);
+
+UPDATE tenant_credit_accounts
+SET available_balance=123, version=version+1, updated_at='${CREATED_AT}'
+WHERE tenant_id='${PRESERVE_TENANT}';
+
+INSERT INTO credit_grant_lots (
+  grant_entry_id, tenant_id, source_type, amount, available_amount,
+  reserved_amount, consumed_amount, expired_amount, reversed_amount,
+  expires_at, status, created_at
+) VALUES (
+  'grant_migration_preserve_01', '${PRESERVE_TENANT}', 'ledger_grant', 123, 123,
+  0, 0, 0, 0, NULL, 'active', '${CREATED_AT}'
+);
+`;
+}
+
+async function seedPreservedRows(databaseName, databaseId, configPath, seedPath) {
+  writeFileSync(seedPath, seedSql(), "utf8");
+  wrangler([
+    "d1", "execute", databaseName, "--remote", "--file", seedPath,
+    "--config", configPath, "--yes",
+  ]);
+  const initial = await snapshot(databaseId);
+  for (const [key, rows] of Object.entries(initial.value)) {
+    assert.ok(rows.length > 0, "Synthetic pre-existing row set is empty: " + key);
+  }
+  return initial;
+}
+
+async function verifyMigrationSchema(databaseId) {
+  const rows = await d1Query(databaseId,
+    "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
+  const names = new Set(rows.map((row) => row.name));
+  const expected = [
+    "monitors", "monitor_checks", "monitor_incidents",
+    "monitor_probe_reservations", "monitor_probe_receipts",
+    "freemius_webhook_events", "freemius_entitlements",
+    "freemius_deleted_licenses", "freemius_payment_events",
+    "freemius_credit_grant_claims", "freemius_credit_grant_receipts",
+    "task_extract_output_receipts",
+  ];
+  for (const table of expected) assert.ok(names.has(table), "Missing migrated table: " + table);
+
+  const draftRate = await d1Query(databaseId,
+    "SELECT policy_version, status, effective_at FROM credit_rate_policies " +
+    "WHERE policy_version='live-target-2026-12-16-v1'");
+  assert.equal(draftRate.length, 1);
+  assert.equal(draftRate[0].status, "draft");
+  assert.equal(draftRate[0].effective_at, null);
+
+  const activePolicies = await d1Query(databaseId,
+    "SELECT policy_version FROM credit_rate_policies WHERE status='active'");
+  assert.equal(activePolicies.length, 0, "Migrations must not activate a rate policy.");
+  const paidGrants = await d1Query(databaseId,
+    "SELECT plan_code FROM credit_plan_grants");
+  assert.equal(paidGrants.length, 0, "Migrations must not create paid monthly grants.");
+  const paymentRows = await d1Query(databaseId,
+    "SELECT payment_id FROM freemius_payment_events");
+  assert.equal(paymentRows.length, 0, "Schema creation must not create payment events.");
+  const entitlementRows = await d1Query(databaseId,
+    "SELECT license_id FROM freemius_entitlements");
+  assert.equal(entitlementRows.length, 0, "Schema creation must not create entitlements.");
+
+  const fkViolations = await d1Query(databaseId, "PRAGMA foreign_key_check");
+  assert.equal(fkViolations.length, 0, "Foreign-key check found violations.");
+}
+
+async function runWorkerAcceptance(workerUrl, token, runId) {
+  const endpoint = workerUrl + "/__acceptance/customer-tenant-migration";
+  const deadline = Date.now() + 30_000;
+  let ready = false;
+  let lastStatus = "no response";
+  while (Date.now() < deadline) {
+    const response = await fetch(endpoint, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(5_000),
+    });
+    const body = await response.text();
+    ready = response.status === 405 &&
+      response.headers.get("allow")?.toUpperCase() === "POST" &&
+      response.headers.get("x-exportflow-acceptance-probe") === "customer-tenant-migration" &&
+      body === JSON.stringify({ error: "method_not_allowed" });
+    if (ready) break;
+    lastStatus = "HTTP " + response.status;
+    await sleep(500);
+  }
+  assert.equal(ready, true, "Temporary Worker did not become ready on the edge: " + lastStatus);
+
+  const response = await fetch(endpoint, {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      authorization: "Bearer " + token,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ runId }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  const body = await response.text();
+  let report;
+  try { report = JSON.parse(body); } catch {
+    throw new Error("Temporary Worker returned a non-JSON response (HTTP " + response.status + ").");
+  }
+  assert.equal(response.status, 200,
+    "Worker-bound Monitoring/Freemius D1 Acceptance failed: " +
+    String(report.detail || report.error || "unknown").slice(0, 220));
+  assert.equal(report.passed, true, "Combined Monitoring/Freemius Acceptance did not pass.");
+
+  const monitoring = report.monitoring;
+  assert.equal(monitoring?.passed, true, "Website Monitoring billing runtime Acceptance did not pass.");
+  assert.equal(monitoring.fetchCalls, 5);
+  assert.equal(monitoring.reservations, 7);
+  assert.equal(monitoring.receipts, 5);
+  assert.equal(monitoring.checks, 4);
+  assert.equal(monitoring.final?.tenantStatus, "closed");
+  assert.equal(monitoring.final?.accountStatus, "closed");
+  assert.equal(monitoring.final?.availableBalance, 0);
+  assert.equal(monitoring.final?.reservedBalance, 0);
+  assert.equal(monitoring.final?.consumedLifetime, 5);
+  assert.equal(monitoring.final?.secondaryTenantStatus, "closed");
+  assert.equal(monitoring.ledgerEntriesAfter, monitoring.ledgerEntriesBefore + 16);
+
+  const freemius = report.freemius;
+  assert.equal(freemius?.passed, true, "Freemius payment Acceptance did not pass.");
+  assert.equal(freemius.retainedReceipts, 7);
+  assert.equal(freemius.final?.tenantStatus, "closed");
+  assert.equal(freemius.final?.accountStatus, "closed");
+  assert.equal(freemius.final?.availableBalance, 0);
+  assert.equal(freemius.final?.reservedBalance, 0);
+  assert.equal(freemius.final?.consumedLifetime, 0);
+  assert.equal(freemius.final?.remainingEntitlements, 0);
+  assert.equal(freemius.final?.tenantPaymentReceipts, 6);
+  assert.equal(freemius.final?.ledgerEntriesAfter, freemius.final?.ledgerEntriesBefore + 8);
+  return {
+    monitoring: {
+      checks: monitoring.checks,
+      fetchCalls: monitoring.fetchCalls,
+      reservations: monitoring.reservations,
+      receipts: monitoring.receipts,
+      ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
+      ledgerEntriesAfter: monitoring.ledgerEntriesAfter,
+      final: monitoring.final,
+    },
+    freemius: {
+      checks: freemius.checks,
+      retainedReceipts: freemius.retainedReceipts,
+      ledgerEntriesBefore: freemius.final.ledgerEntriesBefore,
+      ledgerEntriesAfter: freemius.final.ledgerEntriesAfter,
+      final: freemius.final,
+    },
+  };
+}
+
+async function main() {
+  assert.ok(API_TOKEN, "Cloudflare API token is not available.");
+  assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
+  assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
+    "This Acceptance runner is restricted to its isolated feature branch.");
+  const eventName = process.env.GITHUB_EVENT_NAME;
+  if (eventName === "push") {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
+    const event = JSON.parse((await import("node:fs")).readFileSync(eventPath, "utf8"));
+    assert.equal(event.head_commit?.message, EXPECTED_MARKER,
+      "The exact one-shot Acceptance commit marker is missing.");
+  } else if (eventName === "workflow_dispatch") {
+    assert.equal(process.env.ACCEPTANCE_TARGET_SHA, process.env.GITHUB_SHA,
+      "Manual Acceptance target SHA must exactly equal the checked-out commit.");
+    assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
+      "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
+  } else {
+    throw new Error("Only the exact marker push or confirmed exact-SHA manual dispatch may run Acceptance.");
+  }
+  const runId = safeRunId();
+  const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
+  const databaseName = "ef_customer_migration_acceptance_" + resourceSuffix;
+  const workerName = "ef-customer-migration-acceptance-" + resourceSuffix;
+  const workerDir = resolve(ROOT, "cloudflare/customer-tenant-acceptance");
+  const configPath = resolve(workerDir, "wrangler.generated.toml");
+  const seedPath = resolve(workerDir, "seed.generated.sql");
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = sha256(token);
+  let databaseId;
+  let workerCreated = false;
+  let snapshotBefore;
+  let snapshotAfter;
+  let workerReport;
+  let primaryError;
+  let cleanupErrors = [];
+
+  const config = [
+    `name = "${workerName}"`,
+    'main = "worker.js"',
+    'base_dir = "../.."',
+    'compatibility_date = "2026-12-17"',
+    'compatibility_flags = ["global_fetch_strictly_public"]',
+    "workers_dev = true",
+    "preview_urls = false",
+    "keep_vars = false",
+    "",
+    "[vars]",
+    `CUSTOMER_MIGRATION_ACCEPTANCE_TOKEN_SHA256 = "${tokenHash}"`,
+    "",
+    "[[d1_databases]]",
+    'binding = "EXPORTFLOW_AUTH_DB"',
+    `database_name = "${databaseName}"`,
+    'database_id = "00000000-0000-0000-0000-000000000000"',
+    "",
+    "[observability]",
+    "enabled = false",
+    "redact_query_string = true",
+    "",
+    "[observability.logs]",
+    "enabled = false",
+    "invocation_logs = false",
+    "persist = false",
+    "",
+    "[observability.traces]",
+    "enabled = false",
+    "persist = false",
+    "",
+  ].join("\n");
+
+  try {
+    mkdirSync(workerDir, { recursive: true });
+    const created = await cloudflareRequest(
+      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
+      { name: databaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+    );
+    databaseId = created.uuid;
+    assert.ok(typeof databaseId === "string" && databaseId.length > 20,
+      "Cloudflare did not return the temporary D1 database ID.");
+    writeFileSync(configPath, config.replace(
+      'database_id = "00000000-0000-0000-0000-000000000000"',
+      `database_id = "${databaseId}"`,
+    ), "utf8");
+
+    const subdomain = await cloudflareRequest(
+      "GET", "/accounts/" + ACCOUNT_ID + "/workers/subdomain",
+    );
+    assert.ok(typeof subdomain.subdomain === "string" && subdomain.subdomain.length > 0,
+      "The account has no existing Workers subdomain; refusing to create one.");
+    const workerUrl = "https://" + workerName + "." + subdomain.subdomain + ".workers.dev";
+
+    const rootMigrations = [
+      "migrations/0001_tenant_auth_quota.sql",
+      "migrations/0002_guard_quota_period_transitions.sql",
+      "migrations/0003_tenant_admin_audit_log.sql",
+      "migrations/0004_tenant_oauth_memberships.sql",
+      "migrations/0005_durable_task_lifecycle.sql",
+      "migrations/0007_task_output_receipts.sql",
+      "migrations/0008_task_search_output_receipts.sql",
+    ];
+    const customerBaseMigrations = [
+      "tenant-migrations/0001_free_plan_policy.sql",
+      "tenant-migrations/0002_customer_ef_credit_ledger.sql",
+      "tenant-migrations/0003_customer_credit_grant_lots.sql",
+      "tenant-migrations/0004_customer_credit_grant_reversals.sql",
+    ];
+    for (const path of [...rootMigrations, ...customerBaseMigrations]) {
+      await applyMigration(databaseName, configPath, path);
+    }
+
+    snapshotBefore = await seedPreservedRows(databaseName, databaseId, configPath, seedPath);
+    const newCustomerMigrations = [
+      "tenant-migrations/0005_website_monitoring.sql",
+      "tenant-migrations/0006_customer_live_freemius_billing.sql",
+      "tenant-migrations/0007_website_monitoring_ef_credit_metering.sql",
+      "tenant-migrations/0008_customer_pdf_page_receipts.sql",
+    ];
+    for (const path of newCustomerMigrations) {
+      await applyMigration(databaseName, configPath, path);
+    }
+    await verifyMigrationSchema(databaseId);
+    const afterMigration = await snapshot(databaseId);
+    assert.equal(afterMigration.digest, snapshotBefore.digest,
+      "Existing synthetic customer tenant/task/receipt/ledger/grant-lot rows changed during migrations.");
+
+    const secretCheck = await cloudflareRequest(
+      "GET", "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName,
+      undefined, { allowNotFound: true },
+    );
+    assert.equal(secretCheck.notFound, true,
+      "Temporary Worker name unexpectedly exists before this run; refusing to overwrite it.");
+
+    wrangler(["deploy", "--config", configPath]);
+    workerCreated = true;
+    workerReport = await runWorkerAcceptance(workerUrl, token, runId);
+
+    snapshotAfter = await snapshot(databaseId);
+    assert.equal(snapshotAfter.digest, snapshotBefore.digest,
+      "The Freemius runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
+
+    console.log(JSON.stringify({
+      status: "PASS",
+      migrationOrder: [...rootMigrations, ...customerBaseMigrations, ...newCustomerMigrations],
+      preservedDataSha256: snapshotBefore.digest,
+      preservedDataSets: Object.keys(snapshotBefore.value),
+      schemaTablesVerified: 12,
+      foreignKeyViolations: 0,
+      ratePolicy: "draft/non-effective",
+      paidEntitlementsCreatedByMigrations: 0,
+      paymentRowsCreatedByMigrations: 0,
+      freemiusAcceptance: workerReport,
+      productionTouched: false,
+    }));
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    if (workerCreated || databaseId) {
+      {
+        const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
+        try {
+          const existingWorker = await cloudflareRequest("GET", workerPath, undefined, { allowNotFound: true });
+          if (!existingWorker.notFound) {
+            await cloudflareRequest("DELETE", workerPath, undefined, { allowNotFound: true });
+          }
+        } catch (error) {
+          cleanupErrors.push("Worker deletion failed: " + String(error?.message || error).slice(0, 200));
+        }
+        try {
+          const absent = await cloudflareRequest("GET", workerPath, undefined, { allowNotFound: true });
+          assert.equal(absent.notFound, true, "Temporary Worker still exists after cleanup.");
+        } catch (error) {
+          cleanupErrors.push("Worker absence verification failed: " + String(error?.message || error).slice(0, 200));
+        }
+      }
+      if (databaseId) {
+        try {
+          await cloudflareRequest("DELETE",
+            "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId);
+        } catch (error) {
+          cleanupErrors.push("Temporary D1 deletion failed: " + String(error?.message || error).slice(0, 200));
+        }
+        try {
+          const absent = await cloudflareRequest(
+            "GET", "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId,
+            undefined, { allowNotFound: true },
+          );
+          assert.equal(absent.notFound, true, "Temporary D1 still exists after cleanup.");
+        } catch (error) {
+          cleanupErrors.push("D1 absence verification failed: " + String(error?.message || error).slice(0, 200));
+        }
+      }
+    }
+    for (const file of [configPath, seedPath]) {
+      try { if (existsSync(file)) rmSync(file, { force: true }); } catch {}
+    }
+  }
+
+  const summary = [
+    "### Customer-tenant migration Acceptance",
+    "",
+    "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
+    "- Isolated D1: " + (databaseId ? "created and cleanup attempted" : "not created"),
+    "- Temporary Worker: " + (workerCreated ? "deployed and cleanup attempted" : "not deployed"),
+    "- Pre-existing synthetic rows preserved: " + (snapshotBefore && snapshotAfter && snapshotBefore.digest === snapshotAfter.digest ? "yes" : "not proven"),
+    "- Production touched: no",
+    "- Cleanup verification: " + (cleanupErrors.length ? cleanupErrors.join("; ") : "passed"),
+  ];
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary.join("\n") + "\n", "utf8");
+  }
+  if (primaryError) throw primaryError;
+  if (cleanupErrors.length) throw new Error(cleanupErrors.join("; "));
+  assert.ok(workerReport && snapshotBefore && snapshotAfter, "Acceptance did not complete all proof stages.");
+}
+
+main().catch((error) => {
+  console.error("Customer-tenant migration Acceptance failed:", String(error?.message || error).slice(0, 500));
+  process.exitCode = 1;
+});
