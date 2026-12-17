@@ -8,8 +8,8 @@ import {
   WebsiteMonitoringError,
 } from "../src/core/website-monitoring.js";
 
-function fixture() {
-  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
+function fixture(tenantIds = ["tenant_alpha"]) {
+  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
@@ -289,12 +289,17 @@ test("scheduler fails closed when the per-tenant concurrency policy is not confi
   }
 });
 
-test("atomic per-tenant concurrency cap defers overlapping scheduler invocations", async () => {
-  const f = fixture();
+test("atomic per-tenant concurrency cap defers overlapping scheduler invocations without blocking another tenant", async () => {
+  const f = fixture(["tenant_alpha", "tenant_beta"]);
   try {
     f.sqlite.prepare(
       "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
       "VALUES ('monitor_002','tenant_alpha','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+    ).run();
+
+    f.sqlite.prepare(
+      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+      "VALUES ('monitor_beta','tenant_beta','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
     ).run();
 
     let signalFirstFetch;
@@ -321,10 +326,12 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
       fetchImpl: async () => { secondFetchCalls += 1; return fakeResponse(200); },
     });
 
-    assert.equal(secondRun.claimed, 0);
-    assert.equal(secondRun.completed, 0);
+    assert.equal(secondRun.claimed, 1);
+    assert.equal(secondRun.completed, 1);
     assert.ok(secondRun.deferredByConcurrency >= 1);
-    assert.equal(secondFetchCalls, 0);
+    assert.equal(secondFetchCalls, 1);
+    assert.equal(secondRun.results[0].monitorId, "monitor_beta");
+    assert.equal(f.sqlite.prepare("SELECT status FROM monitors WHERE monitor_id='monitor_beta'").get().status, "up");
 
     releaseFirstFetch();
     const firstResult = await firstRun;
