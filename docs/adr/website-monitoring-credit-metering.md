@@ -14,6 +14,7 @@ The owner explicitly confirmed this customer billing rule in chat on 17 December
 - Monitoring is not modeled as a Task fetch operation. Existing Task operation enums and Task receipt lifecycle remain unchanged.
 - A dedicated monitor_probe_reservations record holds one EF against a single eligible grant lot before dispatch.
 - The reservation writes an append-only reserve entry to the shared credit_ledger_entries. After dispatch, settlement moves the EF from reserved to consumed and writes one settle entry. A pre-dispatch cancellation releases the hold and writes one release entry.
+- Monitoring settlements record the billable `monitor_probe` unit and immutable outcome receipt, but do not populate the generic `successfulUnits` field: a dispatched HTTP failure or timeout is billable without being a successful output.
 - monitor_probe_receipts is immutable and unique by tenant, monitor, and logical check ID. Ledger idempotency keys are scoped to the reservation ID; receipt uniqueness prevents duplicate charges for a retried logical check.
 - A logical check ID is derived from tenant + monitor + due timestamp, so lease retries reuse the same billing identity rather than charging a second probe.
 - Recovery settles stale dispatching reservations (the dispatch boundary is committed immediately before invoking fetch) and releases expired reserved holds. The small interval between the dispatch-state write and the actual fetch invocation is an unavoidable external-side-effect boundary; recovery errs against free network work if the Worker stops in that interval.
