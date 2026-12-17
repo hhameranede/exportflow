@@ -1,0 +1,25 @@
+# Website Monitoring EF Credit metering
+
+## Owner-approved charging rule — 17 December 2026
+
+- Charge exactly **1 EF per logical Monitoring probe** only after the first outbound HTTP request is committed for dispatch.
+- The charge is independent of the remote response: HTTP success, HTTP 4xx/5xx, timeout and network error after dispatch all settle 1 EF.
+- No charge for egress rejection before dispatch, scheduler/preflight failure, missing lease ownership, or any check for which the fetch function is never invoked.
+- Redirects within one logical probe do not incur additional EF charges.
+
+## Ledger and receipt design
+
+- Monitoring is not modeled as a Task fetch operation. Existing Task operation enums and Task receipt lifecycle remain unchanged.
+- A dedicated monitor_probe_reservations record holds one EF against a single eligible grant lot before dispatch.
+- The reservation writes an append-only reserve entry to the shared credit_ledger_entries. After dispatch, settlement moves the EF from reserved to consumed and writes one settle entry. A pre-dispatch cancellation releases the hold and writes one release entry.
+- monitor_probe_receipts is immutable and unique by tenant, monitor, and logical check ID. Ledger idempotency keys are scoped to the reservation ID; receipt uniqueness prevents duplicate charges for a retried logical check.
+- A logical check ID is derived from tenant + monitor + due timestamp, so lease retries reuse the same billing identity rather than charging a second probe.
+- Recovery settles stale dispatching reservations (the dispatch boundary is committed immediately before invoking fetch) and releases expired reserved holds. The small interval between the dispatch-state write and the actual fetch invocation is an unavoidable external-side-effect boundary; recovery errs against free network work if the Worker stops in that interval.
+- If the HTTP dispatch completes but monitor history persistence fails, the immutable billing receipt is retained; a retry can persist the prior result without a second dispatch or charge.
+
+## Activation gates
+
+- Runtime requires both EF_CREDITS_BILLING_ENABLED=true and WEBSITE_MONITORING_BILLING_ENABLED=true.
+- Scheduler also requires the existing Monitoring feature and scheduler flags, an active tenant credit account, a spendable grant lot, and the additive customer Monitoring + billing migrations.
+- Missing schema, policy, account or spendable balance fails closed before any outbound request.
+- No pricing-policy row, EF grant, Production migration, secret, Cloudflare binding, flag, merge or deployment is performed by this PR.
