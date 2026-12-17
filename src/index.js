@@ -497,8 +497,8 @@ export function createWorker(options = {}) {
         }
       }
 
-      // Website Monitoring is opt-in and isolated from EF Credits maintenance.
-      // It remains inert until the additive tenant migration and rollout gate are ready.
+      // Keep API/CRUD availability separate from scheduled execution. The scheduler
+      // gate must remain off until probe metering, retention, and budget enforcement are accepted.
       if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
         try {
           const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
