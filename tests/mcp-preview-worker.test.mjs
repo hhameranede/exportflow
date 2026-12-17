@@ -127,6 +127,7 @@ function makeWorker(options = {}) {
   if (taskFixture) taskFixture.db.sqlite = taskFixture.sqlite;
   const env = options.env || {
     ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db } : {}),
+    WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
       async limit(value) {
         calls.limits.push(value);
