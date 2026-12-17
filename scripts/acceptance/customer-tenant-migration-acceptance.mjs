@@ -286,17 +286,17 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
 
   const monitoring = report.monitoring;
   assert.equal(monitoring?.passed, true, "Website Monitoring billing runtime Acceptance did not pass.");
-  assert.equal(monitoring.fetchCalls, 1);
-  assert.equal(monitoring.reservations, 4);
-  assert.equal(monitoring.receipts, 2);
-  assert.equal(monitoring.checks, 1);
+  assert.equal(monitoring.fetchCalls, 5);
+  assert.equal(monitoring.reservations, 7);
+  assert.equal(monitoring.receipts, 5);
+  assert.equal(monitoring.checks, 4);
   assert.equal(monitoring.final?.tenantStatus, "closed");
   assert.equal(monitoring.final?.accountStatus, "closed");
   assert.equal(monitoring.final?.availableBalance, 0);
   assert.equal(monitoring.final?.reservedBalance, 0);
-  assert.equal(monitoring.final?.consumedLifetime, 2);
+  assert.equal(monitoring.final?.consumedLifetime, 5);
   assert.equal(monitoring.final?.secondaryTenantStatus, "closed");
-  assert.equal(monitoring.ledgerEntriesAfter, monitoring.ledgerEntriesBefore + 9);
+  assert.equal(monitoring.ledgerEntriesAfter, monitoring.ledgerEntriesBefore + 16);
 
   const freemius = report.freemius;
   assert.equal(freemius?.passed, true, "Freemius payment Acceptance did not pass.");
