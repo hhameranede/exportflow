@@ -158,6 +158,13 @@ export async function resolveFreemiusSandboxExecutionContext({
         "SELECT 1 AS active FROM credit_rate_rules " +
         "WHERE policy_version=?1 AND operation=?2 AND unit_code=?3 AND status='active' LIMIT 1",
       ).bind(policy.policy_version, operation, unitCode).first();
+      if (operation === "extract") {
+        const pdfRule = await db.prepare(
+          "SELECT 1 AS active FROM credit_rate_rules " +
+          "WHERE policy_version=?1 AND operation='extract' AND unit_code='successful_pdf_page' AND status='active' LIMIT 1",
+        ).bind(policy.policy_version).first();
+        if (!pdfRule) return failure("CREDIT_PDF_PAGE_RATE_RULE_NOT_ACTIVE", 409);
+      }
     } catch {
       return failure("SANDBOX_PRICING_POLICY_UNAVAILABLE");
     }

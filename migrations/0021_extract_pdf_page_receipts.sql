@@ -36,3 +36,10 @@ WHEN EXISTS (
 BEGIN
   SELECT RAISE(ABORT, 'TASK_EXTRACT_OUTPUT_RECEIPTS_APPEND_ONLY');
 END;
+
+-- Sandbox candidate rate card supports the separately gated PDF page unit.
+-- The policy remains DRAFT until an explicit activation decision.
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
+VALUES
+  ('candidate-2026-12-13-v1', 'extract', 'successful_pdf_page', 1, 'exact', 0, 10, 'active');
