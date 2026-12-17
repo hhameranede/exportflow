@@ -23,3 +23,10 @@
 - Scheduler also requires the existing Monitoring feature and scheduler flags, an active tenant credit account, a spendable grant lot, and the additive customer Monitoring + billing migrations.
 - Missing schema, policy, account or spendable balance fails closed before any outbound request.
 - No pricing-policy row, EF grant, Production migration, secret, Cloudflare binding, flag, merge or deployment is performed by this PR.
+
+## Customer-tenant migration order
+
+- `0005_website_monitoring.sql` creates the Monitoring tables.
+- `0006_customer_live_freemius_billing.sql` (PR #378, stacked on #383) adds the independent customer Live Freemius tables and draft rate card.
+- `0007_website_monitoring_ef_credit_metering.sql` adds Monitoring reservations and receipts after both prior migrations.
+- Intended release order is #383, then #378, then #384. All remain Draft; none has been merged or applied to Production.
