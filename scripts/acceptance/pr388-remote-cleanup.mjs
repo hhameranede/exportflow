@@ -1,6 +1,6 @@
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 const token = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const databaseId = process.env.PR388_D1_ID || "40b5ca46-641f-484c-80e7-d7531ab99f88";
+const databaseId = process.env.PR388_D1_ID || "e3c6a975-8ceb-4843-9382-d294b431eea4";
 const databaseName = "exportflow-pr388-remote-acceptance-20261217";
 const platformWorker = "exportflow-pr388-remote-platform-20261217";
 const mcpWorker = "exportflow-pr388-remote-mcp-20261217";
