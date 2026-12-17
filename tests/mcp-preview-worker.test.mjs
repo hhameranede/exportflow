@@ -249,7 +249,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     tenantIds: ["tenant_monitor_mcp"],
   });
   try {
-    fixture.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
     const authScopes = [];
     const identity = {
       tenantId: "tenant_monitor_mcp",
