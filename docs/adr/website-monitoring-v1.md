@@ -1,6 +1,6 @@
 # ADR: Website Monitoring v1 on Cloudflare
 
-**Status:** Design proposal on isolated branch; not implemented or production-enabled  
+**Status:** Implementation in progress on isolated draft PR #379; not production-enabled  
 **Date:** 2026-12-17  
 **Base revision audited:** `main` at `7eb952a358e65e9718b6bc9f10f9ee95873694a4`
 
@@ -182,4 +182,4 @@ References:
 
 ## 9. Explicitly unchanged
 
-This branch contains a design document only. No runtime code, tests, migrations, Worker bindings, Cron schedule, Queue, D1 data/schema, Production setting, secret, DNS, permission, billing policy, merge, or deployment is changed.
+This isolated branch now contains the ADR, a bounded Monitoring core, an additive customer-tenant migration, deterministic tests, and an opt-in scheduled-handler hook. The hook is inert unless `WEBSITE_MONITORING_ENABLED=true`; Production has not been migrated or enabled. No Queue, Worker binding, Cron schedule, D1 Production schema/data, secret, DNS, permission, billing policy, merge, or deployment is changed. The draft PR #379 requests normal CI; runtime acceptance is still pending.
