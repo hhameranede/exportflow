@@ -62,10 +62,20 @@ async function handle(request, env) {
     };
     return json(report, report.passed === true ? 200 : 500);
   } catch (error) {
+    const message = String(error?.message || "");
+    const safePrefix = [
+      "WEBSITE_MONITORING_ACCEPTANCE_ASSERTION:",
+      "FREMIUS_PAYMENT_ACCEPTANCE_ASSERTION:",
+    ].find((prefix) => message.startsWith(prefix));
+    const detail = safePrefix ? message.slice(0, 220) : "unclassified_runtime_failure";
     console.error("Customer-tenant migration Acceptance failed", {
       errorName: typeof error?.name === "string" ? error.name : "Error",
+      detail,
     });
-    return json({ error: "customer_tenant_migration_acceptance_failed" }, 500);
+    return json({
+      error: "customer_tenant_migration_acceptance_failed",
+      detail,
+    }, 500);
   }
 }
 
