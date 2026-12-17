@@ -1,0 +1,36 @@
+name = "exportflow-pr388-remote-mcp-20261217"
+main = "pr388-mcp.js"
+base_dir = "../.."
+find_additional_modules = true
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+keep_vars = false
+
+[vars]
+EF_CREDITS_BILLING_ENABLED = "true"
+EF_CREDITS_PDF_PAGE_METERING_ENABLED = "true"
+EXPORTFLOW_ACCEPTANCE_RUN = "pr388-remote-20261217"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-pr388-remote-acceptance-20261217"
+database_id = "179d7185-9b67-418b-9ac8-2883f16cb681"
+
+[[durable_objects.bindings]]
+name = "TENANT_BURST_LIMITER"
+class_name = "TenantBurstRateLimiter"
+script_name = "exportflow-pr388-remote-platform-20261217"
+
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+persist = false
+
+[observability.traces]
+enabled = false
+persist = false
