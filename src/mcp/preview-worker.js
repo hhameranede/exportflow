@@ -122,6 +122,8 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "web_task_status",
   "web_crawl_pages",
   "web_credit_quote",
+  "monitor_list",
+  "monitor_history",
 ]);
 
 const QUERY_SCHEMA = { type: "string", minLength: 1, maxLength: 1024 };
