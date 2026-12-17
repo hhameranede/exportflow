@@ -133,14 +133,16 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
     const current = await db.prepare("SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).first();
     if (!current) fail("MONITOR_NOT_FOUND", "Monitor not found.", 404);
     const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
+    const enabled = Object.hasOwn(input, "enabled") ? (input.enabled ? 1 : 0) : current.enabled;
     const normalized = validateWebsiteMonitorInput({
       url: input.url ?? current.target_url,
       intervalSeconds: input.intervalSeconds ?? Number(current.interval_seconds),
     });
-    if (normalized.intervalSeconds < entitlement.minIntervalSeconds) {
+    // Pausing or editing a paused monitor must remain possible after a plan downgrade.
+    // Enforce the current plan's minimum interval only when the monitor is active.
+    if (enabled === 1 && normalized.intervalSeconds < entitlement.minIntervalSeconds) {
       fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
     }
-    const enabled = Object.hasOwn(input, "enabled") ? (input.enabled ? 1 : 0) : current.enabled;
     if (enabled === 1) {
       const active = await db.prepare(
         "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1 AND monitor_id<>?2",
