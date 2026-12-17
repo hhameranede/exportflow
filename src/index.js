@@ -499,14 +499,33 @@ export function createWorker(options = {}) {
 
       // Keep API/CRUD availability separate from scheduled execution. The scheduler
       // gate must remain off until probe metering, retention, and budget enforcement are accepted.
-      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+      const monitoringSchedulerRequested =
+        env?.WEBSITE_MONITORING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true";
+      const monitoringBillingEnabled =
+        env?.EF_CREDITS_BILLING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_BILLING_ENABLED === "true";
+      if (monitoringSchedulerRequested && !monitoringBillingEnabled) {
+        console.error("[exportflow-website-monitoring]", JSON.stringify({
+          code: "MONITORING_BILLING_GATE_CLOSED",
+        }));
+      } else if (monitoringSchedulerRequested && monitoringBillingEnabled && env?.EXPORTFLOW_AUTH_DB) {
         try {
-          const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
+          const [{ runDueWebsiteMonitors }, { createWebsiteMonitoringBilling }] = await Promise.all([
+            import("./core/website-monitoring.js"),
+            import("./core/website-monitoring-billing.js"),
+          ]);
+          const billing = createWebsiteMonitoringBilling({
+            db: env.EXPORTFLOW_AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+          });
           const summary = await runDueWebsiteMonitors({
             db: env.EXPORTFLOW_AUTH_DB,
             fetchImpl: options.monitorFetchImpl || globalThis.fetch,
             now: () => scheduledAt.toISOString(),
             batchSize: 5,
+            billing,
+            billingEnabled: true,
             maxConcurrentChecksPerTenant: env?.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT === undefined
               ? undefined
               : Number(env.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT),
@@ -515,6 +534,10 @@ export function createWorker(options = {}) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
               claimed: summary.claimed,
               completed: summary.completed,
+            }));
+          } else if (summary.status !== "ok") {
+            console.error("[exportflow-website-monitoring]", JSON.stringify({
+              code: summary.reason || "MONITORING_NOT_READY",
             }));
           }
         } catch (error) {
