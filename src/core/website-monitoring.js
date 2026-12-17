@@ -168,10 +168,11 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
   const statements = [
     db.prepare(
       "INSERT INTO monitor_checks (check_id,monitor_id,tenant_id,outcome,status_code,latency_ms,redirect_count,error_code,etag,last_modified,checked_at) " +
-      "VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+      "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11 WHERE EXISTS " +
+      "(SELECT 1 FROM monitors WHERE monitor_id=?2 AND tenant_id=?3 AND lease_token=?12)",
     ).bind(checkId, monitor.monitor_id, monitor.tenant_id, result.outcome,
       result.statusCode ?? null, latencyMs, result.redirects ?? 0, result.errorCode ?? null,
-      result.etag ?? null, result.lastModified ?? null, completedAt),
+      result.etag ?? null, result.lastModified ?? null, completedAt, leaseToken),
     db.prepare(
       "UPDATE monitors SET status=?1,last_check_at=?2,last_status_code=?3,last_latency_ms=?4," +
       "consecutive_failures=?5,consecutive_successes=?6,etag=COALESCE(?7,etag)," +
@@ -183,17 +184,22 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
     db.prepare(
       "INSERT INTO monitor_incidents (incident_id,monitor_id,tenant_id,status,reason_code,opened_at,first_failure_check_id) " +
       "SELECT ?1,?2,?3,'open',?4,?5,?6 WHERE ?7='down' AND ?8>=?9 AND NOT EXISTS " +
-      "(SELECT 1 FROM monitor_incidents WHERE monitor_id=?2 AND status='open')",
+      "(SELECT 1 FROM monitor_incidents WHERE monitor_id=?2 AND status='open') AND EXISTS " +
+      "(SELECT 1 FROM monitor_checks WHERE check_id=?6 AND monitor_id=?2 AND tenant_id=?3)",
     ).bind(crypto.randomUUID(), monitor.monitor_id, monitor.tenant_id,
       result.errorCode || "MONITOR_UNAVAILABLE", completedAt, checkId,
       isUp ? "up" : "down", failures, WEBSITE_MONITORING_POLICY.failureThreshold),
     db.prepare(
       "UPDATE monitor_incidents SET status='resolved',resolved_at=?1,recovery_check_id=?2 " +
-      "WHERE monitor_id=?3 AND status='open' AND ?4='up' AND ?5>=?6",
+      "WHERE monitor_id=?3 AND status='open' AND ?4='up' AND ?5>=?6 AND EXISTS " +
+      "(SELECT 1 FROM monitor_checks WHERE check_id=?2 AND monitor_id=?3)",
     ).bind(completedAt, checkId, monitor.monitor_id,
       isUp ? "up" : "down", successes, WEBSITE_MONITORING_POLICY.recoveryThreshold),
   ];
-  await db.batch(statements);
+  const batchResults = await db.batch(statements);
+  if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
+    return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+  }
   return { monitorId: monitor.monitor_id, checkId, outcome: result.outcome, statusCode: result.statusCode ?? null, latencyMs };
 }
 
@@ -247,7 +253,7 @@ export async function runDueWebsiteMonitors({
     claimed += 1;
     try {
       const result = await checkMonitor(db, monitor, { fetchImpl, timestamp: now, leaseToken });
-      completed += 1;
+      if (result.outcome !== "lease_lost") completed += 1;
       results.push(result);
     } catch {
       const retryAt = new Date(Date.parse(now()) + 60_000).toISOString();
