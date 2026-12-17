@@ -81,7 +81,7 @@ test("scheduler reuses safe HTTP validators and accepts a 304 response", async (
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"monitor-v1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
-    clock.value = "2026-12-17T00:06:01.000Z";
+    clock.value = "2026-12-17T00:06:31.000Z";
     let conditionalHeaders;
     const result = await d1Fetch(f.db, async (_url, init) => {
       conditionalHeaders = init.headers;
@@ -106,7 +106,7 @@ test("cross-origin redirects do not forward origin-specific validators", async (
       etag: '"origin-validator"',
       "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
     }), clock);
-    clock.value = "2026-12-17T00:06:01.000Z";
+    clock.value = "2026-12-17T00:06:31.000Z";
     let redirectHeaders;
     let calls = 0;
     const result = await d1Fetch(f.db, async (_url, init) => {
@@ -145,7 +145,7 @@ test("two consecutive failures open one incident and two successes resolve it", 
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     const failedFetch = async () => fakeResponse(503);
     await d1Fetch(f.db, failedFetch, clock);
-    clock.value = "2026-12-17T00:06:01.000Z";
+    clock.value = "2026-12-17T00:06:31.000Z";
     await d1Fetch(f.db, failedFetch, clock);
     let incident = f.sqlite.prepare("SELECT status,reason_code FROM monitor_incidents").get();
     assert.equal(incident.status, "open");
@@ -153,9 +153,9 @@ test("two consecutive failures open one incident and two successes resolve it", 
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 1);
 
     const successFetch = async () => fakeResponse(204);
-    clock.value = "2026-12-17T00:11:02.000Z";
+    clock.value = "2026-12-17T00:12:02.000Z";
     await d1Fetch(f.db, successFetch, clock);
-    clock.value = "2026-12-17T00:16:03.000Z";
+    clock.value = "2026-12-17T00:17:33.000Z";
     await d1Fetch(f.db, successFetch, clock);
     incident = f.sqlite.prepare("SELECT status,resolved_at,recovery_check_id FROM monitor_incidents").get();
     assert.equal(incident.status, "resolved");
@@ -206,7 +206,7 @@ test("conditional validators are sent on subsequent checks and safe redirects ar
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"release-1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
-    clock.value = "2026-12-17T00:06:01.000Z";
+    clock.value = "2026-12-17T00:06:31.000Z";
     let calls = 0;
     const result = await d1Fetch(f.db, async (_url, init) => {
       calls += 1;
@@ -235,7 +235,7 @@ test("deleting a monitor cascades its history and incident references cleanly", 
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     const failedFetch = async () => fakeResponse(503);
     await d1Fetch(f.db, failedFetch, clock);
-    clock.value = "2026-12-17T00:06:01.000Z";
+    clock.value = "2026-12-17T00:06:31.000Z";
     await d1Fetch(f.db, failedFetch, clock);
     f.sqlite.prepare("DELETE FROM monitors WHERE monitor_id='monitor_001'").run();
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
