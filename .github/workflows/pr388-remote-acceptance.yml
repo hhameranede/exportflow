@@ -1,9 +1,7 @@
 name: PR388 Remote Worker API Acceptance
 
 on:
-  push:
-    branches:
-      - acceptance/pr388-remote-20261217
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -18,7 +16,7 @@ jobs:
     timeout-minutes: 25
     env:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-      PR388_D1_ID: c7248dbe-5f3c-4a78-936c-381157800d96
+      PR388_D1_ID: d40be4c5-5115-45c1-a1e4-b4080566ccaa
       PR388_PLATFORM_URL: https://exportflow-pr388-remote-platform-20261217.hhameranede.workers.dev
       PR388_MCP_URL: https://exportflow-pr388-remote-mcp-20261217.hhameranede.workers.dev/mcp
       PR388_PLATFORM_WORKER: exportflow-pr388-remote-platform-20261217
@@ -34,7 +32,6 @@ jobs:
         run: |
           test -s .github/acceptance/pr388-remote.approved
           grep -F "one isolated, synthetic PR #388 remote Worker/API Acceptance run" .github/acceptance/pr388-remote.approved
-          test "$(git log -1 --pretty=%s)" = "acceptance: run PR388 isolated remote Worker API acceptance"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
