@@ -378,7 +378,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     report = {
       passed: true,
       tenantId,
-      checks: {
+      scenarios: {
         scheduledDispatch: "one mocked HTTP 503; reserve -> dispatch -> settle; exactly one EF consumed",
         duplicateLogicalCheck: "reused the immutable receipt; no second fetch, reservation, or charge",
         sameOriginRedirect: "two mocked HTTP requests shared one logical reservation and one EF settlement",
