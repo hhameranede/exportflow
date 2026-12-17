@@ -507,6 +507,9 @@ export function createWorker(options = {}) {
             fetchImpl: options.monitorFetchImpl || globalThis.fetch,
             now: () => scheduledAt.toISOString(),
             batchSize: 5,
+            maxConcurrentChecksPerTenant: env?.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT === undefined
+              ? undefined
+              : Number(env.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT),
           });
           if (summary.status === "ok" && summary.completed > 0) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
