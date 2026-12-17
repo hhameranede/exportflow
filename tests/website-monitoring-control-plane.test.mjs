@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createWorker } from "../src/index.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import {
   createWebsiteMonitor,
@@ -22,6 +23,66 @@ function fixture() {
 }
 
 const identity = (tenantId = "tenant_alpha") => ({ tenantId, planCode: "free", scopes: ["monitors:read", "monitors:write"] });
+
+
+test("Monitoring control-plane enablement does not run unmetered scheduled probes", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_gate_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async () => {
+        fetchCalls += 1;
+        return new Response(null, { status: 200 });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 0);
+    const row = f.sqlite.prepare("SELECT status,last_check_at FROM monitors WHERE monitor_id='monitor_scheduler_gate_001'").get();
+    assert.equal(row.status, "unknown");
+    assert.equal(row.last_check_at, null);
+  } finally {
+    f.close();
+  }
+});
+
+test("scheduled probes require the independent Monitoring scheduler gate", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_enabled_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async (url, init) => {
+        fetchCalls += 1;
+        assert.equal(url, "https://example.com/");
+        assert.equal(init.redirect, "manual");
+        return new Response(null, { status: 200, headers: { etag: '"scheduler-test"' } });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 1);
+    const row = f.sqlite.prepare("SELECT status,last_status_code FROM monitors WHERE monitor_id='monitor_scheduler_enabled_001'").get();
+    assert.equal(row.status, "up");
+    assert.equal(row.last_status_code, 200);
+  } finally {
+    f.close();
+  }
+});
 
 test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resume", async () => {
   const f = fixture();
