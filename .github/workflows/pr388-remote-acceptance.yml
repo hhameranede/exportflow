@@ -1,9 +1,7 @@
 name: PR388 Remote Worker API Acceptance
 
 on:
-  push:
-    branches:
-      - acceptance/pr388-remote-20261217
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,7 +16,7 @@ jobs:
     timeout-minutes: 25
     env:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-      PR388_D1_ID: f06359ff-5a01-47b2-87f2-04c06a396ce4
+      PR388_D1_ID: TEMP_D1_ID
       PR388_PLATFORM_URL: https://exportflow-pr388-remote-platform-20261217.hhameranede.workers.dev
       PR388_MCP_URL: https://exportflow-pr388-remote-mcp-20261217.hhameranede.workers.dev/mcp
       PR388_PLATFORM_WORKER: exportflow-pr388-remote-platform-20261217
@@ -61,7 +59,7 @@ jobs:
           set -euo pipefail
           for migration in migrations/*.sql; do
             echo "Applying ${migration}"
-            npx --yes wrangler@4 d1 execute exportflow-pr388-remote-acceptance-20261217-r5 --remote --file "${migration}" --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --yes
+            npx --yes wrangler@4 d1 execute exportflow-pr388-remote-acceptance-20261217-r7 --remote --file "${migration}" --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --yes
           done
 
       - name: Create one-time synthetic seed token
