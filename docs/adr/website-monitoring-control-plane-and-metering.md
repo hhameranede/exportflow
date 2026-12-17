@@ -56,6 +56,44 @@ Assumption: one EF per executed probe, 30-day month, all monitors run at the min
 
 These are capacity illustrations, not live limits or a promise that all allowance is reserved for Monitoring. The actual customer-facing policy must account for shared EF usage, COGS, and the final Free allowance. No values should be seeded or enabled until the owner approves the commercial policy.
 
+### Competitive benchmark — Firecrawl Monitor (public product snapshot, 2026-12-17)
+
+Official Firecrawl materials currently describe these capabilities and commercial mechanics:
+
+- Minimum schedule interval: 5 minutes; schedules accept cron expressions or natural-language intervals.
+- A monitor accepts 1–50 targets. A target may be a URL scrape or a crawl/site target; crawl monitoring can report newly discovered and removed pages.
+- Change delivery is event-oriented: webhook, email (up to 25 recipients), and Slack are documented. Text/JSON diffs and optional goal-based AI judging reduce noisy notifications.
+- Basic Monitor metering: 1 credit per URL/page per check; changed pages evaluated by the AI judge add 1 credit each. Deterministic JSON extraction is listed at 7 credits per page per check.
+- Credits are shared across Firecrawl endpoints. The Free plan lists 1,000 credits/month and 2 concurrent requests; Hobby 5,000 credits and 5 concurrent requests; Standard 100,000 and 25; Growth 500,000 and 50; Scale 1,000,000 and 100. Paid monthly prices listed are $19 / $99 / $399 / $749 respectively (annual billing is discounted).
+- The public docs do not establish a single global maximum number of monitors per account. Do not claim one. Firecrawl also documents that a check skipped for insufficient credits is not charged and resumes when credits are available.
+- The Monitor endpoint requires an API key. This is not evidence that its Free plan is excluded from all monitoring use.
+
+Sources:
+- [Firecrawl Monitor product](https://www.firecrawl.dev/monitor)
+- [Firecrawl Monitor documentation and examples](https://www.firecrawl.dev/blog/monitor-website-changes-firecrawl)
+- [Firecrawl pricing and credit rules](https://www.firecrawl.dev/pricing)
+
+This is a dated public benchmark, not a claim that ExportFlow has feature parity. Firecrawl's content-change/crawl monitoring is broader than ExportFlow v1's planned HTTP(S) uptime checks. ExportFlow v1 should compete on reliable uptime/incident signals, clear shared-EF accounting, tenant isolation, and Cloudflare-native low-overhead execution. Multi-target batching, crawl-based site monitoring, AI judging, structured JSON change tracking, and outbound notification channels are separate roadmap decisions, not silently implied by the current single-URL probe core.
+
+### Competitive candidate policy — proposal only, not approved entitlements
+
+Use Firecrawl's 5-minute minimum as the high-end competitive reference, but keep aggregate EF admission as the hard constraint. A plan's minimum interval is the fastest interval allowed for an individual monitor; it does not promise that every active monitor can run at that interval. The monthly budget and current available shared EF balance jointly determine admission. Never silently slow a customer's schedule.
+
+| Plan | Candidate active monitors | Candidate minimum interval | Candidate monthly executed probes | Capacity note |
+|---|---:|---:|---:|---|
+| Free | 1 | 60 minutes | 720 | One hourly monitor fits within the 1,000 EF candidate allowance, leaving a small shared balance for other tools. |
+| Developer | 5 | 15 minutes | 5,000 | One monitor at 15 minutes uses 2,880 probes/month; aggregate budget constrains combinations. |
+| Pro | 20 | 5 minutes | 25,000 | Two monitors at 5 minutes use 17,280 probes/month; all 20 cannot run at the minimum interval. |
+
+The existing 5,000 Developer / 25,000 Pro monthly EF allowances are owner-selected historical context; this table does not activate or reserve them for Monitoring. The 1,000 Free allowance remains a candidate. These candidate Monitoring budgets are upper bounds on probe consumption from the shared EF balance, not extra credits. No entitlement rows, customer-facing claims, prices, or production policies are approved by this benchmark.
+
+Additional product-parity items to evaluate separately:
+- max_targets_per_monitor (Firecrawl publishes 50 targets/monitor); v1 core currently models a single target per monitor.
+- Alert destinations and delivery retries (webhook/email/Slack).
+- Content snapshots/diffs and retention controls.
+- Crawl-based site discovery and new/removed page events.
+- Optional AI relevance judgment and deterministic structured-field tracking.
+
 ## 4. EF Credits metering contract
 
 ### Proposed billable unit
