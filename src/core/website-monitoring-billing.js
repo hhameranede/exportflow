@@ -223,7 +223,6 @@ export function createWebsiteMonitoringBilling({
     }));
     const metadata = JSON.stringify({
       unitCode: "monitor_probe",
-      successfulUnits: 1,
       sourceReceiptIds: [reservationId],
     });
     const results = await db.batch([
