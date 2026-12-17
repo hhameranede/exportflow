@@ -1,4 +1,5 @@
 import { getQuotaWindow } from "./plan-quota.js";
+import { SEARCH_LIMITS } from "./search.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
@@ -257,7 +258,7 @@ function taskStatusForResult(result) {
   return TERMINAL_STATES.has(result?.state) ? result.state : "failed";
 }
 
-function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
   if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
       result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
 
@@ -300,9 +301,16 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
       !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
       typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
 
+  const pdfPageMetered = operation === "extract" && result.data.format === "pdf" && pdfPageMeteringEnabled === true;
+  const pageCount = pdfPageMetered ? result.data.totalPages : null;
+  if (pdfPageMetered && (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+      !result.data.fieldEvidence.some((item) => item?.sourceType === "pdf" &&
+        item.pageCount === pageCount && item.truncated === false))) return null;
   const unitCode = operation === "fetch"
     ? "successful_resource"
-    : operation === "extract" ? "successful_document" : "successful_map";
+    : operation === "extract"
+      ? (pdfPageMetered ? "successful_pdf_page" : "successful_document")
+      : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
     tenantId,
@@ -313,6 +321,7 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     sourceDigest: digest,
     sourceStatus: status,
     responseBytes,
+    ...(pdfPageMetered ? { extractionFormat: "pdf", pageCount } : {}),
     billingStatus: "candidate_not_billable",
     createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
       ? new Date(source.retrievedAt).toISOString()
@@ -327,8 +336,10 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
       typeof result.data.answer !== "string" || !result.data.answer.trim() ||
       !Array.isArray(result.data.searchQueries) ||
       !Array.isArray(result.data.results) || result.data.results.length < 1 ||
+      result.data.results.length > SEARCH_LIMITS.maxResults ||
       result.data.resultCount !== result.data.results.length ||
-      !Array.isArray(result.sources) || result.sources.length !== result.data.results.length) return null;
+      !Array.isArray(result.sources) || result.sources.length !== result.data.results.length ||
+      result.sources.length > SEARCH_LIMITS.maxResults) return null;
   const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
   if (!meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
       !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
@@ -370,6 +381,14 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
 }
 
 function taskOutputReceiptInsert(db, receipt) {
+  if (receipt.unitCode === "successful_pdf_page") {
+    return db.prepare(
+      "INSERT OR IGNORE INTO task_extract_output_receipts " +
+      "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,?3,'extract','successful_pdf_page',1,?4,?5,?6,?7,?8,'candidate_not_billable',?9)",
+    ).bind(receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.extractionFormat,
+      receipt.pageCount, receipt.sourceDigest, receipt.sourceStatus, receipt.responseBytes, receipt.createdAt);
+  }
   return db.prepare(
     "INSERT OR IGNORE INTO task_output_receipts " +
     "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
@@ -392,10 +411,15 @@ function taskSearchOutputReceiptInsert(db, receipt) {
 }
 
 async function verifyTaskOutputReceipt(db, receipt) {
-  const stored = await db.prepare(
-    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
-    "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
-  ).bind(receipt.tenantId, receipt.receiptId).first();
+  const stored = receipt.unitCode === "successful_pdf_page"
+    ? await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
+      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+    ).bind(receipt.tenantId, receipt.receiptId).first()
+    : await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+      "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+    ).bind(receipt.tenantId, receipt.receiptId).first();
   return Boolean(stored &&
     stored.receipt_id === receipt.receiptId &&
     stored.tenant_id === receipt.tenantId &&
@@ -406,6 +430,8 @@ async function verifyTaskOutputReceipt(db, receipt) {
     stored.source_digest === receipt.sourceDigest &&
     Number(stored.source_status) === receipt.sourceStatus &&
     Number(stored.response_bytes) === receipt.responseBytes &&
+    (receipt.unitCode !== "successful_pdf_page" ||
+      (stored.extraction_format === receipt.extractionFormat && Number(stored.page_count) === receipt.pageCount)) &&
     stored.billing_status === receipt.billingStatus &&
     stored.created_at === receipt.createdAt);
 }
@@ -731,6 +757,8 @@ export async function executeDurableTask({
       signal,
       idFactory: () => row.task_id,
       ...(Number.isInteger(taskTimeoutMs) ? { taskTimeoutMs } : {}),
+      pdfPageMeteringEnabled: creditEnv?.EF_CREDITS_BILLING_ENABLED === "true" &&
+        creditEnv?.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true",
     });
   } catch {
     executed = {
@@ -754,6 +782,7 @@ export async function executeDurableTask({
   const outputReceipt = buildTaskOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, completedAt,
+    pdfPageMeteringEnabled: executed?.usage?.billableOutput?.unitCode === "successful_pdf_page",
   });
   const searchOutputReceipt = await buildTaskSearchOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
@@ -849,7 +878,7 @@ export async function executeDurableTask({
     if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
       responseTask.usage.billableOutput = {
         ...responseTask.usage.billableOutput,
-        receiptCount: settlement.successfulUnits,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
         receiptSetSha256: settlement.receiptSetSha256,
       };
     }

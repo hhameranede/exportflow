@@ -137,6 +137,7 @@ export async function resolveFreemiusSandboxExecutionContext({
     return failure("SANDBOX_REQUEST_QUOTA_POLICY_UNAVAILABLE");
   }
 
+  let pdfPageMeteringEnabled = false;
   if (operation) {
     const unitCode = ({
       fetch: "successful_resource",
@@ -158,6 +159,13 @@ export async function resolveFreemiusSandboxExecutionContext({
         "SELECT 1 AS active FROM credit_rate_rules " +
         "WHERE policy_version=?1 AND operation=?2 AND unit_code=?3 AND status='active' LIMIT 1",
       ).bind(policy.policy_version, operation, unitCode).first();
+      if (operation === "extract") {
+        const pdfRule = await db.prepare(
+          "SELECT 1 AS active FROM credit_rate_rules " +
+          "WHERE policy_version=?1 AND operation='extract' AND unit_code='successful_pdf_page' AND status='active' LIMIT 1",
+        ).bind(policy.policy_version).first();
+        pdfPageMeteringEnabled = Boolean(pdfRule);
+      }
     } catch {
       return failure("SANDBOX_PRICING_POLICY_UNAVAILABLE");
     }
@@ -178,7 +186,11 @@ export async function resolveFreemiusSandboxExecutionContext({
     ok: true,
     db,
     identity: sandboxIdentity,
-    creditEnv: Object.freeze({ ...env, EF_CREDITS_BILLING_ENABLED: "true" }),
+    creditEnv: Object.freeze({
+      ...env,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      EF_CREDITS_PDF_PAGE_METERING_ENABLED: pdfPageMeteringEnabled ? "true" : "false",
+    }),
     subscription: Object.freeze({
       planCode: activeEntitlements[0].plan_code,
       expiresAt: activeEntitlements[0].expiration,
