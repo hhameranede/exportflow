@@ -173,6 +173,51 @@ test("a monitor claimed by a newer lease cannot persist a stale check or inciden
   }
 });
 
+test("lease loss at the dispatch boundary releases the EF hold without invoking fetch", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const base = createWebsiteMonitoringBilling({ db: f.db, now: () => clock.value });
+    let fetchCalls = 0;
+    const billing = {
+      reserve: base.reserve,
+      markDispatched: async (args) => {
+        f.sqlite.prepare(
+          "UPDATE monitors SET lease_token='newer-worker-lease' WHERE monitor_id='monitor_001'",
+        ).run();
+        return base.markDispatched(args);
+      },
+      settle: base.settle,
+      release: base.release,
+      getReceipt: base.getReceipt,
+      getState: base.getState,
+      reconcile: base.reconcile,
+    };
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { fetchCalls += 1; return fakeResponse(200); },
+      now: () => clock.value,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+    });
+    assert.equal(fetchCalls, 0);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations WHERE status='released'").get().count, 1);
+    const account = f.sqlite.prepare(
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+  } finally {
+    f.close();
+  }
+});
+
 test("scheduler applies stable bounded positive jitter to the next due time", async () => {
   const f = fixture();
   try {
