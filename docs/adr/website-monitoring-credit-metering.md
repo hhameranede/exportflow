@@ -1,8 +1,10 @@
 # Website Monitoring EF Credit metering
 
-## Owner-approved charging rule — 17 December 2026
+## Proposed charging rule — awaiting explicit owner confirmation (17 December 2026)
 
-- Charge exactly **1 EF per logical Monitoring probe** only after the first outbound HTTP request is committed for dispatch.
+This is an implementation proposal, not an approved customer billing policy. Do not merge, deploy, activate, or expose Monitoring billing until the owner explicitly confirms the exact rate and outcome semantics below.
+
+- Proposed: charge exactly **1 EF per logical Monitoring probe** only after the first outbound HTTP request is committed for dispatch.
 - The charge is independent of the remote response: HTTP success, HTTP 4xx/5xx, timeout and network error after dispatch all settle 1 EF.
 - No charge for egress rejection before dispatch, scheduler/preflight failure, missing lease ownership, or any check for which the fetch function is never invoked.
 - Redirects within one logical probe do not incur additional EF charges.
