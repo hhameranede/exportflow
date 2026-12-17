@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createWebsiteMonitoringBilling } from "../src/core/website-monitoring-billing.js";
 import {
   runDueWebsiteMonitors,
   validateWebsiteMonitorInput,
@@ -11,11 +12,28 @@ import {
 function fixture(tenantIds = ["tenant_alpha"]) {
   const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0006_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
     "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
     "VALUES ('monitor_001','tenant_alpha','https://example.com/',300,1,'unknown','2026-12-17T00:00:00.000Z',?1,?1)",
   ).run(createdAt);
+  for (const tenantId of tenantIds) {
+    const grantId = "monitor-fixture-grant-" + tenantId;
+    f.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=1000,version=version+1 WHERE tenant_id=?1",
+    ).run(tenantId);
+    f.sqlite.prepare(
+      "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+      "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+      "VALUES (?1,?2,'grant',1000,1000,0,0,?3,?4,'MONITOR_FIXTURE_GRANT','system',?5,'{}')",
+    ).run(grantId, tenantId, grantId, "f".repeat(64), createdAt);
+    f.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount," +
+      "consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES (?1,?2,'ledger_grant',1000,1000,0,0,0,0,NULL,'active',?3)",
+    ).run(grantId, tenantId, createdAt);
+  }
   return f;
 }
 
@@ -29,9 +47,12 @@ function fakeResponse(status, headers = {}) {
 }
 
 function d1Fetch(db, fetchImpl, clock) {
+  const billing = createWebsiteMonitoringBilling({ db, now: () => clock.value });
   return runDueWebsiteMonitors({
     db, fetchImpl, now: () => clock.value, batchSize: 5,
     maxConcurrentChecksPerTenant: 1,
+    billing,
+    billingEnabled: true,
   });
 }
 
@@ -142,6 +163,8 @@ test("a monitor claimed by a newer lease cannot persist a stale check or inciden
     assert.equal(result.results[0].outcome, "lease_lost");
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT consumed_delta FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLEMENT'").get().consumed_delta, 1);
     const monitor = f.sqlite.prepare("SELECT status,lease_token FROM monitors WHERE monitor_id='monitor_001'").get();
     assert.equal(monitor.status, "unknown");
     assert.equal(monitor.lease_token, "newer-worker-lease");
@@ -302,6 +325,7 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
       "VALUES ('monitor_beta','tenant_beta','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
     ).run();
 
+    const billing = createWebsiteMonitoringBilling({ db: f.db, now: () => "2026-12-17T00:01:00.000Z" });
     let signalFirstFetch;
     const firstFetchStarted = new Promise(resolve => { signalFirstFetch = resolve; });
     let releaseFirstFetch;
@@ -309,6 +333,8 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
       db: f.db,
       batchSize: 1,
       maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
       now: () => "2026-12-17T00:01:00.000Z",
       fetchImpl: async () => {
         signalFirstFetch();
@@ -322,6 +348,8 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
       db: f.db,
       batchSize: 5,
       maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
       now: () => "2026-12-17T00:01:00.000Z",
       fetchImpl: async () => { secondFetchCalls += 1; return fakeResponse(200); },
     });
