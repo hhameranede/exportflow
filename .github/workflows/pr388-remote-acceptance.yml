@@ -1,7 +1,9 @@
 name: PR388 Remote Worker API Acceptance
 
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - acceptance/pr388-remote-20261217
 
 permissions:
   contents: read
