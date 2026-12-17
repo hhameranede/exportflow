@@ -42,11 +42,18 @@ function makeBilling(fixture, time = () => NOW) {
   });
 }
 
+function setMonitorLease(fixture, leaseToken) {
+  fixture.sqlite.prepare(
+    "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id='monitor_001' AND tenant_id='tenant_alpha'",
+  ).run(leaseToken, "2026-12-17T00:10:00.000Z");
+}
+
 test("one dispatched logical probe reserves then consumes exactly one EF and writes one immutable receipt", async () => {
   const f = fixture();
   try {
     const ledger = await seedCredits(f, "tenant_alpha", 10);
     const billing = makeBilling(f);
+    setMonitorLease(f, "lease_token_001");
     const reserved = await billing.reserve({
       tenantId: "tenant_alpha", monitorId: "monitor_001", checkId: "check_logical_001", leaseToken: "lease_token_001",
     });
@@ -122,6 +129,7 @@ test("a retry of a settled logical check reuses its immutable receipt without a 
   try {
     const ledger = await seedCredits(f, "tenant_alpha", 2);
     const billing = makeBilling(f);
+    setMonitorLease(f, "lease_token_003");
     const first = await billing.reserve({
       tenantId: "tenant_alpha", monitorId: "monitor_001", checkId: "check_logical_003", leaseToken: "lease_token_003",
     });
@@ -163,6 +171,7 @@ test("reconciliation settles a stale dispatched probe rather than making network
     const clock = { value: NOW };
     const ledger = await seedCredits(f, "tenant_alpha", 4);
     const billing = makeBilling(f, () => clock.value);
+    setMonitorLease(f, "lease_token_005");
     const reserved = await billing.reserve({
       tenantId: "tenant_alpha", monitorId: "monitor_001", checkId: "check_logical_005", leaseToken: "lease_token_005",
     });
