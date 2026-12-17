@@ -281,22 +281,51 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
   try { report = JSON.parse(body); } catch {
     throw new Error("Temporary Worker returned a non-JSON response (HTTP " + response.status + ").");
   }
-  assert.equal(response.status, 200, "Worker-bound Freemius D1 Acceptance failed.");
-  assert.equal(report.passed, true, "Freemius payment lifecycle acceptance did not pass.");
-  assert.equal(report.retainedReceipts, 7);
-  assert.equal(report.final?.tenantStatus, "closed");
-  assert.equal(report.final?.accountStatus, "closed");
-  assert.equal(report.final?.availableBalance, 0);
-  assert.equal(report.final?.reservedBalance, 0);
-  assert.equal(report.final?.consumedLifetime, 0);
-  assert.equal(report.final?.remainingEntitlements, 0);
-  assert.equal(report.final?.tenantPaymentReceipts, 6);
-  assert.equal(report.final?.ledgerEntriesAfter, report.final?.ledgerEntriesBefore + 8);
+  assert.equal(response.status, 200, "Worker-bound Monitoring/Freemius D1 Acceptance failed.");
+  assert.equal(report.passed, true, "Combined Monitoring/Freemius Acceptance did not pass.");
+
+  const monitoring = report.monitoring;
+  assert.equal(monitoring?.passed, true, "Website Monitoring billing runtime Acceptance did not pass.");
+  assert.equal(monitoring.fetchCalls, 1);
+  assert.equal(monitoring.reservations, 4);
+  assert.equal(monitoring.receipts, 2);
+  assert.equal(monitoring.checks, 1);
+  assert.equal(monitoring.final?.tenantStatus, "closed");
+  assert.equal(monitoring.final?.accountStatus, "closed");
+  assert.equal(monitoring.final?.availableBalance, 0);
+  assert.equal(monitoring.final?.reservedBalance, 0);
+  assert.equal(monitoring.final?.consumedLifetime, 2);
+  assert.equal(monitoring.final?.secondaryTenantStatus, "closed");
+  assert.equal(monitoring.ledgerEntriesAfter, monitoring.ledgerEntriesBefore + 9);
+
+  const freemius = report.freemius;
+  assert.equal(freemius?.passed, true, "Freemius payment Acceptance did not pass.");
+  assert.equal(freemius.retainedReceipts, 7);
+  assert.equal(freemius.final?.tenantStatus, "closed");
+  assert.equal(freemius.final?.accountStatus, "closed");
+  assert.equal(freemius.final?.availableBalance, 0);
+  assert.equal(freemius.final?.reservedBalance, 0);
+  assert.equal(freemius.final?.consumedLifetime, 0);
+  assert.equal(freemius.final?.remainingEntitlements, 0);
+  assert.equal(freemius.final?.tenantPaymentReceipts, 6);
+  assert.equal(freemius.final?.ledgerEntriesAfter, freemius.final?.ledgerEntriesBefore + 8);
   return {
-    checks: report.checks,
-    retainedReceipts: report.retainedReceipts,
-    baselineLedgerEntries: report.final.ledgerEntriesBefore,
-    finalLedgerEntries: report.final.ledgerEntriesAfter,
+    monitoring: {
+      checks: monitoring.checks,
+      fetchCalls: monitoring.fetchCalls,
+      reservations: monitoring.reservations,
+      receipts: monitoring.receipts,
+      ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
+      ledgerEntriesAfter: monitoring.ledgerEntriesAfter,
+      final: monitoring.final,
+    },
+    freemius: {
+      checks: freemius.checks,
+      retainedReceipts: freemius.retainedReceipts,
+      ledgerEntriesBefore: freemius.final.ledgerEntriesBefore,
+      ledgerEntriesAfter: freemius.final.ledgerEntriesAfter,
+      final: freemius.final,
+    },
   };
 }
 
