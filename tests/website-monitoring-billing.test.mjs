@@ -63,6 +63,10 @@ test("one dispatched logical probe reserves then consumes exactly one EF and wri
     assert.equal(account.available_balance, 9);
     assert.equal(account.reserved_balance, 1);
     assert.equal(account.consumed_lifetime, 0);
+    const reserveLedger = f.sqlite.prepare(
+      "SELECT metadata_json FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_RESERVE'",
+    ).get();
+    assert.deepEqual(JSON.parse(reserveLedger.metadata_json), { unitCode: "monitor_probe" });
 
     const dispatched = await billing.markDispatched({
       tenantId: "tenant_alpha", reservationId: reserved.reservationId, leaseToken: "lease_token_001",
@@ -79,6 +83,14 @@ test("one dispatched logical probe reserves then consumes exactly one EF and wri
     assert.equal(settled.replayed, false);
     assert.equal(settled.receipt.amount, 1);
     assert.equal(settled.receipt.outcome, "http_error");
+    const settlementLedger = f.sqlite.prepare(
+      "SELECT metadata_json FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLEMENT'",
+    ).get();
+    assert.deepEqual(JSON.parse(settlementLedger.metadata_json), {
+      unitCode: "monitor_probe",
+      successfulUnits: 1,
+      sourceReceiptIds: [reserved.reservationId],
+    });
 
     const replay = await billing.settle({
       tenantId: "tenant_alpha",
@@ -118,6 +130,10 @@ test("a pre-dispatch cancellation releases the hold and never creates a settled 
     assert.equal(account.available_balance, 3);
     assert.equal(account.reserved_balance, 0);
     assert.equal(account.consumed_lifetime, 0);
+    const releaseLedger = f.sqlite.prepare(
+      "SELECT metadata_json FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_NOT_DISPATCHED'",
+    ).get();
+    assert.deepEqual(JSON.parse(releaseLedger.metadata_json), { unitCode: "monitor_probe" });
     assert.equal((await ledger.reconcile("tenant_alpha")).ok, true);
   } finally {
     f.close();
