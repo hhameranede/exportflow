@@ -1,0 +1,43 @@
+name: Website Monitoring Runtime Acceptance
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/core/website-monitoring*.js"
+      - "tenant-migrations/0005_website_monitoring.sql"
+      - "cloudflare/monitoring-acceptance/**"
+      - "scripts/acceptance/website-monitoring-runtime.mjs"
+      - ".github/workflows/website-monitoring-runtime-acceptance.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-workerd-d1:
+    name: Local Workerd + D1 acceptance (no Cloudflare account resources)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Prepare isolated local D1 state
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/exportflow-monitoring-d1"
+          echo "D1_PERSIST_DIR=$RUNNER_TEMP/exportflow-monitoring-d1" >> "$GITHUB_ENV"
+      - name: Create local tenant fixture
+        run: |
+          npx --yes wrangler@4 d1 execute exportflow-monitoring-runtime-acceptance --local --persist-to "$D1_PERSIST_DIR" --config cloudflare/monitoring-acceptance/wrangler.toml --command "CREATE TABLE tenants (tenant_id TEXT PRIMARY KEY, plan_code TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active'); INSERT INTO tenants (tenant_id, plan_code) VALUES ('tenant_free', 'free'), ('tenant_other', 'free');"
+      - name: Apply the production Monitoring migration to local D1
+        run: |
+          npx --yes wrangler@4 d1 execute exportflow-monitoring-runtime-acceptance --local --persist-to "$D1_PERSIST_DIR" --config cloudflare/monitoring-acceptance/wrangler.toml --file tenant-migrations/0005_website_monitoring.sql
+      - name: Exercise REST control plane in local Workerd against D1
+        run: node scripts/acceptance/website-monitoring-runtime.mjs
