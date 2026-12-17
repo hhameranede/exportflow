@@ -1,0 +1,98 @@
+name: PR388 Remote Worker API Acceptance
+
+on:
+  push:
+    branches:
+      - acceptance/pr388-remote-20261217
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exportflow-pr388-remote-acceptance-20261217
+  cancel-in-progress: false
+
+jobs:
+  remote-acceptance:
+    if: ${{ github.event.head_commit.message == 'acceptance: run PR388 isolated remote Worker API acceptance' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      PR388_D1_ID: 179d7185-9b67-418b-9ac8-2883f16cb681
+      PR388_PLATFORM_URL: https://exportflow-pr388-remote-platform-20261217.hhameranede.workers.dev
+      PR388_MCP_URL: https://exportflow-pr388-remote-mcp-20261217.hhameranede.workers.dev/mcp
+      PR388_PLATFORM_WORKER: exportflow-pr388-remote-platform-20261217
+      PR388_MCP_WORKER: exportflow-pr388-remote-mcp-20261217
+    steps:
+      - name: Checkout exact PR388 source plus isolated acceptance harness
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Verify one-shot approval marker and commit subject
+        shell: bash
+        run: |
+          test -s .github/acceptance/pr388-remote.approved
+          grep -F "one isolated, synthetic PR #388 remote Worker/API Acceptance run" .github/acceptance/pr388-remote.approved
+          test "$(git log -1 --pretty=%s)" = "acceptance: run PR388 isolated remote Worker API acceptance"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify exact temporary D1 and unique Worker names are safe to use
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: node scripts/acceptance/pr388-remote-cleanup.mjs --assert-absent
+
+      - name: Run repository tests and syntax checks before remote deployment
+        run: |
+          npm test
+          npm run check
+
+      - name: Apply root D1 migrations to the disposable EU database only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for migration in migrations/*.sql; do
+            echo "Applying ${migration}"
+            npx --yes wrangler@4 d1 execute exportflow-pr388-remote-acceptance-20261217 --remote --file "${migration}" --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --yes
+          done
+
+      - name: Create one-time synthetic seed token
+        shell: bash
+        run: |
+          set -euo pipefail
+          token="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
+          hash="$(printf '%s' "$token" | sha256sum | cut -d' ' -f1)"
+          echo "::add-mask::$token"
+          echo "EF_ACCEPTANCE_SEED_TOKEN=$token" >> "$GITHUB_ENV"
+          echo "EF_ACCEPTANCE_SEED_TOKEN_SHA256=$hash" >> "$GITHUB_ENV"
+
+      - name: Deploy isolated Platform Worker with test-only Search adapter and EF flags
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/pr388-platform.wrangler.toml --var "EF_ACCEPTANCE_SEED_TOKEN_SHA256:$EF_ACCEPTANCE_SEED_TOKEN_SHA256" --message "PR388 isolated remote Acceptance Platform"
+
+      - name: Deploy isolated MCP Worker bound to the same temporary D1 and DO namespace
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: npx --yes wrangler@4 deploy --config cloudflare/task-acceptance/pr388-mcp.wrangler.toml --message "PR388 isolated remote Acceptance MCP"
+
+      - name: Run real REST and MCP Search cap and PDF page receipt acceptance
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: node scripts/acceptance/pr388-remote-worker-api.mjs
+
+      - name: Delete and verify all temporary PR388 resources
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+        run: node scripts/acceptance/pr388-remote-cleanup.mjs --delete
