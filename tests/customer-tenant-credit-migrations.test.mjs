@@ -22,7 +22,7 @@ const CUSTOMER_MIGRATIONS = [
   "0002_customer_ef_credit_ledger.sql",
   "0003_customer_credit_grant_lots.sql",
   "0004_customer_credit_grant_reversals.sql",
-  "0005_customer_live_freemius_billing.sql",
+  "0006_customer_live_freemius_billing.sql",
 ];
 
 function createCustomerTenantDb({ beforeLiveMigration = false } = {}) {
@@ -97,7 +97,7 @@ test("customer Live Freemius migration is idempotent and keeps billing policy no
   const fixture = createCustomerTenantDb();
   try {
     const migration = readFileSync(
-      resolve(ROOT, "tenant-migrations", "0005_customer_live_freemius_billing.sql"),
+      resolve(ROOT, "tenant-migrations", "0006_customer_live_freemius_billing.sql"),
       "utf8",
     );
     fixture.sqlite.exec(migration);
@@ -277,7 +277,7 @@ test("customer Live migration preserves existing tenant balances, reservations, 
     });
     const before = snapshot();
     const migration = readFileSync(
-      resolve(ROOT, "tenant-migrations", "0005_customer_live_freemius_billing.sql"),
+      resolve(ROOT, "tenant-migrations", "0006_customer_live_freemius_billing.sql"),
       "utf8",
     );
     fixture.sqlite.exec(migration);
