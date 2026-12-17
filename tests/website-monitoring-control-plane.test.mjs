@@ -81,23 +81,24 @@ test("monitor writes recheck the current tenant plan atomically after authentica
   const f = createDurableTaskD1({
     customerTenantMigrations: true,
     planCode: "developer",
-    tenantIds: ["tenant_plan_race"],
+    tenantIds: ["tenant_plan_race", "tenant_plan_create_race"],
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
     const identityValue = { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
+    const createIdentity = { tenantId: "tenant_plan_create_race", planCode: "developer", scopes: ["monitors:write"] };
     await createWebsiteMonitor({
       db: f.db,
       identity: identityValue,
       input: { url: "https://example.com/", intervalSeconds: 900 },
       id: () => "monitor_plan_race_001",
     });
-    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id=?").run("tenant_plan_race");
+    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id IN (?, ?)").run("tenant_plan_race", "tenant_plan_create_race");
 
     await assert.rejects(
       createWebsiteMonitor({
         db: f.db,
-        identity: identityValue,
+        identity: createIdentity,
         input: { url: "https://example.org/", intervalSeconds: 900 },
         id: () => "monitor_plan_race_002",
       }),
@@ -114,6 +115,8 @@ test("monitor writes recheck the current tenant plan atomically after authentica
     );
     const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
     assert.deepEqual(rows.results, [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
+    const secondTenantRows = await f.db.prepare("SELECT monitor_id FROM monitors WHERE tenant_id=?1").bind("tenant_plan_create_race").all();
+    assert.deepEqual(secondTenantRows.results, []);
   } finally {
     f.close();
   }
