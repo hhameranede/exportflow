@@ -4,7 +4,7 @@ name: Customer-tenant migration Acceptance
 on:
   push:
     branches:
-      - test/customer-freemius-d1-webhook-20261217
+      - test/freemius-license-lifecycle-acceptance-20261217
   workflow_dispatch:
     inputs:
       acceptance_target_sha:
@@ -26,11 +26,11 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'push' &&
-        github.ref == 'refs/heads/test/customer-freemius-d1-webhook-20261217' &&
+        github.ref == 'refs/heads/test/freemius-license-lifecycle-acceptance-20261217' &&
         github.event.head_commit.message == 'acceptance: run isolated customer-tenant migration rehearsal'
       ) || (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/test/customer-freemius-d1-webhook-20261217' &&
+        github.ref == 'refs/heads/test/freemius-license-lifecycle-acceptance-20261217' &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
@@ -59,6 +59,7 @@ jobs:
           node --check scripts/acceptance/customer-tenant-migration-acceptance.mjs
           node --check cloudflare/customer-tenant-acceptance/worker.js
           node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
+          node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
 
       - name: Run exact-head sanitized customer-tenant D1 and Worker Acceptance
         env:
