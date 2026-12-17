@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import {
+  runDueWebsiteMonitors,
+  validateWebsiteMonitorInput,
+  WebsiteMonitoringError,
+} from "../src/core/website-monitoring.js";
+
+function fixture() {
+  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0004_website_monitoring.sql", import.meta.url), "utf8"));
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  f.sqlite.prepare(
+    "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+    "VALUES ('monitor_001','tenant_alpha','https://example.com/',300,1,'unknown','2026-12-17T00:00:00.000Z',?1,?1)",
+  ).run(createdAt);
+  return f;
+}
+
+function d1Fetch(db, fetchImpl, clock) {
+  return runDueWebsiteMonitors({ db, fetchImpl, now: () => clock.value, batchSize: 5 });
+}
+
+test("monitor input accepts bounded public HTTP URLs and rejects unsafe or credential-like URLs", () => {
+  assert.deepEqual(validateWebsiteMonitorInput({ url: "https://example.com/", intervalSeconds: 300 }), {
+    url: "https://example.com/",
+    intervalSeconds: 300,
+  });
+  for (const input of [
+    { url: "http://127.0.0.1/" },
+    { url: "https://localhost/" },
+    { url: "https://example.com/private?token=secret" },
+    { url: "https://example.com/", intervalSeconds: 60 },
+    { url: "https://user:pass@example.com/" },
+  ]) {
+    assert.throws(() => validateWebsiteMonitorInput(input), WebsiteMonitoringError);
+  }
+});
+
+test("scheduler records an HTTP success without storing a response body", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const result = await d1Fetch(f.db, async () => new Response("must not be stored", {
+      status: 200,
+      headers: { etag: '"v1"', "content-type": "text/plain" },
+    }), clock);
+    assert.equal(result.claimed, 1);
+    assert.equal(result.completed, 1);
+    const monitor = f.sqlite.prepare("SELECT status,last_status_code,etag,consecutive_failures FROM monitors WHERE monitor_id='monitor_001'").get();
+    assert.equal(monitor.status, "up");
+    assert.equal(monitor.last_status_code, 200);
+    assert.equal(monitor.etag, '"v1"');
+    assert.equal(monitor.consecutive_failures, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+    const columns = f.sqlite.prepare("PRAGMA table_info(monitor_checks)").all().map((row) => row.name);
+    assert.equal(columns.includes("response_body"), false);
+  } finally {
+    f.close();
+  }
+});
+
+test("two consecutive failures open one incident and two successes resolve it", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const failedFetch = async () => new Response("not stored", { status: 503 });
+    await d1Fetch(f.db, failedFetch, clock);
+    clock.value = "2026-12-17T00:06:01.000Z";
+    await d1Fetch(f.db, failedFetch, clock);
+    let incident = f.sqlite.prepare("SELECT status,reason_code FROM monitor_incidents").get();
+    assert.equal(incident.status, "open");
+    assert.equal(incident.reason_code, "MONITOR_HTTP_ERROR");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 1);
+
+    const successFetch = async () => new Response(null, { status: 204 });
+    clock.value = "2026-12-17T00:11:02.000Z";
+    await d1Fetch(f.db, successFetch, clock);
+    clock.value = "2026-12-17T00:16:03.000Z";
+    await d1Fetch(f.db, successFetch, clock);
+    incident = f.sqlite.prepare("SELECT status,resolved_at,recovery_check_id FROM monitor_incidents").get();
+    assert.equal(incident.status, "resolved");
+    assert.ok(incident.resolved_at);
+    assert.ok(incident.recovery_check_id);
+  } finally {
+    f.close();
+  }
+});
+
+test("redirects to private or reserved destinations are blocked before a second fetch", async () => {
+  const f = fixture();
+  try {
+    let calls = 0;
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const result = await d1Fetch(f.db, async () => {
+      calls += 1;
+      return new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } });
+    }, clock);
+    assert.equal(result.completed, 1);
+    assert.equal(calls, 1);
+    const check = f.sqlite.prepare("SELECT outcome,error_code FROM monitor_checks").get();
+    assert.equal(check.outcome, "blocked_destination");
+    assert.equal(check.error_code, "MONITOR_REDIRECT_NOT_ALLOWED");
+  } finally {
+    f.close();
+  }
+});
+
+test("scheduler is safely inert when the Monitoring migration has not been applied", async () => {
+  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
+  try {
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { throw new Error("Fetch must not run."); },
+      now: () => "2026-12-17T00:01:00.000Z",
+    });
+    assert.equal(result.status, "not_ready");
+    assert.equal(result.reason, "monitoring_schema_unavailable");
+  } finally {
+    f.close();
+  }
+});
