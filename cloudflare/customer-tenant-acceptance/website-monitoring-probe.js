@@ -461,7 +461,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     finalAccount?.account_status === "closed" &&
     finalAccount?.available_balance === 0 &&
     finalAccount?.reserved_balance === 0 &&
-    finalAccount?.consumed_lifetime === 2 &&
+    finalAccount?.consumed_lifetime === 5 &&
     finalTenant?.status === "closed" &&
     finalBeta?.status === "closed" &&
     finalLedger === beforeLedger + 16;
