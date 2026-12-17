@@ -369,6 +369,10 @@ export async function executeWebTask(input, options = {}) {
     if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
       throw Object.assign(new TypeError("Search query must contain 1 to 1024 characters."), { code: "INVALID_QUERY" });
     }
+    if (queryOperation && input.limit !== undefined &&
+        (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > SEARCH_LIMITS.maxResults)) {
+      throw Object.assign(new TypeError("Search result limit is outside the supported range."), { code: "INVALID_LIMIT" });
+    }
     const route = chooseExecutionPath();
     execution = { path: route.path, operation, adapterId: null, reason: route.reason };
 
