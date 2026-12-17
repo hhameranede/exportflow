@@ -15,8 +15,8 @@ EXPORTFLOW_ACCEPTANCE_RUN = "pr388-remote-20261217"
 
 [[d1_databases]]
 binding = "EXPORTFLOW_AUTH_DB"
-database_name = "exportflow-pr388-remote-acceptance-20261217"
-database_id = "d40be4c5-5115-45c1-a1e4-b4080566ccaa"
+database_name = "exportflow-pr388-remote-acceptance-20261217-r4"
+database_id = "4c4a5913-03fe-4d27-98cc-2e9f57d3cfd0"
 
 [[durable_objects.bindings]]
 name = "TENANT_BURST_LIMITER"
