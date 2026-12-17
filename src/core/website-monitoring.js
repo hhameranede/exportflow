@@ -67,7 +67,7 @@ async function cancelBody(response) {
   }
 }
 
-async function probeUrl(urlInput, { fetchImpl, signal }) {
+async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
   let current;
   try {
     current = validateEgressTarget(urlInput);
@@ -84,7 +84,12 @@ async function probeUrl(urlInput, { fetchImpl, signal }) {
         redirect: "manual",
         cache: "no-store",
         signal,
-        headers: { accept: "*/*", range: "bytes=0-0" },
+        headers: {
+          accept: "*/*",
+          range: "bytes=0-0",
+          ...(etag ? { "if-none-match": etag } : {}),
+          ...(lastModified ? { "if-modified-since": lastModified } : {}),
+        },
       });
     } catch (error) {
       return {
@@ -127,7 +132,7 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
   const timeout = setTimeout(() => controller.abort(), WEBSITE_MONITORING_POLICY.timeoutMs);
   let result;
   try {
-    result = await probeUrl(monitor.target_url, { fetchImpl, signal: controller.signal });
+    result = await probeUrl(monitor.target_url, { fetchImpl, signal: controller.signal, etag: monitor.etag, lastModified: monitor.last_modified });
   } finally {
     clearTimeout(timeout);
   }
