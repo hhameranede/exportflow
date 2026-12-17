@@ -10,6 +10,7 @@ const NOW = "2026-12-17T00:01:00.000Z";
 function fixture(tenantIds = ["tenant_alpha"]) {
   const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0006_customer_live_freemius_billing.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   for (const [index, tenantId] of tenantIds.entries()) {
@@ -47,6 +48,24 @@ function setMonitorLease(fixture, leaseToken) {
     "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id='monitor_001' AND tenant_id='tenant_alpha'",
   ).run(leaseToken, "2026-12-17T00:10:00.000Z");
 }
+
+test("customer billing and Monitoring migrations apply together without activating paid billing", () => {
+  const f = fixture();
+  try {
+    const policy = f.sqlite.prepare(
+      "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='live-target-2026-12-16-v1'",
+    ).get();
+    assert.deepEqual(policy, { status: "draft", effective_at: null });
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM plan_policies WHERE plan_code IN ('developer','pro')").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 0);
+  } finally {
+    f.close();
+  }
+});
 
 test("one dispatched logical probe reserves then consumes exactly one EF and writes one immutable receipt", async () => {
   const f = fixture();
