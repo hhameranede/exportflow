@@ -68,6 +68,8 @@ WHEN NEW.reservation_id <> OLD.reservation_id
   OR NEW.policy_version <> OLD.policy_version
   OR NEW.operation_fingerprint <> OLD.operation_fingerprint
   OR NEW.created_at <> OLD.created_at
+  OR (OLD.status <> 'reserved' AND NEW.lease_token <> OLD.lease_token)
+  OR (OLD.status <> 'reserved' AND NEW.expires_at <> OLD.expires_at)
   OR (OLD.status = 'settled' AND NEW.status <> 'settled')
   OR (OLD.status = 'released' AND NEW.status <> 'released')
   OR (OLD.status = 'dispatching' AND NEW.status NOT IN ('dispatching','settled'))
