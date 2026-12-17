@@ -45,7 +45,7 @@ async function waitForWorker() {
     if (worker.exitCode !== null) throw new Error("Local Monitoring Worker exited early:\\n" + workerOutput);
     try {
       const response = await fetch(baseUrl + "/api/v1/monitors", {
-        headers: { "x-acceptance-tenant": "tenant_alpha" }, signal: AbortSignal.timeout(1500),
+        headers: { "x-test-tenant": "tenant_alpha" }, signal: AbortSignal.timeout(1500),
       });
       if (response.status === 200) return;
     } catch {}
@@ -56,7 +56,7 @@ async function waitForWorker() {
 async function request(path, { tenant = "tenant_alpha", method = "GET", body } = {}) {
   const response = await fetch(baseUrl + path, {
     method,
-    headers: { "x-acceptance-tenant": tenant, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    headers: { "x-test-tenant": tenant, ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(10_000),
   });
