@@ -98,9 +98,9 @@ test("REST handler requests dedicated scopes and returns bounded tenant results"
     const create = await handler(new Request("https://exportflow.me/api/v1/monitors", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ url: "https://example.com/" }),
-    }), { EXPORTFLOW_AUTH_DB: f.db });
+    }), { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" });
     assert.equal(create.status, 201);
-    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), { EXPORTFLOW_AUTH_DB: f.db });
+    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" });
     assert.equal(list.status, 200);
     assert.deepEqual(required, ["monitors:write", "monitors:read"]);
   } finally {
