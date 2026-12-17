@@ -230,7 +230,20 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
       latencyMs = Math.max(0, Date.now() - (networkStartedAt || startedAt));
 
       if (dispatchFailure) {
-        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
+        if (dispatched) {
+          // The initial request was already sent. Stop any further redirect fetches,
+          // but settle the logical probe once rather than releasing a dispatched hold.
+          await billing.settle({
+            tenantId: monitor.tenant_id,
+            reservationId: reservation.reservationId,
+            outcome: result.outcome,
+            statusCode: result.statusCode ?? null,
+            latencyMs,
+            errorCode: result.errorCode || "MONITOR_LEASE_LOST_DURING_REDIRECT",
+          });
+        } else {
+          await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
+        }
         return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
       }
       if (dispatched) {
