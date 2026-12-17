@@ -38,7 +38,7 @@ export function validateWebsiteMonitorInput(input) {
   } catch (error) {
     monitoringError("MONITOR_URL_NOT_ALLOWED", "The monitoring destination is not allowed.");
   }
-  if (new URL(input).search || new URL(input).hash) {
+  if (new URL(input.url).search || new URL(input.url).hash) {
     monitoringError("MONITOR_URL_QUERY_NOT_ALLOWED", "Query strings and fragments are not supported in the initial Monitoring release.");
   }
   const intervalSeconds = input.intervalSeconds ?? 300;
