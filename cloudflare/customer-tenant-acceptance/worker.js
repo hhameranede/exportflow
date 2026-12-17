@@ -59,10 +59,29 @@ async function handle(request, env) {
     const freemiusLifecycle = await runFreemiusLicenseLifecycleAcceptance({
       db, authDb: env?.AUTH_DB, runId: input.runId,
     });
+    const outbound = await fetch("https://example.com/", {
+      method: "GET",
+      redirect: "manual",
+      cache: "no-store",
+      headers: { range: "bytes=0-0" },
+      signal: AbortSignal.timeout(5000),
+    });
+    const outboundHttpSmoke = {
+      passed: outbound.status >= 200 && outbound.status < 400,
+      status: outbound.status,
+      target: "https://example.com/",
+      method: "GET",
+      range: "bytes=0-0",
+      redirect: "manual",
+      bodyRead: false,
+    };
+    await outbound.body?.cancel();
+    if (!outboundHttpSmoke.passed) throw new Error("MONITORING_OUTBOUND_HTTP_SMOKE_FAILED");
     const report = {
       passed: monitoring?.passed === true && freemius?.passed === true &&
-        freemiusLifecycle?.passed === true,
+        freemiusLifecycle?.passed === true && outboundHttpSmoke.passed === true,
       monitoring,
+      monitoringOutboundHttpSmoke: outboundHttpSmoke,
       freemius,
       freemiusLifecycle,
     };
