@@ -174,16 +174,14 @@ try {
   console.log("PASS remote check-history query.");
   console.log("PASS Website Monitoring Cloudflare Runtime Acceptance.");
 } finally {
+  let cleanupFailure;
   if (workerDeploymentAttempted) {
     try {
       await api("DELETE", "/accounts/" + account + "/workers/scripts/" + workerName);
       console.log("Cleaned up run-scoped temporary Worker.");
     } catch (error) {
-      if (!error.message.includes("HTTP 404")) {
-        console.error("Temporary Worker cleanup failed: " + error.message);
-        throw error;
-      }
-      console.log("No temporary Worker resource existed to clean up.");
+      if (!error.message.includes("HTTP 404")) cleanupFailure = error;
+      else console.log("No temporary Worker resource existed to clean up.");
     }
   }
   if (databaseId) {
@@ -191,9 +189,10 @@ try {
       await api("DELETE", "/accounts/" + account + "/d1/database/" + databaseId);
       console.log("Cleaned up run-scoped disposable D1 database.");
     } catch (error) {
+      cleanupFailure ||= error;
       console.error("Disposable D1 cleanup failed: " + error.message);
-      throw error;
     }
   }
   await rm(configPath, { force: true });
+  if (cleanupFailure) throw cleanupFailure;
 }
