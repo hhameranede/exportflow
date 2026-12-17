@@ -612,8 +612,9 @@ test("verified license lifecycle transitions reconcile entitlements without cros
     }
     async function assertProcessed(type) {
       const response = await deliver(type);
-      assert.equal(response.status, 200);
-      assert.deepEqual(await response.json(), { ok: true });
+      const body = await response.clone().json();
+      assert.equal(response.status, 200, "license event " + type + " returned " + JSON.stringify(body));
+      assert.deepEqual(body, { ok: true });
     }
 
     await assertProcessed("license.created");
