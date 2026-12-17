@@ -95,6 +95,13 @@ Policy version: `monitoring-v1-2026-12-17`. Any later entitlement change require
 
 This approval does not set `max_interval_seconds` beyond the existing core's 24-hour ceiling, `max_concurrent_checks`, `history_retention_days`, or the EF price per probe. The proposed one-EF-per-executed-probe rule and settlement mechanics remain a separate billing decision. Those values must not be guessed or activated as part of this entitlement approval.
 
+### Operational guardrails implementation checkpoint — 17 December 2026
+
+- The scheduler now requires an explicit `maxConcurrentChecksPerTenant` runtime value (1–20). Missing or invalid values fail closed before any lease claim or outbound request. The atomic lease-claim statement counts active, unexpired leases for the tenant, so overlapping scheduler invocations cannot exceed the configured tenant cap. This is a code guardrail, not an approved default or Production setting.
+- `src/index.js` reads the value only from `WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT`; no value is added to Wrangler configuration or Production. The separate scheduler feature flags remain required.
+- `pruneWebsiteMonitoringHistory` is a bounded, tenant-scoped cleanup helper that requires an explicit positive `retentionDays` argument. It removes old resolved incidents first, then old check rows that are no longer referenced by any remaining incident; open incident references are preserved. It is not connected to Cron and does not delete billing receipts or ledger entries.
+- These changes do not approve a retention duration, concurrency default, or EF rate. Billing remains a separate unimplemented/disabled slice.
+
 ### Competitive benchmark — proposal history
 
 Use Firecrawl's 5-minute minimum as the high-end competitive reference, but keep aggregate EF admission as the hard constraint. A plan's minimum interval is the fastest interval allowed for an individual monitor; it does not promise that every active monitor can run at that interval. The monthly budget and current available shared EF balance jointly determine admission. Never silently slow a customer's schedule.

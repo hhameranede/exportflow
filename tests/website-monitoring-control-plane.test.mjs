@@ -103,6 +103,7 @@ test("scheduled probes require the independent Monitoring scheduler gate", async
       EXPORTFLOW_AUTH_DB: f.db,
       WEBSITE_MONITORING_ENABLED: "true",
       WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+      WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT: "1",
     });
     assert.equal(fetchCalls, 1);
     const row = f.sqlite.prepare("SELECT status,last_status_code FROM monitors WHERE monitor_id='monitor_scheduler_enabled_001'").get();

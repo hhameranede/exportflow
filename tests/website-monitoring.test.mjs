@@ -8,8 +8,8 @@ import {
   WebsiteMonitoringError,
 } from "../src/core/website-monitoring.js";
 
-function fixture() {
-  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
+function fixture(tenantIds = ["tenant_alpha"]) {
+  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
@@ -29,7 +29,10 @@ function fakeResponse(status, headers = {}) {
 }
 
 function d1Fetch(db, fetchImpl, clock) {
-  return runDueWebsiteMonitors({ db, fetchImpl, now: () => clock.value, batchSize: 5 });
+  return runDueWebsiteMonitors({
+    db, fetchImpl, now: () => clock.value, batchSize: 5,
+    maxConcurrentChecksPerTenant: 1,
+  });
 }
 
 test("monitor input accepts bounded public HTTP URLs and rejects unsafe or credential-like URLs", () => {
@@ -213,6 +216,7 @@ test("scheduler is safely inert when the Monitoring migration has not been appli
       db: f.db,
       fetchImpl: async () => { throw new Error("Fetch must not run."); },
       now: () => "2026-12-17T00:01:00.000Z",
+      maxConcurrentChecksPerTenant: 1,
     });
     assert.equal(result.status, "not_ready");
     assert.equal(result.reason, "monitoring_schema_unavailable");
@@ -261,6 +265,78 @@ test("deleting a monitor cascades its history and incident references cleanly", 
     f.sqlite.prepare("DELETE FROM monitors WHERE monitor_id='monitor_001'").run();
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+  } finally {
+    f.close();
+  }
+});
+
+
+test("scheduler fails closed when the per-tenant concurrency policy is not configured", async () => {
+  const f = fixture();
+  try {
+    let fetchCalls = 0;
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { fetchCalls += 1; return fakeResponse(200); },
+      now: () => "2026-12-17T00:01:00.000Z",
+    });
+    assert.equal(result.status, "not_ready");
+    assert.equal(result.reason, "concurrency_policy_unconfigured");
+    assert.equal(fetchCalls, 0);
+    assert.equal(f.sqlite.prepare("SELECT lease_token FROM monitors WHERE monitor_id='monitor_001'").get().lease_token, null);
+  } finally {
+    f.close();
+  }
+});
+
+test("atomic per-tenant concurrency cap defers overlapping scheduler invocations without blocking another tenant", async () => {
+  const f = fixture(["tenant_alpha", "tenant_beta"]);
+  try {
+    f.sqlite.prepare(
+      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+      "VALUES ('monitor_002','tenant_alpha','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+    ).run();
+
+    f.sqlite.prepare(
+      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+      "VALUES ('monitor_beta','tenant_beta','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+    ).run();
+
+    let signalFirstFetch;
+    const firstFetchStarted = new Promise(resolve => { signalFirstFetch = resolve; });
+    let releaseFirstFetch;
+    const firstRun = runDueWebsiteMonitors({
+      db: f.db,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 1,
+      now: () => "2026-12-17T00:01:00.000Z",
+      fetchImpl: async () => {
+        signalFirstFetch();
+        return new Promise(resolve => { releaseFirstFetch = () => resolve(fakeResponse(200)); });
+      },
+    });
+
+    await firstFetchStarted;
+    let secondFetchCalls = 0;
+    const secondRun = await runDueWebsiteMonitors({
+      db: f.db,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      now: () => "2026-12-17T00:01:00.000Z",
+      fetchImpl: async () => { secondFetchCalls += 1; return fakeResponse(200); },
+    });
+
+    assert.equal(secondRun.claimed, 1);
+    assert.equal(secondRun.completed, 1);
+    assert.ok(secondRun.deferredByConcurrency >= 1);
+    assert.equal(secondFetchCalls, 1);
+    assert.equal(secondRun.results[0].monitorId, "monitor_beta");
+    assert.equal(f.sqlite.prepare("SELECT status FROM monitors WHERE monitor_id='monitor_beta'").get().status, "up");
+
+    releaseFirstFetch();
+    const firstResult = await firstRun;
+    assert.equal(firstResult.claimed, 1);
+    assert.equal(firstResult.completed, 1);
   } finally {
     f.close();
   }
