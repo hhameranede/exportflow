@@ -522,3 +522,188 @@ test("Canceled paid-through license blocks a new subscription only until verifie
     fixture.close();
   }
 });
+
+test("verified license lifecycle transitions reconcile entitlements without cross-tenant remapping or credit grants", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
+  try {
+    seedOwner(fixture, "tenant_alpha", "user_owner");
+    seedOwner(fixture, "tenant_beta", "user_new_owner");
+
+    const usersByEmail = new Map([
+      ["owner@example.com", [{ id: "user_owner" }]],
+      ["new-owner@example.com", [{ id: "user_new_owner" }]],
+    ]);
+    const authDb = {
+      prepare() {
+        return {
+          bind(email) {
+            return {
+              async all() {
+                return { results: usersByEmail.get(email) || [] };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    let purchaseState = {
+      email: "owner@example.com",
+      planId: "85616",
+      expiration: null,
+      isCanceled: false,
+    };
+    let retrieveCalls = 0;
+    class MutableFreemius {
+      constructor(config) {
+        assert.equal(config.productId, "48408");
+        this.purchase = {
+          async retrievePurchase(licenseId) {
+            retrieveCalls += 1;
+            const state = { ...purchaseState };
+            return {
+              toData() {
+                return {
+                  licenseId,
+                  email: state.email,
+                  planId: state.planId,
+                  pricingId: "501",
+                  userId: "7001",
+                };
+              },
+              toEntitlementRecord() {
+                return {
+                  fsLicenseId: licenseId,
+                  fsPlanId: state.planId,
+                  fsPricingId: "501",
+                  fsUserId: "7001",
+                  type: "subscription",
+                  expiration: state.expiration,
+                  isCanceled: state.isCanceled,
+                  createdAt: NOW,
+                };
+              },
+            };
+          },
+        };
+      }
+    }
+
+    const env = envFor(fixture, { AUTH_DB: authDb });
+    let eventIndex = 0;
+    async function deliver(type) {
+      eventIndex += 1;
+      const event = {
+        id: "license-lifecycle-" + eventIndex,
+        timestamp: "2026-12-17T20:" + String(eventIndex).padStart(2, "0") + ":00.000Z",
+        type,
+        objects: { license: { id: 123 } },
+      };
+      return await handleFreemiusProductionWebhook(signedRequest(event), env, {
+        FreemiusClient: MutableFreemius,
+        now: () => NOW,
+      });
+    }
+    async function entitlement() {
+      return fixture.sqlite.prepare(
+        "SELECT tenant_id,user_id,plan_id,plan_code,expiration,is_canceled " +
+        "FROM freemius_entitlements WHERE license_id='123'",
+      ).get();
+    }
+    async function assertProcessed(type) {
+      const response = await deliver(type);
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { ok: true });
+    }
+
+    await assertProcessed("license.created");
+    assert.deepEqual({ ...await entitlement() }, {
+      tenant_id: "tenant_alpha",
+      user_id: "user_owner",
+      plan_id: "85616",
+      plan_code: "developer",
+      expiration: null,
+      is_canceled: 0,
+    });
+
+    purchaseState = { ...purchaseState, planId: "85902" };
+    await assertProcessed("license.plan.changed");
+    assert.equal((await entitlement()).plan_code, "pro");
+    assert.equal((await entitlement()).plan_id, "85902");
+    const callsAfterPlanChange = retrieveCalls;
+    const duplicatePlanEvent = {
+      id: "license-lifecycle-2",
+      timestamp: "2026-12-17T20:02:00.000Z",
+      type: "license.plan.changed",
+      objects: { license: { id: 123 } },
+    };
+    const duplicate = await handleFreemiusProductionWebhook(signedRequest(duplicatePlanEvent), env, {
+      FreemiusClient: MutableFreemius,
+      now: () => NOW,
+    });
+    assert.deepEqual(await duplicate.json(), { ok: true, duplicate: true });
+    assert.equal(retrieveCalls, callsAfterPlanChange);
+
+    purchaseState = {
+      ...purchaseState,
+      isCanceled: true,
+      expiration: "2027-01-17T00:00:00.000Z",
+    };
+    await assertProcessed("license.cancelled");
+    assert.equal((await entitlement()).is_canceled, 1);
+    assert.equal((await entitlement()).expiration, "2027-01-17T00:00:00.000Z");
+
+    purchaseState = { ...purchaseState, expiration: "2027-02-17T00:00:00.000Z" };
+    await assertProcessed("license.extended");
+    assert.equal((await entitlement()).expiration, "2027-02-17T00:00:00.000Z");
+
+    purchaseState = { ...purchaseState, expiration: "2027-01-20T00:00:00.000Z" };
+    await assertProcessed("license.shortened");
+    assert.equal((await entitlement()).expiration, "2027-01-20T00:00:00.000Z");
+
+    purchaseState = {
+      ...purchaseState,
+      isCanceled: true,
+      expiration: "2026-12-01T00:00:00.000Z",
+    };
+    await assertProcessed("license.expired");
+    assert.equal((await entitlement()).is_canceled, 1);
+    assert.equal((await entitlement()).expiration, "2026-12-01T00:00:00.000Z");
+
+    purchaseState = {
+      ...purchaseState,
+      isCanceled: false,
+      expiration: "2027-02-20T00:00:00.000Z",
+    };
+    await assertProcessed("license.activated");
+    assert.equal((await entitlement()).is_canceled, 0);
+    assert.equal((await entitlement()).expiration, "2027-02-20T00:00:00.000Z");
+
+    purchaseState = { ...purchaseState, isCanceled: true };
+    await assertProcessed("license.deactivated");
+    assert.equal((await entitlement()).is_canceled, 1);
+
+    await assertProcessed("license.quota.changed");
+    assert.equal((await entitlement()).plan_code, "pro");
+    assert.equal((await entitlement()).plan_id, "85902");
+
+    const beforeOwnershipChange = { ...await entitlement() };
+    purchaseState = { ...purchaseState, email: "new-owner@example.com" };
+    const ownershipResponse = await deliver("license.ownership.changed");
+    assert.equal(ownershipResponse.status, 200);
+    assert.deepEqual(await ownershipResponse.json(), { ok: true, manualReview: true });
+    assert.deepEqual({ ...await entitlement() }, beforeOwnershipChange);
+
+    const events = fixture.sqlite.prepare(
+      "SELECT processing_status,event_type FROM freemius_webhook_events ORDER BY rowid",
+    ).all();
+    assert.equal(events.length, 10);
+    assert.equal(events.filter((row) => row.processing_status === "processed").length, 9);
+    assert.equal(events.filter((row) => row.processing_status === "manual_review").length, 1);
+    assert.equal(events.at(-1).event_type, "license.ownership.changed");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
