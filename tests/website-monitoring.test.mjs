@@ -126,6 +126,27 @@ test("cross-origin redirects do not forward origin-specific validators", async (
   }
 });
 
+test("a monitor claimed by a newer lease cannot persist a stale check or incident", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const result = await d1Fetch(f.db, async () => {
+      f.sqlite.prepare("UPDATE monitors SET lease_token='newer-worker-lease' WHERE monitor_id='monitor_001'").run();
+      return fakeResponse(503);
+    }, clock);
+    assert.equal(result.claimed, 1);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+    const monitor = f.sqlite.prepare("SELECT status,lease_token FROM monitors WHERE monitor_id='monitor_001'").get();
+    assert.equal(monitor.status, "unknown");
+    assert.equal(monitor.lease_token, "newer-worker-lease");
+  } finally {
+    f.close();
+  }
+});
+
 test("scheduler applies stable bounded positive jitter to the next due time", async () => {
   const f = fixture();
   try {
