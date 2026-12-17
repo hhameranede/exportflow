@@ -281,7 +281,9 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
   try { report = JSON.parse(body); } catch {
     throw new Error("Temporary Worker returned a non-JSON response (HTTP " + response.status + ").");
   }
-  assert.equal(response.status, 200, "Worker-bound Monitoring/Freemius D1 Acceptance failed.");
+  assert.equal(response.status, 200,
+    "Worker-bound Monitoring/Freemius D1 Acceptance failed: " +
+    String(report.detail || report.error || "unknown").slice(0, 220));
   assert.equal(report.passed, true, "Combined Monitoring/Freemius Acceptance did not pass.");
 
   const monitoring = report.monitoring;
