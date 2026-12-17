@@ -118,8 +118,14 @@ async function mcpTask(lane, tool, args) {
   });
   const body = await response.json();
   assert.equal(response.status, 200, "MCP " + tool + " transport failed.");
-  const task = body?.result?.structuredContent;
-  assert.ok(task && typeof task.id === "string", "MCP " + tool + " did not return a structured durable Task.");
+  let task = body?.result?.structuredContent;
+  if (!task && Array.isArray(body?.result?.content)) {
+    const textPart = body.result.content.find((item) => item?.type === "text" && typeof item.text === "string");
+    if (textPart) { try { task = JSON.parse(textPart.text); } catch {} }
+  }
+  assert.ok(task && typeof task.id === "string",
+    "MCP " + tool + " did not return a structured durable Task: " +
+    JSON.stringify({ status: response.status, body }).slice(0, 2400));
   return { body, task };
 }
 
