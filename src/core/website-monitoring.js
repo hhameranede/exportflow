@@ -192,7 +192,7 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
         "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 AND lease_expires_at>?4 LIMIT 1",
       ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken, timestamp()).first();
       if (!currentLease) {
-        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
+        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
         return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
       }
 
@@ -242,7 +242,7 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
             errorCode: result.errorCode || "MONITOR_LEASE_LOST_DURING_REDIRECT",
           });
         } else {
-          await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
+          await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
         }
         return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
       }
@@ -256,7 +256,7 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
           errorCode: result.errorCode ?? null,
         });
       } else {
-        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId });
+        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
       }
     } else {
       return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
