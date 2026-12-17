@@ -209,11 +209,7 @@ export async function handleWebsiteMonitoringRequest(request, env = {}, {
 } = {}) {
   const url = new URL(request.url);
   if (url.pathname !== "/api/v1/monitors" && !url.pathname.startsWith("/api/v1/monitors/")) return null;
-  if (env?.WEBSITE_MONITORING_ENABLED !== "true" ||
-      env?.EF_CREDITS_BILLING_ENABLED !== "true" ||
-      env?.WEBSITE_MONITORING_BILLING_ENABLED !== "true") {
-    return new Response(null, { status: 404 });
-  }
+  if (env?.WEBSITE_MONITORING_ENABLED !== "true") return new Response(null, { status: 404 });
   const send = (body, status = 200) => new Response(JSON.stringify(body), {
     status,
     headers: {
