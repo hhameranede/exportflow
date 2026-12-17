@@ -23,6 +23,7 @@ const MIGRATIONS = [
   "0016_freemius_credit_topups.sql",
   "0017_freemius_sandbox_credit_topups.sql",
   "0018_freemius_webhook_diagnostics.sql",
+  "0020_freemius_sandbox_execution_lane.sql",
   "0021_extract_pdf_page_receipts.sql",
 ];
 
