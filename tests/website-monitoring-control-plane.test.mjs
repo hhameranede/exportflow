@@ -107,3 +107,12 @@ test("REST handler requests dedicated scopes and returns bounded tenant results"
     f.close();
   }
 });
+
+test("REST Monitoring routes stay hidden until the feature flag is enabled", async () => {
+  const response = await handleWebsiteMonitoringRequest(
+    new Request("https://exportflow.me/api/v1/monitors"),
+    { WEBSITE_MONITORING_ENABLED: "false" },
+    { authenticate: async () => { throw new Error("must not authenticate a disabled route"); } },
+  );
+  assert.equal(response.status, 404);
+});
