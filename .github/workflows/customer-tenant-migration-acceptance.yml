@@ -1,5 +1,5 @@
 name: Customer-tenant migration Acceptance
-# The exact commit-message gate below authorizes one disposable Monitoring + Freemius Acceptance run.
+# Exact commit-message gate: one disposable Monitoring + Freemius Acceptance retry with safe diagnostics.
 
 on:
   push:
