@@ -58,6 +58,7 @@ jobs:
           npm run check
           node --check scripts/acceptance/customer-tenant-migration-acceptance.mjs
           node --check cloudflare/customer-tenant-acceptance/worker.js
+          node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
 
       - name: Run exact-head sanitized customer-tenant D1 and Worker Acceptance
         env:
