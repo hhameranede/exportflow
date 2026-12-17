@@ -477,7 +477,7 @@ test("legacy D1 without EF Credits tables remains task-compatible while billing 
 
 test("gated PDF page metering persists one immutable receipt and settles parsed pages in both D1 lanes", { skip: typeof globalThis.Iterator !== "function" }, async () => {
   for (const customerTenantMigrations of [false, true]) {
-    const fixture = createDurableTaskD1({ customerTenantMigrations });
+    const fixture = createDurableTaskD1({ customerTenantMigrations, customerPdfPageMigrations: customerTenantMigrations });
     const pdfBytes = createSyntheticPdf(["Page one evidence", "Page two evidence"]);
     const taskId = customerTenantMigrations ? "task_pdf_page_customer01" : "task_pdf_page_sandbox01";
     let fetchCalls = 0;

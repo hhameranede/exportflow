@@ -27,7 +27,7 @@ const MIGRATIONS = [
   "0021_extract_pdf_page_receipts.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
@@ -42,12 +42,18 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       "0002_customer_ef_credit_ledger.sql",
       "0003_customer_credit_grant_lots.sql",
       "0004_customer_credit_grant_reversals.sql",
-      "0005_website_monitoring.sql",
-      "0006_customer_live_freemius_billing.sql",
-      "0007_website_monitoring_ef_credit_metering.sql",
-      "0008_customer_pdf_page_receipts.sql",
     ]) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+    }
+    if (customerPdfPageMigrations) {
+      for (const filename of [
+        "0005_website_monitoring.sql",
+        "0006_customer_live_freemius_billing.sql",
+        "0007_website_monitoring_ef_credit_metering.sql",
+        "0008_customer_pdf_page_receipts.sql",
+      ]) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      }
     }
   } else {
     for (const filename of MIGRATIONS) {
