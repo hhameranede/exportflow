@@ -184,10 +184,14 @@ export function createWebsiteMonitoringBilling({
     ).bind(timestamp, tenantId, reservationId, leaseToken).run();
     if (changes(result) === 1) return { dispatched: true, replayed: false };
     const current = await db.prepare(
-      "SELECT status,lease_token FROM monitor_probe_reservations WHERE tenant_id=?1 AND reservation_id=?2 LIMIT 1",
+      "SELECT status,lease_token,monitor_id FROM monitor_probe_reservations WHERE tenant_id=?1 AND reservation_id=?2 LIMIT 1",
     ).bind(tenantId, reservationId).first();
     if (current?.status === "dispatching" && current.lease_token === leaseToken) {
-      return { dispatched: true, replayed: true };
+      const activeLease = await db.prepare(
+        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND lease_token=?3 AND enabled=1 LIMIT 1",
+      ).bind(current.monitor_id, tenantId, leaseToken).first();
+      if (activeLease) return { dispatched: true, replayed: true };
+      return { dispatched: false, reason: "lease_lost" };
     }
     return { dispatched: false, reason: current?.status || "reservation_not_found" };
   }
