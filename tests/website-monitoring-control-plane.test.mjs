@@ -52,12 +52,11 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
     });
     assert.equal(second.monitor.intervalSeconds, 3600);
 
-    await updateWebsiteMonitor({
-      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-      input: { enabled: true },
-    });
     await assert.rejects(
-      updateWebsiteMonitor({ db: f.db, identity: identity(), monitorId: "monitor_alpha_001", input: { enabled: true } }),
+      updateWebsiteMonitor({
+        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+        input: { enabled: true },
+      }),
       error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
     );
   } finally {
