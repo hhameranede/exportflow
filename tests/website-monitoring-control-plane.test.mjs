@@ -1,0 +1,414 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createWorker } from "../src/index.js";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import {
+  createWebsiteMonitor,
+  listWebsiteMonitors,
+  updateWebsiteMonitor,
+  deleteWebsiteMonitor,
+  getWebsiteMonitorHistory,
+  handleWebsiteMonitoringRequest,
+} from "../src/core/website-monitoring-control-plane.js";
+
+function fixture() {
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "free",
+    tenantIds: ["tenant_alpha", "tenant_beta"],
+  });
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  return f;
+}
+
+const identity = (tenantId = "tenant_alpha") => ({ tenantId, planCode: "free", scopes: ["monitors:read", "monitors:write"] });
+
+
+test("Monitoring control-plane enablement does not run unmetered scheduled probes", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_gate_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async () => {
+        fetchCalls += 1;
+        return new Response(null, { status: 200 });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 0);
+    const row = f.sqlite.prepare("SELECT status,last_check_at FROM monitors WHERE monitor_id='monitor_scheduler_gate_001'").get();
+    assert.equal(row.status, "unknown");
+    assert.equal(row.last_check_at, null);
+  } finally {
+    f.close();
+  }
+});
+
+
+test("scheduler gate alone cannot run when the Monitoring API is disabled", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_api_off_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async () => {
+        fetchCalls += 1;
+        return new Response(null, { status: 200 });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 0);
+    const row = f.sqlite.prepare("SELECT status,last_check_at FROM monitors WHERE monitor_id='monitor_scheduler_api_off_001'").get();
+    assert.equal(row.status, "unknown");
+    assert.equal(row.last_check_at, null);
+  } finally {
+    f.close();
+  }
+});
+
+test("scheduled probes require the independent Monitoring scheduler gate", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_enabled_001",
+    });
+    let fetchCalls = 0;
+    const worker = createWorker({
+      now: () => "2026-12-17T12:00:00.000Z",
+      monitorFetchImpl: async (url, init) => {
+        fetchCalls += 1;
+        assert.equal(url, "https://example.com/");
+        assert.equal(init.redirect, "manual");
+        return new Response(null, { status: 200, headers: { etag: '"scheduler-test"' } });
+      },
+    });
+    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
+      EXPORTFLOW_AUTH_DB: f.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+    });
+    assert.equal(fetchCalls, 1);
+    const row = f.sqlite.prepare("SELECT status,last_status_code FROM monitors WHERE monitor_id='monitor_scheduler_enabled_001'").get();
+    assert.equal(row.status, "up");
+    assert.equal(row.last_status_code, 200);
+  } finally {
+    f.close();
+  }
+});
+
+test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resume", async () => {
+  const f = fixture();
+  try {
+    const created = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_alpha_001",
+    });
+    assert.equal(created.monitor.intervalSeconds, 3600);
+    assert.equal(created.admission.projectedMonthlyChecks, 720);
+
+    const listed = await listWebsiteMonitors({ db: f.db, identity: identity() });
+    assert.equal(listed.monitors.length, 1);
+    assert.equal(listed.monitors[0].id, "monitor_alpha_001");
+
+    await assert.rejects(
+      createWebsiteMonitor({ db: f.db, identity: identity(), input: { url: "https://example.org/" }, id: () => "monitor_alpha_002" }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+
+    await updateWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+      input: { enabled: false },
+    });
+    const pausedInterval = await updateWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+      input: { intervalSeconds: 300 },
+    });
+    assert.equal(pausedInterval.monitor.enabled, false);
+    assert.equal(pausedInterval.monitor.intervalSeconds, 300);
+    await updateWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+      input: { intervalSeconds: 3600 },
+    });
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
+      }),
+      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
+    );
+    const second = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.org/" },
+      id: () => "monitor_alpha_002",
+    });
+    assert.equal(second.monitor.intervalSeconds, 3600);
+
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
+        input: { enabled: true },
+      }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("monitor writes recheck the current tenant plan atomically after authentication", async () => {
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "developer",
+    tenantIds: ["tenant_plan_race", "tenant_plan_create_race"],
+  });
+  try {
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const identityValue = { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
+    const createIdentity = { tenantId: "tenant_plan_create_race", planCode: "developer", scopes: ["monitors:write"] };
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: identityValue,
+      input: { url: "https://example.com/", intervalSeconds: 900 },
+      id: () => "monitor_plan_race_001",
+    });
+    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id IN (?, ?)").run("tenant_plan_race", "tenant_plan_create_race");
+
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db,
+        identity: createIdentity,
+        input: { url: "https://example.org/", intervalSeconds: 900 },
+        id: () => "monitor_plan_race_002",
+      }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db,
+        identity: identityValue,
+        monitorId: "monitor_plan_race_001",
+        input: { url: "https://example.net/" },
+      }),
+      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+    );
+    const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
+    assert.deepEqual(rows.results.map(row => ({ ...row })), [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
+    const secondTenantRows = await f.db.prepare("SELECT monitor_id FROM monitors WHERE tenant_id=?1").bind("tenant_plan_create_race").all();
+    assert.deepEqual(secondTenantRows.results, []);
+  } finally {
+    f.close();
+  }
+});
+
+test("tenant boundaries hide other tenants' monitor identifiers", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/", intervalSeconds: 3600 },
+      id: () => "monitor_alpha_001",
+    });
+    await assert.rejects(
+      getWebsiteMonitorHistory({ db: f.db, identity: identity("tenant_beta"), monitorId: "monitor_alpha_001" }),
+      error => error.code === "MONITOR_NOT_FOUND" && error.httpStatus === 404,
+    );
+    await assert.rejects(
+      deleteWebsiteMonitor({ db: f.db, identity: identity("tenant_beta"), monitorId: "monitor_alpha_001" }),
+      error => error.code === "MONITOR_NOT_FOUND" && error.httpStatus === 404,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("monitor deletion trusts DELETE RETURNING rows rather than D1 changes metadata", async () => {
+  const f = fixture();
+  try {
+    const monitorId = "monitor_delete_returning_001";
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: identity(),
+      input: { url: "https://example.com/" },
+      id: () => monitorId,
+    });
+
+    const dbWithUnreliableChangeMetadata = {
+      prepare(sql) {
+        const statement = f.db.prepare(sql);
+        if (!sql.startsWith("DELETE FROM monitors")) return statement;
+        return {
+          bind(...params) {
+            const bound = statement.bind(...params);
+            return {
+              async all() {
+                const result = await bound.all();
+                return { ...result, meta: { changes: 0 } };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const deleted = await deleteWebsiteMonitor({
+      db: dbWithUnreliableChangeMetadata,
+      identity: identity(),
+      monitorId,
+    });
+    assert.deepEqual(deleted, { deleted: true, id: monitorId });
+    const remaining = await f.db.prepare(
+      "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2",
+    ).bind(monitorId, "tenant_alpha").first();
+    assert.equal(remaining, null);
+
+    await assert.rejects(
+      deleteWebsiteMonitor({ db: dbWithUnreliableChangeMetadata, identity: identity(), monitorId }),
+      error => error.code === "MONITOR_NOT_FOUND" && error.httpStatus === 404,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("REST handler requests dedicated scopes and supports bounded CRUD/history", async () => {
+  const f = fixture();
+  try {
+    const required = [];
+    const handler = (request, env, identityValue = identity()) => handleWebsiteMonitoringRequest(request, env, {
+      authenticate: async (_request, _env, options) => {
+        required.push(options.requiredScope);
+        return { ok: true, identity: identityValue };
+      },
+      now: () => "2026-12-17T12:00:00.000Z",
+    });
+    const env = { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" };
+    const create = await handler(new Request("https://exportflow.me/api/v1/monitors", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: "https://example.com/" }),
+    }), env);
+    assert.equal(create.status, 201);
+    const created = await create.json();
+    const monitorId = created.monitor.id;
+
+    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), env);
+    assert.equal(list.status, 200);
+    assert.equal((await list.json()).monitors.length, 1);
+
+    const pause = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId, {
+      method: "PATCH", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    }), env);
+    assert.equal(pause.status, 200);
+    assert.equal((await pause.json()).monitor.enabled, false);
+
+    const history = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId + "/checks?limit=10"), env);
+    assert.equal(history.status, 200);
+    assert.deepEqual((await history.json()).checks, []);
+
+    const remove = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId, { method: "DELETE" }), env);
+    assert.equal(remove.status, 200);
+    assert.equal((await remove.json()).deleted, true);
+
+    assert.deepEqual(required, ["monitors:write", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
+  } finally {
+    f.close();
+  }
+});
+
+test("REST Monitoring rejects missing scopes and the Freemius Sandbox lane", async () => {
+  const f = fixture();
+  try {
+    const env = { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" };
+    const noScope = await handleWebsiteMonitoringRequest(new Request("https://exportflow.me/api/v1/monitors"), env, {
+      authenticate: async () => ({ ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "Scope required." }),
+    });
+    assert.equal(noScope.status, 403);
+    const sandbox = await handleWebsiteMonitoringRequest(new Request("https://exportflow.me/api/v1/monitors"), env, {
+      authenticate: async () => ({ ok: true, identity: identity("freemius-sandbox-tenant") }),
+    });
+    assert.equal(sandbox.status, 403);
+    assert.equal((await sandbox.json()).error.code, "SANDBOX_LANE_REQUIRED");
+  } finally {
+    f.close();
+  }
+});
+
+test("REST Monitoring routes stay hidden until the feature flag is enabled", async () => {
+  const response = await handleWebsiteMonitoringRequest(
+    new Request("https://exportflow.me/api/v1/monitors"),
+    { WEBSITE_MONITORING_ENABLED: "false" },
+    { authenticate: async () => { throw new Error("must not authenticate a disabled route"); } },
+  );
+  assert.equal(response.status, 404);
+});
+
+
+test("plan downgrade still allows pausing a monitor that no longer meets the plan interval", async () => {
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "developer",
+    tenantIds: ["tenant_downgraded"],
+  });
+  try {
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const developerIdentity = { tenantId: "tenant_downgraded", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: developerIdentity,
+      input: { url: "https://example.com/", intervalSeconds: 900 },
+      id: () => "monitor_downgraded_001",
+    });
+    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id=?1").run("tenant_downgraded");
+    const freeIdentity = { ...developerIdentity, planCode: "free" };
+
+    const paused = await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { enabled: false },
+    });
+    assert.equal(paused.monitor.enabled, false);
+    assert.equal(paused.monitor.intervalSeconds, 900);
+
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db,
+        identity: freeIdentity,
+        monitorId: "monitor_downgraded_001",
+        input: { enabled: true },
+      }),
+      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
+    );
+
+    await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { intervalSeconds: 3600 },
+    });
+    const resumed = await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { enabled: true },
+    });
+    assert.equal(resumed.monitor.enabled, true);
+    assert.equal(resumed.monitor.intervalSeconds, 3600);
+  } finally {
+    f.close();
+  }
+});

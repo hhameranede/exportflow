@@ -108,6 +108,11 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
+   - name: Run Website Monitoring in local Workerd with disposable local D1
+     timeout-minutes: 5
+     run: |
+      node --check scripts/acceptance/website-monitoring-local-runtime.mjs
+      node scripts/acceptance/website-monitoring-local-runtime.mjs
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
    - name: Measure bounded untrusted-content envelope overhead (Node diagnostic only)

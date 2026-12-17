@@ -1,4 +1,5 @@
 import { authenticateRequest as authenticateTenantApiKey } from "./tenant-auth.js";
+import { hasTenantScope } from "./tenant-scope.js";
 import { reservePlanRequest } from "./plan-quota.js";
 import { getClientRateLimitKey, PRE_AUTH_MAX_REQUESTS_PER_ISOLATE, PRE_AUTH_WINDOW_MS } from "./client-rate-limit.js";
 import { createRateLimiter } from "./auth.js";
@@ -27,9 +28,7 @@ function authorizeScope(identity, requiredScope) {
   if (typeof requiredScope !== "string" || !requiredScope.trim()) {
     return failure(500, "INVALID_REQUIRED_SCOPE", "An operation scope is required.");
   }
-  if (!identity.scopes.includes(requiredScope) &&
-      !identity.scopes.includes("tasks:*") &&
-      !identity.scopes.includes("*")) {
+  if (!hasTenantScope(identity.scopes, requiredScope)) {
     return failure(403, "INSUFFICIENT_SCOPE", "The credential does not have permission for this operation.");
   }
   return { ok: true, identity };
