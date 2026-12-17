@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 25
     env:
       CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-      PR388_D1_ID: e3c6a975-8ceb-4843-9382-d294b431eea4
+      PR388_D1_ID: c7248dbe-5f3c-4a78-936c-381157800d96
       PR388_PLATFORM_URL: https://exportflow-pr388-remote-platform-20261217.hhameranede.workers.dev
       PR388_MCP_URL: https://exportflow-pr388-remote-mcp-20261217.hhameranede.workers.dev/mcp
       PR388_PLATFORM_WORKER: exportflow-pr388-remote-platform-20261217
