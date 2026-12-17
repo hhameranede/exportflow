@@ -62,8 +62,8 @@ CREATE TABLE monitor_incidents (
   recovery_check_id TEXT,
   FOREIGN KEY (monitor_id) REFERENCES monitors(monitor_id) ON DELETE CASCADE,
   FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id) ON DELETE CASCADE,
-  FOREIGN KEY (first_failure_check_id) REFERENCES monitor_checks(check_id),
-  FOREIGN KEY (recovery_check_id) REFERENCES monitor_checks(check_id)
+  FOREIGN KEY (first_failure_check_id) REFERENCES monitor_checks(check_id) ON DELETE CASCADE,
+  FOREIGN KEY (recovery_check_id) REFERENCES monitor_checks(check_id) ON DELETE CASCADE
 );
 
 CREATE UNIQUE INDEX idx_monitor_incidents_one_open
