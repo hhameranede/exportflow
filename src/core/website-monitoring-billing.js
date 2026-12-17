@@ -131,7 +131,6 @@ export function createWebsiteMonitoringBilling({
     }));
     const metadata = JSON.stringify({
       unitCode: "monitor_probe",
-      successfulUnits: 1,
     });
     const entryId = textValue(idFactory(), "ledgerEntryId", 8, 128);
     const results = await db.batch([
@@ -294,7 +293,6 @@ export function createWebsiteMonitoringBilling({
     }));
     const metadata = JSON.stringify({
       unitCode: "monitor_probe",
-      successfulUnits: 1,
     });
     const results = await db.batch([
       statement(db,
