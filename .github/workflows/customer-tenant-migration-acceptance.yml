@@ -77,5 +77,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
           ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
           CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
-          ACCEPTANCE_MODE: ${{ inputs.acceptance_mode || (github.event_name == 'push' && github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance' && 'monitoring-live') || 'full' }}
+          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || (github.event_name == 'push' && github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance' && 'monitoring-live') || 'full' }}"
         run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs
