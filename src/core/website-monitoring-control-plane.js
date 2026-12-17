@@ -176,3 +176,59 @@ export async function getWebsiteMonitorHistory({ db, identity, monitorId, kind =
     return { [kind]: result.results || [] };
   } catch (error) { normalizeError(error); }
 }
+
+export async function handleWebsiteMonitoringRequest(request, env = {}, {
+  authenticate,
+  now = () => new Date().toISOString(),
+} = {}) {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/v1/monitors" && !url.pathname.startsWith("/api/v1/monitors/")) return null;
+  const send = (body, status = 200) => new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store, private",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    },
+  });
+  const collection = url.pathname === "/api/v1/monitors";
+  const suffix = collection ? "" : url.pathname.slice("/api/v1/monitors/".length);
+  const parts = suffix.split("/").filter(Boolean);
+  const readOnly = request.method === "GET";
+  const requiredScope = readOnly ? "monitors:read" : "monitors:write";
+  if (typeof authenticate !== "function") return send({ error: { code: "MONITOR_AUTH_UNAVAILABLE", message: "Monitoring authentication is unavailable." } }, 503);
+  const auth = await authenticate(request, env, { requiredScope });
+  if (!auth?.ok) return send({ error: { code: auth?.code || "UNAUTHORIZED", message: auth?.message || "Monitoring authorization failed." } }, auth?.httpStatus || 401);
+  try {
+    const db = env?.EXPORTFLOW_AUTH_DB;
+    if (collection && request.method === "GET") return send(await listWebsiteMonitors({ db, identity: auth.identity }));
+    if (collection && request.method === "POST") {
+      let input;
+      try { input = await readBoundedJsonBody(request, 8_192); }
+      catch { fail("MONITOR_BODY_INVALID", "A valid JSON request body is required.", 400); }
+      return send(await createWebsiteMonitor({ db, identity: auth.identity, input, now }), 201);
+    }
+    if (parts.length >= 1) {
+      const monitorId = decodeURIComponent(parts[0]);
+      if (parts.length === 1 && request.method === "PATCH") {
+        let input;
+        try { input = await readBoundedJsonBody(request, 8_192); }
+        catch { fail("MONITOR_BODY_INVALID", "A valid JSON request body is required.", 400); }
+        return send(await updateWebsiteMonitor({ db, identity: auth.identity, monitorId, input, now }));
+      }
+      if (parts.length === 1 && request.method === "DELETE") return send(await deleteWebsiteMonitor({ db, identity: auth.identity, monitorId }));
+      if (parts.length === 2 && request.method === "GET" && ["checks", "incidents"].includes(parts[1])) {
+        const rawLimit = url.searchParams.get("limit");
+        const limit = rawLimit === null ? 50 : Number(rawLimit);
+        return send(await getWebsiteMonitorHistory({ db, identity: auth.identity, monitorId, kind: parts[1], limit }));
+      }
+    }
+    return send({ error: { code: "NOT_FOUND", message: "Monitoring resource not found." } }, 404);
+  } catch (error) {
+    const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : 503;
+    const code = typeof error?.code === "string" ? error.code : "MONITORING_UNAVAILABLE";
+    const message = status >= 500 ? "Website Monitoring is temporarily unavailable." : error.message;
+    return send({ error: { code, message } }, status);
+  }
+}
