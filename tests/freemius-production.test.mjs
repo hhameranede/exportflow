@@ -534,6 +534,7 @@ test("verified license lifecycle transitions reconcile entitlements without cros
       ["new-owner@example.com", [{ id: "user_new_owner" }]],
     ]);
     const authDb = {
+      async batch() { return []; },
       prepare() {
         return {
           bind(email) {
@@ -688,6 +689,10 @@ test("verified license lifecycle transitions reconcile entitlements without cros
     assert.equal((await entitlement()).plan_code, "pro");
     assert.equal((await entitlement()).plan_id, "85902");
 
+    await assertProcessed("license.updated");
+    assert.equal((await entitlement()).plan_code, "pro");
+    assert.equal((await entitlement()).is_canceled, 1);
+
     const beforeOwnershipChange = { ...await entitlement() };
     purchaseState = { ...purchaseState, email: "new-owner@example.com" };
     const ownershipResponse = await deliver("license.ownership.changed");
@@ -698,8 +703,8 @@ test("verified license lifecycle transitions reconcile entitlements without cros
     const events = fixture.sqlite.prepare(
       "SELECT processing_status,event_type FROM freemius_webhook_events ORDER BY rowid",
     ).all();
-    assert.equal(events.length, 10);
-    assert.equal(events.filter((row) => row.processing_status === "processed").length, 9);
+    assert.equal(events.length, 11);
+    assert.equal(events.filter((row) => row.processing_status === "processed").length, 10);
     assert.equal(events.filter((row) => row.processing_status === "manual_review").length, 1);
     assert.equal(events.at(-1).event_type, "license.ownership.changed");
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries").get().count, 0);
