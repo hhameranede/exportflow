@@ -1,0 +1,13 @@
+name = "exportflow-monitoring-runtime-acceptance"
+main = "worker.js"
+compatibility_date = "2026-11-17"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+
+[vars]
+WEBSITE_MONITORING_ENABLED = "true"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-monitoring-runtime-acceptance"
+database_id = "00000000-0000-0000-0000-000000000000"
