@@ -919,7 +919,7 @@ test("REST Search rejects adapter output above the requested cap without creatin
       EXPORTFLOW_AUTH_DB: fixture.db,
     });
     const task = await response.json();
-    assert.equal(response.status, 503);
+    assert.equal(response.status, 502);
     assert.equal(task.state, "failed");
     assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
     assert.equal(task.result.data.errorCode, "SEARCH_RESULT_LIMIT_EXCEEDED");
