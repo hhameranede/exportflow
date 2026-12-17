@@ -454,6 +454,7 @@ export function createExportFlowPreviewWorker({
   });
 
   async function callTool(name, args, request, env, options = {}) {
+    if (name.startsWith("monitor_") && env?.WEBSITE_MONITORING_ENABLED !== "true") return toolContent({ error: "MONITORING_DISABLED", message: "Website Monitoring is not enabled in this environment." }, true);
     const validationError = validateToolArguments(name, args);
     if (validationError) return toolContent({ error: "invalid_arguments", message: validationError }, true);
 
@@ -472,7 +473,7 @@ export function createExportFlowPreviewWorker({
         protocolVersions: [...SUPPORTED_PROTOCOLS],
         executionModel: "ExportFlow is the execution layer for connected models: it coordinates bounded web tools and returns source-backed evidence.",
         adapterCatalog: getAdapterCatalog(),
-        availableTools: TOOL_DEFINITIONS.map((tool) => tool.name),
+        availableTools: TOOL_DEFINITIONS.filter((tool) => env?.WEBSITE_MONITORING_ENABLED === "true" || !tool.name.startsWith("monitor_")).map((tool) => tool.name),
         discoveryPolicy: {
           generalWebSearch: true,
           websiteDiscovery: true,
@@ -725,7 +726,7 @@ export function createExportFlowPreviewWorker({
       return jsonResponse(wrapResult({}));
     }
     if (method === "tools/list") {
-      const tools = TOOL_DEFINITIONS.map((tool) => {
+      const tools = TOOL_DEFINITIONS.filter((tool) => env?.WEBSITE_MONITORING_ENABLED === "true" || !tool.name.startsWith("monitor_")).map((tool) => {
         const schemes = tool.name === "exportflow_capabilities"
           ? [{ type: "noauth" }]
           : [{ type: "oauth2", scopes: [TOOL_SCOPES[tool.name]] }];
@@ -959,7 +960,7 @@ export function createExportFlowPreviewWorker({
           endpoint: MCP_PATH,
           transport: "Streamable HTTP",
           authentication: "OAuth 2.1 for ChatGPT; direct tenant API keys remain supported",
-          tools: TOOL_DEFINITIONS.map((tool) => tool.name),
+          tools: TOOL_DEFINITIONS.filter((tool) => env?.WEBSITE_MONITORING_ENABLED === "true" || !tool.name.startsWith("monitor_")).map((tool) => tool.name),
           discoveryPolicy: "web_search discovers grounded public-web sources with ExportFlow Search. URL execution tools require caller-supplied public URLs; web_research does not discover websites.",
           note: "Use web_search with a query to discover grounded public-web sources. For Fetch, Map, Crawl, Extract, and Research, supply public HTTP(S) URLs; Research accepts 1–3 URLs. ExportFlow validates destinations and performs bounded HTTP execution. web_screenshot provides static PNG capture through Cloudflare Browser Sessions; general browser interaction is not supported. Task execution requires a provisioned tenant and EXPORTFLOW_AUTH_DB binding.",
         });
