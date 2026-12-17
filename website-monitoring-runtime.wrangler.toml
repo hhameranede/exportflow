@@ -1,0 +1,17 @@
+name = "exportflow-website-monitoring-runtime-acceptance"
+main = "cloudflare/acceptance/website-monitoring-runtime.js"
+base_dir = "."
+find_additional_modules = true
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[vars]
+WEBSITE_MONITORING_ENABLED = "true"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-monitoring-runtime-local"
+database_id = "00000000000000000000000000000001"
+migrations_dir = "tenant-migrations"
