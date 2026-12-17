@@ -10,7 +10,10 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "repair/freemius-license-lifecycle-restack-20261217";
-const EXPECTED_MARKER = "acceptance: run isolated customer-tenant migration rehearsal";
+const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
+const EXPECTED_MARKER = ACCEPTANCE_MODE === "monitoring-live"
+  ? "acceptance: run monitoring-live outbound scheduler acceptance"
+  : "acceptance: run isolated customer-tenant migration rehearsal";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
 const CREATED_AT = "2026-12-17T00:00:00.000Z";
@@ -244,7 +247,7 @@ async function verifyMigrationSchema(databaseId) {
   assert.equal(fkViolations.length, 0, "Foreign-key check found violations.");
 }
 
-async function runWorkerAcceptance(workerUrl, token, runId) {
+async function runWorkerAcceptance(workerUrl, token, runId, mode) {
   const endpoint = workerUrl + "/__acceptance/customer-tenant-migration";
   const deadline = Date.now() + 30_000;
   let ready = false;
@@ -273,7 +276,7 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
       authorization: "Bearer " + token,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ runId }),
+    body: JSON.stringify({ runId, mode }),
     signal: AbortSignal.timeout(90_000),
   });
   const body = await response.text();
@@ -282,11 +285,33 @@ async function runWorkerAcceptance(workerUrl, token, runId) {
     throw new Error("Temporary Worker returned a non-JSON response (HTTP " + response.status + ").");
   }
   assert.equal(response.status, 200,
-    "Worker-bound Monitoring/Freemius D1 Acceptance failed: " +
+    "Worker-bound " + mode + " D1 Acceptance failed: " +
     String(report.detail || report.error || "unknown").slice(0, 220));
-  assert.equal(report.passed, true, "Combined Monitoring/Freemius Acceptance did not pass.");
+  assert.equal(report.passed, true, mode + " Acceptance did not pass.");
+  assert.equal(report.mode, mode);
 
   const monitoring = report.monitoring;
+  if (mode === "monitoring-live") {
+    assert.equal(monitoring?.passed, true, "Website Monitoring live Acceptance did not pass.");
+    assert.equal(monitoring.liveOutbound?.dispatches, 1);
+    assert.equal(monitoring.liveOutbound?.outcome, "up");
+    assert.ok(monitoring.liveOutbound?.statusCode >= 200 && monitoring.liveOutbound?.statusCode < 300);
+    assert.equal(monitoring.checks, 5);
+    assert.equal(monitoring.reservations, 7);
+    assert.equal(monitoring.receipts, 5);
+    return {
+      monitoring: {
+        checks: monitoring.checks,
+        fetchCalls: monitoring.fetchCalls,
+        liveOutbound: monitoring.liveOutbound,
+        reservations: monitoring.reservations,
+        receipts: monitoring.receipts,
+        ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
+        ledgerEntriesAfter: monitoring.ledgerEntriesAfter,
+        final: monitoring.final,
+      },
+    };
+  }
   assert.equal(monitoring?.passed, true, "Website Monitoring billing runtime Acceptance did not pass.");
   assert.equal(monitoring.fetchCalls, 5);
   assert.equal(monitoring.reservations, 7);
@@ -378,10 +403,18 @@ async function main() {
     throw new Error("Only the exact marker push or confirmed exact-SHA manual dispatch may run Acceptance.");
   }
   const runId = safeRunId();
+  assert.ok(["full", "monitoring-live"].includes(ACCEPTANCE_MODE),
+    "ACCEPTANCE_MODE must be full or monitoring-live.");
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
-  const authDatabaseName = "ef_auth_migration_acceptance_" + resourceSuffix;
-  const tenantDatabaseName = "ef_tenant_migration_acceptance_" + resourceSuffix;
-  const workerName = "ef-customer-migration-acceptance-" + resourceSuffix;
+  const authDatabaseName = ACCEPTANCE_MODE === "full"
+    ? "ef_auth_migration_acceptance_" + resourceSuffix
+    : null;
+  const tenantDatabaseName = (ACCEPTANCE_MODE === "monitoring-live"
+    ? "ef_monitoring_live_tenant_acceptance_"
+    : "ef_tenant_migration_acceptance_") + resourceSuffix;
+  const workerName = (ACCEPTANCE_MODE === "monitoring-live"
+    ? "ef-monitoring-live-acceptance-"
+    : "ef-customer-migration-acceptance-") + resourceSuffix;
   const workerDir = resolve(ROOT, "cloudflare/customer-tenant-acceptance");
   const configPath = resolve(workerDir, "wrangler.generated.toml");
   const seedPath = resolve(workerDir, "seed.generated.sql");
@@ -408,20 +441,24 @@ async function main() {
     "",
     "[vars]",
     `CUSTOMER_MIGRATION_ACCEPTANCE_TOKEN_SHA256 = "${tokenHash}"`,
-    'FREEMIUS_PRODUCTION_ENABLED = "true"',
-    'FREEMIUS_PRODUCT_ID = "48408"',
-    'FREEMIUS_PLAN_DEVELOPER_ID = "85616"',
-    'FREEMIUS_PLAN_PRO_ID = "85902"',
-    'FREEMIUS_PUBLIC_KEY = "pk_isolated_acceptance"',
-    'FREEMIUS_API_KEY = "mocked-freemius-api-key"',
-    'FREEMIUS_SECRET_KEY = "isolated-freemius-license-acceptance-secret"',
+    ...(ACCEPTANCE_MODE === "full" ? [
+      'FREMIUS_PRODUCTION_ENABLED = "true"',
+      'FREMIUS_PRODUCT_ID = "48408"',
+      'FREMIUS_PLAN_DEVELOPER_ID = "85616"',
+      'FREMIUS_PLAN_PRO_ID = "85902"',
+      'FREMIUS_PUBLIC_KEY = "pk_isolated_acceptance"',
+      'FREMIUS_API_KEY = "mocked-freemius-api-key"',
+      'FREMIUS_SECRET_KEY = "isolated-freemius-license-acceptance-secret"',
+    ] : []),
     'EF_CREDITS_BILLING_ENABLED = "false"',
     "",
-    "[[d1_databases]]",
-    'binding = "AUTH_DB"',
-    `database_name = "${authDatabaseName}"`,
-    'database_id = "11111111-1111-1111-1111-111111111111"',
-    "",
+    ...(ACCEPTANCE_MODE === "full" ? [
+      "[[d1_databases]]",
+      'binding = "AUTH_DB"',
+      `database_name = "${authDatabaseName}"`,
+      'database_id = "11111111-1111-1111-1111-111111111111"',
+      "",
+    ] : []),
     "[[d1_databases]]",
     'binding = "EXPORTFLOW_AUTH_DB"',
     `database_name = "${tenantDatabaseName}"`,
@@ -444,13 +481,15 @@ async function main() {
 
   try {
     mkdirSync(workerDir, { recursive: true });
-    const createdAuth = await cloudflareRequest(
-      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
-      { name: authDatabaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
-    );
-    authDatabaseId = createdAuth.uuid;
-    assert.ok(typeof authDatabaseId === "string" && authDatabaseId.length > 20,
-      "Cloudflare did not return the temporary Auth D1 database ID.");
+    if (ACCEPTANCE_MODE === "full") {
+      const createdAuth = await cloudflareRequest(
+        "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
+        { name: authDatabaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+      );
+      authDatabaseId = createdAuth.uuid;
+      assert.ok(typeof authDatabaseId === "string" && authDatabaseId.length > 20,
+        "Cloudflare did not return the temporary Auth D1 database ID.");
+    }
     const createdTenant = await cloudflareRequest(
       "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
       { name: tenantDatabaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
@@ -458,13 +497,17 @@ async function main() {
     tenantDatabaseId = createdTenant.uuid;
     assert.ok(typeof tenantDatabaseId === "string" && tenantDatabaseId.length > 20,
       "Cloudflare did not return the temporary Tenant D1 database ID.");
-    assert.notEqual(authDatabaseId, tenantDatabaseId,
+    if (authDatabaseId) assert.notEqual(authDatabaseId, tenantDatabaseId,
       "Auth and Tenant acceptance bindings must use distinct D1 databases.");
-    writeFileSync(configPath, config
-      .replace('database_id = "11111111-1111-1111-1111-111111111111"',
-        `database_id = "${authDatabaseId}"`)
-      .replace('database_id = "22222222-2222-2222-2222-222222222222"',
-        `database_id = "${tenantDatabaseId}"`), "utf8");
+    let resolvedConfig = config.replace(
+      'database_id = "22222222-2222-2222-2222-222222222222"',
+      `database_id = "${tenantDatabaseId}"`);
+    if (authDatabaseId) {
+      resolvedConfig = resolvedConfig.replace(
+        'database_id = "11111111-1111-1111-1111-111111111111"',
+        `database_id = "${authDatabaseId}"`);
+    }
+    writeFileSync(configPath, resolvedConfig, "utf8");
 
     const subdomain = await cloudflareRequest(
       "GET", "/accounts/" + ACCOUNT_ID + "/workers/subdomain",
@@ -488,7 +531,9 @@ async function main() {
       "tenant-migrations/0003_customer_credit_grant_lots.sql",
       "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     ];
-    await applyMigration(authDatabaseName, configPath, "auth-migrations/0001_workspace_tables.sql");
+    if (authDatabaseName) {
+      await applyMigration(authDatabaseName, configPath, "auth-migrations/0001_workspace_tables.sql");
+    }
     for (const path of [...rootMigrations, ...customerBaseMigrations]) {
       await applyMigration(tenantDatabaseName, configPath, path);
     }
@@ -517,14 +562,15 @@ async function main() {
 
     wrangler(["deploy", "--config", configPath]);
     workerCreated = true;
-    workerReport = await runWorkerAcceptance(workerUrl, token, runId);
+    workerReport = await runWorkerAcceptance(workerUrl, token, runId, ACCEPTANCE_MODE);
 
     snapshotAfter = await snapshot(tenantDatabaseId);
     assert.equal(snapshotAfter.digest, snapshotBefore.digest,
-      "The Freemius runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
+      "The runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
 
     console.log(JSON.stringify({
       status: "PASS",
+      acceptanceMode: ACCEPTANCE_MODE,
       migrationOrder: [...rootMigrations, ...customerBaseMigrations, ...newCustomerMigrations],
       preservedDataSha256: snapshotBefore.digest,
       preservedDataSets: Object.keys(snapshotBefore.value),
@@ -533,7 +579,7 @@ async function main() {
       ratePolicy: "draft/non-effective",
       paidEntitlementsCreatedByMigrations: 0,
       paymentRowsCreatedByMigrations: 0,
-      freemiusAcceptance: workerReport,
+      workerAcceptance: workerReport,
       productionTouched: false,
     }));
   } catch (error) {
@@ -584,8 +630,10 @@ async function main() {
   const summary = [
     "### Customer-tenant migration Acceptance",
     "",
+    "- Mode: " + ACCEPTANCE_MODE,
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
-    "- Isolated Auth D1: " + (authDatabaseId ? "created and cleanup attempted" : "not created"),
+    "- Isolated Auth D1: " + (authDatabaseId ? "created and cleanup attempted" :
+      (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not created")),
     "- Isolated Tenant D1: " + (tenantDatabaseId ? "created and cleanup attempted" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup attempted" : "not deployed"),
     "- Pre-existing synthetic rows preserved: " + (snapshotBefore && snapshotAfter && snapshotBefore.digest === snapshotAfter.digest ? "yes" : "not proven"),
