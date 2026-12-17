@@ -106,10 +106,13 @@ export async function createWebsiteMonitor({ db, identity, input, now = () => ne
     const inserted = await db.prepare(
       "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
       "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE " +
-      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?2 AND enabled=1) < ?6 AND " +
-      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?2 AND enabled=1) + CAST((2592000 + ?4 - 1) / ?4 AS INTEGER) <= ?7",
-    ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp,
-      admission.maxActiveMonitors, admission.monthlyCheckBudget).run();
+      "(SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND " +
+      "?4 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?2) AND " +
+      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?2 AND enabled=1) < " +
+      "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?2) AND " +
+      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?2 AND enabled=1) + CAST((2592000 + ?4 - 1) / ?4 AS INTEGER) <= " +
+      "(SELECT CASE plan_code WHEN 'free' THEN 720 WHEN 'developer' THEN 5000 WHEN 'pro' THEN 25000 ELSE 0 END FROM tenants WHERE tenant_id=?2)",
+    ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode).run();
     if (Number(inserted?.meta?.changes ?? 0) !== 1) fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor or monthly probe budget was reached.", 429);
     const row = await db.prepare("SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).first();
     return { monitor: monitorView(row), admission: { policyVersion: admission.policyVersion, projectedMonthlyChecks: admission.projectedMonthlyChecks, monthlyCheckBudget: admission.monthlyCheckBudget } };
@@ -154,6 +157,7 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
       "UPDATE monitors SET target_url=?1,interval_seconds=?2,enabled=?3,status=CASE WHEN ?3=0 THEN status ELSE 'unknown' END," +
       "next_check_at=CASE WHEN ?3=1 THEN ?4 ELSE next_check_at END,updated_at=?4 " +
       "WHERE monitor_id=?5 AND tenant_id=?6 AND (?3=0 OR (" +
+      "?2 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?6) AND " +
       "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) < " +
       "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?6) AND " +
       "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) + CAST((2592000 + ?2 - 1) / ?2 AS INTEGER) <= " +
