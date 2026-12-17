@@ -180,6 +180,66 @@ test("one tenant cannot reserve another tenant's EF grant lot", async () => {
   }
 });
 
+test("a previous lease cannot release a reservation adopted by the current monitor lease", async () => {
+  const f = fixture();
+  try {
+    const ledger = await seedCredits(f, "tenant_alpha", 4);
+    const billing = makeBilling(f);
+    setMonitorLease(f, "lease_token_007");
+    const first = await billing.reserve({
+      tenantId: "tenant_alpha",
+      monitorId: "monitor_001",
+      checkId: "check_logical_007",
+      leaseToken: "lease_token_007",
+    });
+    setMonitorLease(f, "lease_token_008");
+    const adopted = await billing.reserve({
+      tenantId: "tenant_alpha",
+      monitorId: "monitor_001",
+      checkId: "check_logical_007",
+      leaseToken: "lease_token_008",
+    });
+    assert.equal(adopted.status, "reserved");
+    assert.equal(adopted.replayed, true);
+    assert.equal(adopted.reservationId, first.reservationId);
+
+    await assert.rejects(
+      billing.release({
+        tenantId: "tenant_alpha",
+        reservationId: first.reservationId,
+        leaseToken: "lease_token_007",
+      }),
+      /MONITOR_PROBE_LEASE_MISMATCH/,
+    );
+    const reservation = f.sqlite.prepare(
+      "SELECT status,lease_token FROM monitor_probe_reservations WHERE reservation_id=?1",
+    ).get(first.reservationId);
+    assert.equal(reservation.status, "reserved");
+    assert.equal(reservation.lease_token, "lease_token_008");
+
+    const dispatched = await billing.markDispatched({
+      tenantId: "tenant_alpha",
+      reservationId: first.reservationId,
+      leaseToken: "lease_token_008",
+    });
+    assert.equal(dispatched.dispatched, true);
+    await billing.settle({
+      tenantId: "tenant_alpha",
+      reservationId: first.reservationId,
+      outcome: "network_error",
+      latencyMs: 20,
+      errorCode: "MONITOR_NETWORK_ERROR",
+    });
+    const account = await ledger.getAccount("tenant_alpha");
+    assert.equal(account.available_balance, 3);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 1);
+    assert.equal((await ledger.reconcile("tenant_alpha")).ok, true);
+  } finally {
+    f.close();
+  }
+});
+
 test("reconciliation settles a stale dispatched probe rather than making network work free", async () => {
   const f = fixture();
   try {
