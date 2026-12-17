@@ -81,9 +81,16 @@ async function seedCredits(request, env) {
       body.tenantIds.some((id) => typeof id !== "string" || !/^qa_pr388_[a-z0-9_-]{8,80}$/.test(id))) {
     return json({ error: "invalid_request" }, 400);
   }
-  const ledger = createCreditLedger({ db: env.EXPORTFLOW_AUTH_DB });
+  const db = env.EXPORTFLOW_AUTH_DB;
+  const timestamp = new Date().toISOString();
+  const ledger = createCreditLedger({ db });
   const grants = [];
   for (const tenantId of body.tenantIds) {
+    const tenant = await db.prepare("SELECT tenant_id FROM tenants WHERE tenant_id = ?1 AND status = 'active'").bind(tenantId).first();
+    if (!tenant) return json({ error: "synthetic_tenant_missing" }, 404);
+    await db.prepare(
+      "INSERT OR IGNORE INTO tenant_credit_accounts (tenant_id, available_balance, reserved_balance, consumed_lifetime, account_status, version, updated_at) VALUES (?1, 0, 0, 0, 'active', 0, ?2)",
+    ).bind(tenantId, timestamp).run();
     grants.push(await ledger.grant({
       tenantId,
       amount: 100,
