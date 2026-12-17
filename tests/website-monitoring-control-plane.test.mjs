@@ -89,7 +89,7 @@ test("REST handler requests dedicated scopes and returns bounded tenant results"
   const f = fixture();
   try {
     const required = [];
-    const handler = (request, env, { authenticate }) => handleWebsiteMonitoringRequest(request, env, {
+    const handler = (request, env) => handleWebsiteMonitoringRequest(request, env, {
       authenticate: async (_request, _env, options) => {
         required.push(options.requiredScope);
         return { ok: true, identity: identity() };
