@@ -1,4 +1,5 @@
 import { runFreemiusPaymentAcceptance } from "../task-acceptance/freemius-payment-probe.js";
+import { runWebsiteMonitoringAcceptance } from "./website-monitoring-probe.js";
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -51,11 +52,15 @@ async function handle(request, env) {
   }
 
   try {
-    const report = await runFreemiusPaymentAcceptance({
-      db: env?.EXPORTFLOW_AUTH_DB,
-      runId: input.runId,
-    });
-    return json(report, report?.passed === true ? 200 : 500);
+    const db = env?.EXPORTFLOW_AUTH_DB;
+    const monitoring = await runWebsiteMonitoringAcceptance({ db, runId: input.runId });
+    const freemius = await runFreemiusPaymentAcceptance({ db, runId: input.runId });
+    const report = {
+      passed: monitoring?.passed === true && freemius?.passed === true,
+      monitoring,
+      freemius,
+    };
+    return json(report, report.passed === true ? 200 : 500);
   } catch (error) {
     console.error("Customer-tenant migration Acceptance failed", {
       errorName: typeof error?.name === "string" ? error.name : "Error",
