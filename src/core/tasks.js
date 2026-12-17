@@ -3,6 +3,7 @@ import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
+import { SEARCH_LIMITS } from "./search.js";
 import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -73,6 +74,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
   SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
   SEARCH_UPSTREAM_FAILED: "ExportFlow Search could not complete the query.",
+  SEARCH_RESULT_LIMIT_EXCEEDED: "Search adapter returned more results than the requested limit.",
   SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
@@ -471,7 +473,22 @@ export async function executeWebTask(input, options = {}) {
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
-      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      let result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      const requestedResultLimit = Math.min(input.limit ?? 5, SEARCH_LIMITS.maxResults);
+      const returnedResultCount = Array.isArray(result?.data?.results) ? result.data.results.length : 0;
+      const returnedSourceCount = Array.isArray(result?.sources) ? result.sources.length : 0;
+      const reportedResultCount = result?.data?.resultCount;
+      if (result?.status === "succeeded" && (
+        returnedResultCount > requestedResultLimit ||
+        returnedSourceCount > requestedResultLimit ||
+        (Number.isSafeInteger(reportedResultCount) && reportedResultCount > requestedResultLimit)
+      )) {
+        result = normalizeResult({
+          status: "failed",
+          data: { errorCode: "SEARCH_RESULT_LIMIT_EXCEEDED" },
+          warnings: ["Search adapter returned more grounded results than the requested limit."],
+        });
+      }
       const completedAt = now();
       const state = result.status === "succeeded"
         ? "succeeded"
@@ -486,6 +503,9 @@ export async function executeWebTask(input, options = {}) {
       if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
+        errors: result.data?.errorCode === "SEARCH_RESULT_LIMIT_EXCEEDED"
+          ? [{ code: "SEARCH_RESULT_LIMIT_EXCEEDED", message: safeErrorMessage("SEARCH_RESULT_LIMIT_EXCEEDED") }]
+          : [],
         usage,
         result,
       });
