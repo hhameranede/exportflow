@@ -28,6 +28,10 @@ CREATE TABLE monitor_probe_reservations (
   CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS expires_at)
 );
 
+CREATE UNIQUE INDEX idx_monitor_probe_one_active_logical_check
+  ON monitor_probe_reservations(tenant_id, monitor_id, logical_check_id)
+  WHERE status IN ('reserved','dispatching','settled');
+
 CREATE INDEX idx_monitor_probe_reservations_reconcile
   ON monitor_probe_reservations(status, expires_at, dispatched_at);
 
@@ -70,6 +74,7 @@ WHEN NEW.reservation_id <> OLD.reservation_id
   OR (OLD.status <> 'reserved' AND NEW.expires_at <> OLD.expires_at)
   OR (OLD.status = 'settled' AND NEW.status <> 'settled')
   OR (OLD.status = 'released' AND NEW.status <> 'released')
+  OR OLD.status IN ('settled','released')
   OR (OLD.status = 'dispatching' AND NEW.status NOT IN ('dispatching','settled'))
   OR (OLD.status = 'reserved' AND NEW.status NOT IN ('reserved','dispatching','released'))
 BEGIN
