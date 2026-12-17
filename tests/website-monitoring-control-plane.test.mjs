@@ -352,3 +352,60 @@ test("REST Monitoring routes stay hidden until the feature flag is enabled", asy
   );
   assert.equal(response.status, 404);
 });
+
+
+test("plan downgrade still allows pausing a monitor that no longer meets the plan interval", async () => {
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "developer",
+    tenantIds: ["tenant_downgraded"],
+  });
+  try {
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const developerIdentity = { tenantId: "tenant_downgraded", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
+    await createWebsiteMonitor({
+      db: f.db,
+      identity: developerIdentity,
+      input: { url: "https://example.com/", intervalSeconds: 900 },
+      id: () => "monitor_downgraded_001",
+    });
+    f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id=?1").run("tenant_downgraded");
+    const freeIdentity = { ...developerIdentity, planCode: "free" };
+
+    const paused = await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { enabled: false },
+    });
+    assert.equal(paused.monitor.enabled, false);
+    assert.equal(paused.monitor.intervalSeconds, 900);
+
+    await assert.rejects(
+      updateWebsiteMonitor({
+        db: f.db,
+        identity: freeIdentity,
+        monitorId: "monitor_downgraded_001",
+        input: { enabled: true },
+      }),
+      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
+    );
+
+    await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { intervalSeconds: 3600 },
+    });
+    const resumed = await updateWebsiteMonitor({
+      db: f.db,
+      identity: freeIdentity,
+      monitorId: "monitor_downgraded_001",
+      input: { enabled: true },
+    });
+    assert.equal(resumed.monitor.enabled, true);
+    assert.equal(resumed.monitor.intervalSeconds, 3600);
+  } finally {
+    f.close();
+  }
+});
