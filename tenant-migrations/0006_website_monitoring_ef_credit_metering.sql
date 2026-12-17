@@ -22,8 +22,7 @@ CREATE TABLE monitor_probe_reservations (
   status_code INTEGER,
   latency_ms INTEGER,
   error_code TEXT,
-  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id) ON DELETE CASCADE,
-  FOREIGN KEY (monitor_id) REFERENCES monitors(monitor_id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id),
   FOREIGN KEY (grant_entry_id) REFERENCES credit_grant_lots(grant_entry_id),
   CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', created_at) IS created_at),
   CHECK (strftime('%Y-%m-%dT%H:%M:%fZ', expires_at) IS expires_at)
@@ -51,8 +50,7 @@ CREATE TABLE monitor_probe_receipts (
   dispatched_at TEXT NOT NULL,
   settled_at TEXT NOT NULL,
   UNIQUE (tenant_id, monitor_id, logical_check_id),
-  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id) ON DELETE CASCADE,
-  FOREIGN KEY (monitor_id) REFERENCES monitors(monitor_id) ON DELETE CASCADE,
+  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id),
   FOREIGN KEY (reservation_id) REFERENCES monitor_probe_reservations(reservation_id),
   FOREIGN KEY (ledger_entry_id) REFERENCES credit_ledger_entries(entry_id)
 );
