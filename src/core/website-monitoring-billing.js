@@ -178,7 +178,9 @@ export function createWebsiteMonitoringBilling({
     const timestamp = timestampValue(now());
     const result = await db.prepare(
       "UPDATE monitor_probe_reservations SET status='dispatching',dispatched_at=?1 " +
-      "WHERE tenant_id=?2 AND reservation_id=?3 AND lease_token=?4 AND status='reserved' AND expires_at>?1",
+      "WHERE tenant_id=?2 AND reservation_id=?3 AND lease_token=?4 AND status='reserved' AND expires_at>?1 " +
+      "AND EXISTS (SELECT 1 FROM monitors AS active WHERE active.monitor_id=monitor_probe_reservations.monitor_id " +
+      "AND active.tenant_id=?2 AND active.lease_token=?4 AND active.enabled=1)",
     ).bind(timestamp, tenantId, reservationId, leaseToken).run();
     if (changes(result) === 1) return { dispatched: true, replayed: false };
     const current = await db.prepare(
