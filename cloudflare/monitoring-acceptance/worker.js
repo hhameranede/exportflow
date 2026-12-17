@@ -2,15 +2,19 @@ import { handleWebsiteMonitoringRequest } from "../../src/core/website-monitorin
 
 export default {
   async fetch(request, env) {
-    return handleWebsiteMonitoringRequest(request, env, {
-      authenticate: async (incoming) => ({
-        ok: true,
-        identity: {
-          tenantId: incoming.headers.get("x-test-tenant") || "tenant_free",
-          planCode: incoming.headers.get("x-test-plan") || "free",
-          scopes: ["monitors:read", "monitors:write"],
-        },
-      }),
-    }) || new Response("Not found", { status: 404 });
+    const response = await handleWebsiteMonitoringRequest(request, env, {
+      authenticate: async (incoming, runtimeEnv, { requiredScope }) => {
+        const tenantId = incoming.headers.get("x-acceptance-tenant");
+        if (!["tenant_alpha", "tenant_beta"].includes(tenantId)) {
+          return { ok: false, code: "UNAUTHORIZED", message: "A local acceptance tenant is required.", httpStatus: 401 };
+        }
+        return {
+          ok: true,
+          identity: { tenantId, planCode: "free", scopes: [requiredScope] },
+        };
+      },
+      now: () => "2026-12-17T12:00:00.000Z",
+    });
+    return response || new Response("Not found", { status: 404 });
   },
 };
