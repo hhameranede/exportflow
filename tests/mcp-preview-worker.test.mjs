@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAuthServiceJwksFetcher, createExportFlowPreviewWorker } from "../src/mcp/preview-worker.js";
@@ -239,6 +240,67 @@ test("MCP discovery hides Monitoring tools until the feature flag is enabled", a
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.result.tools.some((tool) => tool.name.startsWith("monitor_")), false);
+});
+
+test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1 schema", async () => {
+  const fixture = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "free",
+    tenantIds: ["tenant_monitor_mcp"],
+  });
+  try {
+    fixture.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const authScopes = [];
+    const identity = {
+      tenantId: "tenant_monitor_mcp",
+      planCode: "free",
+      policyVersion: "test-v1",
+      quotaPeriod: "daily",
+      requestLimit: 10,
+      scopes: ["monitors:read", "monitors:write"],
+    };
+    const { worker } = makeWorker({
+      tenantTaskGateway: {
+        async authenticate(_request, _env, { requiredScope } = {}) {
+          authScopes.push(requiredScope);
+          return { ok: true, identity };
+        },
+      },
+      env: {
+        EXPORTFLOW_AUTH_DB: fixture.db,
+        WEBSITE_MONITORING_ENABLED: "true",
+        MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+      },
+    });
+    const create = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_create",
+      arguments: { url: "https://example.com/" },
+      _meta: MODERN_CLIENT_META,
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    const createdBody = await create.json();
+    assert.equal(create.status, 200);
+    assert.equal(createdBody.result.isError, undefined);
+    assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 3600);
+
+    const list = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_list",
+      arguments: {},
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    const listBody = await list.json();
+    assert.equal(list.status, 200);
+    assert.equal(listBody.result.structuredContent.monitors.length, 1);
+    assert.deepEqual(authScopes, ["monitors:write", "monitors:read"]);
+  } finally {
+    fixture.close();
+  }
 });
 
 test("host guard rejects requests addressed to another hostname", async () => {
