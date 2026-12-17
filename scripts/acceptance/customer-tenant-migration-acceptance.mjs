@@ -375,14 +375,16 @@ async function main() {
   }
   const runId = safeRunId();
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
-  const databaseName = "ef_customer_migration_acceptance_" + resourceSuffix;
+  const authDatabaseName = "ef_auth_migration_acceptance_" + resourceSuffix;
+  const tenantDatabaseName = "ef_tenant_migration_acceptance_" + resourceSuffix;
   const workerName = "ef-customer-migration-acceptance-" + resourceSuffix;
   const workerDir = resolve(ROOT, "cloudflare/customer-tenant-acceptance");
   const configPath = resolve(workerDir, "wrangler.generated.toml");
   const seedPath = resolve(workerDir, "seed.generated.sql");
   const token = randomBytes(32).toString("base64url");
   const tokenHash = sha256(token);
-  let databaseId;
+  let authDatabaseId;
+  let tenantDatabaseId;
   let workerCreated = false;
   let snapshotBefore;
   let snapshotAfter;
@@ -412,14 +414,14 @@ async function main() {
     'EF_CREDITS_BILLING_ENABLED = "false"',
     "",
     "[[d1_databases]]",
-    'binding = "EXPORTFLOW_AUTH_DB"',
-    `database_name = "${databaseName}"`,
-    'database_id = "00000000-0000-0000-0000-000000000000"',
+    'binding = "AUTH_DB"',
+    `database_name = "${authDatabaseName}"`,
+    'database_id = "11111111-1111-1111-1111-111111111111"',
     "",
     "[[d1_databases]]",
-    'binding = "AUTH_DB"',
-    `database_name = "${databaseName}"`,
-    'database_id = "00000000-0000-0000-0000-000000000000"',
+    'binding = "EXPORTFLOW_AUTH_DB"',
+    `database_name = "${tenantDatabaseName}"`,
+    'database_id = "22222222-2222-2222-2222-222222222222"',
     "",
     "[observability]",
     "enabled = false",
@@ -438,17 +440,25 @@ async function main() {
 
   try {
     mkdirSync(workerDir, { recursive: true });
-    const created = await cloudflareRequest(
+    const createdAuth = await cloudflareRequest(
       "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
-      { name: databaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+      { name: authDatabaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
     );
-    databaseId = created.uuid;
-    assert.ok(typeof databaseId === "string" && databaseId.length > 20,
-      "Cloudflare did not return the temporary D1 database ID.");
-    writeFileSync(configPath, config.replaceAll(
-      'database_id = "00000000-0000-0000-0000-000000000000"',
-      `database_id = "${databaseId}"`,
-    ), "utf8");
+    authDatabaseId = createdAuth.uuid;
+    assert.ok(typeof authDatabaseId === "string" && authDatabaseId.length > 20,
+      "Cloudflare did not return the temporary Auth D1 database ID.");
+    const createdTenant = await cloudflareRequest(
+      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
+      { name: tenantDatabaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+    );
+    tenantDatabaseId = createdTenant.uuid;
+    assert.ok(typeof tenantDatabaseId === "string" && tenantDatabaseId.length > 20,
+      "Cloudflare did not return the temporary Tenant D1 database ID.");
+    writeFileSync(configPath, config
+      .replace('database_id = "11111111-1111-1111-1111-111111111111"',
+        `database_id = "${authDatabaseId}"`)
+      .replace('database_id = "22222222-2222-2222-2222-222222222222"',
+        `database_id = "${tenantDatabaseId}"`), "utf8");
 
     const subdomain = await cloudflareRequest(
       "GET", "/accounts/" + ACCOUNT_ID + "/workers/subdomain",
@@ -472,11 +482,12 @@ async function main() {
       "tenant-migrations/0003_customer_credit_grant_lots.sql",
       "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     ];
+    await applyMigration(authDatabaseName, configPath, "auth-migrations/0001_workspace_tables.sql");
     for (const path of [...rootMigrations, ...customerBaseMigrations]) {
-      await applyMigration(databaseName, configPath, path);
+      await applyMigration(tenantDatabaseName, configPath, path);
     }
 
-    snapshotBefore = await seedPreservedRows(databaseName, databaseId, configPath, seedPath);
+    snapshotBefore = await seedPreservedRows(tenantDatabaseName, tenantDatabaseId, configPath, seedPath);
     const newCustomerMigrations = [
       "tenant-migrations/0005_website_monitoring.sql",
       "tenant-migrations/0006_customer_live_freemius_billing.sql",
@@ -484,10 +495,10 @@ async function main() {
       "tenant-migrations/0008_customer_pdf_page_receipts.sql",
     ];
     for (const path of newCustomerMigrations) {
-      await applyMigration(databaseName, configPath, path);
+      await applyMigration(tenantDatabaseName, configPath, path);
     }
-    await verifyMigrationSchema(databaseId);
-    const afterMigration = await snapshot(databaseId);
+    await verifyMigrationSchema(tenantDatabaseId);
+    const afterMigration = await snapshot(tenantDatabaseId);
     assert.equal(afterMigration.digest, snapshotBefore.digest,
       "Existing synthetic customer tenant/task/receipt/ledger/grant-lot rows changed during migrations.");
 
@@ -502,7 +513,7 @@ async function main() {
     workerCreated = true;
     workerReport = await runWorkerAcceptance(workerUrl, token, runId);
 
-    snapshotAfter = await snapshot(databaseId);
+    snapshotAfter = await snapshot(tenantDatabaseId);
     assert.equal(snapshotAfter.digest, snapshotBefore.digest,
       "The Freemius runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
 
@@ -522,7 +533,7 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
-    if (workerCreated || databaseId) {
+    if (workerCreated || authDatabaseId || tenantDatabaseId) {
       {
         const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
         try {
@@ -540,21 +551,22 @@ async function main() {
           cleanupErrors.push("Worker absence verification failed: " + String(error?.message || error).slice(0, 200));
         }
       }
-      if (databaseId) {
+      for (const [label, id] of [["Auth D1", authDatabaseId], ["Tenant D1", tenantDatabaseId]]) {
+        if (!id) continue;
         try {
           await cloudflareRequest("DELETE",
-            "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId);
+            "/accounts/" + ACCOUNT_ID + "/d1/database/" + id);
         } catch (error) {
-          cleanupErrors.push("Temporary D1 deletion failed: " + String(error?.message || error).slice(0, 200));
+          cleanupErrors.push(label + " deletion failed: " + String(error?.message || error).slice(0, 200));
         }
         try {
           const absent = await cloudflareRequest(
-            "GET", "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId,
+            "GET", "/accounts/" + ACCOUNT_ID + "/d1/database/" + id,
             undefined, { allowNotFound: true },
           );
-          assert.equal(absent.notFound, true, "Temporary D1 still exists after cleanup.");
+          assert.equal(absent.notFound, true, label + " still exists after cleanup.");
         } catch (error) {
-          cleanupErrors.push("D1 absence verification failed: " + String(error?.message || error).slice(0, 200));
+          cleanupErrors.push(label + " absence verification failed: " + String(error?.message || error).slice(0, 200));
         }
       }
     }
@@ -567,7 +579,8 @@ async function main() {
     "### Customer-tenant migration Acceptance",
     "",
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
-    "- Isolated D1: " + (databaseId ? "created and cleanup attempted" : "not created"),
+    "- Isolated Auth D1: " + (authDatabaseId ? "created and cleanup attempted" : "not created"),
+    "- Isolated Tenant D1: " + (tenantDatabaseId ? "created and cleanup attempted" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup attempted" : "not deployed"),
     "- Pre-existing synthetic rows preserved: " + (snapshotBefore && snapshotAfter && snapshotBefore.digest === snapshotAfter.digest ? "yes" : "not proven"),
     "- Production touched: no",
