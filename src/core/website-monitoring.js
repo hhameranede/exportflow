@@ -33,12 +33,14 @@ export function validateWebsiteMonitorInput(input) {
     monitoringError("MONITOR_URL_INVALID", "A valid public HTTP or HTTPS URL is required.");
   }
   let url;
+  let parsedInput;
   try {
+    parsedInput = new URL(input.url);
     url = validateEgressTarget(input.url);
-  } catch (error) {
+  } catch {
     monitoringError("MONITOR_URL_NOT_ALLOWED", "The monitoring destination is not allowed.");
   }
-  if (new URL(input.url).search || new URL(input.url).hash) {
+  if (parsedInput.search || parsedInput.hash) {
     monitoringError("MONITOR_URL_QUERY_NOT_ALLOWED", "Query strings and fragments are not supported in the initial Monitoring release.");
   }
   const intervalSeconds = input.intervalSeconds ?? 300;
@@ -76,6 +78,8 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
   }
 
   let redirects = 0;
+  let currentEtag = etag;
+  let currentLastModified = lastModified;
   while (true) {
     let response;
     try {
@@ -87,8 +91,8 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
         headers: {
           accept: "*/*",
           range: "bytes=0-0",
-          ...(etag ? { "if-none-match": etag } : {}),
-          ...(lastModified ? { "if-modified-since": lastModified } : {}),
+          ...(currentEtag ? { "if-none-match": currentEtag } : {}),
+          ...(currentLastModified ? { "if-modified-since": currentLastModified } : {}),
         },
       });
     } catch (error) {
@@ -110,6 +114,10 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
       } catch {
         return { outcome: "blocked_destination", statusCode: response.status, errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
       }
+      if (next.origin !== current.origin) {
+        currentEtag = null;
+        currentLastModified = null;
+      }
       current = next;
       redirects += 1;
       continue;
@@ -124,6 +132,15 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
     }
     return { outcome: "http_error", statusCode, redirects, etag, lastModified, errorCode: "MONITOR_HTTP_ERROR" };
   }
+}
+
+function monitorJitterSeconds(monitorId) {
+  let hash = 2166136261;
+  for (let index = 0; index < monitorId.length; index += 1) {
+    hash ^= monitorId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash % 30;
 }
 
 async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
@@ -144,7 +161,8 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
   const previousSuccesses = Number(monitor.consecutive_successes || 0);
   const failures = isUp ? 0 : previousFailures + 1;
   const successes = isUp ? previousSuccesses + 1 : 0;
-  const nextCheckAt = new Date(Date.parse(completedAt) + Number(monitor.interval_seconds) * 1000).toISOString();
+  const jitterMs = monitorJitterSeconds(monitor.monitor_id) * 1000;
+  const nextCheckAt = new Date(Date.parse(completedAt) + Number(monitor.interval_seconds) * 1000 + jitterMs).toISOString();
   const leaseExpiry = new Date(Date.parse(completedAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
 
   const statements = [
