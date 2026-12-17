@@ -354,7 +354,20 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       liveOutbound.completed === 1 && liveOutboundDispatches === 1 &&
       liveOutboundResult?.outcome === "up" &&
       liveOutboundResult.statusCode >= 200 && liveOutboundResult.statusCode < 300,
-      "Monitoring scheduler did not complete one bounded live global fetch to example.com.");
+      "Monitoring scheduler did not complete one bounded live global fetch to example.com: " +
+      JSON.stringify({
+        status: liveOutbound.status,
+        reason: liveOutbound.reason ?? null,
+        claimed: liveOutbound.claimed,
+        completed: liveOutbound.completed,
+        dispatches: liveOutboundDispatches,
+        result: liveOutboundResult ? {
+          outcome: liveOutboundResult.outcome,
+          statusCode: liveOutboundResult.statusCode ?? null,
+          errorCode: liveOutboundResult.errorCode ?? null,
+          errorName: liveOutboundResult.errorName ?? null,
+        } : null,
+      }));
 
     let isolationRejected = false;
     try {
