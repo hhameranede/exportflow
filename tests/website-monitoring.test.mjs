@@ -63,6 +63,31 @@ test("scheduler records an HTTP success without storing a response body", async 
   }
 });
 
+test("scheduler reuses safe HTTP validators and accepts a 304 response", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    await d1Fetch(f.db, async () => new Response(null, {
+      status: 200,
+      headers: { etag: '"monitor-v1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" },
+    }), clock);
+    clock.value = "2026-12-17T00:06:01.000Z";
+    let conditionalHeaders;
+    const result = await d1Fetch(f.db, async (_url, init) => {
+      conditionalHeaders = init.headers;
+      return new Response(null, { status: 304 });
+    }, clock);
+    assert.equal(result.completed, 1);
+    assert.equal(conditionalHeaders["if-none-match"], '"monitor-v1"');
+    assert.equal(conditionalHeaders["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
+    const check = f.sqlite.prepare("SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1").get();
+    assert.equal(check.outcome, "up");
+    assert.equal(check.status_code, 304);
+  } finally {
+    f.close();
+  }
+});
+
 test("two consecutive failures open one incident and two successes resolve it", async () => {
   const f = fixture();
   try {
