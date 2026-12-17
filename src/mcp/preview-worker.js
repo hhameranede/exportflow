@@ -330,7 +330,10 @@ function validateToolArguments(name, args) {
   const allowed = {
     web_task_status: ["taskId"],
     web_crawl_pages: ["taskId", "cursor", "limit"],
-    web_credit_quote: ["taskId"],\n    monitor_list: [], monitor_create: ["url", "intervalSeconds"],\n    monitor_update: ["monitorId", "url", "intervalSeconds", "enabled"],\n    monitor_delete: ["monitorId"], monitor_history: ["monitorId", "kind", "limit"],
+    web_credit_quote: ["taskId"],
+    monitor_list: [], monitor_create: ["url", "intervalSeconds"],
+    monitor_update: ["monitorId", "url", "intervalSeconds", "enabled"],
+    monitor_delete: ["monitorId"], monitor_history: ["monitorId", "kind", "limit"],
     web_fetch: ["url", "cacheMode", "idempotencyKey"], web_map: ["url", "maxUrls", "cacheMode", "idempotencyKey"],
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "limit", "cacheMode", "idempotencyKey"],
