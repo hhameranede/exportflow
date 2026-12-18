@@ -100,14 +100,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --config wrangler.toml 2>&1)"
-          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if ! bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"; then
+            printf '%s\n' "$bookmark_output" >&2
+            exit 1
+          fi
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Auth D1."
             exit 1
           fi
-          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
+          bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
+          {
+            echo "Recovery timestamp: $captured_at"
+            echo "Bookmark SHA-256: $bookmark_sha256"
+            echo "Raw bookmark omitted from public logs; if separately approved, retrieve it with Wrangler Time Travel info at this timestamp."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Auth D1 migrations
         if: ${{ inputs.apply_auth == true }}
         env:
@@ -134,14 +142,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --config wrangler.toml 2>&1)"
-          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if ! bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"; then
+            printf '%s\n' "$bookmark_output" >&2
+            exit 1
+          fi
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Tenant D1."
             exit 1
           fi
-          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
+          bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
+          {
+            echo "Recovery timestamp: $captured_at"
+            echo "Bookmark SHA-256: $bookmark_sha256"
+            echo "Raw bookmark omitted from public logs; if separately approved, retrieve it with Wrangler Time Travel info at this timestamp."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Tenant D1 migrations in Wrangler order
         if: ${{ inputs.apply_tenant == true }}
         env:
@@ -168,14 +184,22 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --config wrangler.toml 2>&1)"
-          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if ! bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"; then
+            printf '%s\n' "$bookmark_output" >&2
+            exit 1
+          fi
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Freemius Sandbox D1."
             exit 1
           fi
-          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
+          bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
+          {
+            echo "Recovery timestamp: $captured_at"
+            echo "Bookmark SHA-256: $bookmark_sha256"
+            echo "Raw bookmark omitted from public logs; if separately approved, retrieve it with Wrangler Time Travel info at this timestamp."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Freemius Sandbox D1 migrations
         if: ${{ inputs.apply_freemius_sandbox == true }}
         env:
