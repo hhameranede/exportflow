@@ -371,9 +371,31 @@ test("monitor list keyset pagination remains stable when newer monitors are inse
 test("concurrent monitor creates with the same idempotency key produce one monitor and one replay", async () => {
   const f = fixture();
   try {
-    // D1 batches are atomic and serialized. Model that property in the shared
-    // SQLite fixture so simultaneous requests can both complete their initial
-    // idempotency lookup before either atomic write batch starts.
+    // Force both requests to finish their initial lookup before either write.
+    const originalPrepare = f.db.prepare.bind(f.db);
+    let lookupCount = 0;
+    let releaseLookups;
+    const lookupsReady = new Promise(resolve => { releaseLookups = resolve; });
+    f.db.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (!sql.startsWith("SELECT request_hash,response_json FROM monitor_create_idempotency")) return statement;
+      return {
+        bind(...params) {
+          const bound = statement.bind(...params);
+          return {
+            async first() {
+              const result = await bound.first();
+              lookupCount += 1;
+              if (lookupCount === 2) releaseLookups();
+              await lookupsReady;
+              return result;
+            },
+          };
+        },
+      };
+    };
+
+    // D1 batches are atomic and serialized; model that property for SQLite.
     const originalBatch = f.db.batch.bind(f.db);
     let batchTail = Promise.resolve();
     f.db.batch = async statements => {
