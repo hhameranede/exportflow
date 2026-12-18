@@ -30,7 +30,7 @@ jobs:
   isolated-customer-tenant-migration:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' &&
-          github.ref == 'refs/heads/fix/customer-tenant-acceptance-dispatch-only-20261218' &&
+          github.ref == 'refs/heads/debug/customer-tenant-acceptance-timeout-20261218' &&
           inputs.confirm_isolated_acceptance == true &&
           inputs.acceptance_target_sha == github.sha }}
     runs-on: ubuntu-latest
