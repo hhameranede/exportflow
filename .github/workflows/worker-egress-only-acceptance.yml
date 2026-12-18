@@ -18,6 +18,7 @@ jobs:
       ${{ github.event_name == 'push' &&
           github.ref == 'refs/heads/test/worker-egress-only-acceptance-20261218' &&
           github.actor == 'hhameranede' &&
+          github.event.before == 'b2664cb63e53f3bccc54fbf797d835073a7ba2c9' &&
           github.event.head_commit.message == 'acceptance: run one no-D1 Worker egress smoke' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,4 +48,5 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
+          EGRESS_ACCEPTANCE_EXPECTED_PARENT: 'b2664cb63e53f3bccc54fbf797d835073a7ba2c9'
         run: node scripts/acceptance/worker-egress-only-acceptance.mjs
