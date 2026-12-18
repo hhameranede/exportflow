@@ -9,6 +9,7 @@ import {
   createD1DatabaseWithRecovery,
   deleteD1DatabaseWithVerification,
 } from "./cloudflare-d1-lifecycle.mjs";
+import { assertAcceptanceDispatch } from "./acceptance-trigger-guard.mjs";
 import {
   deleteWorkerWithVerification,
   deployWorkerWithSubdomainRetry,
@@ -17,12 +18,8 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "repair/freemius-license-lifecycle-restack-20261217";
-// One-shot trigger for the isolated Monitoring live-scheduler Acceptance lane.
+const TARGET_BRANCH = "fix/customer-tenant-acceptance-dispatch-only-20261218";
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
-const EXPECTED_MARKER = ACCEPTANCE_MODE === "monitoring-live"
-  ? "acceptance: run monitoring-live outbound scheduler acceptance"
-  : "acceptance: run isolated customer-tenant migration rehearsal";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
 const CREATED_AT = "2026-12-17T00:00:00.000Z";
@@ -98,7 +95,7 @@ async function createIsolatedD1Database(name, markAttempted) {
 
 function wrangler(args, { captureStderr = false } = {}) {
   try {
-    execFileSync("npx", ["--yes", "wrangler@4", ...args], {
+    execFileSync("npx", ["--yes", "wrangler@4.174.0", ...args], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -413,21 +410,14 @@ async function main() {
   assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "This Acceptance runner is restricted to its isolated feature branch.");
-  const eventName = process.env.GITHUB_EVENT_NAME;
-  if (eventName === "push") {
-    const eventPath = process.env.GITHUB_EVENT_PATH;
-    assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
-    const event = JSON.parse((await import("node:fs")).readFileSync(eventPath, "utf8"));
-    assert.equal(event.head_commit?.message, EXPECTED_MARKER,
-      "The exact one-shot Acceptance commit marker is missing.");
-  } else if (eventName === "workflow_dispatch") {
-    assert.equal(process.env.ACCEPTANCE_TARGET_SHA, process.env.GITHUB_SHA,
-      "Manual Acceptance target SHA must exactly equal the checked-out commit.");
-    assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
-      "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
-  } else {
-    throw new Error("Only the exact marker push or confirmed exact-SHA manual dispatch may run Acceptance.");
-  }
+  assertAcceptanceDispatch({
+    eventName: process.env.GITHUB_EVENT_NAME,
+    ref: process.env.GITHUB_REF,
+    targetBranch: TARGET_BRANCH,
+    githubSha: process.env.GITHUB_SHA,
+    targetSha: process.env.ACCEPTANCE_TARGET_SHA,
+    confirm: process.env.CONFIRM_ISOLATED_ACCEPTANCE,
+  });
   const runId = safeRunId();
   assert.ok(["full", "monitoring-live"].includes(ACCEPTANCE_MODE),
     "ACCEPTANCE_MODE must be full or monitoring-live.");
