@@ -8,10 +8,15 @@ import {
 
 const databaseId = "0dd14d21-5d56-4b01-8c0f-a14959521dde";
 const runId = "50281390192-1";
+const noSleep = async () => {};
 
-function fakeD1Query(initialIds, { deleteMode = "delete", failDelete = false } = {}) {
+function fakeD1Query(initialIds, {
+  deleteMode = "delete",
+  failDeleteAttempts = 0,
+} = {}) {
   const existing = new Set(initialIds);
   const calls = [];
+  let failuresRemaining = failDeleteAttempts;
   return {
     existing,
     calls,
@@ -19,7 +24,10 @@ function fakeD1Query(initialIds, { deleteMode = "delete", failDelete = false } =
       calls.push({ actualDatabaseId, sql, params });
       assert.equal(actualDatabaseId, databaseId);
       if (sql.startsWith("DELETE FROM user")) {
-        if (failDelete) throw new Error("simulated D1 DELETE failure");
+        if (failuresRemaining > 0) {
+          failuresRemaining -= 1;
+          throw new Error("simulated D1 DELETE failure");
+        }
         if (deleteMode === "delete") {
           for (const id of params) existing.delete(id);
         }
@@ -50,24 +58,49 @@ test("fallback deletes only the two run-scoped users and verifies both absent", 
     databaseId,
     runId,
     query: fake.query,
+    sleep: noSleep,
   });
 
   assert.equal(result.verifiedAbsent, true);
+  assert.equal(result.attempts, 1);
   assert.deepEqual(result.userIds, [ids.userId, ids.newOwnerUserId]);
   assert.deepEqual(fake.calls[0].params, [ids.userId, ids.newOwnerUserId]);
-  assert.match(fake.calls[0].sql, /DELETE FROM user WHERE id IN \\(?1,\\?2\\)/);
+  assert.equal(fake.calls[0].sql, "DELETE FROM user WHERE id IN (?1,?2)");
   assert.deepEqual(fake.calls[1].params, [ids.userId, ids.newOwnerUserId]);
   assert.deepEqual([...fake.existing], [unrelatedId]);
 });
 
-test("fallback fails visibly when the D1 DELETE request fails", async () => {
+test("fallback retries a lost or failed DELETE response and verifies after retry", async () => {
   const ids = getAuthAcceptanceUserIds(runId);
-  const fake = fakeD1Query([ids.userId], { failDelete: true });
+  const fake = fakeD1Query([ids.userId, ids.newOwnerUserId], { failDeleteAttempts: 1 });
+
+  const result = await cleanupAuthAcceptanceUsers({
+    databaseId,
+    runId,
+    query: fake.query,
+    sleep: noSleep,
+  });
+
+  assert.equal(result.verifiedAbsent, true);
+  assert.equal(result.attempts, 2);
+  assert.equal(fake.calls.filter((call) => call.sql.startsWith("DELETE FROM user")).length, 2);
+  assert.equal(fake.existing.size, 0);
+});
+
+test("fallback fails visibly when the D1 DELETE request keeps failing", async () => {
+  const ids = getAuthAcceptanceUserIds(runId);
+  const fake = fakeD1Query([ids.userId], { failDeleteAttempts: 3 });
 
   await assert.rejects(
-    cleanupAuthAcceptanceUsers({ databaseId, runId, query: fake.query }),
-    /simulated D1 DELETE failure/,
+    cleanupAuthAcceptanceUsers({
+      databaseId,
+      runId,
+      query: fake.query,
+      sleep: noSleep,
+    }),
+    /failed after 3 attempts: simulated D1 DELETE failure/,
   );
+  assert.equal(fake.calls.length, 3);
 });
 
 test("fallback fails closed when verification finds a remaining run-scoped user", async () => {
@@ -75,9 +108,15 @@ test("fallback fails closed when verification finds a remaining run-scoped user"
   const fake = fakeD1Query([ids.userId, ids.newOwnerUserId], { deleteMode: "retain" });
 
   await assert.rejects(
-    cleanupAuthAcceptanceUsers({ databaseId, runId, query: fake.query }),
-    /users remain after fallback cleanup/,
+    cleanupAuthAcceptanceUsers({
+      databaseId,
+      runId,
+      query: fake.query,
+      sleep: noSleep,
+    }),
+    /failed after 3 attempts: Run-scoped Auth Acceptance users remain/,
   );
+  assert.equal(fake.calls.filter((call) => call.sql.startsWith("DELETE FROM user")).length, 3);
 });
 
 test("outer fallback cleanup runs even when the temporary Worker request fails", async () => {
@@ -91,6 +130,7 @@ test("outer fallback cleanup runs even when the temporary Worker request fails",
         databaseId,
         runId,
         query: fake.query,
+        sleep: noSleep,
       });
     }
   }, /simulated Worker response failure/);
