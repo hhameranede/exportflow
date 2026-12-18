@@ -14,6 +14,7 @@ const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "test/worker-egress-only-acceptance-20261218";
 const EXPECTED_MARKER = "acceptance: run one no-D1 Worker egress smoke";
+const EXPECTED_MARKER_PARENT = process.env.EGRESS_ACCEPTANCE_EXPECTED_PARENT;
 const TARGET_URL = "https://example.com/";
 
 function sha256(value) {
@@ -55,7 +56,7 @@ async function cloudflareRequest(method, path, payload, { allowNotFound = false 
 
 function wrangler(args, { captureStderr = false } = {}) {
   try {
-    execFileSync("npx", ["--yes", "wrangler@4", ...args], {
+    execFileSync("npx", ["--yes", "wrangler@4.174.0", ...args], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -84,7 +85,13 @@ async function main() {
   assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
   const event = JSON.parse(readFileSync(eventPath, "utf8"));
   assert.equal(event.head_commit?.message, EXPECTED_MARKER,
-    "The exact one-shot Acceptance commit marker is missing.");
+    "The exact Acceptance marker commit message is missing.");
+  assert.match(EXPECTED_MARKER_PARENT || "", /^[a-f0-9]{40}$/,
+    "The expected single-use marker parent SHA is unavailable.");
+  assert.equal(event.before, EXPECTED_MARKER_PARENT,
+    "This Acceptance marker was not pushed directly on its pre-authorized parent SHA.");
+  assert.equal(event.after, process.env.GITHUB_SHA,
+    "The push event does not match the checked-out marker commit.");
 
   const runId = safeRunId();
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
