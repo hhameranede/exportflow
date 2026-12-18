@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { assertAcceptanceDispatch } from "../scripts/acceptance/acceptance-trigger-guard.mjs";
 
 const targetBranch = "repair/freemius-license-lifecycle-restack-20261217";
@@ -61,4 +62,18 @@ test("rejects an invalid or missing checked-out SHA", () => {
     () => assertAcceptanceDispatch({ ...valid, githubSha: "not-a-sha" }),
     /invalid/,
   );
+});
+
+test("Customer-tenant Acceptance workflow has no push trigger and keeps all manual gates", () => {
+  const workflow = readFileSync(
+    new URL("../.github/workflows/customer-tenant-migration-acceptance.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(workflow, /^on:\n  workflow_dispatch:/m);
+  assert.doesNotMatch(workflow, /^  push:/m);
+  assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/repair\/freemius-license-lifecycle-restack-20261217'/);
+  assert.match(workflow, /inputs\.confirm_isolated_acceptance == true/);
+  assert.match(workflow, /inputs\.acceptance_target_sha == github\.sha/);
+  assert.doesNotMatch(workflow, /github\.event\.head_commit\.message/);
 });
