@@ -64,3 +64,47 @@ test("daily retention sweep rotates a bounded tenant window", async () => {
     assert.equal(first.deletedChecks + second.deletedChecks, 2);
   } finally { f.close(); }
 });
+
+test("daily retention sweep wraps the tenant window and scans the full bounded batch", async () => {
+  const tenantIds = Array.from({ length: 51 }, (_, index) => "tenant_" + String(index).padStart(3, "0"));
+  const f = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "free",
+    tenantIds,
+  });
+  try {
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    for (const [index, tenantId] of tenantIds.entries()) {
+      const monitorId = "monitor_" + String(index).padStart(3, "0");
+      f.sqlite.prepare(
+        "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+        "VALUES (?1,?2,'https://example.com/',3600,1,'unknown','2026-08-01T00:00:00.000Z','2026-08-01T00:00:00.000Z','2026-08-01T00:00:00.000Z')",
+      ).run(monitorId, tenantId);
+    }
+
+    const first = await runWebsiteMonitoringRetentionSweep({
+      db: f.db,
+      now: () => "2026-12-17T00:00:00.000Z",
+      tenantLimit: 50,
+      batchSize: 10,
+    });
+    const second = await runWebsiteMonitoringRetentionSweep({
+      db: f.db,
+      now: () => "2026-12-18T00:00:00.000Z",
+      tenantLimit: 50,
+      batchSize: 10,
+    });
+    const firstIds = new Set(first.results.map((item) => item.tenantId));
+    const secondIds = new Set(second.results.map((item) => item.tenantId));
+    const union = new Set([...firstIds, ...secondIds]);
+    const overlap = [...firstIds].filter((tenantId) => secondIds.has(tenantId));
+
+    assert.equal(first.totalTenants, 51);
+    assert.equal(first.tenantsScanned, 50);
+    assert.equal(second.tenantsScanned, 50);
+    assert.equal(union.size, 51);
+    assert.equal(overlap.length, 49);
+  } finally {
+    f.close();
+  }
+});
