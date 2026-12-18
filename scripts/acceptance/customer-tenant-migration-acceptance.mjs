@@ -255,6 +255,7 @@ async function verifyMigrationSchema(databaseId) {
     "freemius_deleted_licenses", "freemius_payment_events",
     "freemius_credit_grant_claims", "freemius_credit_grant_receipts",
     "task_extract_output_receipts",
+    "monitor_create_idempotency",
   ];
   for (const table of expected) assert.ok(names.has(table), "Missing migrated table: " + table);
 
@@ -608,6 +609,7 @@ async function main() {
       "tenant-migrations/0006_customer_live_freemius_billing.sql",
       "tenant-migrations/0007_website_monitoring_ef_credit_metering.sql",
       "tenant-migrations/0008_customer_pdf_page_receipts.sql",
+      "tenant-migrations/0009_website_monitoring_api_contracts.sql",
     ];
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
