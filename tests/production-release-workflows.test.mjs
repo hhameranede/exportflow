@@ -7,6 +7,7 @@ const paths = {
   migrations: new URL("../.github/workflows/production-d1-migrations.yml", import.meta.url),
   workers: new URL("../.github/workflows/production-workers-deploy.yml", import.meta.url),
   acceptance: new URL("../.github/workflows/production-readonly-acceptance.yml", import.meta.url),
+  ci: new URL("../.github/workflows/ci.yml", import.meta.url),
 };
 const workflows = Object.fromEntries(
   await Promise.all(Object.entries(paths).map(async ([name, path]) => [name, await readFile(path, "utf8")]))
@@ -39,6 +40,9 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
   }
   assert.match(source, /d1 migrations list .*--remote/);
   assert.doesNotMatch(source, /time-travel restore/);
+  assert.match(source, /bookmark_output=.*time-travel info/);
+  assert.match(source, /current bookmark is/);
+  assert.match(source, /Verified recovery bookmark/);
 });
 test("Worker deployment requires explicit approval and blocks on pending migrations", () => {
   const source = workflows.workers;
@@ -57,8 +61,20 @@ test("read-only acceptance has no Cloudflare credentials or mutation commands", 
   assert.match(source, /RUN READ-ONLY PRODUCTION ACCEPTANCE/);
   assert.doesNotMatch(source, /secrets\./);
   assert.doesNotMatch(source, /wrangler|migrations apply|deploy --config|time-travel restore/i);
+  assert.match(source, /expected_platform_version/);
+  assert.match(source, /expected_mcp_version/);
+  assert.match(source, /workers\/scripts\//);
+  assert.match(source, /active\[0\]\.version_id, expected/);
   assert.match(source, /tools\/list/);
   assert.match(source, /web_screenshot/);
+});
+test("legacy combined Production release job is disabled", () => {
+  const source = workflows.ci;
+  const start = source.indexOf("\\n deploy-production:");
+  assert.ok(start >= 0, "Legacy combined Production job should remain visible for auditability.");
+  const next = source.indexOf("\\n production-extract-acceptance:", start);
+  const block = source.slice(start, next < 0 ? undefined : next);
+  assert.match(block, /if: \\$\\{\\{ false \\}\\}/);
 });
 test("no workflow automatically activates billing or feature flags", () => {
   for (const source of Object.values(workflows)) {
