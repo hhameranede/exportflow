@@ -23,9 +23,12 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== PATH) return json({ error: "not_found" }, 404);
     if (request.method === "GET") {
+      const configured = typeof env?.EGRESS_ACCEPTANCE_TOKEN_SHA256 === "string" &&
+        /^[a-f0-9]{64}$/.test(env.EGRESS_ACCEPTANCE_TOKEN_SHA256);
       return json({ error: "method_not_allowed" }, 405, {
         allow: "POST",
         "x-exportflow-acceptance-probe": "worker-egress",
+        "x-exportflow-acceptance-config": configured ? "configured" : "missing",
       });
     }
     if (request.method !== "POST") return json({ error: "not_found" }, 404);
@@ -33,10 +36,21 @@ export default {
     const expectedHash = env?.EGRESS_ACCEPTANCE_TOKEN_SHA256;
     const authorization = request.headers.get("authorization") || "";
     const match = /^Bearer ([A-Za-z0-9_-]{40,100})$/.exec(authorization);
-    if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash) || !match) {
-      return json({ error: "not_found" }, 404);
+    if (typeof expectedHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedHash)) {
+      return json({ error: "not_found" }, 404, {
+        "x-exportflow-acceptance-auth": "config-missing",
+      });
     }
-    if (await sha256(match[1]) !== expectedHash) return json({ error: "not_found" }, 404);
+    if (!match) {
+      return json({ error: "not_found" }, 404, {
+        "x-exportflow-acceptance-auth": "bearer-invalid",
+      });
+    }
+    if (await sha256(match[1]) !== expectedHash) {
+      return json({ error: "not_found" }, 404, {
+        "x-exportflow-acceptance-auth": "token-mismatch",
+      });
+    }
 
     const bytes = await request.arrayBuffer();
     if (bytes.byteLength > 256 ||
