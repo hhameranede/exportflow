@@ -19,7 +19,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "fix/customer-tenant-acceptance-dispatch-only-20261218";
-const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
+const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "monitoring-live";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
 const CREATED_AT = "2026-12-17T00:00:00.000Z";
@@ -272,7 +272,9 @@ async function verifyMigrationSchema(databaseId) {
 
 async function runWorkerAcceptance(workerUrl, token, runId, mode) {
   const endpoint = workerUrl + "/__acceptance/customer-tenant-migration";
-  const deadline = Date.now() + 30_000;
+  console.log("[acceptance-phase] worker-edge-readiness:start");
+  const readinessStartedAt = Date.now();
+  const deadline = readinessStartedAt + 30_000;
   let ready = false;
   let lastStatus = "no response";
   while (Date.now() < deadline) {
@@ -291,17 +293,34 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
     await sleep(500);
   }
   assert.equal(ready, true, "Temporary Worker did not become ready on the edge: " + lastStatus);
+  console.log("[acceptance-phase] worker-edge-readiness:complete elapsed_ms=" +
+    (Date.now() - readinessStartedAt));
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    redirect: "error",
-    headers: {
-      authorization: "Bearer " + token,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ runId, mode }),
-    signal: AbortSignal.timeout(90_000),
-  });
+  console.log("[acceptance-phase] worker-runtime-post:start mode=" + mode + " timeout_ms=90000");
+  const workerPostStartedAt = Date.now();
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: "Bearer " + token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ runId, mode }),
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (error) {
+    console.error("[acceptance-phase] worker-runtime-post:failed " + JSON.stringify({
+      elapsed_ms: Date.now() - workerPostStartedAt,
+      error_name: typeof error?.name === "string" ? error.name : "Error",
+    }));
+    throw error;
+  }
+  console.log("[acceptance-phase] worker-runtime-post:response " + JSON.stringify({
+    elapsed_ms: Date.now() - workerPostStartedAt,
+    status: response.status,
+  }));
   const body = await response.text();
   let report;
   try { report = JSON.parse(body); } catch {
@@ -559,6 +578,7 @@ async function main() {
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
     }
+    console.log("[acceptance-phase] migration-schema-verification:start");
     await verifyMigrationSchema(tenantDatabaseId);
     const afterMigration = await snapshot(tenantDatabaseId);
     assert.equal(afterMigration.digest, snapshotBefore.digest,
@@ -571,12 +591,16 @@ async function main() {
     assert.equal(secretCheck.notFound, true,
       "Temporary Worker name unexpectedly exists before this run; refusing to overwrite it.");
 
+    console.log("[acceptance-phase] worker-deploy:start");
+    const workerDeployStartedAt = Date.now();
     workerUploadAttempted = true;
     await deployWorkerWithSubdomainRetry(
       () => wrangler(["deploy", "--config", configPath], { captureStderr: true }),
       { sleep, maxAttempts: 3 },
     );
     workerCreated = true;
+    console.log("[acceptance-phase] worker-deploy:complete elapsed_ms=" +
+      (Date.now() - workerDeployStartedAt));
     workerReport = await runWorkerAcceptance(workerUrl, token, runId, ACCEPTANCE_MODE);
 
     snapshotAfter = await snapshot(tenantDatabaseId);
