@@ -15,7 +15,7 @@ on:
         options:
           - full
           - monitoring-live
-        default: full
+        default: monitoring-live
       confirm_isolated_acceptance:
         description: "Confirm temporary EU D1 resource creation/deletion (one Tenant D1 for monitoring-live; Auth + Tenant D1s for full) and one temporary Worker"
         required: true
