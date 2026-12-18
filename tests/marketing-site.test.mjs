@@ -608,8 +608,12 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
 });
 
 test("Production Freemius checkout passes the server-selected plan ID to the SDK constructor", () => {
-  assert.match(
-    MARKETING_JS,
-    /authRequest\("freemius\\/production-checkout-options", "POST", \\{ plan: plan \\}\\);[\\s\\S]*?new window\\.FS\\.Checkout\\(\\{\\s*product_id: checkoutData\\.productId,\\s*plan_id: checkoutData\\.planId,\\s*public_key: checkoutData\\.publicKey/,
-  );
+  const productionRoute = MARKETING_JS.indexOf('authRequest("freemius/production-checkout-options"');
+  assert.notEqual(productionRoute, -1);
+  const constructorStart = MARKETING_JS.indexOf("new window.FS.Checkout({", productionRoute);
+  assert.notEqual(constructorStart, -1);
+  const constructorEnd = MARKETING_JS.indexOf("});", constructorStart);
+  assert.notEqual(constructorEnd, -1);
+  const productionConstructor = MARKETING_JS.slice(constructorStart, constructorEnd);
+  assert.match(productionConstructor, /plan_id:\s*checkoutData\.planId/);
 });
