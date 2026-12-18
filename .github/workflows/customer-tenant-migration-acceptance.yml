@@ -31,7 +31,7 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/repair/pr400-reuse-auth-d1-20261218' &&
+        github.ref == 'refs/heads/fix/pr410-auth-cleanup-fallback-20261218' &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
