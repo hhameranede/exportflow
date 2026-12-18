@@ -1,0 +1,89 @@
+
+name: Production Read-only Acceptance
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact reviewed main commit SHA associated with the release under test
+        type: string
+        required: true
+        default: ""
+      confirmation:
+        description: Type RUN READ-ONLY PRODUCTION ACCEPTANCE
+        type: string
+        required: true
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: exportflow-production-readonly-acceptance
+  cancel-in-progress: false
+jobs:
+  acceptance:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact main SHA and read-only confirmation
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$CONFIRMATION" == "RUN READ-ONLY PRODUCTION ACCEPTANCE" ]]
+      - name: Verify Platform and MCP health and protocol capabilities
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const platform = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const platformBody = await platform.json();
+          if (!platform.ok || platformBody.status !== "ok") throw new Error("Platform health failed");
+          const mcpHealth = await fetch("https://mcp.exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const mcpHealthBody = await mcpHealth.json();
+          if (!mcpHealth.ok || mcpHealthBody.status !== "ok") throw new Error("MCP health failed");
+          const url = "https://mcp.exportflow.me/mcp";
+          const headers = {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-11-25",
+          };
+          async function rpc(id, method, params = {}) {
+            const response = await fetch(url, {
+              method: "POST", headers,
+              body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+              signal: AbortSignal.timeout(20000),
+            });
+            if (!response.ok) throw new Error(method + " returned HTTP " + response.status);
+            return response.json();
+          }
+          const initialized = await rpc(1, "initialize", {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "exportflow-readonly-acceptance", version: "1.0.0" },
+          });
+          if (initialized.result?.serverInfo?.name !== "ExportFlow") throw new Error("Unexpected MCP initialize response");
+          const listed = await rpc(2, "tools/list");
+          const names = listed.result?.tools?.map((tool) => tool.name) || [];
+          const expected = [
+            "exportflow_capabilities", "web_credit_quote", "web_task_status",
+            "web_crawl_pages", "web_fetch", "web_map", "web_crawl",
+            "web_extract", "web_search", "web_research", "web_screenshot",
+          ];
+          for (const name of expected) {
+            if (!names.includes(name)) throw new Error("MCP tools/list is missing " + name);
+          }
+          console.log("Platform and MCP health passed; initialize passed; all 11 tools are advertised.");
+          NODE
+      - name: Record read-only boundary
+        if: always()
+        run: |
+          {
+            echo "## Production read-only acceptance"
+            echo "Commit: $GITHUB_SHA"
+            echo "No Cloudflare credentials, D1 mutations, migrations, deployment, flags, secrets, DNS, permissions, or payments are used."
+          } >> "$GITHUB_STEP_SUMMARY"
