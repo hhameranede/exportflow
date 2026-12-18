@@ -1,0 +1,268 @@
+import { validateEgressTarget } from "./egress-guard.js";
+
+export const WEBSITE_MONITORING_POLICY = Object.freeze({
+  minIntervalSeconds: 300,
+  maxIntervalSeconds: 86_400,
+  maxUrlLength: 2_048,
+  maxRedirects: 3,
+  timeoutMs: 10_000,
+  maxBatchSize: 10,
+  leaseSeconds: 60,
+  failureThreshold: 2,
+  recoveryThreshold: 2,
+});
+
+export class WebsiteMonitoringError extends Error {
+  constructor(code, message, httpStatus = 400) {
+    super(message);
+    this.name = "WebsiteMonitoringError";
+    this.code = code;
+    this.httpStatus = httpStatus;
+  }
+}
+
+function monitoringError(code, message, status) {
+  throw new WebsiteMonitoringError(code, message, status);
+}
+
+export function validateWebsiteMonitorInput(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    monitoringError("MONITOR_INPUT_INVALID", "A monitor object is required.");
+  }
+  if (typeof input.url !== "string" || input.url.length > WEBSITE_MONITORING_POLICY.maxUrlLength) {
+    monitoringError("MONITOR_URL_INVALID", "A valid public HTTP or HTTPS URL is required.");
+  }
+  let url;
+  let parsedInput;
+  try {
+    parsedInput = new URL(input.url);
+    url = validateEgressTarget(input.url);
+  } catch {
+    monitoringError("MONITOR_URL_NOT_ALLOWED", "The monitoring destination is not allowed.");
+  }
+  if (parsedInput.search || parsedInput.hash) {
+    monitoringError("MONITOR_URL_QUERY_NOT_ALLOWED", "Query strings and fragments are not supported in the initial Monitoring release.");
+  }
+  const intervalSeconds = input.intervalSeconds ?? 300;
+  if (!Number.isSafeInteger(intervalSeconds) ||
+      intervalSeconds < WEBSITE_MONITORING_POLICY.minIntervalSeconds ||
+      intervalSeconds > WEBSITE_MONITORING_POLICY.maxIntervalSeconds) {
+    monitoringError("MONITOR_INTERVAL_INVALID", "The monitoring interval must be between 300 and 86400 seconds.");
+  }
+  return {
+    url: url.toString(),
+    intervalSeconds,
+  };
+}
+
+function boundedHeader(headers, name, maxLength) {
+  const value = headers?.get?.(name);
+  if (typeof value !== "string" || !value || value.length > maxLength || /[\r\n]/.test(value)) return null;
+  return value;
+}
+
+async function cancelBody(response) {
+  try {
+    await response?.body?.cancel();
+  } catch {
+    // Body cancellation is best-effort after status/headers are collected.
+  }
+}
+
+async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
+  let current;
+  try {
+    current = validateEgressTarget(urlInput);
+  } catch {
+    return { outcome: "blocked_destination", errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
+  }
+
+  let redirects = 0;
+  let currentEtag = etag;
+  let currentLastModified = lastModified;
+  while (true) {
+    let response;
+    try {
+      response = await fetchImpl(current.toString(), {
+        method: "GET",
+        redirect: "manual",
+        cache: "no-store",
+        signal,
+        headers: {
+          accept: "*/*",
+          range: "bytes=0-0",
+          ...(currentEtag ? { "if-none-match": currentEtag } : {}),
+          ...(currentLastModified ? { "if-modified-since": currentLastModified } : {}),
+        },
+      });
+    } catch (error) {
+      return {
+        outcome: error?.name === "AbortError" ? "timeout" : "network_error",
+        errorCode: error?.name === "AbortError" ? "MONITOR_TIMEOUT" : "MONITOR_NETWORK_ERROR",
+      };
+    }
+
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      await cancelBody(response);
+      if (!location || redirects >= WEBSITE_MONITORING_POLICY.maxRedirects) {
+        return { outcome: "redirect_error", statusCode: response.status, errorCode: "MONITOR_REDIRECT_LIMIT" };
+      }
+      let next;
+      try {
+        next = validateEgressTarget(new URL(location, current).toString());
+      } catch {
+        return { outcome: "blocked_destination", statusCode: response.status, errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
+      }
+      if (next.origin !== current.origin) {
+        currentEtag = null;
+        currentLastModified = null;
+      }
+      current = next;
+      redirects += 1;
+      continue;
+    }
+
+    const statusCode = Number(response.status);
+    const etag = boundedHeader(response.headers, "etag", 512);
+    const lastModified = boundedHeader(response.headers, "last-modified", 128);
+    await cancelBody(response);
+    if (statusCode >= 200 && statusCode < 300 || statusCode === 304) {
+      return { outcome: "up", statusCode, redirects, etag, lastModified, errorCode: null };
+    }
+    return { outcome: "http_error", statusCode, redirects, etag, lastModified, errorCode: "MONITOR_HTTP_ERROR" };
+  }
+}
+
+function monitorJitterSeconds(monitorId) {
+  let hash = 2166136261;
+  for (let index = 0; index < monitorId.length; index += 1) {
+    hash ^= monitorId.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash % 30;
+}
+
+async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), WEBSITE_MONITORING_POLICY.timeoutMs);
+  let result;
+  try {
+    result = await probeUrl(monitor.target_url, { fetchImpl, signal: controller.signal, etag: monitor.etag, lastModified: monitor.last_modified });
+  } finally {
+    clearTimeout(timeout);
+  }
+  const completedAt = timestamp();
+  const latencyMs = Math.max(0, Date.now() - startedAt);
+  const checkId = crypto.randomUUID();
+  const isUp = result.outcome === "up";
+  const previousFailures = Number(monitor.consecutive_failures || 0);
+  const previousSuccesses = Number(monitor.consecutive_successes || 0);
+  const failures = isUp ? 0 : previousFailures + 1;
+  const successes = isUp ? previousSuccesses + 1 : 0;
+  const jitterMs = monitorJitterSeconds(monitor.monitor_id) * 1000;
+  const nextCheckAt = new Date(Date.parse(completedAt) + Number(monitor.interval_seconds) * 1000 + jitterMs).toISOString();
+  const leaseExpiry = new Date(Date.parse(completedAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
+
+  const statements = [
+    db.prepare(
+      "INSERT INTO monitor_checks (check_id,monitor_id,tenant_id,outcome,status_code,latency_ms,redirect_count,error_code,etag,last_modified,checked_at) " +
+      "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11 WHERE EXISTS " +
+      "(SELECT 1 FROM monitors WHERE monitor_id=?2 AND tenant_id=?3 AND lease_token=?12)",
+    ).bind(checkId, monitor.monitor_id, monitor.tenant_id, result.outcome,
+      result.statusCode ?? null, latencyMs, result.redirects ?? 0, result.errorCode ?? null,
+      result.etag ?? null, result.lastModified ?? null, completedAt, leaseToken),
+    db.prepare(
+      "UPDATE monitors SET status=?1,last_check_at=?2,last_status_code=?3,last_latency_ms=?4," +
+      "consecutive_failures=?5,consecutive_successes=?6,etag=COALESCE(?7,etag)," +
+      "last_modified=COALESCE(?8,last_modified),next_check_at=?9,lease_token=NULL,lease_expires_at=NULL,updated_at=?2 " +
+      "WHERE monitor_id=?10 AND lease_token=?11",
+    ).bind(isUp ? "up" : "down", completedAt, result.statusCode ?? null, latencyMs,
+      failures, successes, result.etag ?? null, result.lastModified ?? null,
+      nextCheckAt, monitor.monitor_id, leaseToken),
+    db.prepare(
+      "INSERT INTO monitor_incidents (incident_id,monitor_id,tenant_id,status,reason_code,opened_at,first_failure_check_id) " +
+      "SELECT ?1,?2,?3,'open',?4,?5,?6 WHERE ?7='down' AND ?8>=?9 AND NOT EXISTS " +
+      "(SELECT 1 FROM monitor_incidents WHERE monitor_id=?2 AND status='open') AND EXISTS " +
+      "(SELECT 1 FROM monitor_checks WHERE check_id=?6 AND monitor_id=?2 AND tenant_id=?3)",
+    ).bind(crypto.randomUUID(), monitor.monitor_id, monitor.tenant_id,
+      result.errorCode || "MONITOR_UNAVAILABLE", completedAt, checkId,
+      isUp ? "up" : "down", failures, WEBSITE_MONITORING_POLICY.failureThreshold),
+    db.prepare(
+      "UPDATE monitor_incidents SET status='resolved',resolved_at=?1,recovery_check_id=?2 " +
+      "WHERE monitor_id=?3 AND status='open' AND ?4='up' AND ?5>=?6 AND EXISTS " +
+      "(SELECT 1 FROM monitor_checks WHERE check_id=?2 AND monitor_id=?3)",
+    ).bind(completedAt, checkId, monitor.monitor_id,
+      isUp ? "up" : "down", successes, WEBSITE_MONITORING_POLICY.recoveryThreshold),
+  ];
+  const batchResults = await db.batch(statements);
+  if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
+    return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+  }
+  return { monitorId: monitor.monitor_id, checkId, outcome: result.outcome, statusCode: result.statusCode ?? null, latencyMs };
+}
+
+/**
+ * Claims and checks a small batch of due monitors. This routine is disabled
+ * unless explicitly enabled by the caller and never stores response bodies.
+ */
+export async function runDueWebsiteMonitors({
+  db,
+  fetchImpl = globalThis.fetch,
+  now = () => new Date().toISOString(),
+  batchSize = WEBSITE_MONITORING_POLICY.maxBatchSize,
+} = {}) {
+  if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
+    return { status: "unavailable", reason: "database_unavailable", claimed: 0, completed: 0 };
+  }
+  if (typeof fetchImpl !== "function") {
+    return { status: "unavailable", reason: "fetch_unavailable", claimed: 0, completed: 0 };
+  }
+  if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > WEBSITE_MONITORING_POLICY.maxBatchSize) {
+    monitoringError("MONITOR_BATCH_SIZE_INVALID", "The scheduler batch size is outside the allowed range.", 500);
+  }
+
+  try {
+    await db.prepare("SELECT monitor_id FROM monitors LIMIT 0").first();
+  } catch {
+    return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0 };
+  }
+
+  const scheduledAt = now();
+  const due = await db.prepare(
+    "SELECT monitor_id FROM monitors WHERE enabled=1 AND next_check_at<=?1 " +
+    "AND (lease_expires_at IS NULL OR lease_expires_at<=?1) ORDER BY next_check_at,monitor_id LIMIT ?2",
+  ).bind(scheduledAt, batchSize).all();
+
+  let claimed = 0;
+  let completed = 0;
+  const results = [];
+  for (const row of due?.results || []) {
+    const leaseToken = crypto.randomUUID();
+    const leaseExpiry = new Date(Date.parse(scheduledAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
+    const claim = await db.prepare(
+      "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id=?3 AND enabled=1 " +
+      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4)",
+    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt).run();
+    if (Number(claim?.meta?.changes ?? 0) !== 1) continue;
+    const monitor = await db.prepare(
+      "SELECT * FROM monitors WHERE monitor_id=?1 AND lease_token=?2 LIMIT 1",
+    ).bind(row.monitor_id, leaseToken).first();
+    if (!monitor) continue;
+    claimed += 1;
+    try {
+      const result = await checkMonitor(db, monitor, { fetchImpl, timestamp: now, leaseToken });
+      if (result.outcome !== "lease_lost") completed += 1;
+      results.push(result);
+    } catch {
+      const retryAt = new Date(Date.parse(now()) + 60_000).toISOString();
+      await db.prepare(
+        "UPDATE monitors SET lease_token=NULL,lease_expires_at=NULL,next_check_at=?1,updated_at=?2 " +
+        "WHERE monitor_id=?3 AND lease_token=?4",
+      ).bind(retryAt, now(), monitor.monitor_id, leaseToken).run();
+      results.push({ monitorId: monitor.monitor_id, outcome: "persistence_error" });
+    }
+  }
+  return { status: "ok", claimed, completed, results };
+}
