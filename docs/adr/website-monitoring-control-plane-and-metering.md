@@ -1,6 +1,6 @@
 # Website Monitoring Control Plane & Metering Policy (Draft)
 
-**Status:** Implementation in progress across Draft PRs #420–#422. The Monitoring REST/MCP control plane and versioned entitlements are implemented behind an explicit feature flag; billing, metering, and isolated customer Acceptance are in the dependent PRs. No Production migration, feature enablement, or deployment is authorized by these PRs.  
+**Status:** The Monitoring control plane, entitlements, EF-credit integration, and isolated Acceptance harness were merged into `main` via PRs #420–#422 on 2026-12-18. Monitoring remains behind its explicit feature flag. The three remaining API contract gaps—tenant-scoped get-by-ID, cursor pagination, and 24-hour create idempotency—are implemented in Draft PR #423 with additive tenant migration `0009`; exact-head CI and isolated customer-tenant Acceptance are pending. No Production migration, feature enablement, or deployment is authorized.  
 **Date:** 2026-12-17  
 **Parent implementation:** PR #379 merged into `main` on 2026-12-18 (merge commit `bf5f47c250246a2ac15069c71b30c64d0aa6393f`).
 
@@ -8,7 +8,7 @@
 
 Website Monitoring is Cloudflare-native scheduled HTTP(S) probing only. It does not use Browser/Chromium, InstaBox, VPN, proxy, relay, screenshots, JavaScript rendering, cookies, or authenticated sessions. Browser deprecation cleanup remains a separate reviewed change.
 
-This document records the customer control-plane and metering contract and tracks implementation status. Code changes remain isolated in Draft PRs; implementation behind a code-level flag does not authorize Production migration application, feature-flag enablement, merge, or deployment.
+This document records the customer control-plane and metering contract and tracks implementation status. The base implementation is in `main`; PR #423 carries the isolated API-contract completion. Implementation behind a code-level flag does not authorize Production migration application, feature-flag enablement, merge, or deployment.
 
 ## 2. Authorization contract
 
