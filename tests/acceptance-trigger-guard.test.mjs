@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { assertAcceptanceDispatch } from "../scripts/acceptance/acceptance-trigger-guard.mjs";
 
-const targetBranch = "fix/customer-tenant-acceptance-dispatch-only-20261218";
+const targetBranch = "debug/customer-tenant-acceptance-timeout-20261218";
 const sha = "a".repeat(40);
 const valid = {
   eventName: "workflow_dispatch",
