@@ -1,6 +1,6 @@
 # ADR: Website Monitoring v1 on Cloudflare
 
-**Status:** Implementation in progress on isolated draft PR #379; not production-enabled  
+**Status:** Core Monitoring v1 implementation merged in PR #379; entitlement policy is under review in stacked PR #417; not production-enabled  
 **Date:** 2026-12-17  
 **Base revision audited:** `main` at `7eb952a358e65e9718b6bc9f10f9ee95873694a4`
 
@@ -35,7 +35,7 @@ Read-only inspection on 2026-12-17 found:
 - The current scheduled handler has no monitoring dispatch or Queue consumer.
 - Cloudflare account currently lists zero Queues. Do not assume a Queue exists.
 - Production tenant D1 is `exportflow-tenant-production`; read-only `sqlite_master` and `d1_migrations` inspection showed the existing tenant, task, quota, and EF Credits schema with migrations `0001`–`0004`. No monitoring tables were found.
-- The verified Production tenant migration `0004_customer_credit_grant_reversals.sql` already occupies sequence 0004. Monitoring therefore uses the additive `tenant-migrations/0005_website_monitoring.sql`; the test fixture now applies the existing 0004 migration before 0005 to mirror Production order.
+- The verified Production tenant migration `0004_customer_credit_grant_reversals.sql` already occupies sequence 0004. Monitoring therefore uses the additive `tenant-migrations/0005_website_monitoring.sql`; the test fixture applies the existing 0004 migration before 0005 to mirror Production order.
 - Current repository README describes the task lifecycle as durable task state, not a general background-job engine. Do not reuse request-time task execution as a monitoring scheduler.
 - The account also contains isolated lab/preview Workers. Do not repurpose or delete them as part of Monitoring.
 
@@ -183,4 +183,4 @@ References:
 
 ## 9. Explicitly unchanged
 
-This isolated branch now contains the ADR, a bounded Monitoring core, an additive customer-tenant migration, deterministic tests, and an opt-in scheduled-handler hook. The hook is inert unless `WEBSITE_MONITORING_ENABLED=true`; Production has not been migrated or enabled. No Queue, Worker binding, Cron schedule, D1 Production schema/data, secret, DNS, permission, billing policy, merge, or deployment is changed. The draft PR #379 requests normal CI; runtime acceptance is still pending.
+This isolated branch now contains the ADR, a bounded Monitoring core, an additive customer-tenant migration, deterministic tests, and an opt-in scheduled-handler hook. The hook is inert unless `WEBSITE_MONITORING_ENABLED=true`; Production has not been migrated or enabled. No Queue, Worker binding, Cron schedule, D1 Production schema/data, secret, DNS, permission, billing policy, merge, or deployment is changed. PR #379 has been squash-merged into `main`. The entitlement policy and tests are proposed separately in PR #417; runtime acceptance and Production enablement remain pending.
