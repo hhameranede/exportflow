@@ -4,7 +4,7 @@ name: Customer-tenant migration Acceptance
 on:
   push:
     branches:
-      - test/customer-freemius-d1-webhook-20261217
+      - repair/customer-freemius-d1-acceptance-restack-20261217
   workflow_dispatch:
     inputs:
       acceptance_target_sha:
@@ -26,11 +26,11 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'push' &&
-        github.ref == 'refs/heads/test/customer-freemius-d1-webhook-20261217' &&
+        github.ref == 'refs/heads/repair/customer-freemius-d1-acceptance-restack-20261217' &&
         github.event.head_commit.message == 'acceptance: run isolated customer-tenant migration rehearsal'
       ) || (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/test/customer-freemius-d1-webhook-20261217' &&
+        github.ref == 'refs/heads/repair/customer-freemius-d1-acceptance-restack-20261217' &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
