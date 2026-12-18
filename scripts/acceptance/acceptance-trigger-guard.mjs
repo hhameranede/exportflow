@@ -14,7 +14,7 @@ export function assertAcceptanceDispatch({
 } = {}) {
   assert.equal(eventName, "workflow_dispatch",
     "Resource-creating Acceptance is manual-only; push events are never authorized.");
-  assert.equal(typeof targetBranch, "string" && targetBranch.length > 0 ? "string" : "invalid",
+  assert.ok(typeof targetBranch === "string" && targetBranch.length > 0,
     "An explicit isolated target branch is required.");
   assert.equal(ref, "refs/heads/" + targetBranch,
     "Acceptance is restricted to its isolated feature branch.");
