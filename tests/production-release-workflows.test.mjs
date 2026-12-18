@@ -47,7 +47,9 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
   assert.doesNotMatch(source, /time-travel restore/);
   assert.match(source, /bookmark_output=.*time-travel info/);
   assert.match(source, /current bookmark is/);
-  assert.match(source, /Verified recovery bookmark/);
+  assert.match(source, /Bookmark SHA-256/);
+  assert.match(source, /Raw bookmark omitted from public logs/);
+  assert.match(source, /--timestamp="\$captured_at"/);
 });
 test("Tenant migration filenames preserve the reviewed 0005-0009 order", async () => {
   const files = (await readdir(new URL("../tenant-migrations/", import.meta.url)))
