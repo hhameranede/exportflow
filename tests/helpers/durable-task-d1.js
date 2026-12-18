@@ -51,6 +51,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0006_customer_live_freemius_billing.sql",
         "0007_website_monitoring_ef_credit_metering.sql",
         "0008_customer_pdf_page_receipts.sql",
+        "0009_website_monitoring_api_contracts.sql",
       ]) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
       }
