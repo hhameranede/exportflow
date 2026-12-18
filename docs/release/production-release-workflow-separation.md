@@ -1,6 +1,6 @@
 # Production Release Workflow Separation Proposal
 
-**Status:** Proposal only — not an executable release workflow  
+**Status:** Draft implementation — separate manual workflows are present on this branch; not merged or dispatched  
 **Baseline:** `main` at `17feb183b8e874f12932b8b3f589f15bc7c41346`  
 **Scope:** GitHub Actions orchestration for Cloudflare D1 migrations and Worker deployment  
 **Safety:** This document does not authorize Production operations.
@@ -11,16 +11,16 @@ The existing `.github/workflows/ci.yml` job `deploy-production` combines three r
 
 The job is currently gated to `main` plus either the `release_production=true` dispatch input or a legacy commit-message marker. The current main commit does not match the legacy markers. Do not use the combined job as a catch-up mechanism.
 
-## Proposed workflow boundaries
+## Implemented draft workflow boundaries
 
-Create separate, manually dispatched workflows, all restricted to `main`:
+Three separate `workflow_dispatch` workflows now exist on this branch, all restricted to exact `refs/heads/main`:
 
 1. **Production D1 migration workflow**
    - Separate opt-in booleans for Auth, Tenant, and Freemius Sandbox databases.
    - All booleans default to `false`; fail closed if no database is selected.
    - Each database migration job has its own concurrency group and explicit target-name assertion.
    - Tenant migrations run only in Wrangler's recorded migration order; no hand-picked skipping or reordering.
-   - A migration job must not start until its preflight and backup evidence are present and validated for that exact database.
+   - Each selected database captures a Cloudflare D1 Time Travel bookmark before migration; the workflow now parses and validates the bookmark before proceeding, and records it in the run summary.
    - Never include Live billing flag changes, secrets, DNS, permissions, or feature-flag activation.
 
 2. **Production Worker deployment workflow**
@@ -31,7 +31,7 @@ Create separate, manually dispatched workflows, all restricted to `main`:
 
 3. **Production acceptance workflow**
    - Read-only smoke and acceptance checks, independently dispatchable.
-   - Require expected deployed Worker version IDs and test only explicitly approved acceptance paths.
+   - Require the expected active Platform and MCP version IDs, verify them through Cloudflare read-only deployment API calls, then run health and MCP protocol checks.
    - No migrations, deploys, flag changes, or payment acceptance that creates real charges.
 
 ## Backup and recovery gate
@@ -72,10 +72,11 @@ Auth and Freemius Sandbox migration ledgers are separate and must be inspected i
 - Do not turn on Monitoring, Freemius Live checkout/billing, credit billing, or any other Production feature flag as part of release orchestration.
 - Keep release jobs separate from CI test jobs so ordinary PR/push CI cannot mutate Production.
 
-## Validation plan before implementation
+## Validation and remaining review
 
-- YAML parse and GitHub Actions expression/lint validation.
-- Static tests proving all dispatch booleans default false and branch guard is exact.
+- Static tests cover manual-only triggers, exact main guard, false-by-default mutation inputs, no-target rejection, Time Travel bookmark validation, and exact active Worker version checks.
+- The legacy combined `deploy-production` job in `.github/workflows/ci.yml` is disabled on this branch; its definition is retained for auditability.
+- Exact-head GitHub Actions CI must complete successfully before this draft is considered ready.
 - Static tests proving migration workflow contains no Worker deploy command and Worker workflow contains no D1 migration command.
 - Tests proving target allowlists reject unknown names and no-target dispatches fail closed.
 - Tests proving Tenant migration order is exact and no migration is omitted or duplicated.
@@ -89,6 +90,13 @@ Auth and Freemius Sandbox migration ledgers are separate and must be inspected i
 3. Merge only after review and successful exact-head CI.
 4. Separately approve any future manual Production dispatch, naming each target and action.
 5. Verify deployed versions and read-only health/acceptance evidence after each approved operation.
+
+## Current safety state
+
+- The new workflows are not merged and have not been dispatched.
+- No Production migration, D1 write, Worker deployment, backup export, restore, billing change, feature-flag change, secret write, DNS change, or permission change has been performed.
+- The read-only acceptance workflow uses the existing Cloudflare token only for HTTP GET deployment-version inventory; it does not call mutation APIs.
+- D1 Time Travel restore is deliberately absent from every workflow and remains a separately approved, destructive recovery action.
 
 ## Explicitly out of scope
 
