@@ -80,7 +80,7 @@ async function main() {
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "This egress Acceptance runner is restricted to its isolated feature branch.");
   assert.equal(process.env.GITHUB_EVENT_NAME, "push",
-    "Only the exact one-shot marker push may run this Acceptance.");
+    "Only the exact single-use marker commit may run this Acceptance.");
   const eventPath = process.env.GITHUB_EVENT_PATH;
   assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
   const event = JSON.parse(readFileSync(eventPath, "utf8"));
