@@ -18,7 +18,7 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "fix/customer-tenant-acceptance-dispatch-only-20261218";
+const TARGET_BRANCH = "debug/customer-tenant-acceptance-timeout-20261218";
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "monitoring-live";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
