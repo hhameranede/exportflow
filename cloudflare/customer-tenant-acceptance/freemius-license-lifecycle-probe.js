@@ -12,6 +12,27 @@ async function first(db, sql, ...values) {
 async function run(db, sql, ...values) {
   return db.prepare(sql).bind(...values).run();
 }
+
+export async function insertAcceptanceAuthUsers(authDb, { userId, email, newOwnerUserId, newOwnerEmail, now }) {
+  const schema = await authDb.prepare("PRAGMA table_info(user)").all();
+  const columns = new Set((schema?.results || []).map((column) => column.name));
+  for (const required of ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"]) {
+    assert(columns.has(required), "Existing Better Auth user schema is missing required column: " + required);
+  }
+  await authDb.batch([
+    authDb.prepare("INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?1,?2,?3,1,?4,?4)")
+      .bind(userId, "ExportFlow Acceptance", email, now),
+    authDb.prepare("INSERT INTO user (id,name,email,emailVerified,createdAt,updatedAt) VALUES (?1,?2,?3,1,?4,?4)")
+      .bind(newOwnerUserId, "ExportFlow Acceptance", newOwnerEmail, now),
+  ]);
+}
+
+export async function cleanupAcceptanceAuthUsers(authDb, { userId, newOwnerUserId }) {
+  await run(authDb, "DELETE FROM user WHERE id IN (?1,?2)", userId, newOwnerUserId);
+  const remaining = await first(authDb,
+    "SELECT COUNT(*) AS count FROM user WHERE id IN (?1,?2)", userId, newOwnerUserId);
+  assert(Number(remaining?.count ?? -1) === 0, "Run-scoped synthetic Auth users were not removed.");
+}
 function hex(bytes) {
   return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -54,15 +75,8 @@ export async function runFreemiusLicenseLifecycleAcceptance({ db, authDb = db, r
   assert(ledgerBefore >= 0 && grantReceiptsBefore >= 0,
     "Could not read pre-test EF ledger/grant receipt baselines.");
 
-  await run(authDb,
-    "CREATE TABLE IF NOT EXISTS user (id TEXT PRIMARY KEY, email TEXT NOT NULL, emailVerified INTEGER NOT NULL DEFAULT 1)");
-  await run(authDb,
-    "INSERT INTO user (id,email,emailVerified) VALUES (?1,?2,1)",
-    userId, email);
-  await run(authDb,
-    "INSERT INTO user (id,email,emailVerified) VALUES (?1,?2,1)",
-    newOwnerUserId, newOwnerEmail);
-
+  await insertAcceptanceAuthUsers(authDb, { userId, email, newOwnerUserId, newOwnerEmail, now: NOW });
+  try {
   await run(db,
     "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) VALUES (?1,'free','active',?2,?2)",
     tenantId, NOW);
@@ -296,4 +310,7 @@ export async function runFreemiusLicenseLifecycleAcceptance({ db, authDb = db, r
     purchaseLookups,
     final: { entitlementRemaining: 0, tenantCreditBalances: accounts },
   };
+  } finally {
+    await cleanupAcceptanceAuthUsers(authDb, { userId, newOwnerUserId });
+  }
 }
