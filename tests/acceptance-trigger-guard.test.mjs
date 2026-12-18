@@ -76,4 +76,5 @@ test("Customer-tenant Acceptance workflow has no push trigger and keeps all manu
   assert.match(workflow, /inputs\.confirm_isolated_acceptance == true/);
   assert.match(workflow, /inputs\.acceptance_target_sha == github\.sha/);
   assert.doesNotMatch(workflow, /github\.event\.head_commit\.message/);
+  assert.match(workflow, /acceptance_mode:[\s\S]*?default: monitoring-live/);
 });
