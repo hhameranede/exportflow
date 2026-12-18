@@ -1,4 +1,4 @@
-const RUN_ID_PATTERN = /^\\d{1,12}-\\d{1,3}$/;
+const RUN_ID_PATTERN = /^\d{1,12}-\d{1,3}$/;
 
 export async function cleanupRunScopedAuthUsers({ databaseId, runId, query } = {}) {
   if (typeof databaseId !== "string" || !/^[a-f0-9-]{36}$/i.test(databaseId)) {
