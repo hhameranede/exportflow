@@ -101,7 +101,7 @@ jobs:
         run: |
           set -euo pipefail
           bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --config wrangler.toml 2>&1)"
-          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Auth D1."
@@ -135,7 +135,7 @@ jobs:
         run: |
           set -euo pipefail
           bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --config wrangler.toml 2>&1)"
-          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Tenant D1."
@@ -169,7 +169,7 @@ jobs:
         run: |
           set -euo pipefail
           bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --config wrangler.toml 2>&1)"
-          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf '%s\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
           bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Freemius Sandbox D1."
