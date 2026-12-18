@@ -89,6 +89,7 @@ const MCP_SCOPES = Object.freeze([
   "openid", "profile", "email", "offline_access",
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
   "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot",
+  "monitors:read", "monitors:write",
 ]);
 
 const OAUTH_DISCOVERY_ALIAS_PATHS = new Set([
