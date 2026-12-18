@@ -401,7 +401,16 @@ test("monitor create idempotency replays once and rejects key reuse with a diffe
     });
     assert.deepEqual(replay, created);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha'").get().count, 1);
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_idempotent_001' AND expires_at>'2026-12-18T12:00:00.000Z'").get().count,
+      1,
+      "the new monitor has exactly one active replay receipt",
+    );
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND expires_at<='2026-12-18T12:00:00.000Z'").get().count,
+      1,
+      "the general cleanup remains bounded to 100 expired records",
+    );
     await assert.rejects(
       createWebsiteMonitor({ ...args, input: { url: "https://example.org/" } }),
       error => error.code === "MONITOR_IDEMPOTENCY_KEY_REUSED" && error.httpStatus === 409,
