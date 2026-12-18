@@ -71,6 +71,9 @@ test("Worker deployment requires explicit approval and blocks on pending migrati
   assert.doesNotMatch(source, /d1 migrations apply/);
   assert.match(source, /inputs\.deploy_platform == true/);
   assert.match(source, /inputs\.deploy_mcp == true/);
+  assert.match(source, /npm ci --no-audit --no-fund/);
+  assert.ok(source.indexOf("npm test") < source.indexOf("wrangler@4.171.1 deploy"));
+  assert.match(source, /Record exact active Production Worker version IDs/);
 });
 test("read-only acceptance pins exact deployed versions and performs no Cloudflare writes", () => {
   const source = workflows.acceptance;
