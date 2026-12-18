@@ -48,7 +48,7 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
 });
 test("Tenant migration filenames preserve the reviewed 0005-0009 order", async () => {
   const files = (await readdir(new URL("../tenant-migrations/", import.meta.url)))
-    .filter((name) => /^000[5-9]_.*\\.sql$/.test(name)).sort();
+    .filter((name) => /^000[5-9]_.*\.sql$/.test(name)).sort();
   assert.deepEqual(files, [
     "0005_website_monitoring.sql",
     "0006_customer_live_freemius_billing.sql",
@@ -78,7 +78,7 @@ test("read-only acceptance pins exact deployed versions and performs no Cloudfla
   assert.match(source, /CLOUDFLARE_API_TOKEN/);
   assert.match(source, /workers\/scripts\//);
   const apiRead = source.slice(source.indexOf("Verify exact active Worker versions"), source.indexOf("Verify Platform and MCP health"));
-  assert.doesNotMatch(apiRead, /method:\\s*"(POST|PUT|PATCH|DELETE)"/);
+  assert.doesNotMatch(apiRead, /method:\s*"(POST|PUT|PATCH|DELETE)"/);
   assert.match(source, /active\[0\]\.version_id, expected/);
   assert.match(source, /tools\/list/);
   assert.match(source, /web_screenshot/);
