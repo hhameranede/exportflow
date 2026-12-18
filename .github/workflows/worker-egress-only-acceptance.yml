@@ -1,0 +1,50 @@
+name: Cloudflare Worker egress-only Acceptance
+
+on:
+  push:
+    branches:
+      - test/worker-egress-only-acceptance-20261218
+
+concurrency:
+  group: worker-egress-only-acceptance
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  worker-egress-only:
+    if: >-
+      ${{ github.event_name == 'push' &&
+          github.ref == 'refs/heads/test/worker-egress-only-acceptance-20261218' &&
+          github.actor == 'hhameranede' &&
+          github.event.head_commit.message == 'acceptance: run one no-D1 Worker egress smoke' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies from the committed lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Run deterministic repository tests
+        run: npm test
+
+      - name: Run syntax checks
+        run: |
+          npm run check
+          node --check cloudflare/worker-egress-acceptance/worker.js
+          node --check scripts/acceptance/worker-egress-only-acceptance.mjs
+          node --check tests/worker-egress-only-acceptance.test.mjs
+
+      - name: Deploy one temporary Worker, test one fixed outbound request, and verify cleanup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
+        run: node scripts/acceptance/worker-egress-only-acceptance.mjs
