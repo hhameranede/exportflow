@@ -9,8 +9,8 @@ const token = "isolated-worker-egress-acceptance-token-1234567890";
 const tokenHash = createHash("sha256").update(token).digest("hex");
 const endpoint = "https://acceptance.example/__acceptance/worker-egress";
 
-function env() {
-  return { EGRESS_ACCEPTANCE_TOKEN_SHA256: tokenHash };
+function env(hash = tokenHash) {
+  return { EGRESS_ACCEPTANCE_TOKEN_SHA256: hash };
 }
 
 function request(method, body, authorization = "Bearer " + token) {
@@ -29,6 +29,7 @@ test("egress Worker exposes a non-dispatch readiness response", async () => {
   assert.equal(response.status, 405);
   assert.equal(response.headers.get("allow"), "POST");
   assert.deepEqual(await response.json(), { error: "method_not_allowed" });
+  assert.equal(response.headers.get("x-exportflow-acceptance-config"), "configured");
 });
 
 test("egress Worker rejects unauthorized calls without outbound requests", async () => {
@@ -44,6 +45,7 @@ test("egress Worker rejects unauthorized calls without outbound requests", async
       env(),
     );
     assert.equal(response.status, 404);
+    assert.equal(response.headers.get("x-exportflow-acceptance-auth"), "bearer-invalid");
     assert.equal(calls, 0);
   } finally {
     globalThis.fetch = originalFetch;
@@ -115,4 +117,18 @@ test("remote egress Acceptance is parent-bound and pins its Wrangler CLI", () =>
   assert.match(runner, /wrangler@4\.174\.0/);
   assert.match(readme, /parent SHA/);
   assert.doesNotMatch(readme, /one-shot/);
+});
+
+
+test("egress Worker reports only safe categories for missing or mismatched temporary token config", async () => {
+  const missing = await worker.fetch(request("POST", { runId: "123456-1" }), {});
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get("x-exportflow-acceptance-auth"), "config-missing");
+
+  const mismatch = await worker.fetch(
+    request("POST", { runId: "123456-1" }),
+    env("0".repeat(64)),
+  );
+  assert.equal(mismatch.status, 404);
+  assert.equal(mismatch.headers.get("x-exportflow-acceptance-auth"), "token-mismatch");
 });
