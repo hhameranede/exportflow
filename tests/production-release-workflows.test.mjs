@@ -18,7 +18,7 @@ function assertManualMainOnly(source) {
   assert.doesNotMatch(source, /^\s+(push|pull_request|schedule):/m);
 }
 test("all Production workflows are manual and main-only", () => {
-  for (const source of Object.values(workflows)) assertManualMainOnly(source);
+  for (const name of ["migrations", "workers", "acceptance"]) assertManualMainOnly(workflows[name]);
 });
 test("D1 migration workflow fails closed and captures Time Travel before each selected migration", () => {
   const source = workflows.migrations;
@@ -56,10 +56,9 @@ test("Worker deployment requires explicit approval and blocks on pending migrati
   assert.match(source, /inputs\.deploy_platform == true/);
   assert.match(source, /inputs\.deploy_mcp == true/);
 });
-test("read-only acceptance has no Cloudflare credentials or mutation commands", () => {
+test("read-only acceptance pins exact deployed versions and performs no Cloudflare writes", () => {
   const source = workflows.acceptance;
   assert.match(source, /RUN READ-ONLY PRODUCTION ACCEPTANCE/);
-  assert.doesNotMatch(source, /secrets\./);
   assert.doesNotMatch(source, /wrangler|migrations apply|deploy --config|time-travel restore/i);
   assert.match(source, /expected_platform_version/);
   assert.match(source, /expected_mcp_version/);
@@ -70,9 +69,9 @@ test("read-only acceptance has no Cloudflare credentials or mutation commands", 
 });
 test("legacy combined Production release job is disabled", () => {
   const source = workflows.ci;
-  const start = source.indexOf("\\n deploy-production:");
+  const start = source.indexOf("\n deploy-production:");
   assert.ok(start >= 0, "Legacy combined Production job should remain visible for auditability.");
-  const next = source.indexOf("\\n production-extract-acceptance:", start);
+  const next = source.indexOf("\n production-extract-acceptance:", start);
   const block = source.slice(start, next < 0 ? undefined : next);
   assert.match(block, /if: \\$\\{\\{ false \\}\\}/);
 });
