@@ -84,23 +84,12 @@ export async function runWebsiteMonitoringRetentionSweep({
   if (!Number.isSafeInteger(totalTenants) || totalTenants < 0) throw new Error("MONITORING_TENANT_COUNT_INVALID");
   if (totalTenants === 0) return { status: "ok", totalTenants: 0, tenantsScanned: 0, deletedIncidents: 0, deletedChecks: 0, results: [] };
   const dayIndex = Math.floor(currentMillis / 86_400_000);
-  const windowSize = Math.min(tenantLimit, totalTenants);
-  const offset = totalTenants > tenantLimit
-    ? (dayIndex * tenantLimit) % totalTenants
-    : 0;
-  const firstWindow = await db.prepare(
+  const offset = (dayIndex * tenantLimit) % totalTenants;
+  const tenants = await db.prepare(
     "SELECT DISTINCT tenant_id FROM monitors ORDER BY tenant_id LIMIT ?1 OFFSET ?2",
-  ).bind(windowSize, offset).all();
-  const selectedTenants = [...(firstWindow?.results || [])];
-  const remaining = windowSize - selectedTenants.length;
-  if (remaining > 0) {
-    const wrappedWindow = await db.prepare(
-      "SELECT DISTINCT tenant_id FROM monitors ORDER BY tenant_id LIMIT ?1",
-    ).bind(remaining).all();
-    selectedTenants.push(...(wrappedWindow?.results || []));
-  }
+  ).bind(tenantLimit, offset).all();
   const results = [];
-  for (const row of selectedTenants) {
+  for (const row of tenants?.results || []) {
     results.push(await pruneWebsiteMonitoringHistory({
       db, tenantId: row.tenant_id, checkRetentionDays, incidentRetentionDays,
       now: () => currentTime, batchSize,
