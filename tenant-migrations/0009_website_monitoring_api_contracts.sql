@@ -21,4 +21,4 @@ CREATE TABLE monitor_create_idempotency (
 );
 
 CREATE INDEX idx_monitor_create_idempotency_expiry
-  ON monitor_create_idempotency(expires_at);
+  ON monitor_create_idempotency(tenant_id, expires_at);
