@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createWorker } from "../src/index.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import {
@@ -370,21 +371,30 @@ test("monitor list keyset pagination remains stable when newer monitors are inse
 test("monitor create idempotency replays once and rejects key reuse with a different payload", async () => {
   const f = fixture();
   try {
+    for (let index = 0; index < 101; index += 1) {
+      f.sqlite.prepare(
+        "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,?3,'{}','2026-12-14T12:00:00.000Z','2026-12-15T12:00:00.000Z')",
+      ).run(String(index).padStart(64, "0"), "b".repeat(64), "monitor_expired_" + index);
+    }
+    const idempotencyKey = "monitor-create-key-001";
+    const keyHash = createHash("sha256")
+      .update("exportflow-monitor-create-key-v1:tenant_alpha:" + idempotencyKey)
+      .digest("hex");
     f.sqlite.prepare(
-      "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,'monitor_expired_001','{}','2026-12-16T12:00:00.000Z','2026-12-17T12:00:00.000Z')",
-    ).run("a".repeat(64), "b".repeat(64));
+      "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,'monitor_expired_target','{}','2026-12-16T12:00:00.000Z','2026-12-17T12:00:00.000Z')",
+    ).run(keyHash, "c".repeat(64));
     const args = {
       db: f.db,
       identity: identity(),
       input: { url: "https://example.com/" },
-      idempotencyKey: "monitor-create-key-001",
+      idempotencyKey,
       now: () => "2026-12-18T12:00:00.000Z",
     };
     const created = await createWebsiteMonitor({ ...args, id: () => "monitor_idempotent_001" });
     assert.equal(
-      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_expired_001'").get().count,
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_expired_target'").get().count,
       0,
-      "expired records are pruned in a bounded tenant-scoped cleanup",
+      "the expired receipt for the reused key is deleted even when more than 100 other expired receipts exist",
     );
     const replay = await createWebsiteMonitor({
       ...args, id: () => { throw new Error("a replay must not generate another monitor ID"); },
