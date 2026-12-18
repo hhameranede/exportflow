@@ -1,0 +1,168 @@
+
+name: Production Worker Deployment
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_platform:
+        description: Deploy the official ExportFlow Platform Worker
+        type: boolean
+        required: true
+        default: false
+      deploy_mcp:
+        description: Deploy the official ExportFlow MCP Worker
+        type: boolean
+        required: true
+        default: false
+      confirm_schema_current:
+        description: Confirm all Production D1 migration ledgers must be current before deployment
+        type: boolean
+        required: true
+        default: false
+      release_sha:
+        description: Exact reviewed main commit SHA to deploy
+        type: string
+        required: true
+        default: ""
+      confirmation:
+        description: Type DEPLOY APPROVED PRODUCTION WORKERS
+        type: string
+        required: true
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: exportflow-production-worker-deployment
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact dispatched main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify explicit Worker selection and release confirmation
+        env:
+          DEPLOY_PLATFORM: ${{ inputs.deploy_platform }}
+          DEPLOY_MCP: ${{ inputs.deploy_mcp }}
+          CONFIRM_SCHEMA_CURRENT: ${{ inputs.confirm_schema_current }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$CONFIRMATION" == "DEPLOY APPROVED PRODUCTION WORKERS" ]]
+          [[ "$CONFIRM_SCHEMA_CURRENT" == "true" ]]
+          if [[ "$DEPLOY_PLATFORM" != "true" && "$DEPLOY_MCP" != "true" ]]; then
+            echo "::error::Select at least one Worker explicitly."
+            exit 1
+          fi
+      - name: Verify Cloudflare credentials and D1 identities
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "::error::Missing Cloudflare API token."; exit 1; }
+          grep -Fq 'database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"' wrangler.toml
+          grep -Fq 'database_id = "535fce81-b961-4097-b83f-c87e56c390bb"' wrangler.toml
+          grep -Fq 'database_id = "a1ff5b03-5db3-4568-994a-7a1e4920fb25"' wrangler.toml
+      - name: Require all Production D1 migration ledgers to be current
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          check_no_pending() {
+            local database="$1"
+            local pending
+            pending="$(npx --yes wrangler@4.171.1 d1 migrations list "$database" --remote --config wrangler.toml 2>&1)" || {
+              printf '%s\n' "$pending"
+              echo "::error::Could not verify migration ledger for $database."
+              return 1
+            }
+            printf '%s\n' "$pending"
+            if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
+              echo "::error::$database has unapplied migrations; refusing Worker deployment."
+              return 1
+            fi
+          }
+          check_no_pending exportflow-auth-production
+          check_no_pending exportflow-tenant-production
+          check_no_pending exportflow-freemius-sandbox-production
+      - name: Deploy official Platform Worker
+        if: ${{ inputs.deploy_platform == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: npx --yes wrangler@4.171.1 deploy --config wrangler.toml
+      - name: Verify Platform health
+        if: ${{ inputs.deploy_platform == true }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const response = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const body = await response.json();
+          if (!response.ok || body.status !== "ok") throw new Error("Platform health failed");
+          console.log("Platform health passed.");
+          NODE
+      - name: Deploy official MCP Worker
+        if: ${{ inputs.deploy_mcp == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/mcp/wrangler.toml
+      - name: Verify MCP health, initialize, and all expected tools
+        if: ${{ inputs.deploy_mcp == true }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          const url = "https://mcp.exportflow.me/mcp";
+          const headers = {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-11-25",
+          };
+          const health = await fetch("https://mcp.exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const healthBody = await health.json();
+          if (!health.ok || healthBody.status !== "ok") throw new Error("MCP health failed");
+          async function rpc(id, method, params = {}) {
+            const response = await fetch(url, {
+              method: "POST", headers,
+              body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+              signal: AbortSignal.timeout(20000),
+            });
+            if (!response.ok) throw new Error(method + " returned HTTP " + response.status);
+            return response.json();
+          }
+          const initialized = await rpc(1, "initialize", {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "exportflow-production-release", version: "1.0.0" },
+          });
+          if (initialized.result?.serverInfo?.name !== "ExportFlow") throw new Error("Unexpected MCP initialize response");
+          const listed = await rpc(2, "tools/list");
+          const names = listed.result?.tools?.map((tool) => tool.name) || [];
+          for (const expected of [
+            "exportflow_capabilities", "web_credit_quote", "web_task_status",
+            "web_crawl_pages", "web_fetch", "web_map", "web_crawl",
+            "web_extract", "web_search", "web_research", "web_screenshot",
+          ]) {
+            if (!names.includes(expected)) throw new Error("MCP tools/list is missing " + expected);
+          }
+          console.log("MCP health, initialize, and all 11 expected tools verified.");
+          NODE
+      - name: Record deployment scope
+        if: always()
+        run: |
+          {
+            echo "## Production Worker deployment"
+            echo "Commit: $GITHUB_SHA"
+            echo "No D1 migrations, flags, secrets, DNS, or permissions are changed by this workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
