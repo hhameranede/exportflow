@@ -368,6 +368,47 @@ test("monitor list keyset pagination remains stable when newer monitors are inse
   }
 });
 
+test("concurrent monitor creates with the same idempotency key produce one monitor and one replay", async () => {
+  const f = fixture();
+  try {
+    // D1 batches are atomic and serialized. Model that property in the shared
+    // SQLite fixture so simultaneous requests can both complete their initial
+    // idempotency lookup before either atomic write batch starts.
+    const originalBatch = f.db.batch.bind(f.db);
+    let batchTail = Promise.resolve();
+    f.db.batch = async statements => {
+      let release;
+      const previous = batchTail;
+      batchTail = new Promise(resolve => { release = resolve; });
+      await previous;
+      try {
+        return await originalBatch(statements);
+      } finally {
+        release();
+      }
+    };
+
+    const args = {
+      db: f.db,
+      identity: identity(),
+      input: { url: "https://example.com/" },
+      idempotencyKey: "monitor-create-race-001",
+      now: () => "2026-12-18T12:00:00.000Z",
+    };
+    const [first, second] = await Promise.all([
+      createWebsiteMonitor({ ...args, id: () => "monitor_race_first_001" }),
+      createWebsiteMonitor({ ...args, id: () => "monitor_race_second_001" }),
+    ]);
+
+    assert.deepEqual(second, first);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND expires_at>'2026-12-18T12:00:00.000Z'").get().count, 1);
+    assert.ok(["monitor_race_first_001", "monitor_race_second_001"].includes(first.monitor.id));
+  } finally {
+    f.close();
+  }
+});
+
 test("monitor create idempotency replays once and rejects key reuse with a different payload", async () => {
   const f = fixture();
   try {
