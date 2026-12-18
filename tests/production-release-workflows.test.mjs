@@ -46,7 +46,7 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
   assert.doesNotMatch(source, /wrangler.*deploy/);
   assert.doesNotMatch(source, /time-travel restore/);
   assert.match(source, /bookmark_output=.*time-travel info/);
-  assert.match(source, /current bookmark is\|corresponds with bookmark/);
+  assert.match(source, /current bookmark is|corresponds with bookmark/);
   assert.match(source, /Bookmark SHA-256/);
   assert.match(source, /Raw bookmark omitted from public logs/);
   assert.match(source, /--timestamp="\$captured_at"/);
