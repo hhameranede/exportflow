@@ -26,6 +26,9 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
     assert.match(source, new RegExp(input + ":[\\s\\S]{0,240}default: false"));
   }
   assert.match(source, /APPLY APPROVED PRODUCTION D1 MIGRATIONS/);
+  assert.match(source, /Select at least one explicit D1 target/);
+  assert.match(source, /npm ci --no-audit --no-fund/);
+  assert.ok(source.indexOf("npm test") < source.indexOf("d1 migrations apply"));
   assert.match(source, /RELEASE_SHA.*DISPATCH_SHA/s);
   for (const [database, uuid] of [
     ["exportflow-auth-production", "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"],
