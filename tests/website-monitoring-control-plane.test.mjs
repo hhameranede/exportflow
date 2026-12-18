@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createWorker } from "../src/index.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import {
   createWebsiteMonitor,
+  getWebsiteMonitor,
   listWebsiteMonitors,
   updateWebsiteMonitor,
   deleteWebsiteMonitor,
@@ -20,6 +22,7 @@ function fixture() {
   });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   for (const tenantId of ["tenant_alpha", "tenant_beta"]) {
     const grantId = "monitor-scheduled-fixture-grant-" + tenantId;
@@ -307,6 +310,183 @@ test("monitor deletion trusts DELETE RETURNING rows rather than D1 changes metad
   }
 });
 
+test("monitor get-by-ID is tenant-scoped and hides cross-tenant identifiers", async () => {
+  const f = fixture();
+  try {
+    await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/" },
+      id: () => "monitor_get_alpha_001",
+    });
+    assert.equal((await getWebsiteMonitor({
+      db: f.db, identity: identity(), monitorId: "monitor_get_alpha_001",
+    })).monitor.id, "monitor_get_alpha_001");
+    await assert.rejects(
+      getWebsiteMonitor({ db: f.db, identity: identity("tenant_beta"), monitorId: "monitor_get_alpha_001" }),
+      error => error.code === "MONITOR_NOT_FOUND" && error.httpStatus === 404,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("monitor list keyset pagination remains stable when newer monitors are inserted", async () => {
+  const f = fixture();
+  try {
+    const createAndPause = async (id, createdAt) => {
+      await createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.com/" },
+        id: () => id, now: () => createdAt,
+      });
+      await updateWebsiteMonitor({
+        db: f.db, identity: identity(), monitorId: id, input: { enabled: false },
+      });
+    };
+    await createAndPause("monitor_page_001", "2026-12-17T12:00:00.000Z");
+    await createAndPause("monitor_page_002", "2026-12-17T12:00:00.000Z");
+    await createAndPause("monitor_page_003", "2026-12-17T12:00:00.000Z");
+    const first = await listWebsiteMonitors({ db: f.db, identity: identity(), limit: 2 });
+    assert.deepEqual(first.monitors.map(item => item.id), ["monitor_page_001", "monitor_page_002"]);
+    assert.equal(typeof first.nextCursor, "string");
+
+    await createAndPause("monitor_page_004", "2026-12-18T12:00:00.000Z");
+    const second = await listWebsiteMonitors({
+      db: f.db, identity: identity(), limit: 2, cursor: first.nextCursor,
+    });
+    assert.deepEqual(second.monitors.map(item => item.id), ["monitor_page_003"]);
+    assert.equal(second.nextCursor, null);
+
+    await assert.rejects(
+      listWebsiteMonitors({ db: f.db, identity: identity(), cursor: "not-a-cursor" }),
+      error => error.code === "MONITOR_CURSOR_INVALID" && error.httpStatus === 400,
+    );
+    await assert.rejects(
+      listWebsiteMonitors({ db: f.db, identity: identity(), limit: 101 }),
+      error => error.code === "MONITOR_LIST_LIMIT_INVALID" && error.httpStatus === 400,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("concurrent monitor creates with the same idempotency key produce one monitor and one replay", async () => {
+  const f = fixture();
+  try {
+    // Force both requests to finish their initial lookup before either write.
+    const originalPrepare = f.db.prepare.bind(f.db);
+    let lookupCount = 0;
+    let releaseLookups;
+    const lookupsReady = new Promise(resolve => { releaseLookups = resolve; });
+    f.db.prepare = sql => {
+      const statement = originalPrepare(sql);
+      if (!sql.startsWith("SELECT request_hash,response_json FROM monitor_create_idempotency")) return statement;
+      return {
+        bind(...params) {
+          const bound = statement.bind(...params);
+          return {
+            async first() {
+              const result = await bound.first();
+              lookupCount += 1;
+              if (lookupCount === 2) releaseLookups();
+              await lookupsReady;
+              return result;
+            },
+          };
+        },
+      };
+    };
+
+    // D1 batches are atomic and serialized; model that property for SQLite.
+    const originalBatch = f.db.batch.bind(f.db);
+    let batchTail = Promise.resolve();
+    f.db.batch = async statements => {
+      let release;
+      const previous = batchTail;
+      batchTail = new Promise(resolve => { release = resolve; });
+      await previous;
+      try {
+        return await originalBatch(statements);
+      } finally {
+        release();
+      }
+    };
+
+    const args = {
+      db: f.db,
+      identity: identity(),
+      input: { url: "https://example.com/" },
+      idempotencyKey: "monitor-create-race-001",
+      now: () => "2026-12-18T12:00:00.000Z",
+    };
+    const [first, second] = await Promise.all([
+      createWebsiteMonitor({ ...args, id: () => "monitor_race_first_001" }),
+      createWebsiteMonitor({ ...args, id: () => "monitor_race_second_001" }),
+    ]);
+
+    assert.deepEqual(second, first);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND expires_at>'2026-12-18T12:00:00.000Z'").get().count, 1);
+    assert.ok(["monitor_race_first_001", "monitor_race_second_001"].includes(first.monitor.id));
+  } finally {
+    f.close();
+  }
+});
+
+test("monitor create idempotency replays once and rejects key reuse with a different payload", async () => {
+  const f = fixture();
+  try {
+    for (let index = 0; index < 101; index += 1) {
+      f.sqlite.prepare(
+        "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,?3,'{}','2026-12-14T12:00:00.000Z','2026-12-15T12:00:00.000Z')",
+      ).run(String(index).padStart(64, "0"), "b".repeat(64), "monitor_expired_" + index);
+    }
+    const idempotencyKey = "monitor-create-key-001";
+    const keyHash = createHash("sha256")
+      .update("exportflow-monitor-create-key-v1:tenant_alpha:" + idempotencyKey)
+      .digest("hex");
+    f.sqlite.prepare(
+      "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,'monitor_expired_target','{}','2026-12-16T12:00:00.000Z','2026-12-17T12:00:00.000Z')",
+    ).run(keyHash, "c".repeat(64));
+    const args = {
+      db: f.db,
+      identity: identity(),
+      input: { url: "https://example.com/" },
+      idempotencyKey,
+      now: () => "2026-12-18T12:00:00.000Z",
+    };
+    const created = await createWebsiteMonitor({ ...args, id: () => "monitor_idempotent_001" });
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_expired_target'").get().count,
+      0,
+      "the expired receipt for the reused key is deleted even when more than 100 other expired receipts exist",
+    );
+    const replay = await createWebsiteMonitor({
+      ...args, id: () => { throw new Error("a replay must not generate another monitor ID"); },
+    });
+    assert.deepEqual(replay, created);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 1);
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_idempotent_001' AND expires_at>'2026-12-18T12:00:00.000Z'").get().count,
+      1,
+      "the new monitor has exactly one active replay receipt",
+    );
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND expires_at<='2026-12-18T12:00:00.000Z'").get().count,
+      1,
+      "the general cleanup remains bounded to 100 expired records",
+    );
+    await assert.rejects(
+      createWebsiteMonitor({ ...args, input: { url: "https://example.org/" } }),
+      error => error.code === "MONITOR_IDEMPOTENCY_KEY_REUSED" && error.httpStatus === 409,
+    );
+    await assert.rejects(
+      createWebsiteMonitor({ ...args, idempotencyKey: "bad key" }),
+      error => error.code === "MONITOR_IDEMPOTENCY_KEY_INVALID" && error.httpStatus === 400,
+    );
+  } finally {
+    f.close();
+  }
+});
+
 test("REST handler requests dedicated scopes and supports bounded CRUD/history", async () => {
   const f = fixture();
   try {
@@ -319,17 +499,33 @@ test("REST handler requests dedicated scopes and supports bounded CRUD/history",
       now: () => "2026-12-17T12:00:00.000Z",
     });
     const env = { EXPORTFLOW_AUTH_DB: f.db, WEBSITE_MONITORING_ENABLED: "true" };
+    const createHeaders = { "content-type": "application/json", "idempotency-key": "rest-monitor-create-001" };
     const create = await handler(new Request("https://exportflow.me/api/v1/monitors", {
-      method: "POST", headers: { "content-type": "application/json" },
+      method: "POST", headers: createHeaders,
       body: JSON.stringify({ url: "https://example.com/" }),
     }), env);
     assert.equal(create.status, 201);
     const created = await create.json();
     const monitorId = created.monitor.id;
 
-    const list = await handler(new Request("https://exportflow.me/api/v1/monitors"), env);
+    const replay = await handler(new Request("https://exportflow.me/api/v1/monitors", {
+      method: "POST", headers: createHeaders,
+      body: JSON.stringify({ url: "https://example.com/" }),
+    }), env);
+    assert.equal(replay.status, 201);
+    assert.equal((await replay.json()).monitor.id, monitorId);
+
+    const detail = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId), env);
+    assert.equal(detail.status, 200);
+    assert.equal((await detail.json()).monitor.id, monitorId);
+
+    const list = await handler(new Request("https://exportflow.me/api/v1/monitors?limit=1"), env);
     assert.equal(list.status, 200);
-    assert.equal((await list.json()).monitors.length, 1);
+    const listed = await list.json();
+    assert.equal(listed.monitors.length, 1);
+    assert.equal(listed.nextCursor, null);
+    const badCursor = await handler(new Request("https://exportflow.me/api/v1/monitors?cursor=invalid"), env);
+    assert.equal(badCursor.status, 400);
 
     const pause = await handler(new Request("https://exportflow.me/api/v1/monitors/" + monitorId, {
       method: "PATCH", headers: { "content-type": "application/json" },
@@ -346,7 +542,7 @@ test("REST handler requests dedicated scopes and supports bounded CRUD/history",
     assert.equal(remove.status, 200);
     assert.equal((await remove.json()).deleted, true);
 
-    assert.deepEqual(required, ["monitors:write", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
+    assert.deepEqual(required, ["monitors:write", "monitors:write", "monitors:read", "monitors:read", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
   } finally {
     f.close();
   }

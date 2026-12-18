@@ -1,6 +1,6 @@
 # Website Monitoring Control Plane & Metering Policy (Draft)
 
-**Status:** Implementation in progress across Draft PRs #420–#422. The Monitoring REST/MCP control plane and versioned entitlements are implemented behind an explicit feature flag; billing, metering, and isolated customer Acceptance are in the dependent PRs. No Production migration, feature enablement, or deployment is authorized by these PRs.  
+**Status:** The Monitoring control plane, entitlements, EF-credit integration, and isolated Acceptance harness were merged into `main` via PRs #420–#422 on 2026-12-18. Monitoring remains behind its explicit feature flag. The three API contract gaps—tenant-scoped get-by-ID, cursor pagination, and 24-hour create idempotency—are implemented in Draft PR #423 with additive tenant migration `0009`. Exact-head Worker CI [#50305435889](https://github.com/hhameranede/exportflow/actions/runs/50305435889) passed on 2026-12-18 (985/985 tests, `npm run check`, local Workerd + disposable D1, and eleven Wrangler dry-run bundles). Isolated customer-tenant Acceptance is still pending. No Production migration, feature enablement, or deployment is authorized.  
 **Date:** 2026-12-17  
 **Parent implementation:** PR #379 merged into `main` on 2026-12-18 (merge commit `bf5f47c250246a2ac15069c71b30c64d0aa6393f`).
 
@@ -8,7 +8,7 @@
 
 Website Monitoring is Cloudflare-native scheduled HTTP(S) probing only. It does not use Browser/Chromium, InstaBox, VPN, proxy, relay, screenshots, JavaScript rendering, cookies, or authenticated sessions. Browser deprecation cleanup remains a separate reviewed change.
 
-This document records the customer control-plane and metering contract and tracks implementation status. Code changes remain isolated in Draft PRs; implementation behind a code-level flag does not authorize Production migration application, feature-flag enablement, merge, or deployment.
+This document records the customer control-plane and metering contract and tracks implementation status. The base implementation is in `main`; PR #423 carries the isolated API-contract completion. Implementation behind a code-level flag does not authorize Production migration application, feature-flag enablement, merge, or deployment.
 
 ## 2. Authorization contract
 
@@ -164,17 +164,17 @@ History API pagination must be bounded, tenant-scoped, stable under concurrent w
 
 REST path family: `/api/v1/monitors`.
 
-- `POST /api/v1/monitors`: implemented in PR #420; requires `monitors:write`; validates public URL, interval, plan limits, and projected 30-day schedule budget. Idempotency-key support remains deferred.
-- `GET /api/v1/monitors`: implemented in PR #420; requires `monitors:read`; returns a bounded list (maximum 100). Cursor pagination remains deferred.
-- `GET /api/v1/monitors/{monitorId}`: not yet implemented; add before declaring the full REST resource contract complete.
+- `POST /api/v1/monitors`: implemented in PR #420; requires `monitors:write`; validates public URL, interval, plan limits, and projected 30-day schedule budget. Optional `Idempotency-Key` is tenant-scoped, fingerprints the normalized request, atomically stores the original response, and replays for 24 hours; reusing a live key with a different payload returns 409.
+- `GET /api/v1/monitors`: implemented in PR #420; requires `monitors:read`; returns a bounded keyset-paginated list (limit 1–100, default 50) ordered by `created_at DESC, monitor_id ASC` with an opaque continuation cursor.
+- `GET /api/v1/monitors/{monitorId}`: implemented in the API-contract follow-up; requires `monitors:read`; tenant-scoped detail lookup returns the same 404 for unknown and cross-tenant IDs.
 - `PATCH /api/v1/monitors/{monitorId}`: implemented in PR #420; updates URL/interval or enabled state and rejects unknown fields; requires `monitors:write`.
 - `DELETE /api/v1/monitors/{monitorId}`: implemented in PR #420; deletes the monitor and its operational history through tenant cascade; requires `monitors:write`. Financial ledger records remain.
 - `GET /api/v1/monitors/{monitorId}/checks`: implemented in PR #420; bounded to 1–100 rows and requires `monitors:read`.
 - `GET /api/v1/monitors/{monitorId}/incidents`: implemented in PR #420; bounded to 1–100 rows and requires `monitors:read`.
 
-PR #420 exposes `monitor_create`, `monitor_list`, `monitor_update`, `monitor_delete`, and `monitor_history` through the same tenant-scoped service methods and dedicated OAuth/API-key scopes. A standalone get-by-ID tool and create idempotency are not implemented yet. Do not expose scheduler internals, lease tokens, or direct probe execution as a public tool.
+PR #420 exposes `monitor_create`, `monitor_list`, `monitor_update`, `monitor_delete`, and `monitor_history` through the same tenant-scoped service methods and dedicated OAuth/API-key scopes. The API-contract follow-up adds tenant-scoped `monitor_get`, stable cursor pagination for `monitor_list`, and optional 24-hour `idempotencyKey` replay for `monitor_create`. Do not expose scheduler internals, lease tokens, or direct probe execution as a public tool.
 
-Remaining contract gaps: standalone get-by-ID endpoint/tool, idempotent create, and cursor pagination. These must be resolved or explicitly removed from the product contract before customer exposure. The current implementation uses PATCH for URL/interval changes and pause/resume.
+The three previously tracked API contract gaps are implemented in the isolated follow-up branch and remain pending exact-head CI and customer-tenant Acceptance. The additive tenant migration is not applied to Production; Monitoring remains behind its existing feature flag. The current implementation uses PATCH for URL/interval changes and pause/resume.
 
 ## 7. Required acceptance tests before any customer exposure
 
@@ -199,4 +199,4 @@ Production release remains explicitly gated. The following remain unapproved:
 - No Queue creation, Worker bindings/configuration, secrets, DNS, permissions, or notification-channel activation.
 - No merge, Production deployment, or Monitoring feature-flag enablement.
 
-Next required work before customer exposure: resolve the get-by-ID, idempotency, and pagination gaps; complete exact-head and isolated Acceptance on the final stack; then obtain separate approval for D1 migration, Production feature flags, and deployment. Billing remains gated by the dedicated receipt, settlement, and recovery acceptance in PRs #421–#422.
+Next required work before customer exposure: complete exact-head CI and isolated customer-tenant Acceptance for the API-contract follow-up; then obtain separate approval for applying the additive tenant migration, Production feature flags, and deployment. Billing remains gated by the dedicated receipt, settlement, and recovery acceptance in PRs #421–#422.

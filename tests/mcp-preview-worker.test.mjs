@@ -226,7 +226,7 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
   assert.match(body.discoveryPolicy, /web_search discovers grounded public-web sources with ExportFlow Search/);
   assert.match(body.note, /Use web_search with a query to discover grounded public-web sources/);
   assert.equal(calls.tasks.length, 0);
@@ -250,6 +250,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
   });
   try {
     fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
     const authScopes = [];
     const identity = {
       tenantId: "tenant_monitor_mcp",
@@ -274,7 +275,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     });
     const create = await worker.fetch(makeModernRequest("tools/call", {
       name: "monitor_create",
-      arguments: { url: "https://example.com/" },
+      arguments: { url: "https://example.com/", idempotencyKey: "mcp-monitor-create-001" },
       _meta: MODERN_CLIENT_META,
     }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
       EXPORTFLOW_AUTH_DB: fixture.db,
@@ -285,10 +286,31 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     assert.equal(create.status, 200);
     assert.equal(createdBody.result.isError, undefined);
     assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 3600);
+    const monitorId = createdBody.result.structuredContent.monitor.id;
+
+    const replay = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_create",
+      arguments: { url: "https://example.com/", idempotencyKey: "mcp-monitor-create-001" },
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    assert.equal((await replay.json()).result.structuredContent.monitor.id, monitorId);
+
+    const detail = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_get",
+      arguments: { monitorId },
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    assert.equal((await detail.json()).result.structuredContent.monitor.id, monitorId);
 
     const list = await worker.fetch(makeModernRequest("tools/call", {
       name: "monitor_list",
-      arguments: {},
+      arguments: { limit: 1 },
     }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
       EXPORTFLOW_AUTH_DB: fixture.db,
       WEBSITE_MONITORING_ENABLED: "true",
@@ -297,7 +319,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     const listBody = await list.json();
     assert.equal(list.status, 200);
     assert.equal(listBody.result.structuredContent.monitors.length, 1);
-    assert.deepEqual(authScopes, ["monitors:write", "monitors:read"]);
+    assert.deepEqual(authScopes, ["monitors:write", "monitors:write", "monitors:read", "monitors:read"]);
   } finally {
     fixture.close();
   }
@@ -347,7 +369,7 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
   }), env);
   const modernToolsBody = await modernTools.json();
   assert.equal(modernTools.status, 200);
-  assert.equal(modernToolsBody.result.tools.length, 16);
+  assert.equal(modernToolsBody.result.tools.length, 17);
   const webSearch = modernToolsBody.result.tools.find((tool) => tool.name === "web_search");
   assert.equal(webSearch.inputSchema.properties.source, undefined);
   assert.deepEqual(webSearch.inputSchema.required, ["query"]);
@@ -379,8 +401,8 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.equal(response.status, 200);
   assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
   assert.equal(body.result.ttlMs, undefined);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
-  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_history"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_history"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
@@ -406,6 +428,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_credit_quote: "tasks:read",
       web_screenshot: "tasks:screenshot",
       monitor_list: "monitors:read",
+      monitor_get: "monitors:read",
       monitor_history: "monitors:read",
       monitor_create: "monitors:write",
       monitor_update: "monitors:write",
@@ -453,7 +476,7 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
     name: "ExportFlow",
     version: "0.5.0-preview",
   });
-  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
 });
 
 test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
