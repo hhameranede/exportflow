@@ -1,0 +1,95 @@
+# Production Release Workflow Separation Proposal
+
+**Status:** Proposal only — not an executable release workflow  
+**Baseline:** `main` at `17feb183b8e874f12932b8b3f589f15bc7c41346`  
+**Scope:** GitHub Actions orchestration for Cloudflare D1 migrations and Worker deployment  
+**Safety:** This document does not authorize Production operations.
+
+## Why change the current workflow
+
+The existing `.github/workflows/ci.yml` job `deploy-production` combines three remote D1 migration commands (Auth, customer Tenant, Freemius Sandbox), two Worker deployments (Platform and MCP), and smoke checks in one job. A single dispatch therefore couples unrelated release decisions and makes it difficult to approve only the intended operation.
+
+The job is currently gated to `main` plus either the `release_production=true` dispatch input or a legacy commit-message marker. The current main commit does not match the legacy markers. Do not use the combined job as a catch-up mechanism.
+
+## Proposed workflow boundaries
+
+Create separate, manually dispatched workflows, all restricted to `main`:
+
+1. **Production D1 migration workflow**
+   - Separate opt-in booleans for Auth, Tenant, and Freemius Sandbox databases.
+   - All booleans default to `false`; fail closed if no database is selected.
+   - Each database migration job has its own concurrency group and explicit target-name assertion.
+   - Tenant migrations run only in Wrangler's recorded migration order; no hand-picked skipping or reordering.
+   - A migration job must not start until its preflight and backup evidence are present and validated for that exact database.
+   - Never include Live billing flag changes, secrets, DNS, permissions, or feature-flag activation.
+
+2. **Production Worker deployment workflow**
+   - Separate opt-in booleans for Platform and MCP Workers, both default `false`; fail closed if neither is selected.
+   - Require the operator to identify the already-approved migration state / release SHA and verify compatibility before deployment.
+   - Deploy only selected Workers. No D1 migration commands in this workflow.
+   - Run health and MCP protocol smoke checks only for the selected service(s), then report deployed version identifiers.
+
+3. **Production acceptance workflow**
+   - Read-only smoke and acceptance checks, independently dispatchable.
+   - Require expected deployed Worker version IDs and test only explicitly approved acceptance paths.
+   - No migrations, deploys, flag changes, or payment acceptance that creates real charges.
+
+## Backup and recovery gate
+
+Before any Production migration:
+
+- Verify the Cloudflare D1 database identity and environment from the checked-in Wrangler config and live inventory.
+- Capture a pre-change recovery point for that exact database. Cloudflare documents `wrangler d1 export <NAME> --remote --output=<FILE>` for a SQL export, and D1 Time Travel for point-in-time recovery. Select the method according to database size, retention plan, and restore requirements.
+- If using a SQL export, verify the file exists, is non-empty, record its SHA-256, restrict access because it may contain customer data, and store it in an approved private location with an explicit retention policy. Do not publish database dumps in public artifacts or logs.
+- Verify the recovery point is usable and record its identifier/bookmark and operator. A successful export command alone is not a tested restore.
+- Document the restore procedure and the destructive effect: restoring a D1 backup overwrites the current database state. Recovery is a separately approved operation, never an automatic workflow rollback.
+- If any check fails or backup evidence is missing, stop before migration.
+
+## Tenant migration sequence
+
+The current customer Tenant D1 ledger was last observed through `0004`; migrations `0005`–`0009` are pending there. Proposed order is strictly:
+
+1. `0005_website_monitoring.sql`
+2. `0006_customer_live_freemius_billing.sql`
+3. `0007_website_monitoring_ef_credit_metering.sql`
+4. `0008_customer_pdf_page_receipts.sql`
+5. `0009_website_monitoring_api_contracts.sql`
+
+The sequence must be confirmed against the target's `d1_migrations` ledger immediately before execution. Do not assume the observed ledger remains current. Do not manually apply SQL files outside Wrangler's migration system.
+
+Auth and Freemius Sandbox migration ledgers are separate and must be inspected independently. Never infer one database's state from another database's migration ledger.
+
+## Required safety controls
+
+- Workflow triggers: `workflow_dispatch` only; no push/commit-message production trigger.
+- Branch guard: exact `refs/heads/main`.
+- Every production-affecting input defaults to `false`; no implicit all-target release.
+- Validate selected targets against hard-coded allowlists; never accept arbitrary database names, Worker names, shell fragments, or config paths from inputs.
+- Use least-privilege GitHub Actions permissions and existing Cloudflare credentials; do not create, print, rotate, or change secrets in this work.
+- Use per-target concurrency with `cancel-in-progress: false`.
+- Pin the existing Wrangler release version and use `npm ci` where the lockfile supports it.
+- Fail closed on missing credentials, unexpected database identity, missing backup evidence, migration drift, failed smoke checks, or unexpected deployed version.
+- Do not turn on Monitoring, Freemius Live checkout/billing, credit billing, or any other Production feature flag as part of release orchestration.
+- Keep release jobs separate from CI test jobs so ordinary PR/push CI cannot mutate Production.
+
+## Validation plan before implementation
+
+- YAML parse and GitHub Actions expression/lint validation.
+- Static tests proving all dispatch booleans default false and branch guard is exact.
+- Static tests proving migration workflow contains no Worker deploy command and Worker workflow contains no D1 migration command.
+- Tests proving target allowlists reject unknown names and no-target dispatches fail closed.
+- Tests proving Tenant migration order is exact and no migration is omitted or duplicated.
+- Tests proving backup evidence is required before migration and restore is never automatic.
+- Run repository CI and inspect the exact PR head SHA's checks before merge.
+
+## Rollout plan
+
+1. Review this proposal and approve the intended workflow boundaries.
+2. Implement the split in a separate code change and validate it with isolated tests.
+3. Merge only after review and successful exact-head CI.
+4. Separately approve any future manual Production dispatch, naming each target and action.
+5. Verify deployed versions and read-only health/acceptance evidence after each approved operation.
+
+## Explicitly out of scope
+
+No Production deployment, D1 migration, backup/export, restore, flag change, secret write, DNS change, permission change, payment activation, branch protection change, or GitHub Environment reviewer change is authorized by this proposal.
