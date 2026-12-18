@@ -370,6 +370,9 @@ test("monitor list keyset pagination remains stable when newer monitors are inse
 test("monitor create idempotency replays once and rejects key reuse with a different payload", async () => {
   const f = fixture();
   try {
+    f.sqlite.prepare(
+      "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) VALUES ('tenant_alpha',?1,?2,'monitor_expired_001','{}','2026-12-16T12:00:00.000Z','2026-12-17T12:00:00.000Z')",
+    ).run("a".repeat(64), "b".repeat(64));
     const args = {
       db: f.db,
       identity: identity(),
@@ -378,6 +381,11 @@ test("monitor create idempotency replays once and rejects key reuse with a diffe
       now: () => "2026-12-18T12:00:00.000Z",
     };
     const created = await createWebsiteMonitor({ ...args, id: () => "monitor_idempotent_001" });
+    assert.equal(
+      f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha' AND monitor_id='monitor_expired_001'").get().count,
+      0,
+      "expired records are pruned in a bounded tenant-scoped cleanup",
+    );
     const replay = await createWebsiteMonitor({
       ...args, id: () => { throw new Error("a replay must not generate another monitor ID"); },
     });
