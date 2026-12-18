@@ -19,6 +19,7 @@ export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
 export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
+import { handleWebsiteMonitoringRequest } from "./core/website-monitoring-control-plane.js";
 
 const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
   INVALID_TASK: 400,
@@ -496,21 +497,76 @@ export function createWorker(options = {}) {
         }
       }
 
-      // Website Monitoring is opt-in and isolated from EF Credits maintenance.
-      // It remains inert until the additive tenant migration and rollout gate are ready.
-      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+      // History pruning is a separate, no-network operation behind its own explicit gate.
+      // It runs once per UTC day and never enables outbound probe execution.
+      const monitoringRetentionRequested =
+        env?.WEBSITE_MONITORING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_RETENTION_ENABLED === "true";
+      if (monitoringRetentionRequested &&
+          scheduledAt.getUTCHours() === 0 && scheduledAt.getUTCMinutes() === 0 &&
+          env?.EXPORTFLOW_AUTH_DB) {
         try {
-          const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
+          const { runWebsiteMonitoringRetentionSweep } = await import("./core/website-monitoring-retention.js");
+          const summary = await runWebsiteMonitoringRetentionSweep({
+            db: env.EXPORTFLOW_AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+            checkRetentionDays: 30,
+            incidentRetentionDays: 90,
+            tenantLimit: 50,
+            batchSize: 100,
+          });
+          if (summary.deletedIncidents > 0 || summary.deletedChecks > 0) {
+            console.log("[exportflow-website-monitoring-retention]", JSON.stringify({
+              tenantsScanned: summary.tenantsScanned,
+              deletedIncidents: summary.deletedIncidents,
+              deletedChecks: summary.deletedChecks,
+            }));
+          }
+        } catch (error) {
+          console.error("[exportflow-website-monitoring-retention]", JSON.stringify({
+            code: typeof error?.code === "string" ? error.code : "MONITORING_RETENTION_FAILED",
+          }));
+        }
+      }
+
+      // Keep probe execution separately gated by billing and scheduler policy.
+      const monitoringSchedulerRequested =
+        env?.WEBSITE_MONITORING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true";
+      const monitoringBillingEnabled =
+        env?.EF_CREDITS_BILLING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_BILLING_ENABLED === "true";
+      if (monitoringSchedulerRequested && !monitoringBillingEnabled) {
+        console.error("[exportflow-website-monitoring]", JSON.stringify({
+          code: "MONITORING_BILLING_GATE_CLOSED",
+        }));
+      } else if (monitoringSchedulerRequested && monitoringBillingEnabled && env?.EXPORTFLOW_AUTH_DB) {
+        try {
+          const [{ runDueWebsiteMonitors }, { createWebsiteMonitoringBilling }] = await Promise.all([
+            import("./core/website-monitoring.js"),
+            import("./core/website-monitoring-billing.js"),
+          ]);
+          const billing = createWebsiteMonitoringBilling({
+            db: env.EXPORTFLOW_AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+          });
           const summary = await runDueWebsiteMonitors({
             db: env.EXPORTFLOW_AUTH_DB,
             fetchImpl: options.monitorFetchImpl || globalThis.fetch,
             now: () => scheduledAt.toISOString(),
             batchSize: 5,
+            billing,
+            billingEnabled: true,
+            maxConcurrentChecksPerTenant: 2, // owner-approved Monitoring v1 per-tenant concurrency cap
           });
           if (summary.status === "ok" && summary.completed > 0) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
               claimed: summary.claimed,
               completed: summary.completed,
+            }));
+          } else if (summary.status !== "ok") {
+            console.error("[exportflow-website-monitoring]", JSON.stringify({
+              code: summary.reason || "MONITORING_NOT_READY",
             }));
           }
         } catch (error) {
@@ -627,6 +683,12 @@ export function createWorker(options = {}) {
           const oauthPageResponse = await handleOAuthBrowserPage(request, env);
           if (oauthPageResponse) return oauthPageResponse;
         }
+
+        const monitoringResponse = await handleWebsiteMonitoringRequest(request, env, {
+          authenticate: (req, runtimeEnv, authOptions) => tenantTaskGateway.authenticate(req, runtimeEnv, authOptions),
+          ...(options.now ? { now: options.now } : {}),
+        });
+        if (monitoringResponse) return monitoringResponse;
 
         const adminResponse = await tenantAdminHandler(request, env);
         if (adminResponse) return adminResponse;
@@ -899,6 +961,7 @@ export function createWorker(options = {}) {
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
+              searchAdapter: options.searchAdapter,
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
