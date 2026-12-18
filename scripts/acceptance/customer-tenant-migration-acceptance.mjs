@@ -302,26 +302,21 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
 
   // Cloudflare documents that newly deployed workers.dev routes can return
   // edge-generated 404s for up to 1–2 minutes while global routing propagates.
-  // A successful GET can reach a ready colo before all edge locations converge.
-  const propagationDeadline = Date.now() + 120_000;
-  let stableReady = false;
-  while (Date.now() < propagationDeadline) {
-    await sleep(10_000);
-    const probe = await fetch(endpoint, {
-      method: "GET",
-      redirect: "manual",
-      signal: AbortSignal.timeout(5_000),
-    });
-    const probeBody = await probe.text();
-    stableReady = probe.status === 405 &&
-      probe.headers.get("allow")?.toUpperCase() === "POST" &&
-      probe.headers.get("x-exportflow-acceptance-probe") === "customer-tenant-migration" &&
-      probeBody === JSON.stringify({ error: "method_not_allowed" });
-    if (stableReady) break;
-    lastStatus = "HTTP " + probe.status;
-  }
+  // Wait out the documented maximum before the one stateful Acceptance POST.
+  console.log("Waiting 120 seconds for workers.dev global route propagation.");
+  await sleep(120_000);
+  const finalProbe = await fetch(endpoint, {
+    method: "GET",
+    redirect: "manual",
+    signal: AbortSignal.timeout(5_000),
+  });
+  const finalProbeBody = await finalProbe.text();
+  const stableReady = finalProbe.status === 405 &&
+    finalProbe.headers.get("allow")?.toUpperCase() === "POST" &&
+    finalProbe.headers.get("x-exportflow-acceptance-probe") === "customer-tenant-migration" &&
+    finalProbeBody === JSON.stringify({ error: "method_not_allowed" });
   assert.equal(stableReady, true,
-    "Temporary Worker route did not remain ready after the 120-second workers.dev propagation window: " + lastStatus);
+    "Temporary Worker route was not ready after the 120-second workers.dev propagation window: HTTP " + finalProbe.status);
   console.log("workers.dev propagation window elapsed; final readiness probe passed before the single Acceptance POST.");
 
   const response = await fetch(endpoint, {
@@ -344,7 +339,7 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
       cfRay: response.headers.get("cf-ray"),
       cfCacheStatus: response.headers.get("cf-cache-status"),
       responseUrl: response.url,
-      cloudflareErrorCode: /\\bError\\s+(10\\d{2})\\b/i.exec(body)?.[1] ?? null,
+      cloudflareErrorCode: /\bError\s+(10\d{2})\b/i.exec(body)?.[1] ?? null,
       bodyPreview: body.slice(0, 600).replaceAll(token, "[redacted]"),
     };
     throw new Error("Temporary Worker returned a non-JSON response: " + JSON.stringify(diagnostic));
