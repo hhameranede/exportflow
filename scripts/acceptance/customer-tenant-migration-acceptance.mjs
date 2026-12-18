@@ -17,9 +17,9 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "debug/pr410-worker-post-404-20261218";
+const TARGET_BRANCH = "repair/pr400-reuse-auth-d1-20261218";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
-// Remote Acceptance is manually dispatched on this isolated review branch only.
+// Remote Acceptance is manually dispatched on the PR #410 integration branch only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
