@@ -74,6 +74,38 @@ async function d1Query(databaseId, sql) {
   return first?.results || [];
 }
 
+async function listD1DatabasesByExactName(name) {
+  const query = new URLSearchParams({ name, page: "1", per_page: "100", fields: "name,uuid" });
+  const result = await cloudflareRequest(
+    "GET", "/accounts/" + ACCOUNT_ID + "/d1/database?" + query.toString(),
+  );
+  assert.ok(Array.isArray(result), "Cloudflare D1 list response was not an array.");
+  return result.filter((item) => item?.name === name);
+}
+
+async function createIsolatedD1Database(name, markAttempted) {
+  const existing = await listD1DatabasesByExactName(name);
+  assert.equal(existing.length, 0,
+    "A D1 database with this exact run-scoped name already exists; refusing to reuse it.");
+  markAttempted();
+  try {
+    const created = await cloudflareRequest(
+      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
+      { name, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+    );
+    assert.ok(typeof created?.uuid === "string" && created.uuid.length > 20,
+      "Cloudflare did not return the temporary D1 database ID.");
+    return created.uuid;
+  } catch (createError) {
+    const matches = await listD1DatabasesByExactName(name);
+    if (matches.length === 1 && typeof matches[0].uuid === "string") return matches[0].uuid;
+    if (matches.length > 1) {
+      throw new Error("Ambiguous D1 recovery: multiple exact-name databases exist for " + name);
+    }
+    throw createError;
+  }
+}
+
 function wrangler(args) {
   execFileSync("npx", ["--yes", "wrangler@4", ...args], {
     cwd: ROOT,
@@ -361,6 +393,7 @@ async function main() {
   const token = randomBytes(32).toString("base64url");
   const tokenHash = sha256(token);
   let databaseId;
+  let databaseCreateAttempted = false;
   let workerCreated = false;
   let snapshotBefore;
   let snapshotAfter;
@@ -403,13 +436,9 @@ async function main() {
 
   try {
     mkdirSync(workerDir, { recursive: true });
-    const created = await cloudflareRequest(
-      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
-      { name: databaseName, jurisdiction: "eu", read_replication: { mode: "disabled" } },
-    );
-    databaseId = created.uuid;
-    assert.ok(typeof databaseId === "string" && databaseId.length > 20,
-      "Cloudflare did not return the temporary D1 database ID.");
+    databaseId = await createIsolatedD1Database(databaseName, () => {
+      databaseCreateAttempted = true;
+    });
     writeFileSync(configPath, config.replace(
       'database_id = "00000000-0000-0000-0000-000000000000"',
       `database_id = "${databaseId}"`,
@@ -487,7 +516,7 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
-    if (workerCreated || databaseId) {
+    if (workerCreated || databaseId || databaseCreateAttempted) {
       {
         const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
         try {
@@ -505,6 +534,16 @@ async function main() {
           cleanupErrors.push("Worker absence verification failed: " + String(error?.message || error).slice(0, 200));
         }
       }
+      if (databaseCreateAttempted && !databaseId) {
+        try {
+          const matches = await listD1DatabasesByExactName(databaseName);
+          assert.ok(matches.length <= 1,
+            "Multiple exact-name D1 databases found during ambiguous-create cleanup.");
+          if (matches.length === 1) databaseId = matches[0].uuid;
+        } catch (error) {
+          cleanupErrors.push("Temporary D1 name recovery failed: " + String(error?.message || error).slice(0, 200));
+        }
+      }
       if (databaseId) {
         try {
           await cloudflareRequest("DELETE",
@@ -520,6 +559,13 @@ async function main() {
           assert.equal(absent.notFound, true, "Temporary D1 still exists after cleanup.");
         } catch (error) {
           cleanupErrors.push("D1 absence verification failed: " + String(error?.message || error).slice(0, 200));
+        }
+      } else if (databaseCreateAttempted) {
+        try {
+          const remaining = await listD1DatabasesByExactName(databaseName);
+          assert.equal(remaining.length, 0, "A run-scoped D1 database remains after ambiguous-create cleanup.");
+        } catch (error) {
+          cleanupErrors.push("Temporary D1 absence-by-name verification failed: " + String(error?.message || error).slice(0, 200));
         }
       }
     }
