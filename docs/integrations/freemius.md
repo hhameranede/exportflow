@@ -2,6 +2,18 @@
 
 This integration targets ExportFlow's Cloudflare Workers + D1 stack. Freemius API and product secret keys remain server-side and must never be placed in browser code, HTML, public variables, or Git.
 
+## Current verified state — 18 December 2026
+
+This section supersedes older rollout notes below wherever they describe a different repository branch, migration lineage, or deployment state.
+
+- The current customer-tenant Production D1 has migrations `0001`–`0009` applied, including `0006_customer_live_freemius_billing.sql`. The customer-tenant billing tables (payment events, webhook events, entitlements, grant claims/receipts, plan policies, and credit-rate policy tables) already exist. Do not apply the older root-level `0010_freemius_entitlements.sql` to this database; it belongs to a different migration lineage.
+- Production D1 currently has no Developer or Pro `plan_policies`, no `credit_plan_grants`, no payment events, no entitlements, and no webhook event receipts. The `live-target-2026-12-16-v1` credit-rate policy remains `draft` with no effective timestamp. Six active rate-rule rows under a draft policy do not make the policy effective.
+- Production Platform billing gates remain disabled: `FREEMIUS_PRODUCTION_ENABLED=false`, `FREEMIUS_PRODUCTION_CHECKOUT_ENABLED=false`, `EF_CREDITS_BILLING_ENABLED=false`. Production checkout must remain closed until policy rows, grant rows, effective rates, Live provider validation, and end-to-end acceptance are complete.
+- Checkout and Freemius auth routes are owned by `exportflow-platform`. The MCP Worker entrypoint is `createExportFlowPreviewWorker` and does not mount Platform checkout routes. Its Wrangler Sandbox flag is not proof that checkout or payment processing is active.
+- Platform Sandbox subscription acceptance and Sandbox top-ups are separate gates. The Sandbox top-up sub-flag alone cannot enable top-ups when the Sandbox master gate is false. Live top-ups use the distinct `FREEMIUS_TOPUPS_ENABLED` flag and are not enabled by the Sandbox top-up flag.
+- The current Platform runtime settings do not contain the Live Product/Developer Plan/Pro Plan plain-text IDs. Older owner-supplied candidate identifiers documented below must be re-confirmed in the current Freemius dashboard by the responsible account adult before they are configured; documentation is not proof that an identifier remains valid.
+- Sandbox and synthetic isolated Acceptance results are not evidence of a real Freemius Live transaction. No Production Live checkout, webhook, or paid entitlement should be represented as active until a provider-authorized Live acceptance has been completed.
+
 ## Plans and confirmed Sandbox identifiers
 
 - Free remains a native ExportFlow plan; it does not open Freemius Checkout.
