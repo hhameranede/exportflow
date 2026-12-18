@@ -212,6 +212,7 @@ export async function runDueWebsiteMonitors({
   fetchImpl = globalThis.fetch,
   now = () => new Date().toISOString(),
   batchSize = WEBSITE_MONITORING_POLICY.maxBatchSize,
+  maxConcurrentChecksPerTenant,
 } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     return { status: "unavailable", reason: "database_unavailable", claimed: 0, completed: 0 };
@@ -223,29 +224,46 @@ export async function runDueWebsiteMonitors({
     monitoringError("MONITOR_BATCH_SIZE_INVALID", "The scheduler batch size is outside the allowed range.", 500);
   }
 
+  if (maxConcurrentChecksPerTenant === undefined) {
+    return { status: "not_ready", reason: "concurrency_policy_unconfigured", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+  if (!Number.isSafeInteger(maxConcurrentChecksPerTenant) ||
+      maxConcurrentChecksPerTenant < 1 || maxConcurrentChecksPerTenant > 20) {
+    return { status: "not_ready", reason: "concurrency_policy_invalid", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+
   try {
     await db.prepare("SELECT monitor_id FROM monitors LIMIT 0").first();
   } catch {
-    return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0 };
+    return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
   }
 
   const scheduledAt = now();
   const due = await db.prepare(
-    "SELECT monitor_id FROM monitors WHERE enabled=1 AND next_check_at<=?1 " +
+    "SELECT monitor_id,tenant_id FROM monitors WHERE enabled=1 AND next_check_at<=?1 " +
     "AND (lease_expires_at IS NULL OR lease_expires_at<=?1) ORDER BY next_check_at,monitor_id LIMIT ?2",
   ).bind(scheduledAt, batchSize).all();
 
   let claimed = 0;
   let completed = 0;
+  let deferredByConcurrency = 0;
   const results = [];
   for (const row of due?.results || []) {
     const leaseToken = crypto.randomUUID();
     const leaseExpiry = new Date(Date.parse(scheduledAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
     const claim = await db.prepare(
       "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id=?3 AND enabled=1 " +
-      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4)",
-    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt).run();
-    if (Number(claim?.meta?.changes ?? 0) !== 1) continue;
+      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4) " +
+      "AND (SELECT COUNT(*) FROM monitors AS active WHERE active.tenant_id=monitors.tenant_id " +
+      "AND active.lease_token IS NOT NULL AND active.lease_expires_at>?4) < ?5",
+    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt, maxConcurrentChecksPerTenant).run();
+    if (Number(claim?.meta?.changes ?? 0) !== 1) {
+      const activeLeases = await db.prepare(
+        "SELECT COUNT(*) AS active FROM monitors WHERE tenant_id=?1 AND lease_token IS NOT NULL AND lease_expires_at>?2",
+      ).bind(row.tenant_id, scheduledAt).first();
+      if (Number(activeLeases?.active ?? 0) >= maxConcurrentChecksPerTenant) deferredByConcurrency += 1;
+      continue;
+    }
     const monitor = await db.prepare(
       "SELECT * FROM monitors WHERE monitor_id=?1 AND lease_token=?2 LIMIT 1",
     ).bind(row.monitor_id, leaseToken).first();
@@ -264,5 +282,5 @@ export async function runDueWebsiteMonitors({
       results.push({ monitorId: monitor.monitor_id, outcome: "persistence_error" });
     }
   }
-  return { status: "ok", claimed, completed, results };
+  return { status: "ok", claimed, completed, deferredByConcurrency, results };
 }

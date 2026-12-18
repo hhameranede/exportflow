@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAuthServiceJwksFetcher, createExportFlowPreviewWorker } from "../src/mcp/preview-worker.js";
@@ -127,6 +128,7 @@ function makeWorker(options = {}) {
   if (taskFixture) taskFixture.db.sqlite = taskFixture.sqlite;
   const env = options.env || {
     ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db } : {}),
+    WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
       async limit(value) {
         calls.limits.push(value);
@@ -224,10 +226,81 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
   assert.match(body.discoveryPolicy, /web_search discovers grounded public-web sources with ExportFlow Search/);
   assert.match(body.note, /Use web_search with a query to discover grounded public-web sources/);
   assert.equal(calls.tasks.length, 0);
+});
+
+test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
+  const { worker, env } = makeWorker({ env: {
+    MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+  } });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.tools.some((tool) => tool.name.startsWith("monitor_")), false);
+});
+
+test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1 schema", async () => {
+  const fixture = createDurableTaskD1({
+    customerTenantMigrations: true,
+    planCode: "free",
+    tenantIds: ["tenant_monitor_mcp"],
+  });
+  try {
+    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    const authScopes = [];
+    const identity = {
+      tenantId: "tenant_monitor_mcp",
+      planCode: "free",
+      policyVersion: "test-v1",
+      quotaPeriod: "daily",
+      requestLimit: 10,
+      scopes: ["monitors:read", "monitors:write"],
+    };
+    const { worker } = makeWorker({
+      tenantTaskGateway: {
+        async authenticate(_request, _env, { requiredScope } = {}) {
+          authScopes.push(requiredScope);
+          return { ok: true, identity };
+        },
+      },
+      env: {
+        EXPORTFLOW_AUTH_DB: fixture.db,
+        WEBSITE_MONITORING_ENABLED: "true",
+        MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+      },
+    });
+    const create = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_create",
+      arguments: { url: "https://example.com/" },
+      _meta: MODERN_CLIENT_META,
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    const createdBody = await create.json();
+    assert.equal(create.status, 200);
+    assert.equal(createdBody.result.isError, undefined);
+    assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 3600);
+
+    const list = await worker.fetch(makeModernRequest("tools/call", {
+      name: "monitor_list",
+      arguments: {},
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    });
+    const listBody = await list.json();
+    assert.equal(list.status, 200);
+    assert.equal(listBody.result.structuredContent.monitors.length, 1);
+    assert.deepEqual(authScopes, ["monitors:write", "monitors:read"]);
+  } finally {
+    fixture.close();
+  }
 });
 
 test("host guard rejects requests addressed to another hostname", async () => {
@@ -274,7 +347,7 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
   }), env);
   const modernToolsBody = await modernTools.json();
   assert.equal(modernTools.status, 200);
-  assert.equal(modernToolsBody.result.tools.length, 11);
+  assert.equal(modernToolsBody.result.tools.length, 16);
   const webSearch = modernToolsBody.result.tools.find((tool) => tool.name === "web_search");
   assert.equal(webSearch.inputSchema.properties.source, undefined);
   assert.deepEqual(webSearch.inputSchema.required, ["query"]);
@@ -306,12 +379,12 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.equal(response.status, 200);
   assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
   assert.equal(body.result.ttlMs, undefined);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
-  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_history"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
-    assert.equal(tool.annotations.destructiveHint, false, `${tool.name} destructiveHint`);
+    assert.equal(tool.annotations.destructiveHint, tool.name === "monitor_delete", `${tool.name} destructiveHint`);
     assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
     assert.equal(tool.annotations.openWorldHint, true, `${tool.name} openWorldHint`);
   }
@@ -332,6 +405,11 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_crawl_pages: "tasks:read",
       web_credit_quote: "tasks:read",
       web_screenshot: "tasks:screenshot",
+      monitor_list: "monitors:read",
+      monitor_history: "monitors:read",
+      monitor_create: "monitors:write",
+      monitor_update: "monitors:write",
+      monitor_delete: "monitors:write",
     }[tool.name]]);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }
@@ -375,7 +453,7 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
     name: "ExportFlow",
     version: "0.5.0-preview",
   });
-  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot"]);
 });
 
 test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
@@ -882,7 +960,7 @@ test("MCP protected-resource metadata uses configured Auth and MCP origins", asy
   assert.equal(response.status, 200);
   assert.equal(body.resource, "https://mcp-acceptance.hhameranede.workers.dev/mcp");
   assert.deepEqual(body.authorization_servers, ["https://auth-acceptance.hhameranede.workers.dev/api/auth"]);
-  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"]);
+  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot", "monitors:read", "monitors:write"]);
 });
 
 test("MCP responses include baseline security headers on JSON, empty, and preflight paths", async () => {

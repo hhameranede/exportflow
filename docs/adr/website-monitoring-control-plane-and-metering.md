@@ -1,6 +1,6 @@
 # Website Monitoring Control Plane & Metering Policy (Draft)
 
-**Status:** Design-only proposal; no routes, migrations, billing rules, or Production settings changed.  
+**Status:** Implementation in progress across Draft PRs #420–#422. The Monitoring REST/MCP control plane and versioned entitlements are implemented behind an explicit feature flag; billing, metering, and isolated customer Acceptance are in the dependent PRs. No Production migration, feature enablement, or deployment is authorized by these PRs.  
 **Date:** 2026-12-17  
 **Parent implementation:** PR #379 merged into `main` on 2026-12-18 (merge commit `bf5f47c250246a2ac15069c71b30c64d0aa6393f`).
 
@@ -8,7 +8,7 @@
 
 Website Monitoring is Cloudflare-native scheduled HTTP(S) probing only. It does not use Browser/Chromium, InstaBox, VPN, proxy, relay, screenshots, JavaScript rendering, cookies, or authenticated sessions. Browser deprecation cleanup remains a separate reviewed change.
 
-This document defines the proposed customer control-plane and metering contract. It does not authorize implementation in Production, migration application, feature-flag enablement, merge, or deployment.
+This document records the customer control-plane and metering contract and tracks implementation status. Code changes remain isolated in Draft PRs; implementation behind a code-level flag does not authorize Production migration application, feature-flag enablement, merge, or deployment.
 
 ## 2. Authorization contract
 
@@ -95,6 +95,13 @@ Policy version: `monitoring-v1-2026-12-17`. Any later entitlement change require
 
 This approval does not set `max_interval_seconds` beyond the existing core's 24-hour ceiling, `max_concurrent_checks`, `history_retention_days`, or the EF price per probe. The proposed one-EF-per-executed-probe rule and settlement mechanics remain a separate billing decision. Those values must not be guessed or activated as part of this entitlement approval.
 
+### Operational guardrails implementation checkpoint — 17 December 2026
+
+- The scheduler now requires an explicit `maxConcurrentChecksPerTenant` runtime value (1–20). Missing or invalid values fail closed before any lease claim or outbound request. The atomic lease-claim statement counts active, unexpired leases for the tenant, so overlapping scheduler invocations cannot exceed the configured tenant cap. This is a code guardrail, not an approved default or Production setting.
+- `src/index.js` reads the value only from `WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT`; no value is added to Wrangler configuration or Production. The separate scheduler feature flags remain required.
+- `pruneWebsiteMonitoringHistory` is a bounded, tenant-scoped cleanup helper that requires an explicit positive `retentionDays` argument. It removes old resolved incidents first, then old check rows that are no longer referenced by any remaining incident; open incident references are preserved. It is not connected to Cron and does not delete billing receipts or ledger entries.
+- These changes do not approve a retention duration, concurrency default, or EF rate. Billing remains a separate unimplemented/disabled slice.
+
 ### Competitive benchmark — proposal history
 
 Use Firecrawl's 5-minute minimum as the high-end competitive reference, but keep aggregate EF admission as the hard constraint. A plan's minimum interval is the fastest interval allowed for an individual monitor; it does not promise that every active monitor can run at that interval. The monthly budget and current available shared EF balance jointly determine admission. Never silently slow a customer's schedule.
@@ -153,21 +160,21 @@ Proposed default policy values remain pending owner approval. Keep separate rete
 
 History API pagination must be bounded, tenant-scoped, stable under concurrent writes, and must not expose response bodies, sensitive query parameters, or internal lease tokens. Redact URL query strings and fragments in logs and error responses.
 
-## 6. REST + MCP resource contract (proposed, not implemented)
+## 6. REST + MCP resource contract (partially implemented in PR #420)
 
 REST path family: `/api/v1/monitors`.
 
-- `POST /api/v1/monitors`: create a monitor; requires `monitors:write`; validate public URL, interval, schedule budget, and idempotency key.
-- `GET /api/v1/monitors`: list tenant-owned monitors; requires `monitors:read`; bounded cursor pagination.
-- `GET /api/v1/monitors/{monitorId}`: read one tenant-owned monitor; requires `monitors:read`.
-- `PATCH /api/v1/monitors/{monitorId}`: update URL/interval or enabled state; requires `monitors:write`; reject unknown fields.
-- `DELETE /api/v1/monitors/{monitorId}`: delete monitor and operational history through tenant cascade; requires `monitors:write`; financial ledger records remain.
-- `GET /api/v1/monitors/{monitorId}/checks`: bounded check history; requires `monitors:read`.
-- `GET /api/v1/monitors/{monitorId}/incidents`: bounded incident history; requires `monitors:read`.
+- `POST /api/v1/monitors`: implemented in PR #420; requires `monitors:write`; validates public URL, interval, plan limits, and projected 30-day schedule budget. Idempotency-key support remains deferred.
+- `GET /api/v1/monitors`: implemented in PR #420; requires `monitors:read`; returns a bounded list (maximum 100). Cursor pagination remains deferred.
+- `GET /api/v1/monitors/{monitorId}`: not yet implemented; add before declaring the full REST resource contract complete.
+- `PATCH /api/v1/monitors/{monitorId}`: implemented in PR #420; updates URL/interval or enabled state and rejects unknown fields; requires `monitors:write`.
+- `DELETE /api/v1/monitors/{monitorId}`: implemented in PR #420; deletes the monitor and its operational history through tenant cascade; requires `monitors:write`. Financial ledger records remain.
+- `GET /api/v1/monitors/{monitorId}/checks`: implemented in PR #420; bounded to 1–100 rows and requires `monitors:read`.
+- `GET /api/v1/monitors/{monitorId}/incidents`: implemented in PR #420; bounded to 1–100 rows and requires `monitors:read`.
 
-MCP should expose equivalent narrow tools (create/list/get/update/delete monitor, list checks, list incidents) with the same service methods, schema constraints, scopes, and idempotency semantics. Do not expose scheduler internals, lease tokens, or direct probe execution as a public tool.
+PR #420 exposes `monitor_create`, `monitor_list`, `monitor_update`, `monitor_delete`, and `monitor_history` through the same tenant-scoped service methods and dedicated OAuth/API-key scopes. A standalone get-by-ID tool and create idempotency are not implemented yet. Do not expose scheduler internals, lease tokens, or direct probe execution as a public tool.
 
-Exact route shape, response schema, error codes, cursor format, and whether PATCH is split into pause/resume commands remain implementation review items.
+Remaining contract gaps: standalone get-by-ID endpoint/tool, idempotent create, and cursor pagination. These must be resolved or explicitly removed from the product contract before customer exposure. The current implementation uses PATCH for URL/interval changes and pause/resume.
 
 ## 7. Required acceptance tests before any customer exposure
 
@@ -185,11 +192,11 @@ Exact route shape, response schema, error codes, cursor format, and whether PATC
 
 ## 8. Release gates
 
-This document is design-only. The following remain explicitly unapproved:
-- No route or MCP tool implementation in this change.
+Production release remains explicitly gated. The following remain unapproved:
+- PR #420 implements tenant-scoped REST routes and MCP tools behind `WEBSITE_MONITORING_ENABLED`; this does not authorize enabling that flag in Production.
 - No customer-facing quota values or Monitoring EF rate activation.
 - No new D1 migration application or Production D1 writes.
 - No Queue creation, Worker bindings/configuration, secrets, DNS, permissions, or notification-channel activation.
 - No merge, Production deployment, or Monitoring feature-flag enablement.
 
-Next implementation slice after policy approval: add tenant-scoped Monitoring service methods and scope enforcement behind the existing shared auth boundary, with tests first; then REST/MCP adapters. Keep billing integration as a separate slice after the dedicated receipt and ledger extension design is reviewed.
+Next required work before customer exposure: resolve the get-by-ID, idempotency, and pagination gaps; complete exact-head and isolated Acceptance on the final stack; then obtain separate approval for D1 migration, Production feature flags, and deployment. Billing remains gated by the dedicated receipt, settlement, and recovery acceptance in PRs #421–#422.
