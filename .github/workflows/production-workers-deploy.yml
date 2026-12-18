@@ -159,7 +159,7 @@ jobs:
             assert.equal(active.length, 1, worker + " must have one active version.");
             assert.equal(active[0].percentage, 100, worker + " must route 100% to one version.");
             assert.ok(typeof active[0].version_id === "string", worker + " active version ID is missing.");
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY, "- " + worker + ": `" + active[0].version_id + "` (100%)\\n");
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, "- " + worker + ": `" + active[0].version_id + "` (100%)\n");
             console.log(worker + ": " + active[0].version_id + " active at 100%.");
           }
           NODE
