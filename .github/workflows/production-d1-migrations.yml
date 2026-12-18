@@ -91,8 +91,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          echo "### Auth D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
-          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --config wrangler.toml 2>&1)"
+          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
+            echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Auth D1."
+            exit 1
+          fi
+          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Auth D1 migrations
         if: ${{ inputs.apply_auth == true }}
         env:
@@ -119,8 +125,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          echo "### Customer Tenant D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
-          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --config wrangler.toml 2>&1)"
+          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
+            echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Tenant D1."
+            exit 1
+          fi
+          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Tenant D1 migrations in Wrangler order
         if: ${{ inputs.apply_tenant == true }}
         env:
@@ -147,8 +159,14 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
         run: |
           set -euo pipefail
-          echo "### Freemius Sandbox D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
-          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --config wrangler.toml 2>&1)"
+          printf '%s\\n' "$bookmark_output" | tee -a "$GITHUB_STEP_SUMMARY"
+          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
+            echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Freemius Sandbox D1."
+            exit 1
+          fi
+          echo "Verified recovery bookmark: $bookmark" >> "$GITHUB_STEP_SUMMARY"
       - name: Apply Freemius Sandbox D1 migrations
         if: ${{ inputs.apply_freemius_sandbox == true }}
         env:
