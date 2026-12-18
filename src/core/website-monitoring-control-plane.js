@@ -9,7 +9,7 @@ import {
 const MAX_HISTORY_LIMIT = 100;
 const DEFAULT_MONITOR_LIST_LIMIT = 50;
 const ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
-const IDEMPOTENCY_KEY_PATTERN = /^[\\x21-\\x7E]{8,128}$/;
+const IDEMPOTENCY_KEY_PATTERN = /^[\x21-\x7E]{8,128}$/;
 const MONITOR_CURSOR_PATTERN = /^m1_[A-Za-z0-9_-]{1,256}$/;
 const CREATE_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
