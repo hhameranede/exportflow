@@ -1,7 +1,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 
 const paths = {
   migrations: new URL("../.github/workflows/production-d1-migrations.yml", import.meta.url),
@@ -39,10 +39,23 @@ test("D1 migration workflow fails closed and captures Time Travel before each se
     assert.ok(bookmark >= 0 && apply > bookmark, database + " must capture Time Travel before migration");
   }
   assert.match(source, /d1 migrations list .*--remote/);
+  assert.doesNotMatch(source, /d1 migrations apply .*--yes/);
+  assert.doesNotMatch(source, /wrangler.*deploy/);
   assert.doesNotMatch(source, /time-travel restore/);
   assert.match(source, /bookmark_output=.*time-travel info/);
   assert.match(source, /current bookmark is/);
   assert.match(source, /Verified recovery bookmark/);
+});
+test("Tenant migration filenames preserve the reviewed 0005-0009 order", async () => {
+  const files = (await readdir(new URL("../tenant-migrations/", import.meta.url)))
+    .filter((name) => /^000[5-9]_.*\\.sql$/.test(name)).sort();
+  assert.deepEqual(files, [
+    "0005_website_monitoring.sql",
+    "0006_customer_live_freemius_billing.sql",
+    "0007_website_monitoring_ef_credit_metering.sql",
+    "0008_customer_pdf_page_receipts.sql",
+    "0009_website_monitoring_api_contracts.sql",
+  ]);
 });
 test("Worker deployment requires explicit approval and blocks on pending migrations", () => {
   const source = workflows.workers;
@@ -62,7 +75,10 @@ test("read-only acceptance pins exact deployed versions and performs no Cloudfla
   assert.doesNotMatch(source, /wrangler|migrations apply|deploy --config|time-travel restore/i);
   assert.match(source, /expected_platform_version/);
   assert.match(source, /expected_mcp_version/);
+  assert.match(source, /CLOUDFLARE_API_TOKEN/);
   assert.match(source, /workers\/scripts\//);
+  const apiRead = source.slice(source.indexOf("Verify exact active Worker versions"), source.indexOf("Verify Platform and MCP health"));
+  assert.doesNotMatch(apiRead, /method:\\s*"(POST|PUT|PATCH|DELETE)"/);
   assert.match(source, /active\[0\]\.version_id, expected/);
   assert.match(source, /tools\/list/);
   assert.match(source, /web_screenshot/);
