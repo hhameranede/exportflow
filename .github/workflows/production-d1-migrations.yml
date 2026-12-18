@@ -1,0 +1,179 @@
+
+name: Production D1 Migrations
+on:
+  workflow_dispatch:
+    inputs:
+      apply_auth:
+        description: Apply pending migrations to Production Auth D1 only
+        type: boolean
+        required: true
+        default: false
+      apply_tenant:
+        description: Apply pending migrations to Production customer Tenant D1 only
+        type: boolean
+        required: true
+        default: false
+      apply_freemius_sandbox:
+        description: Apply pending migrations to Production Freemius Sandbox D1 only
+        type: boolean
+        required: true
+        default: false
+      confirm_time_travel:
+        description: Confirm a fresh D1 Time Travel bookmark is captured before each selected migration
+        type: boolean
+        required: true
+        default: false
+      release_sha:
+        description: Exact reviewed main commit SHA
+        type: string
+        required: true
+        default: ""
+      confirmation:
+        description: Type APPLY APPROVED PRODUCTION D1 MIGRATIONS
+        type: string
+        required: true
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: exportflow-production-d1-migrations
+  cancel-in-progress: false
+jobs:
+  migrate:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact dispatched main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Verify explicit targets and release confirmation
+        env:
+          APPLY_AUTH: ${{ inputs.apply_auth }}
+          APPLY_TENANT: ${{ inputs.apply_tenant }}
+          APPLY_FREMIUS_SANDBOX: ${{ inputs.apply_freemius_sandbox }}
+          CONFIRM_TIME_TRAVEL: ${{ inputs.confirm_time_travel }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$CONFIRMATION" == "APPLY APPROVED PRODUCTION D1 MIGRATIONS" ]]
+          [[ "$CONFIRM_TIME_TRAVEL" == "true" ]]
+          if [[ "$APPLY_AUTH" != "true" && "$APPLY_TENANT" != "true" && "$APPLY_FREMIUS_SANDBOX" != "true" ]]; then
+            echo "::error::Select at least one explicit D1 target."
+            exit 1
+          fi
+          echo "Dispatch pinned to $DISPATCH_SHA."
+      - name: Verify Cloudflare credentials and exact D1 identities
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || { echo "::error::Missing Cloudflare API token."; exit 1; }
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]]
+          grep -Fq 'database_name = "exportflow-auth-production"' wrangler.toml
+          grep -Fq 'database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"' wrangler.toml
+          grep -Fq 'database_name = "exportflow-tenant-production"' wrangler.toml
+          grep -Fq 'database_id = "535fce81-b961-4097-b83f-c87e56c390bb"' wrangler.toml
+          grep -Fq 'database_name = "exportflow-freemius-sandbox-production"' wrangler.toml
+          grep -Fq 'database_id = "a1ff5b03-5db3-4568-994a-7a1e4920fb25"' wrangler.toml
+      - name: Capture Auth D1 Time Travel bookmark
+        if: ${{ inputs.apply_auth == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          echo "### Auth D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-auth-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Apply Auth D1 migrations
+        if: ${{ inputs.apply_auth == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: npx --yes wrangler@4.171.1 d1 migrations apply exportflow-auth-production --remote --config wrangler.toml --yes
+      - name: Verify Auth D1 has no pending migrations
+        if: ${{ inputs.apply_auth == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          pending="$(npx --yes wrangler@4.171.1 d1 migrations list exportflow-auth-production --remote --config wrangler.toml 2>&1)"
+          printf '%s\n' "$pending" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
+            echo "::error::Auth D1 still reports unapplied migrations."
+            exit 1
+          fi
+      - name: Capture Tenant D1 Time Travel bookmark
+        if: ${{ inputs.apply_tenant == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          echo "### Customer Tenant D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Apply Tenant D1 migrations in Wrangler order
+        if: ${{ inputs.apply_tenant == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: npx --yes wrangler@4.171.1 d1 migrations apply exportflow-tenant-production --remote --config wrangler.toml --yes
+      - name: Verify Tenant D1 has no pending migrations
+        if: ${{ inputs.apply_tenant == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          pending="$(npx --yes wrangler@4.171.1 d1 migrations list exportflow-tenant-production --remote --config wrangler.toml 2>&1)"
+          printf '%s\n' "$pending" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
+            echo "::error::Tenant D1 still reports unapplied migrations."
+            exit 1
+          fi
+      - name: Capture Freemius Sandbox D1 Time Travel bookmark
+        if: ${{ inputs.apply_freemius_sandbox == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          echo "### Freemius Sandbox D1 pre-migration recovery bookmark" >> "$GITHUB_STEP_SUMMARY"
+          npx --yes wrangler@4.171.1 d1 time-travel info exportflow-freemius-sandbox-production --config wrangler.toml 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Apply Freemius Sandbox D1 migrations
+        if: ${{ inputs.apply_freemius_sandbox == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: npx --yes wrangler@4.171.1 d1 migrations apply exportflow-freemius-sandbox-production --remote --config wrangler.toml --yes
+      - name: Verify Freemius Sandbox D1 has no pending migrations
+        if: ${{ inputs.apply_freemius_sandbox == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+        run: |
+          set -euo pipefail
+          pending="$(npx --yes wrangler@4.171.1 d1 migrations list exportflow-freemius-sandbox-production --remote --config wrangler.toml 2>&1)"
+          printf '%s\n' "$pending" | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
+            echo "::error::Freemius Sandbox D1 still reports unapplied migrations."
+            exit 1
+          fi
+      - name: Record recovery instructions
+        if: always()
+        run: |
+          {
+            echo "## Production D1 migration dispatch"
+            echo "Commit: $GITHUB_SHA"
+            echo "No automatic restore is performed."
+            echo "Any restore requires separate explicit approval."
+          } >> "$GITHUB_STEP_SUMMARY"
