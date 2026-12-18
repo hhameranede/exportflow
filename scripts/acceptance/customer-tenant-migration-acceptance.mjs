@@ -96,7 +96,7 @@ async function createIsolatedD1Database(name, markAttempted) {
 
 function wrangler(args, { captureStderr = false } = {}) {
   try {
-    execFileSync("npx", ["--yes", "wrangler@4", ...args], {
+    const output = execFileSync("npx", ["--yes", "wrangler@4.176.0", ...args], {
       cwd: ROOT,
       env: {
         ...process.env,
@@ -107,6 +107,13 @@ function wrangler(args, { captureStderr = false } = {}) {
       encoding: captureStderr ? "utf8" : undefined,
       timeout: 180_000,
     });
+    if (captureStderr && typeof output === "string" && output.trim()) {
+      const deploymentLines = output.split("\n").filter((line) =>
+        /uploaded|published|current deployment|worker url|workers\.dev|version id/i.test(line));
+      for (const line of deploymentLines) {
+        process.stdout.write("[wrangler] " + line.slice(0, 240) + "\n");
+      }
+    }
   } catch (error) {
     if (captureStderr && error?.stdout) process.stdout.write(error.stdout);
     if (captureStderr && error?.stderr) process.stderr.write(error.stderr);
@@ -306,7 +313,16 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
   const body = await response.text();
   let report;
   try { report = JSON.parse(body); } catch {
-    throw new Error("Temporary Worker returned a non-JSON response (HTTP " + response.status + ").");
+    const diagnostic = {
+      status: response.status,
+      contentType: response.headers.get("content-type"),
+      server: response.headers.get("server"),
+      cfRay: response.headers.get("cf-ray"),
+      cfCacheStatus: response.headers.get("cf-cache-status"),
+      responseUrl: response.url,
+      bodyPreview: body.slice(0, 180).replaceAll(token, "[redacted]"),
+    };
+    throw new Error("Temporary Worker returned a non-JSON response: " + JSON.stringify(diagnostic));
   }
   assert.equal(response.status, 200,
     "Worker-bound " + mode + " D1 Acceptance failed: " +
