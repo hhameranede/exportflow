@@ -150,6 +150,67 @@ test("cross-origin redirects do not forward origin-specific validators", async (
   }
 });
 
+test("cross-origin redirect validators are not persisted for the next scheduled probe", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+
+    await d1Fetch(f.db, async (_url, init) => {
+      assert.equal(init.headers["if-none-match"], undefined);
+      assert.equal(init.headers["if-modified-since"], undefined);
+      return fakeResponse(200, {
+        etag: '"origin-a-v1"',
+        "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
+      });
+    }, clock);
+
+    clock.value = "2026-12-17T00:06:31.000Z";
+    let redirectCalls = 0;
+    await d1Fetch(f.db, async (url, init) => {
+      redirectCalls += 1;
+      if (redirectCalls === 1) {
+        assert.equal(url, "https://example.com/");
+        assert.equal(init.headers["if-none-match"], '"origin-a-v1"');
+        assert.equal(init.headers["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
+        return fakeResponse(302, { location: "https://status.example.net/health" });
+      }
+      assert.equal(url, "https://status.example.net/health");
+      assert.equal(init.headers["if-none-match"], undefined);
+      assert.equal(init.headers["if-modified-since"], undefined);
+      return fakeResponse(200, {
+        etag: '"origin-b-v9"',
+        "last-modified": "Thu, 17 Dec 2026 09:00:00 GMT",
+      });
+    }, clock);
+
+    assert.equal(redirectCalls, 2);
+    const afterRedirect = f.sqlite.prepare(
+      "SELECT etag,last_modified FROM monitors WHERE monitor_id='monitor_001'",
+    ).get();
+    assert.equal(afterRedirect.etag, '"origin-a-v1"');
+    assert.equal(afterRedirect.last_modified, "Wed, 16 Dec 2026 10:00:00 GMT");
+
+    clock.value = "2026-12-17T00:12:02.000Z";
+    let nextRunHeaders;
+    const nextRun = await d1Fetch(f.db, async (url, init) => {
+      assert.equal(url, "https://example.com/");
+      nextRunHeaders = init.headers;
+      return fakeResponse(304);
+    }, clock);
+
+    assert.equal(nextRun.completed, 1);
+    assert.equal(nextRunHeaders["if-none-match"], '"origin-a-v1"');
+    assert.equal(nextRunHeaders["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
+    const latestCheck = f.sqlite.prepare(
+      "SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1",
+    ).get();
+    assert.equal(latestCheck.outcome, "up");
+    assert.equal(latestCheck.status_code, 304);
+  } finally {
+    f.close();
+  }
+});
+
 test("a redirect is not dispatched after lease loss once the first request was charged", async () => {
   const f = fixture();
   try {
