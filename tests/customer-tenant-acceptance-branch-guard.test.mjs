@@ -10,10 +10,10 @@ const [workflow, runner] = await Promise.all([
   readFile(runnerPath, "utf8"),
 ]);
 
-test("customer-tenant Acceptance guards stay aligned with the PR #410 integration branch", () => {
+test("customer-tenant Acceptance guards stay aligned with this isolated cleanup-fix branch", () => {
   assert.ok(
     workflow.includes("github.ref == 'refs/heads/" + expectedBranch + "'"),
-    "Workflow must allow the current PR #410 integration branch.",
+    "Workflow must allow the current isolated cleanup-fix branch.",
   );
   assert.ok(
     runner.includes('const TARGET_BRANCH = "' + expectedBranch + '";'),
