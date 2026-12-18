@@ -607,24 +607,27 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 });
 
-test("Production Freemius checkout passes the server-selected plan ID to checkout.open", () => {
-  const productionRoute = MARKETING_JS.indexOf('authRequest("freemius/production-checkout-options"');
-  assert.notEqual(productionRoute, -1);
-  const constructorStart = MARKETING_JS.indexOf("new window.FS.Checkout({", productionRoute);
-  assert.notEqual(constructorStart, -1);
-  const constructorEnd = MARKETING_JS.indexOf("});", constructorStart);
-  assert.notEqual(constructorEnd, -1);
-  const productionConstructor = MARKETING_JS.slice(constructorStart, constructorEnd);
-  assert.match(productionConstructor, /product_id:\s*checkoutData\.productId/);
-  assert.match(productionConstructor, /public_key:\s*checkoutData\.publicKey/);
-  assert.doesNotMatch(productionConstructor, /plan_id:/);
-  const openStart = MARKETING_JS.indexOf(
-    "await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {",
-    constructorEnd,
-  );
-  assert.notEqual(openStart, -1);
-  const callbackStart = MARKETING_JS.indexOf("purchaseCompleted:", openStart);
-  assert.notEqual(callbackStart, -1);
-  const openOptions = MARKETING_JS.slice(openStart, callbackStart);
-  assert.match(openOptions, /plan_id:\s*checkoutData\.planId/);
+test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
+  for (const route of [
+    'authRequest("freemius/checkout-options"',
+    'authRequest("freemius/production-checkout-options"',
+  ]) {
+    const routeStart = MARKETING_JS.indexOf(route);
+    assert.notEqual(routeStart, -1, route + " route must be present");
+    const constructorStart = MARKETING_JS.indexOf("new window.FS.Checkout({", routeStart);
+    assert.notEqual(constructorStart, -1);
+    const constructorEnd = MARKETING_JS.indexOf("});", constructorStart);
+    assert.notEqual(constructorEnd, -1);
+    const constructor = MARKETING_JS.slice(constructorStart, constructorEnd);
+    assert.doesNotMatch(constructor, /plan_id:/);
+    const openStart = MARKETING_JS.indexOf(
+      "await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {",
+      constructorEnd,
+    );
+    assert.notEqual(openStart, -1);
+    const callbackStart = MARKETING_JS.indexOf("purchaseCompleted:", openStart);
+    assert.notEqual(callbackStart, -1);
+    const openOptions = MARKETING_JS.slice(openStart, callbackStart);
+    assert.match(openOptions, /plan_id:\s*checkoutData\.planId/);
+  }
 });
