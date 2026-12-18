@@ -152,3 +152,30 @@ test("quote rejects non-successful and non-billable tasks", async () => {
     }
   } finally { fixture.close(); }
 });
+
+test("quotes PDF Extract by verified page count from one immutable receipt", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "extract", unitCode: "successful_pdf_page", creditsPerUnit: 2, maxUnits: 10 });
+    const taskId = "task_quote_pdf_001";
+    const receiptId = taskId + ":extract:source:1";
+    const pageCount = 4;
+    seedTask(fixture.sqlite, { taskId, operation: "extract", usage: { billableOutput: {
+      schemaVersion: 1, billingStatus: "candidate_not_billable", operation: "extract",
+      unitCode: "successful_pdf_page", successfulUnits: pageCount, sourceReceiptIds: [receiptId], receiptCount: 1,
+    } } });
+    fixture.sqlite.prepare(
+      "INSERT INTO task_extract_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,?3,'extract','successful_pdf_page',1,'pdf',?4,?5,200,512,'candidate_not_billable',?6)",
+    ).run(receiptId, TENANT, taskId, pageCount, "a".repeat(64), NOW);
+    await createCreditLedger({ db: fixture.db, now: () => NOW }).grant({
+      tenantId: TENANT, amount: 20, idempotencyKey: "quote-pdf-grant-001",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId, now: NOW });
+    assert.equal(quote.successfulUnits, pageCount);
+    assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.credits, pageCount * 2);
+  } finally { fixture.close(); }
+});
+

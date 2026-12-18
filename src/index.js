@@ -497,24 +497,76 @@ export function createWorker(options = {}) {
         }
       }
 
-      // Keep API/CRUD availability separate from scheduled execution. The scheduler
-      // gate must remain off until probe metering, retention, and budget enforcement are accepted.
-      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+      // History pruning is a separate, no-network operation behind its own explicit gate.
+      // It runs once per UTC day and never enables outbound probe execution.
+      const monitoringRetentionRequested =
+        env?.WEBSITE_MONITORING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_RETENTION_ENABLED === "true";
+      if (monitoringRetentionRequested &&
+          scheduledAt.getUTCHours() === 0 && scheduledAt.getUTCMinutes() === 0 &&
+          env?.EXPORTFLOW_AUTH_DB) {
         try {
-          const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
+          const { runWebsiteMonitoringRetentionSweep } = await import("./core/website-monitoring-retention.js");
+          const summary = await runWebsiteMonitoringRetentionSweep({
+            db: env.EXPORTFLOW_AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+            checkRetentionDays: 30,
+            incidentRetentionDays: 90,
+            tenantLimit: 50,
+            batchSize: 100,
+          });
+          if (summary.deletedIncidents > 0 || summary.deletedChecks > 0) {
+            console.log("[exportflow-website-monitoring-retention]", JSON.stringify({
+              tenantsScanned: summary.tenantsScanned,
+              deletedIncidents: summary.deletedIncidents,
+              deletedChecks: summary.deletedChecks,
+            }));
+          }
+        } catch (error) {
+          console.error("[exportflow-website-monitoring-retention]", JSON.stringify({
+            code: typeof error?.code === "string" ? error.code : "MONITORING_RETENTION_FAILED",
+          }));
+        }
+      }
+
+      // Keep probe execution separately gated by billing and scheduler policy.
+      const monitoringSchedulerRequested =
+        env?.WEBSITE_MONITORING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true";
+      const monitoringBillingEnabled =
+        env?.EF_CREDITS_BILLING_ENABLED === "true" &&
+        env?.WEBSITE_MONITORING_BILLING_ENABLED === "true";
+      if (monitoringSchedulerRequested && !monitoringBillingEnabled) {
+        console.error("[exportflow-website-monitoring]", JSON.stringify({
+          code: "MONITORING_BILLING_GATE_CLOSED",
+        }));
+      } else if (monitoringSchedulerRequested && monitoringBillingEnabled && env?.EXPORTFLOW_AUTH_DB) {
+        try {
+          const [{ runDueWebsiteMonitors }, { createWebsiteMonitoringBilling }] = await Promise.all([
+            import("./core/website-monitoring.js"),
+            import("./core/website-monitoring-billing.js"),
+          ]);
+          const billing = createWebsiteMonitoringBilling({
+            db: env.EXPORTFLOW_AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+          });
           const summary = await runDueWebsiteMonitors({
             db: env.EXPORTFLOW_AUTH_DB,
             fetchImpl: options.monitorFetchImpl || globalThis.fetch,
             now: () => scheduledAt.toISOString(),
             batchSize: 5,
-            maxConcurrentChecksPerTenant: env?.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT === undefined
-              ? undefined
-              : Number(env.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT),
+            billing,
+            billingEnabled: true,
+            maxConcurrentChecksPerTenant: 2, // owner-approved Monitoring v1 per-tenant concurrency cap
           });
           if (summary.status === "ok" && summary.completed > 0) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
               claimed: summary.claimed,
               completed: summary.completed,
+            }));
+          } else if (summary.status !== "ok") {
+            console.error("[exportflow-website-monitoring]", JSON.stringify({
+              code: summary.reason || "MONITORING_NOT_READY",
             }));
           }
         } catch (error) {
@@ -909,6 +961,7 @@ export function createWorker(options = {}) {
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
+              searchAdapter: options.searchAdapter,
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,

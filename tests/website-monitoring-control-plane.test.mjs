@@ -19,6 +19,24 @@ function fixture() {
     tenantIds: ["tenant_alpha", "tenant_beta"],
   });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  for (const tenantId of ["tenant_alpha", "tenant_beta"]) {
+    const grantId = "monitor-scheduled-fixture-grant-" + tenantId;
+    f.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=1000,version=version+1 WHERE tenant_id=?1",
+    ).run(tenantId);
+    f.sqlite.prepare(
+      "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+      "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+      "VALUES (?1,?2,'grant',1000,1000,0,0,?3,?4,'MONITOR_FIXTURE_GRANT','system',?5,'{}')",
+    ).run(grantId, tenantId, grantId, "e".repeat(64), createdAt);
+    f.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount," +
+      "consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES (?1,?2,'ledger_grant',1000,1000,0,0,0,0,NULL,'active',?3)",
+    ).run(grantId, tenantId, createdAt);
+  }
   return f;
 }
 
@@ -103,12 +121,16 @@ test("scheduled probes require the independent Monitoring scheduler gate", async
       EXPORTFLOW_AUTH_DB: f.db,
       WEBSITE_MONITORING_ENABLED: "true",
       WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
+      WEBSITE_MONITORING_BILLING_ENABLED: "true",
       WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT: "1",
     });
     assert.equal(fetchCalls, 1);
     const row = f.sqlite.prepare("SELECT status,last_status_code FROM monitors WHERE monitor_id='monitor_scheduler_enabled_001'").get();
     assert.equal(row.status, "up");
     assert.equal(row.last_status_code, 200);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 1);
   } finally {
     f.close();
   }
