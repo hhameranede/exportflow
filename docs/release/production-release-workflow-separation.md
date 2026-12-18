@@ -20,7 +20,7 @@ Three separate `workflow_dispatch` workflows now exist on this branch, all restr
    - All booleans default to `false`; fail closed if no database is selected.
    - One serialized migration job handles only explicitly selected databases under a shared concurrency lock; database names and IDs are fixed in the workflow.
    - Tenant migrations run only in Wrangler's recorded migration order; no hand-picked skipping or reordering.
-   - Each selected database captures a Cloudflare D1 Time Travel bookmark before migration; the workflow now parses and validates the bookmark before proceeding, and records it in the run summary.
+   - Each selected database captures a Cloudflare D1 Time Travel bookmark before migration; the workflow parses and validates it, records its timestamp and SHA-256, and omits the raw bookmark from public logs. The bookmark can be re-retrieved by timestamp if a separately approved recovery is needed.
    - Never include Live billing flag changes, secrets, DNS, permissions, or feature-flag activation.
 
 2. **Production Worker deployment workflow**
@@ -41,7 +41,7 @@ Before any Production migration:
 - Verify the fixed D1 database names and UUIDs against the checked-in Wrangler config; Wrangler resolves each selected database name against Cloudflare before the remote operation.
 - The workflow captures and validates the current D1 Time Travel bookmark for each selected database immediately before applying migrations. This is a point-in-time recovery reference, not a separate SQL export or a tested restore. Confirm the account's retention window before dispatch. Cloudflare documents `wrangler d1 export <NAME> --remote --output=<FILE>` as an alternative export method; any SQL export must use an approved private storage and retention process.
 - If using a SQL export, verify the file exists, is non-empty, record its SHA-256, restrict access because it may contain customer data, and store it in an approved private location with an explicit retention policy. Do not publish database dumps in public artifacts or logs.
-- The workflow records the bookmark in the GitHub Actions run summary. This confirms the bookmark was returned, but does not test restoration; a restore is destructive and separately approved.
+- The workflow records the recovery timestamp and bookmark SHA-256 in the GitHub Actions run summary; it deliberately omits the raw bookmark because the repository is public. A separately approved recovery can retrieve the bookmark again with `wrangler d1 time-travel info <DATABASE> --timestamp=<RECORDED_TIMESTAMP>`. This confirms a bookmark was returned but does not test restoration; a restore is destructive and separately approved.
 - Document the restore procedure and the destructive effect: restoring a D1 backup overwrites the current database state. Recovery is a separately approved operation, never an automatic workflow rollback.
 - If any check fails or backup evidence is missing, stop before migration.
 
