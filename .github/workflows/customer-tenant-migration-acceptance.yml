@@ -23,7 +23,7 @@ on:
         default: false
 
 concurrency:
-  group: customer-tenant-migration-acceptance-integration
+  group: customer-tenant-migration-acceptance-pr423
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/integration/customer-acceptance-20261218' &&
+        github.ref == 'refs/heads/acceptance/pr-423-monitoring-live-20261218' &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
