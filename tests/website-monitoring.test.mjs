@@ -494,3 +494,49 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
     f.close();
   }
 });
+
+
+test("scheduler uses the default globalThis.fetch when no fetch override is supplied", async () => {
+  const f = fixture();
+  const originalFetch = globalThis.fetch;
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    globalThis.fetch = async (url, init) => {
+      fetchCalls += 1;
+      assert.equal(url, "https://example.com/");
+      assert.equal(init.method, "GET");
+      assert.equal(init.redirect, "manual");
+      assert.equal(init.cache, "no-store");
+      return new Response(null, {
+        status: 200,
+        headers: { etag: '"default-fetch-v1"', "content-type": "text/plain" },
+      });
+    };
+    const billing = createWebsiteMonitoringBilling({ db: f.db, now: () => clock.value });
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      now: () => clock.value,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+    });
+    assert.equal(fetchCalls, 1);
+    assert.equal(result.claimed, 1);
+    assert.equal(result.completed, 1);
+    const check = f.sqlite.prepare(
+      "SELECT outcome,status_code FROM monitor_checks WHERE monitor_id='monitor_001'",
+    ).get();
+    assert.equal(check.outcome, "up");
+    assert.equal(check.status_code, 200);
+    const receipt = f.sqlite.prepare(
+      "SELECT amount,outcome FROM monitor_probe_receipts WHERE monitor_id='monitor_001'",
+    ).get();
+    assert.equal(receipt.amount, 1);
+    assert.equal(receipt.outcome, "up");
+  } finally {
+    globalThis.fetch = originalFetch;
+    f.close();
+  }
+});
