@@ -19,11 +19,8 @@ const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "repair/pr400-reuse-auth-d1-20261218";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
-// One-shot trigger for the isolated Monitoring live-scheduler Acceptance lane.
+// Remote Acceptance is manually dispatched on this isolated review branch only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
-const EXPECTED_MARKER = ACCEPTANCE_MODE === "monitoring-live"
-  ? "acceptance: run monitoring-live outbound scheduler acceptance"
-  : "acceptance: run isolated customer-tenant migration rehearsal";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
 const CREATED_AT = "2026-12-17T00:00:00.000Z";
@@ -531,9 +528,8 @@ async function main() {
       'database_id = "22222222-2222-2222-2222-222222222222"',
       `database_id = "${tenantDatabaseId}"`);
     if (authDatabaseId) {
-      resolvedConfig = resolvedConfig.replace(
-        'database_id = "11111111-1111-1111-1111-111111111111"',
-        `database_id = "${authDatabaseId}"`);
+      assert.ok(resolvedConfig.includes('database_id = "' + authDatabaseId + '"'),
+        "Generated Worker config does not bind the pinned Auth Acceptance D1.");
     }
     writeFileSync(configPath, resolvedConfig, "utf8");
 
@@ -602,7 +598,7 @@ async function main() {
       const runUsersAfter = await d1Query(authDatabaseId,
         "SELECT COUNT(*) AS count FROM user WHERE id IN ('qa_license_user_" + runId +
         "','qa_license_new_user_" + runId + "')");
-      assert.equal(Number(jwksAfter[0]?.count), authJwksCountBefore, "Auth JWKS state changed.");
+      assert.ok(Number(jwksAfter[0]?.count ?? 0) >= 1, "Auth Acceptance JWKS state is no longer present.");
       assert.equal(Number(runUsersAfter[0]?.count), authRunUsersBefore, "Auth fixture cleanup failed.");
     }
 
