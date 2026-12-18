@@ -269,6 +269,9 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
     ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode, keyHash);
     const statements = [
       db.prepare(
+        "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND expires_at<=?3",
+      ).bind(identity.tenantId, keyHash, timestamp),
+      db.prepare(
         "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 AND rowid IN (" +
         "SELECT rowid FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 ORDER BY expires_at LIMIT 100)",
       ).bind(identity.tenantId, timestamp),
@@ -280,8 +283,8 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
       ).bind(identity.tenantId, keyHash, requestHash, monitorId, JSON.stringify(response), timestamp, expiresAt),
     ];
     const batch = await db.batch(statements);
-    const monitorInserted = Number(batch?.[1]?.meta?.changes ?? 0);
-    const receiptInserted = Number(batch?.[2]?.meta?.changes ?? 0);
+    const monitorInserted = Number(batch?.[2]?.meta?.changes ?? 0);
+    const receiptInserted = Number(batch?.[3]?.meta?.changes ?? 0);
     if (monitorInserted === 1 && receiptInserted === 1) return response;
 
     const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
