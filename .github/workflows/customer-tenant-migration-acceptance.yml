@@ -1,5 +1,5 @@
 name: Customer-tenant migration Acceptance
-# Exact commit-message gate: one disposable Monitoring-only scheduler or full Monitoring + Freemius Acceptance.
+# Manual-only remote Acceptance; the Full lane reuses the existing isolated Auth D1.
 
 on:
   workflow_dispatch:
@@ -62,6 +62,7 @@ jobs:
           node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
           node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
           node --check tests/customer-tenant-monitoring-live-worker.test.mjs
+          node --check tests/freemius-license-lifecycle-acceptance.test.mjs
           node --check scripts/acceptance/cloudflare-worker-lifecycle.mjs
           node --check tests/cloudflare-worker-lifecycle.test.mjs
 
