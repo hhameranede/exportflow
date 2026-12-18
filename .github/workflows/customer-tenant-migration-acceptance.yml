@@ -58,6 +58,8 @@ jobs:
         run: |
           npm run check
           node --check scripts/acceptance/customer-tenant-migration-acceptance.mjs
+          node --check scripts/acceptance/auth-acceptance-cleanup.mjs
+          node --check tests/auth-acceptance-cleanup.test.mjs
           node --check cloudflare/customer-tenant-acceptance/worker.js
           node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
           node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
