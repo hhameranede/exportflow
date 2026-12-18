@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import worker from "../cloudflare/worker-egress-acceptance/worker.js";
@@ -102,4 +103,16 @@ test("egress Worker does not follow or accept an outbound redirect", async () =>
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("remote egress Acceptance is parent-bound and pins its Wrangler CLI", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/worker-egress-only-acceptance.yml", import.meta.url), "utf8");
+  const runner = readFileSync(new URL("../scripts/acceptance/worker-egress-only-acceptance.mjs", import.meta.url), "utf8");
+  const readme = readFileSync(new URL("../cloudflare/worker-egress-acceptance/README.md", import.meta.url), "utf8");
+  assert.match(workflow, /github\.event\.before == '[a-f0-9]{40}'/);
+  assert.match(workflow, /EGRESS_ACCEPTANCE_EXPECTED_PARENT: '[a-f0-9]{40}'/);
+  assert.match(runner, /event\.before, EXPECTED_MARKER_PARENT/);
+  assert.match(runner, /wrangler@4\.174\.0/);
+  assert.match(readme, /parent SHA/);
+  assert.doesNotMatch(readme, /one-shot/);
 });
