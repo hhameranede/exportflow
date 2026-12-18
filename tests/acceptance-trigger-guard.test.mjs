@@ -72,7 +72,7 @@ test("Customer-tenant Acceptance workflow has no push trigger and keeps all manu
   assert.match(workflow, /^on:\n  workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /^  push:/m);
   assert.match(workflow, /github\.event_name == 'workflow_dispatch'/);
-  assert.match(workflow, /github\.ref == 'refs\/heads\/fix\/customer-tenant-acceptance-dispatch-only-20261218'/);
+  assert.match(workflow, /github\.ref == 'refs\/heads\/debug\/customer-tenant-acceptance-timeout-20261218'/);
   assert.match(workflow, /inputs\.confirm_isolated_acceptance == true/);
   assert.match(workflow, /inputs\.acceptance_target_sha == github\.sha/);
   assert.doesNotMatch(workflow, /github\.event\.head_commit\.message/);
