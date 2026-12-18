@@ -1,0 +1,83 @@
+name: Customer-tenant migration Acceptance
+# Exact commit-message gate: one disposable Monitoring-only scheduler or full Monitoring + Freemius Acceptance.
+
+on:
+  push:
+    branches:
+      - repair/freemius-license-lifecycle-restack-20261217
+  workflow_dispatch:
+    inputs:
+      acceptance_target_sha:
+        description: "Must exactly match the checked-out feature-branch SHA"
+        required: true
+        type: string
+      acceptance_mode:
+        description: "Select the isolated acceptance lane"
+        required: true
+        type: choice
+        options:
+          - full
+          - monitoring-live
+        default: full
+      confirm_isolated_acceptance:
+        description: "Confirm temporary EU D1 resource creation/deletion (one Tenant D1 for monitoring-live; Auth + Tenant D1s for full) and one temporary Worker"
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: customer-tenant-migration-acceptance
+  cancel-in-progress: false
+
+jobs:
+  isolated-customer-tenant-migration:
+    if: >-
+      ${{ (
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/repair/freemius-license-lifecycle-restack-20261217' &&
+        (github.event.head_commit.message == 'acceptance: run isolated customer-tenant migration rehearsal' ||
+         github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance')
+      ) || (
+        github.event_name == 'workflow_dispatch' &&
+        github.ref == 'refs/heads/repair/freemius-license-lifecycle-restack-20261217' &&
+        inputs.confirm_isolated_acceptance == true &&
+        inputs.acceptance_target_sha == github.sha
+      ) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies from the committed lockfile
+        run: npm ci --no-audit --no-fund
+
+      - name: Run deterministic repository tests
+        run: npm test
+
+      - name: Run syntax checks
+        run: |
+          npm run check
+          node --check scripts/acceptance/customer-tenant-migration-acceptance.mjs
+          node --check cloudflare/customer-tenant-acceptance/worker.js
+          node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
+          node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
+          node --check tests/customer-tenant-monitoring-live-worker.test.mjs
+          node --check scripts/acceptance/cloudflare-worker-lifecycle.mjs
+          node --check tests/cloudflare-worker-lifecycle.test.mjs
+
+      - name: Run exact-head sanitized customer-tenant D1 and Worker Acceptance
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
+          ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
+          CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
+          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || (github.event_name == 'push' && github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance' && 'monitoring-live') || 'full' }}"
+        run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs
