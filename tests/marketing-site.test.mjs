@@ -606,3 +606,10 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   assert.doesNotMatch(aliasHtml, /data-freemius-production-plan=/);
   assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 });
+
+test("Production Freemius checkout passes the server-selected plan ID to the SDK constructor", () => {
+  assert.match(
+    MARKETING_JS,
+    /authRequest\("freemius\\/production-checkout-options", "POST", \\{ plan: plan \\}\\);[\\s\\S]*?new window\\.FS\\.Checkout\\(\\{\\s*product_id: checkoutData\\.productId,\\s*plan_id: checkoutData\\.planId,\\s*public_key: checkoutData\\.publicKey/,
+  );
+});
