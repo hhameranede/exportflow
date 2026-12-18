@@ -69,14 +69,17 @@ async function cancelBody(response) {
   }
 }
 
-async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
-  let current;
-  try {
-    current = validateEgressTarget(urlInput);
-  } catch {
-    return { outcome: "blocked_destination", errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
+async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initialTarget }) {
+  let current = initialTarget;
+  if (!current) {
+    try {
+      current = validateEgressTarget(urlInput);
+    } catch {
+      return { outcome: "blocked_destination", errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
+    }
   }
 
+  const initialOrigin = current.origin;
   let redirects = 0;
   let currentEtag = etag;
   let currentLastModified = lastModified;
@@ -99,6 +102,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
       return {
         outcome: error?.name === "AbortError" ? "timeout" : "network_error",
         errorCode: error?.name === "AbortError" ? "MONITOR_TIMEOUT" : "MONITOR_NETWORK_ERROR",
+        errorName: error?.name === "AbortError" ? "AbortError" : error?.name === "TypeError" ? "TypeError" : "Error",
       };
     }
 
@@ -127,10 +131,30 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified }) {
     const etag = boundedHeader(response.headers, "etag", 512);
     const lastModified = boundedHeader(response.headers, "last-modified", 128);
     await cancelBody(response);
+    // Persist validators only when the final response belongs to the monitor's
+    // configured origin. Cross-origin redirect validators must never be reused
+    // on the next scheduled probe, which starts again at the configured URL.
+    const validatorsMatchInitialOrigin = current.origin === initialOrigin;
+    const persistedEtag = validatorsMatchInitialOrigin ? etag : null;
+    const persistedLastModified = validatorsMatchInitialOrigin ? lastModified : null;
     if (statusCode >= 200 && statusCode < 300 || statusCode === 304) {
-      return { outcome: "up", statusCode, redirects, etag, lastModified, errorCode: null };
+      return {
+        outcome: "up",
+        statusCode,
+        redirects,
+        etag: persistedEtag,
+        lastModified: persistedLastModified,
+        errorCode: null,
+      };
     }
-    return { outcome: "http_error", statusCode, redirects, etag, lastModified, errorCode: "MONITOR_HTTP_ERROR" };
+    return {
+      outcome: "http_error",
+      statusCode,
+      redirects,
+      etag: persistedEtag,
+      lastModified: persistedLastModified,
+      errorCode: "MONITOR_HTTP_ERROR",
+    };
   }
 }
 
@@ -143,19 +167,126 @@ function monitorJitterSeconds(monitorId) {
   return hash % 30;
 }
 
-async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
+async function createLogicalCheckId(tenantId, monitorId, dueAt) {
+  const value = tenantId + "\u0000" + monitorId + "\u0000" + dueAt;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, billing, checkId }) {
   const startedAt = Date.now();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), WEBSITE_MONITORING_POLICY.timeoutMs);
+  let initialTarget = null;
   let result;
+  let latencyMs = 0;
+
   try {
-    result = await probeUrl(monitor.target_url, { fetchImpl, signal: controller.signal, etag: monitor.etag, lastModified: monitor.last_modified });
-  } finally {
-    clearTimeout(timeout);
+    initialTarget = validateEgressTarget(monitor.target_url);
+  } catch {
+    result = { outcome: "blocked_destination", errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
   }
+
+  if (initialTarget) {
+    const lease = await db.prepare(
+      "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 AND lease_expires_at>?4 LIMIT 1",
+    ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken, timestamp()).first();
+    if (!lease) return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+
+    const reservation = await billing.reserve({
+      tenantId: monitor.tenant_id,
+      monitorId: monitor.monitor_id,
+      checkId,
+      leaseToken,
+    });
+
+    if (reservation.status === "settled") {
+      result = {
+        outcome: reservation.receipt.outcome,
+        statusCode: reservation.receipt.statusCode,
+        errorCode: reservation.receipt.errorCode,
+        redirects: 0,
+      };
+      latencyMs = reservation.receipt.latencyMs;
+    } else if (reservation.status === "dispatching") {
+      // Recovery owns this logical probe now. Do not issue a second request.
+      return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+    } else if (reservation.status === "reserved") {
+      const currentLease = await db.prepare(
+        "SELECT monitor_id FROM monitors WHERE monitor_id=?1 AND tenant_id=?2 AND enabled=1 AND lease_token=?3 AND lease_expires_at>?4 LIMIT 1",
+      ).bind(monitor.monitor_id, monitor.tenant_id, leaseToken, timestamp()).first();
+      if (!currentLease) {
+        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
+        return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+      }
+
+      let dispatched = false;
+      let dispatchFailure = false;
+      let networkStartedAt = 0;
+      const trackedFetch = async (...args) => {
+        const marked = await billing.markDispatched({
+          tenantId: monitor.tenant_id,
+          reservationId: reservation.reservationId,
+          leaseToken,
+        });
+        if (!marked.dispatched) {
+          dispatchFailure = true;
+          throw new Error("MONITOR_LEASE_LOST_BEFORE_DISPATCH");
+        }
+        dispatched = true;
+        if (networkStartedAt === 0) networkStartedAt = Date.now();
+        return fetchImpl(...args);
+      };
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), WEBSITE_MONITORING_POLICY.timeoutMs);
+      try {
+        result = await probeUrl(monitor.target_url, {
+          fetchImpl: trackedFetch,
+          signal: controller.signal,
+          etag: monitor.etag,
+          lastModified: monitor.last_modified,
+          initialTarget,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      latencyMs = Math.max(0, Date.now() - (networkStartedAt || startedAt));
+
+      if (dispatchFailure) {
+        if (dispatched) {
+          // The initial request was already sent. Stop any further redirect fetches,
+          // but settle the logical probe once rather than releasing a dispatched hold.
+          await billing.settle({
+            tenantId: monitor.tenant_id,
+            reservationId: reservation.reservationId,
+            outcome: result.outcome,
+            statusCode: result.statusCode ?? null,
+            latencyMs,
+            errorCode: result.errorCode || "MONITOR_LEASE_LOST_DURING_REDIRECT",
+          });
+        } else {
+          await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
+        }
+        return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+      }
+      if (dispatched) {
+        await billing.settle({
+          tenantId: monitor.tenant_id,
+          reservationId: reservation.reservationId,
+          outcome: result.outcome,
+          statusCode: result.statusCode ?? null,
+          latencyMs,
+          errorCode: result.errorCode ?? null,
+        });
+      } else {
+        await billing.release({ tenantId: monitor.tenant_id, reservationId: reservation.reservationId, leaseToken });
+      }
+    } else {
+      return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
+    }
+  }
+
   const completedAt = timestamp();
-  const latencyMs = Math.max(0, Date.now() - startedAt);
-  const checkId = crypto.randomUUID();
+  if (!latencyMs && result?.outcome) latencyMs = Math.max(0, Date.now() - startedAt);
   const isUp = result.outcome === "up";
   const previousFailures = Number(monitor.consecutive_failures || 0);
   const previousSuccesses = Number(monitor.consecutive_successes || 0);
@@ -163,7 +294,6 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
   const successes = isUp ? previousSuccesses + 1 : 0;
   const jitterMs = monitorJitterSeconds(monitor.monitor_id) * 1000;
   const nextCheckAt = new Date(Date.parse(completedAt) + Number(monitor.interval_seconds) * 1000 + jitterMs).toISOString();
-  const leaseExpiry = new Date(Date.parse(completedAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
 
   const statements = [
     db.prepare(
@@ -200,7 +330,15 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken }) {
   if (Number(batchResults?.[0]?.meta?.changes ?? 0) !== 1) {
     return { monitorId: monitor.monitor_id, checkId, outcome: "lease_lost" };
   }
-  return { monitorId: monitor.monitor_id, checkId, outcome: result.outcome, statusCode: result.statusCode ?? null, latencyMs };
+  return {
+    monitorId: monitor.monitor_id,
+    checkId,
+    outcome: result.outcome,
+    statusCode: result.statusCode ?? null,
+    errorCode: result.errorCode ?? null,
+    errorName: result.errorName ?? null,
+    latencyMs,
+  };
 }
 
 /**
@@ -212,6 +350,9 @@ export async function runDueWebsiteMonitors({
   fetchImpl = globalThis.fetch,
   now = () => new Date().toISOString(),
   batchSize = WEBSITE_MONITORING_POLICY.maxBatchSize,
+  maxConcurrentChecksPerTenant,
+  billing,
+  billingEnabled = false,
 } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     return { status: "unavailable", reason: "database_unavailable", claimed: 0, completed: 0 };
@@ -222,41 +363,76 @@ export async function runDueWebsiteMonitors({
   if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > WEBSITE_MONITORING_POLICY.maxBatchSize) {
     monitoringError("MONITOR_BATCH_SIZE_INVALID", "The scheduler batch size is outside the allowed range.", 500);
   }
+  if (maxConcurrentChecksPerTenant === undefined) {
+    return { status: "not_ready", reason: "concurrency_policy_unconfigured", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+  if (!Number.isSafeInteger(maxConcurrentChecksPerTenant) ||
+      maxConcurrentChecksPerTenant < 1 || maxConcurrentChecksPerTenant > 20) {
+    return { status: "not_ready", reason: "concurrency_policy_invalid", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
 
   try {
     await db.prepare("SELECT monitor_id FROM monitors LIMIT 0").first();
   } catch {
-    return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0 };
+    return { status: "not_ready", reason: "monitoring_schema_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+
+  if (billingEnabled !== true || !billing ||
+      typeof billing.reserve !== "function" || typeof billing.markDispatched !== "function" ||
+      typeof billing.settle !== "function" || typeof billing.release !== "function" ||
+      typeof billing.reconcile !== "function" || typeof billing.getState !== "function") {
+    return { status: "not_ready", reason: "monitoring_billing_not_enabled", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
+  }
+  try {
+    await billing.reconcile({ limit: 100 });
+  } catch {
+    return { status: "not_ready", reason: "monitoring_billing_reconciliation_unavailable", claimed: 0, completed: 0, deferredByConcurrency: 0, results: [] };
   }
 
   const scheduledAt = now();
   const due = await db.prepare(
-    "SELECT monitor_id FROM monitors WHERE enabled=1 AND next_check_at<=?1 " +
+    "SELECT monitor_id,tenant_id,next_check_at FROM monitors WHERE enabled=1 AND next_check_at<=?1 " +
     "AND (lease_expires_at IS NULL OR lease_expires_at<=?1) ORDER BY next_check_at,monitor_id LIMIT ?2",
   ).bind(scheduledAt, batchSize).all();
 
   let claimed = 0;
   let completed = 0;
+  let deferredByConcurrency = 0;
   const results = [];
   for (const row of due?.results || []) {
     const leaseToken = crypto.randomUUID();
     const leaseExpiry = new Date(Date.parse(scheduledAt) + WEBSITE_MONITORING_POLICY.leaseSeconds * 1000).toISOString();
     const claim = await db.prepare(
       "UPDATE monitors SET lease_token=?1,lease_expires_at=?2 WHERE monitor_id=?3 AND enabled=1 " +
-      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4)",
-    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt).run();
-    if (Number(claim?.meta?.changes ?? 0) !== 1) continue;
+      "AND next_check_at<=?4 AND (lease_expires_at IS NULL OR lease_expires_at<=?4) " +
+      "AND (SELECT COUNT(*) FROM monitors AS active WHERE active.tenant_id=monitors.tenant_id " +
+      "AND active.lease_token IS NOT NULL AND active.lease_expires_at>?4) < ?5",
+    ).bind(leaseToken, leaseExpiry, row.monitor_id, scheduledAt, maxConcurrentChecksPerTenant).run();
+    if (Number(claim?.meta?.changes ?? 0) !== 1) {
+      const activeLeases = await db.prepare(
+        "SELECT COUNT(*) AS active FROM monitors WHERE tenant_id=?1 AND lease_token IS NOT NULL AND lease_expires_at>?2",
+      ).bind(row.tenant_id, scheduledAt).first();
+      if (Number(activeLeases?.active ?? 0) >= maxConcurrentChecksPerTenant) deferredByConcurrency += 1;
+      continue;
+    }
     const monitor = await db.prepare(
       "SELECT * FROM monitors WHERE monitor_id=?1 AND lease_token=?2 LIMIT 1",
     ).bind(row.monitor_id, leaseToken).first();
     if (!monitor) continue;
     claimed += 1;
     try {
-      const result = await checkMonitor(db, monitor, { fetchImpl, timestamp: now, leaseToken });
+      const checkId = await createLogicalCheckId(row.tenant_id, row.monitor_id, row.next_check_at);
+      const result = await checkMonitor(db, monitor, { fetchImpl, timestamp: now, leaseToken, billing, checkId });
       if (result.outcome !== "lease_lost") completed += 1;
       results.push(result);
     } catch {
-      const retryAt = new Date(Date.parse(now()) + 60_000).toISOString();
+      const checkId = await createLogicalCheckId(row.tenant_id, row.monitor_id, row.next_check_at);
+      const state = await billing.getState({
+        tenantId: row.tenant_id, monitorId: row.monitor_id, checkId,
+      }).catch(() => null);
+      const retryAt = state && ["dispatching", "settled"].includes(state.status)
+        ? row.next_check_at
+        : new Date(Date.parse(now()) + 60_000).toISOString();
       await db.prepare(
         "UPDATE monitors SET lease_token=NULL,lease_expires_at=NULL,next_check_at=?1,updated_at=?2 " +
         "WHERE monitor_id=?3 AND lease_token=?4",
@@ -264,5 +440,5 @@ export async function runDueWebsiteMonitors({
       results.push({ monitorId: monitor.monitor_id, outcome: "persistence_error" });
     }
   }
-  return { status: "ok", claimed, completed, results };
+  return { status: "ok", claimed, completed, deferredByConcurrency, results };
 }
