@@ -5,6 +5,10 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  createD1DatabaseWithRecovery,
+  deleteD1DatabaseWithVerification,
+} from "./cloudflare-d1-lifecycle.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
@@ -74,36 +78,14 @@ async function d1Query(databaseId, sql) {
   return first?.results || [];
 }
 
-async function listD1DatabasesByExactName(name) {
-  const query = new URLSearchParams({ name, page: "1", per_page: "100", fields: "name,uuid" });
-  const result = await cloudflareRequest(
-    "GET", "/accounts/" + ACCOUNT_ID + "/d1/database?" + query.toString(),
-  );
-  assert.ok(Array.isArray(result), "Cloudflare D1 list response was not an array.");
-  return result.filter((item) => item?.name === name);
-}
-
 async function createIsolatedD1Database(name, markAttempted) {
-  const existing = await listD1DatabasesByExactName(name);
-  assert.equal(existing.length, 0,
-    "A D1 database with this exact run-scoped name already exists; refusing to reuse it.");
-  markAttempted();
-  try {
-    const created = await cloudflareRequest(
-      "POST", "/accounts/" + ACCOUNT_ID + "/d1/database",
-      { name, jurisdiction: "eu", read_replication: { mode: "disabled" } },
-    );
-    assert.ok(typeof created?.uuid === "string" && created.uuid.length > 20,
-      "Cloudflare did not return the temporary D1 database ID.");
-    return created.uuid;
-  } catch (createError) {
-    const matches = await listD1DatabasesByExactName(name);
-    if (matches.length === 1 && typeof matches[0].uuid === "string") return matches[0].uuid;
-    if (matches.length > 1) {
-      throw new Error("Ambiguous D1 recovery: multiple exact-name databases exist for " + name);
-    }
-    throw createError;
-  }
+  return createD1DatabaseWithRecovery({
+    request: cloudflareRequest,
+    accountPath: "/accounts/" + ACCOUNT_ID + "/d1/database",
+    name,
+    payload: { name, jurisdiction: "eu", read_replication: { mode: "disabled" } },
+    markAttempted,
+  });
 }
 
 function wrangler(args) {
@@ -534,38 +516,22 @@ async function main() {
           cleanupErrors.push("Worker absence verification failed: " + String(error?.message || error).slice(0, 200));
         }
       }
-      if (databaseCreateAttempted && !databaseId) {
+      if (databaseCreateAttempted || databaseId) {
         try {
-          const matches = await listD1DatabasesByExactName(databaseName);
-          assert.ok(matches.length <= 1,
-            "Multiple exact-name D1 databases found during ambiguous-create cleanup.");
-          if (matches.length === 1) databaseId = matches[0].uuid;
+          const cleanup = await deleteD1DatabaseWithVerification({
+            request: cloudflareRequest,
+            accountPath: "/accounts/" + ACCOUNT_ID + "/d1/database",
+            name: databaseName,
+            databaseId,
+            createAttempted: databaseCreateAttempted,
+            sleep,
+            maxAttempts: 4,
+          });
+          assert.equal(cleanup.verifiedAbsent, true, "Temporary D1 cleanup was not verified.");
+          if (!databaseId && cleanup.databaseId) databaseId = cleanup.databaseId;
         } catch (error) {
-          cleanupErrors.push("Temporary D1 name recovery failed: " + String(error?.message || error).slice(0, 200));
-        }
-      }
-      if (databaseId) {
-        try {
-          await cloudflareRequest("DELETE",
-            "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId);
-        } catch (error) {
-          cleanupErrors.push("Temporary D1 deletion failed: " + String(error?.message || error).slice(0, 200));
-        }
-        try {
-          const absent = await cloudflareRequest(
-            "GET", "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId,
-            undefined, { allowNotFound: true },
-          );
-          assert.equal(absent.notFound, true, "Temporary D1 still exists after cleanup.");
-        } catch (error) {
-          cleanupErrors.push("D1 absence verification failed: " + String(error?.message || error).slice(0, 200));
-        }
-      } else if (databaseCreateAttempted) {
-        try {
-          const remaining = await listD1DatabasesByExactName(databaseName);
-          assert.equal(remaining.length, 0, "A run-scoped D1 database remains after ambiguous-create cleanup.");
-        } catch (error) {
-          cleanupErrors.push("Temporary D1 absence-by-name verification failed: " + String(error?.message || error).slice(0, 200));
+          cleanupErrors.push("Temporary D1 deletion/absence verification failed: " +
+            String(error?.message || error).slice(0, 220));
         }
       }
     }
