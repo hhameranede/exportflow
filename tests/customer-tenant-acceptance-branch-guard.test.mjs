@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const expectedBranch = "repair/pr400-reuse-auth-d1-20261218";
+const expectedBranch = "fix/pr410-auth-cleanup-fallback-20261218";
 const workflowPath = new URL("../.github/workflows/customer-tenant-migration-acceptance.yml", import.meta.url);
 const runnerPath = new URL("../scripts/acceptance/customer-tenant-migration-acceptance.mjs", import.meta.url);
 const [workflow, runner] = await Promise.all([
