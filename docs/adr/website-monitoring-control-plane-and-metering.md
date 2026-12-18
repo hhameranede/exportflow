@@ -75,7 +75,27 @@ Sources:
 
 This is a dated public benchmark, not a claim that ExportFlow has feature parity. Firecrawl's content-change/crawl monitoring is broader than ExportFlow v1's planned HTTP(S) uptime checks. ExportFlow v1 should compete on reliable uptime/incident signals, clear shared-EF accounting, tenant isolation, and Cloudflare-native low-overhead execution. Multi-target batching, crawl-based site monitoring, AI judging, structured JSON change tracking, and outbound notification channels are separate roadmap decisions, not silently implied by the current single-URL probe core.
 
-### Competitive candidate policy — proposal only, not approved entitlements
+### Approved Monitoring v1 entitlement policy (owner-approved 17 December 2026)
+
+The following plan-specific limits are approved for implementation in the versioned policy module. They are not yet activated in Production, written to tenant D1, or exposed as customer-facing claims until the Control Plane passes acceptance and a separate release approval is given.
+
+| Plan | Maximum active monitors | Minimum interval | Monthly executed-probe budget |
+|---|---:|---:|---:|
+| Free | 1 | 60 minutes | 720 |
+| Developer | 5 | 15 minutes | 5,000 |
+| Pro | 20 | 5 minutes | 25,000 |
+
+The monthly probe budget is a cap on usage from the tenant's shared EF Credits balance, not additional or reserved credits. The Free plan's total EF grant remains a separate commercial decision; the 720-probe cap does not approve a 1,000-EF Free grant. Developer 5,000 and Pro 25,000 monthly EF allowances remain the previously owner-selected shared-credit context, not additional Monitoring-only credits.
+
+Admission must enforce both the active-monitor cap and the aggregate projected 30-day schedule cost (`sum(ceil(30 days / interval_seconds))`). Paused monitors are excluded. A create/update is rejected when projected checks exceed the plan budget; never silently slow a monitor. The minimum interval is a per-monitor floor, not a guarantee that all monitors can run at that rate.
+
+Policy version: `monitoring-v1-2026-12-17`. Any later entitlement change requires a new immutable policy version and review.
+
+### Implementation boundaries still pending
+
+This approval does not set `max_interval_seconds` beyond the existing core's 24-hour ceiling, `max_concurrent_checks`, `history_retention_days`, or the EF price per probe. The proposed one-EF-per-executed-probe rule and settlement mechanics remain a separate billing decision. Those values must not be guessed or activated as part of this entitlement approval.
+
+### Competitive benchmark — proposal history
 
 Use Firecrawl's 5-minute minimum as the high-end competitive reference, but keep aggregate EF admission as the hard constraint. A plan's minimum interval is the fastest interval allowed for an individual monitor; it does not promise that every active monitor can run at that interval. The monthly budget and current available shared EF balance jointly determine admission. Never silently slow a customer's schedule.
 
