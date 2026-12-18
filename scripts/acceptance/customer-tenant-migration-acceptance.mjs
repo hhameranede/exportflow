@@ -21,7 +21,7 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "integration/customer-acceptance-20261218";
+const TARGET_BRANCH = "main";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
 // Remote Acceptance is manually dispatched on the Customer Acceptance integration branch only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
