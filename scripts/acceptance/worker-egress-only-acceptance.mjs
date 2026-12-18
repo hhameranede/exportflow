@@ -172,6 +172,7 @@ async function main() {
       ready = response.status === 405 &&
         response.headers.get("allow")?.toUpperCase() === "POST" &&
         response.headers.get("x-exportflow-acceptance-probe") === "worker-egress" &&
+        response.headers.get("x-exportflow-acceptance-config") === "configured" &&
         body === JSON.stringify({ error: "method_not_allowed" });
       if (ready) break;
       lastStatus = "HTTP " + response.status;
@@ -191,7 +192,9 @@ async function main() {
     });
     const body = await response.text();
     try { report = JSON.parse(body); } catch {
-      throw new Error("Temporary Worker returned non-JSON output (HTTP " + response.status + ").");
+      const authDiagnostic = response.headers.get("x-exportflow-acceptance-auth") || "unavailable";
+      throw new Error("Temporary Worker returned non-JSON output (HTTP " + response.status +
+        "; safe auth diagnostic: " + authDiagnostic + ").");
     }
     assert.equal(response.status, 200,
       "Worker egress smoke failed: " + String(report.errorName || report.statusCode || "unknown"));
