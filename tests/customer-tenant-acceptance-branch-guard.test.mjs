@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const expectedBranch = "integration/customer-acceptance-20261218";
+const expectedBranch = "acceptance/pr-423-monitoring-live-20261218";
 const workflowPath = new URL("../.github/workflows/customer-tenant-migration-acceptance.yml", import.meta.url);
 const runnerPath = new URL("../scripts/acceptance/customer-tenant-migration-acceptance.mjs", import.meta.url);
 const [workflow, runner] = await Promise.all([
