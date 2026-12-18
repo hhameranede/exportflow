@@ -105,7 +105,7 @@ jobs:
             printf '%s\n' "$bookmark_output" >&2
             exit 1
           fi
-          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\2/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Auth D1."
             exit 1
@@ -147,7 +147,7 @@ jobs:
             printf '%s\n' "$bookmark_output" >&2
             exit 1
           fi
-          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\2/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Tenant D1."
             exit 1
@@ -189,7 +189,7 @@ jobs:
             printf '%s\n' "$bookmark_output" >&2
             exit 1
           fi
-          bookmark="$(sed -n "s/.*current bookmark is '\\([^']*\\)'.*/\\1/p" <<< "$bookmark_output" | head -n 1)"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\2/p" <<< "$bookmark_output" | head -n 1)"
           if [[ ! "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]; then
             echo "::error::Could not verify a usable pre-migration Time Travel bookmark for Freemius Sandbox D1."
             exit 1
