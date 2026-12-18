@@ -130,5 +130,5 @@ jobs:
           {
             echo "## Production read-only acceptance"
             echo "Commit: $GITHUB_SHA"
-            echo "No Cloudflare credentials, D1 mutations, migrations, deployment, flags, secrets, DNS, permissions, or payments are used."
+            echo "Cloudflare credentials are used only for read-only GET version inventory; no D1 mutations, migrations, deployment, flags, secrets, DNS, permissions, or payments are performed."
           } >> "$GITHUB_STEP_SUMMARY"
