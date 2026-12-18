@@ -1,4 +1,4 @@
-# Production Release Workflow Separation Proposal
+# Production Release Workflow Separation
 
 **Status:** Draft implementation — separate manual workflows are present on this branch; not merged or dispatched  
 **Baseline:** `main` at `17feb183b8e874f12932b8b3f589f15bc7c41346`  
@@ -38,7 +38,7 @@ Three separate `workflow_dispatch` workflows now exist on this branch, all restr
 
 Before any Production migration:
 
-- Verify the Cloudflare D1 database identity and environment from the checked-in Wrangler config and live inventory.
+- Verify the fixed D1 database names and UUIDs against the checked-in Wrangler config; Wrangler resolves each selected database name against Cloudflare before the remote operation.
 - The workflow captures and validates the current D1 Time Travel bookmark for each selected database immediately before applying migrations. This is a point-in-time recovery reference, not a separate SQL export or a tested restore. Confirm the account's retention window before dispatch. Cloudflare documents `wrangler d1 export <NAME> --remote --output=<FILE>` as an alternative export method; any SQL export must use an approved private storage and retention process.
 - If using a SQL export, verify the file exists, is non-empty, record its SHA-256, restrict access because it may contain customer data, and store it in an approved private location with an explicit retention policy. Do not publish database dumps in public artifacts or logs.
 - The workflow records the bookmark in the GitHub Actions run summary. This confirms the bookmark was returned, but does not test restoration; a restore is destructive and separately approved.
@@ -47,7 +47,7 @@ Before any Production migration:
 
 ## Tenant migration sequence
 
-The current customer Tenant D1 ledger was last observed through `0004`; migrations `0005`–`0009` are pending there. Proposed order is strictly:
+In the read-only Production audit on 2026-12-18, the customer Tenant D1 ledger was observed through `0004`; migrations `0005`–`0009` were pending then. The workflow uses Wrangler's migration ledger and natural numeric ordering; the observed state must be rechecked at dispatch. The reviewed sequence was:
 
 1. `0005_website_monitoring.sql`
 2. `0006_customer_live_freemius_billing.sql`
@@ -63,11 +63,11 @@ Auth and Freemius Sandbox migration ledgers are separate and must be inspected i
 
 - Workflow triggers: `workflow_dispatch` only; no push/commit-message production trigger.
 - Branch guard: exact `refs/heads/main`.
-- Every production-affecting input defaults to `false`; no implicit all-target release.
+- Every target-selection and confirmation boolean defaults to `false`; required text confirmations default to empty. There is no implicit all-target release.
 - Validate selected targets against hard-coded allowlists; never accept arbitrary database names, Worker names, shell fragments, or config paths from inputs.
 - Use least-privilege GitHub Actions permissions and existing Cloudflare credentials; do not create, print, rotate, or change secrets in this work.
 - Serialize D1 migrations with `cancel-in-progress: false`; serialize Worker deployment and read-only acceptance independently.
-- Pin the existing Wrangler release version and use `npm ci` where the lockfile supports it.
+- Pin Wrangler at `4.171.1`; run `npm ci`, `npm test`, and `npm run check` against the exact dispatched main SHA before any migration or Worker deployment.
 - Fail closed on missing credentials, unexpected database identity, missing backup evidence, migration drift, failed smoke checks, or unexpected deployed version.
 - Do not turn on Monitoring, Freemius Live checkout/billing, credit billing, or any other Production feature flag as part of release orchestration.
 - Keep release jobs separate from CI test jobs so ordinary PR/push CI cannot mutate Production.
@@ -85,11 +85,10 @@ Auth and Freemius Sandbox migration ledgers are separate and must be inspected i
 
 ## Rollout plan
 
-1. Review this proposal and approve the intended workflow boundaries.
-2. Implement the split in a separate code change and validate it with isolated tests.
-3. Merge only after review and successful exact-head CI.
-4. Separately approve any future manual Production dispatch, naming each target and action.
-5. Verify deployed versions and read-only health/acceptance evidence after each approved operation.
+1. Review this draft PR and approve the workflow boundaries.
+2. Merge only after review and successful exact-head CI, with separate explicit approval.
+3. Separately approve each future manual Production dispatch, naming exact targets and actions.
+4. Verify deployed version IDs and read-only health/acceptance evidence after each approved operation.
 
 ## Current safety state
 
