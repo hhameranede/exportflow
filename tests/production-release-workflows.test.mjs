@@ -73,7 +73,7 @@ test("legacy combined Production release job is disabled", () => {
   assert.ok(start >= 0, "Legacy combined Production job should remain visible for auditability.");
   const next = source.indexOf("\n production-extract-acceptance:", start);
   const block = source.slice(start, next < 0 ? undefined : next);
-  assert.match(block, /if: \\$\\{\\{ false \\}\\}/);
+  assert.match(block, /if: \$\{\{ false \}\}/);
 });
 test("no workflow automatically activates billing or feature flags", () => {
   for (const source of Object.values(workflows)) {
