@@ -3,6 +3,7 @@ import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
+import { SEARCH_LIMITS } from "./search.js";
 import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -73,6 +74,7 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
   SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
   SEARCH_UPSTREAM_FAILED: "ExportFlow Search could not complete the query.",
+  SEARCH_RESULT_LIMIT_EXCEEDED: "Search adapter returned more results than the requested limit.",
   SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
@@ -163,10 +165,11 @@ function failureResult(code, requestedUrl = null) {
   });
 }
 
-function billableOutputCandidate({ id, operation, state, result, usage }) {
+function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
   if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
 
   let unitCode;
+  let successfulUnits = 1;
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
     if (!Number.isInteger(status) || status < 200 || status >= 300 ||
@@ -176,7 +179,17 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     if (!result.data?.fields || typeof result.data.fields !== "object" ||
         Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1) return null;
-    unitCode = "successful_document";
+    if (result.data.format === "pdf" && pdfPageMeteringEnabled === true) {
+      const pageCount = result.data.totalPages;
+      const pdfEvidence = result.data.fieldEvidence;
+      if (!Number.isSafeInteger(pageCount) || pageCount < 1 || pageCount > 10 ||
+          !pdfEvidence.some((item) => item?.sourceType === "pdf" &&
+            item.pageCount === pageCount && item.truncated === false)) return null;
+      unitCode = "successful_pdf_page";
+      successfulUnits = pageCount;
+    } else {
+      unitCode = "successful_document";
+    }
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
@@ -227,7 +240,7 @@ function billableOutputCandidate({ id, operation, state, result, usage }) {
     reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
     operation,
     unitCode,
-    successfulUnits: 1,
+    successfulUnits,
     sourceReceiptIds: [id + ":" + operation + ":success:1"],
   });
 }
@@ -367,6 +380,10 @@ export async function executeWebTask(input, options = {}) {
     if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
       throw Object.assign(new TypeError("Search query must contain 1 to 1024 characters."), { code: "INVALID_QUERY" });
     }
+    if (queryOperation && input.limit !== undefined &&
+        (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > SEARCH_LIMITS.maxResults)) {
+      throw Object.assign(new TypeError("Search result limit is outside the supported range."), { code: "INVALID_LIMIT" });
+    }
     const route = chooseExecutionPath();
     execution = { path: route.path, operation, adapterId: null, reason: route.reason };
 
@@ -471,7 +488,24 @@ export async function executeWebTask(input, options = {}) {
         });
       }
       execution.adapterId = searchAdapter.id || "web.search.v1";
-      const result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }), controls);
+      let result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }, {
+        onUsageReceipt: usageObserverFor("web.search.v1"),
+      }), controls);
+      const requestedResultLimit = Math.min(input.limit ?? 5, SEARCH_LIMITS.maxResults);
+      const returnedResultCount = Array.isArray(result?.data?.results) ? result.data.results.length : 0;
+      const returnedSourceCount = Array.isArray(result?.sources) ? result.sources.length : 0;
+      const reportedResultCount = result?.data?.resultCount;
+      if (result?.status === "succeeded" && (
+        returnedResultCount > requestedResultLimit ||
+        returnedSourceCount > requestedResultLimit ||
+        (Number.isSafeInteger(reportedResultCount) && reportedResultCount > requestedResultLimit)
+      )) {
+        result = normalizeResult({
+          status: "failed",
+          data: { errorCode: "SEARCH_RESULT_LIMIT_EXCEEDED" },
+          warnings: ["Search adapter returned more grounded results than the requested limit."],
+        });
+      }
       const completedAt = now();
       const state = result.status === "succeeded"
         ? "succeeded"
@@ -482,10 +516,16 @@ export async function executeWebTask(input, options = {}) {
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
       else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
       const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
-      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      const outputCandidate = billableOutputCandidate({
+      id, operation, state, result, usage,
+      pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
+    });
       if (outputCandidate) usage.billableOutput = outputCandidate;
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
+        errors: result.data?.errorCode === "SEARCH_RESULT_LIMIT_EXCEEDED"
+          ? [{ code: "SEARCH_RESULT_LIMIT_EXCEEDED", message: safeErrorMessage("SEARCH_RESULT_LIMIT_EXCEEDED") }]
+          : [],
         usage,
         result,
       });
@@ -573,7 +613,10 @@ export async function executeWebTask(input, options = {}) {
               : null,
       },
     );
-    const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+    const outputCandidate = billableOutputCandidate({
+      id, operation, state, result, usage,
+      pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
+    });
     if (outputCandidate) usage.billableOutput = outputCandidate;
     return buildTask({
       id, goal, requestedUrl, state, execution, createdAt, startedAt, completedAt,
