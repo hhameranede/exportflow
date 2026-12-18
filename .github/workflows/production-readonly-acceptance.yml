@@ -8,6 +8,16 @@ on:
         type: string
         required: true
         default: ""
+      expected_platform_version:
+        description: Exact active Cloudflare version ID expected for exportflow-platform
+        type: string
+        required: true
+        default: ""
+      expected_mcp_version:
+        description: Exact active Cloudflare version ID expected for exportflow-mcp-preview
+        type: string
+        required: true
+        default: ""
       confirmation:
         description: Type RUN READ-ONLY PRODUCTION ACCEPTANCE
         type: string
@@ -30,12 +40,47 @@ jobs:
           DISPATCH_SHA: ${{ github.sha }}
           REF: ${{ github.ref }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_PLATFORM_VERSION: ${{ inputs.expected_platform_version }}
+          EXPECTED_MCP_VERSION: ${{ inputs.expected_mcp_version }}
         run: |
           set -euo pipefail
           [[ "$REF" == "refs/heads/main" ]]
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$EXPECTED_PLATFORM_VERSION" =~ ^[0-9a-f-]{36}$ ]]
+          [[ "$EXPECTED_MCP_VERSION" =~ ^[0-9a-f-]{36}$ ]]
           [[ "$CONFIRMATION" == "RUN READ-ONLY PRODUCTION ACCEPTANCE" ]]
+      - name: Verify exact active Worker versions using read-only Cloudflare API calls
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+          EXPECTED_PLATFORM_VERSION: ${{ inputs.expected_platform_version }}
+          EXPECTED_MCP_VERSION: ${{ inputs.expected_mcp_version }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          assert.ok(account && token, "Cloudflare read credentials are required.");
+          for (const [worker, expected] of [
+            ["exportflow-platform", process.env.EXPECTED_PLATFORM_VERSION],
+            ["exportflow-mcp-preview", process.env.EXPECTED_MCP_VERSION],
+          ]) {
+            const response = await fetch("https://api.cloudflare.com/client/v4/accounts/" + account +
+              "/workers/scripts/" + worker + "/deployments?per_page=1", {
+                headers: { authorization: "Bearer " + token, accept: "application/json" },
+                signal: AbortSignal.timeout(15000),
+              });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true, worker + " version read failed.");
+            const active = payload.result?.deployments?.[0]?.versions ?? [];
+            assert.equal(active.length, 1, worker + " must have one active version.");
+            assert.equal(active[0].percentage, 100, worker + " must route 100% to one version.");
+            assert.equal(active[0].version_id, expected, worker + " active version does not match the reviewed release.");
+            console.log(worker + ": exact active version verified (read-only).");
+          }
+          NODE
       - name: Verify Platform and MCP health and protocol capabilities
         run: |
           set -euo pipefail
