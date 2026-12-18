@@ -1247,10 +1247,10 @@ export const MARKETING_JS = `(function () {
           await loadFreemiusCheckoutScript();
           var checkout = new window.FS.Checkout({
             product_id: checkoutData.productId,
-            plan_id: checkoutData.planId,
             public_key: checkoutData.publicKey
           });
           await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {
+            plan_id: checkoutData.planId,
             purchaseCompleted: function () {
               var message = tx(
                 "Sandbox purchase created. Entitlements remain inactive until a verified Freemius webhook is processed.",
