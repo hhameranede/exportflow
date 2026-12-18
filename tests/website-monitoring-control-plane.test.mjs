@@ -385,7 +385,7 @@ test("monitor create idempotency replays once and rejects key reuse with a diffe
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 1);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha'").get().count, 1);
     await assert.rejects(
-      createWebsiteMonitor({ ...args, input: { url: "https://different.example/" } }),
+      createWebsiteMonitor({ ...args, input: { url: "https://example.org/" } }),
       error => error.code === "MONITOR_IDEMPOTENCY_KEY_REUSED" && error.httpStatus === 409,
     );
     await assert.rejects(
@@ -452,7 +452,7 @@ test("REST handler requests dedicated scopes and supports bounded CRUD/history",
     assert.equal(remove.status, 200);
     assert.equal((await remove.json()).deleted, true);
 
-    assert.deepEqual(required, ["monitors:write", "monitors:write", "monitors:read", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
+    assert.deepEqual(required, ["monitors:write", "monitors:write", "monitors:read", "monitors:read", "monitors:read", "monitors:write", "monitors:read", "monitors:write"]);
   } finally {
     f.close();
   }
