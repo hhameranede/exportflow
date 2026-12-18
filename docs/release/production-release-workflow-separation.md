@@ -18,14 +18,14 @@ Three separate `workflow_dispatch` workflows now exist on this branch, all restr
 1. **Production D1 migration workflow**
    - Separate opt-in booleans for Auth, Tenant, and Freemius Sandbox databases.
    - All booleans default to `false`; fail closed if no database is selected.
-   - Each database migration job has its own concurrency group and explicit target-name assertion.
+   - One serialized migration job handles only explicitly selected databases under a shared concurrency lock; database names and IDs are fixed in the workflow.
    - Tenant migrations run only in Wrangler's recorded migration order; no hand-picked skipping or reordering.
    - Each selected database captures a Cloudflare D1 Time Travel bookmark before migration; the workflow now parses and validates the bookmark before proceeding, and records it in the run summary.
    - Never include Live billing flag changes, secrets, DNS, permissions, or feature-flag activation.
 
 2. **Production Worker deployment workflow**
    - Separate opt-in booleans for Platform and MCP Workers, both default `false`; fail closed if neither is selected.
-   - Require the operator to identify the already-approved migration state / release SHA and verify compatibility before deployment.
+   - Require the exact dispatched main SHA and explicit confirmation; independently query all three Production D1 migration ledgers and refuse deployment if any pending migration remains.
    - Deploy only selected Workers. No D1 migration commands in this workflow.
    - Run health and MCP protocol smoke checks only for the selected service(s), then report deployed version identifiers.
 
@@ -39,9 +39,9 @@ Three separate `workflow_dispatch` workflows now exist on this branch, all restr
 Before any Production migration:
 
 - Verify the Cloudflare D1 database identity and environment from the checked-in Wrangler config and live inventory.
-- Capture a pre-change recovery point for that exact database. Cloudflare documents `wrangler d1 export <NAME> --remote --output=<FILE>` for a SQL export, and D1 Time Travel for point-in-time recovery. Select the method according to database size, retention plan, and restore requirements.
+- The workflow captures and validates the current D1 Time Travel bookmark for each selected database immediately before applying migrations. This is a point-in-time recovery reference, not a separate SQL export or a tested restore. Confirm the account's retention window before dispatch. Cloudflare documents `wrangler d1 export <NAME> --remote --output=<FILE>` as an alternative export method; any SQL export must use an approved private storage and retention process.
 - If using a SQL export, verify the file exists, is non-empty, record its SHA-256, restrict access because it may contain customer data, and store it in an approved private location with an explicit retention policy. Do not publish database dumps in public artifacts or logs.
-- Verify the recovery point is usable and record its identifier/bookmark and operator. A successful export command alone is not a tested restore.
+- The workflow records the bookmark in the GitHub Actions run summary. This confirms the bookmark was returned, but does not test restoration; a restore is destructive and separately approved.
 - Document the restore procedure and the destructive effect: restoring a D1 backup overwrites the current database state. Recovery is a separately approved operation, never an automatic workflow rollback.
 - If any check fails or backup evidence is missing, stop before migration.
 
@@ -66,7 +66,7 @@ Auth and Freemius Sandbox migration ledgers are separate and must be inspected i
 - Every production-affecting input defaults to `false`; no implicit all-target release.
 - Validate selected targets against hard-coded allowlists; never accept arbitrary database names, Worker names, shell fragments, or config paths from inputs.
 - Use least-privilege GitHub Actions permissions and existing Cloudflare credentials; do not create, print, rotate, or change secrets in this work.
-- Use per-target concurrency with `cancel-in-progress: false`.
+- Serialize D1 migrations with `cancel-in-progress: false`; serialize Worker deployment and read-only acceptance independently.
 - Pin the existing Wrangler release version and use `npm ci` where the lockfile supports it.
 - Fail closed on missing credentials, unexpected database identity, missing backup evidence, migration drift, failed smoke checks, or unexpected deployed version.
 - Do not turn on Monitoring, Freemius Live checkout/billing, credit billing, or any other Production feature flag as part of release orchestration.
