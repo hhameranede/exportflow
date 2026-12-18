@@ -2,20 +2,38 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createWebsiteMonitoringBilling } from "../src/core/website-monitoring-billing.js";
 import {
   runDueWebsiteMonitors,
   validateWebsiteMonitorInput,
   WebsiteMonitoringError,
 } from "../src/core/website-monitoring.js";
 
-function fixture() {
-  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free" });
+function fixture(tenantIds = ["tenant_alpha"]) {
+  const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
     "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
     "VALUES ('monitor_001','tenant_alpha','https://example.com/',300,1,'unknown','2026-12-17T00:00:00.000Z',?1,?1)",
   ).run(createdAt);
+  for (const tenantId of tenantIds) {
+    const grantId = "monitor-fixture-grant-" + tenantId;
+    f.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=1000,version=version+1 WHERE tenant_id=?1",
+    ).run(tenantId);
+    f.sqlite.prepare(
+      "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+      "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+      "VALUES (?1,?2,'grant',1000,1000,0,0,?3,?4,'MONITOR_FIXTURE_GRANT','system',?5,'{}')",
+    ).run(grantId, tenantId, grantId, "f".repeat(64), createdAt);
+    f.sqlite.prepare(
+      "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount," +
+      "consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+      "VALUES (?1,?2,'ledger_grant',1000,1000,0,0,0,0,NULL,'active',?3)",
+    ).run(grantId, tenantId, createdAt);
+  }
   return f;
 }
 
@@ -29,7 +47,13 @@ function fakeResponse(status, headers = {}) {
 }
 
 function d1Fetch(db, fetchImpl, clock) {
-  return runDueWebsiteMonitors({ db, fetchImpl, now: () => clock.value, batchSize: 5 });
+  const billing = createWebsiteMonitoringBilling({ db, now: () => clock.value });
+  return runDueWebsiteMonitors({
+    db, fetchImpl, now: () => clock.value, batchSize: 5,
+    maxConcurrentChecksPerTenant: 1,
+    billing,
+    billingEnabled: true,
+  });
 }
 
 test("monitor input accepts bounded public HTTP URLs and rejects unsafe or credential-like URLs", () => {
@@ -126,6 +150,102 @@ test("cross-origin redirects do not forward origin-specific validators", async (
   }
 });
 
+test("cross-origin redirect validators are not persisted for the next scheduled probe", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+
+    await d1Fetch(f.db, async (_url, init) => {
+      assert.equal(init.headers["if-none-match"], undefined);
+      assert.equal(init.headers["if-modified-since"], undefined);
+      return fakeResponse(200, {
+        etag: '"origin-a-v1"',
+        "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
+      });
+    }, clock);
+
+    clock.value = "2026-12-17T00:06:31.000Z";
+    let redirectCalls = 0;
+    await d1Fetch(f.db, async (url, init) => {
+      redirectCalls += 1;
+      if (redirectCalls === 1) {
+        assert.equal(url, "https://example.com/");
+        assert.equal(init.headers["if-none-match"], '"origin-a-v1"');
+        assert.equal(init.headers["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
+        return fakeResponse(302, { location: "https://status.example.net/health" });
+      }
+      assert.equal(url, "https://status.example.net/health");
+      assert.equal(init.headers["if-none-match"], undefined);
+      assert.equal(init.headers["if-modified-since"], undefined);
+      return fakeResponse(200, {
+        etag: '"origin-b-v9"',
+        "last-modified": "Thu, 17 Dec 2026 09:00:00 GMT",
+      });
+    }, clock);
+
+    assert.equal(redirectCalls, 2);
+    const afterRedirect = f.sqlite.prepare(
+      "SELECT etag,last_modified FROM monitors WHERE monitor_id='monitor_001'",
+    ).get();
+    assert.equal(afterRedirect.etag, '"origin-a-v1"');
+    assert.equal(afterRedirect.last_modified, "Wed, 16 Dec 2026 10:00:00 GMT");
+
+    clock.value = "2026-12-17T00:12:02.000Z";
+    let nextRunHeaders;
+    const nextRun = await d1Fetch(f.db, async (url, init) => {
+      assert.equal(url, "https://example.com/");
+      nextRunHeaders = init.headers;
+      return fakeResponse(304);
+    }, clock);
+
+    assert.equal(nextRun.completed, 1);
+    assert.equal(nextRunHeaders["if-none-match"], '"origin-a-v1"');
+    assert.equal(nextRunHeaders["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
+    const latestCheck = f.sqlite.prepare(
+      "SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1",
+    ).get();
+    assert.equal(latestCheck.outcome, "up");
+    assert.equal(latestCheck.status_code, 304);
+  } finally {
+    f.close();
+  }
+});
+
+test("a redirect is not dispatched after lease loss once the first request was charged", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    const result = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) {
+        f.sqlite.prepare(
+          "UPDATE monitors SET lease_token='newer-worker-lease' WHERE monitor_id='monitor_001'",
+        ).run();
+        return fakeResponse(302, { location: "https://www.iana.org/health" });
+      }
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(fetchCalls, 1);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    const receipt = f.sqlite.prepare(
+      "SELECT amount,outcome,error_code FROM monitor_probe_receipts",
+    ).get();
+    assert.equal(receipt.amount, 1);
+    assert.equal(receipt.outcome, "network_error");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
+    const account = f.sqlite.prepare(
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 999);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 1);
+  } finally {
+    f.close();
+  }
+});
+
 test("a monitor claimed by a newer lease cannot persist a stale check or incident", async () => {
   const f = fixture();
   try {
@@ -139,9 +259,101 @@ test("a monitor claimed by a newer lease cannot persist a stale check or inciden
     assert.equal(result.results[0].outcome, "lease_lost");
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT consumed_delta FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLEMENT'").get().consumed_delta, 1);
     const monitor = f.sqlite.prepare("SELECT status,lease_token FROM monitors WHERE monitor_id='monitor_001'").get();
     assert.equal(monitor.status, "unknown");
     assert.equal(monitor.lease_token, "newer-worker-lease");
+  } finally {
+    f.close();
+  }
+});
+
+test("lease loss at the dispatch boundary releases the EF hold without invoking fetch", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const base = createWebsiteMonitoringBilling({ db: f.db, now: () => clock.value });
+    let fetchCalls = 0;
+    const billing = {
+      reserve: base.reserve,
+      markDispatched: async (args) => {
+        f.sqlite.prepare(
+          "UPDATE monitors SET lease_token='newer-worker-lease' WHERE monitor_id='monitor_001'",
+        ).run();
+        return base.markDispatched(args);
+      },
+      settle: base.settle,
+      release: base.release,
+      getReceipt: base.getReceipt,
+      getState: base.getState,
+      reconcile: base.reconcile,
+    };
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { fetchCalls += 1; return fakeResponse(200); },
+      now: () => clock.value,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+    });
+    assert.equal(fetchCalls, 0);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations WHERE status='released'").get().count, 1);
+    const account = f.sqlite.prepare(
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+  } finally {
+    f.close();
+  }
+});
+
+test("an expired Monitoring lease cannot dispatch even when its token has not changed", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const base = createWebsiteMonitoringBilling({ db: f.db, now: () => clock.value });
+    let fetchCalls = 0;
+    const billing = {
+      reserve: base.reserve,
+      markDispatched: async (args) => {
+        f.sqlite.prepare(
+          "UPDATE monitors SET lease_expires_at='2026-12-17T00:00:59.000Z' WHERE monitor_id='monitor_001'",
+        ).run();
+        return base.markDispatched(args);
+      },
+      settle: base.settle,
+      release: base.release,
+      getReceipt: base.getReceipt,
+      getState: base.getState,
+      reconcile: base.reconcile,
+    };
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { fetchCalls += 1; return fakeResponse(200); },
+      now: () => clock.value,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+    });
+    assert.equal(fetchCalls, 0);
+    assert.equal(result.completed, 0);
+    assert.equal(result.results[0].outcome, "lease_lost");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations WHERE status='released'").get().count, 1);
+    const account = f.sqlite.prepare(
+      "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
   } finally {
     f.close();
   }
@@ -213,6 +425,7 @@ test("scheduler is safely inert when the Monitoring migration has not been appli
       db: f.db,
       fetchImpl: async () => { throw new Error("Fetch must not run."); },
       now: () => "2026-12-17T00:01:00.000Z",
+      maxConcurrentChecksPerTenant: 1,
     });
     assert.equal(result.status, "not_ready");
     assert.equal(result.reason, "monitoring_schema_unavailable");
@@ -261,6 +474,83 @@ test("deleting a monitor cascades its history and incident references cleanly", 
     f.sqlite.prepare("DELETE FROM monitors WHERE monitor_id='monitor_001'").run();
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_incidents").get().count, 0);
+  } finally {
+    f.close();
+  }
+});
+
+
+test("scheduler fails closed when the per-tenant concurrency policy is not configured", async () => {
+  const f = fixture();
+  try {
+    let fetchCalls = 0;
+    const result = await runDueWebsiteMonitors({
+      db: f.db,
+      fetchImpl: async () => { fetchCalls += 1; return fakeResponse(200); },
+      now: () => "2026-12-17T00:01:00.000Z",
+    });
+    assert.equal(result.status, "not_ready");
+    assert.equal(result.reason, "concurrency_policy_unconfigured");
+    assert.equal(fetchCalls, 0);
+    assert.equal(f.sqlite.prepare("SELECT lease_token FROM monitors WHERE monitor_id='monitor_001'").get().lease_token, null);
+  } finally {
+    f.close();
+  }
+});
+
+test("atomic per-tenant concurrency cap defers overlapping scheduler invocations without blocking another tenant", async () => {
+  const f = fixture(["tenant_alpha", "tenant_beta"]);
+  try {
+    f.sqlite.prepare(
+      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+      "VALUES ('monitor_002','tenant_alpha','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+    ).run();
+
+    f.sqlite.prepare(
+      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+      "VALUES ('monitor_beta','tenant_beta','https://www.iana.org/',300,1,'unknown','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
+    ).run();
+
+    const billing = createWebsiteMonitoringBilling({ db: f.db, now: () => "2026-12-17T00:01:00.000Z" });
+    let signalFirstFetch;
+    const firstFetchStarted = new Promise(resolve => { signalFirstFetch = resolve; });
+    let releaseFirstFetch;
+    const firstRun = runDueWebsiteMonitors({
+      db: f.db,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+      now: () => "2026-12-17T00:01:00.000Z",
+      fetchImpl: async () => {
+        signalFirstFetch();
+        return new Promise(resolve => { releaseFirstFetch = () => resolve(fakeResponse(200)); });
+      },
+    });
+
+    await firstFetchStarted;
+    let secondFetchCalls = 0;
+    const secondRun = await runDueWebsiteMonitors({
+      db: f.db,
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+      now: () => "2026-12-17T00:01:00.000Z",
+      fetchImpl: async () => { secondFetchCalls += 1; return fakeResponse(200); },
+    });
+
+    assert.equal(secondRun.claimed, 1);
+    assert.equal(secondRun.completed, 1);
+    assert.ok(secondRun.deferredByConcurrency >= 1);
+    assert.equal(secondFetchCalls, 1);
+    assert.equal(secondRun.results[0].monitorId, "monitor_beta");
+    assert.equal(f.sqlite.prepare("SELECT status FROM monitors WHERE monitor_id='monitor_beta'").get().status, "up");
+
+    releaseFirstFetch();
+    const firstResult = await firstRun;
+    assert.equal(firstResult.claimed, 1);
+    assert.equal(firstResult.completed, 1);
   } finally {
     f.close();
   }
