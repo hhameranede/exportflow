@@ -1,6 +1,6 @@
 # Website Monitoring Control Plane & Metering Policy (Draft)
 
-**Status:** The Monitoring control plane, entitlements, EF-credit integration, and isolated Acceptance harness were merged into `main` via PRs #420–#422 on 2026-12-18. Monitoring remains behind its explicit feature flag. The three remaining API contract gaps—tenant-scoped get-by-ID, cursor pagination, and 24-hour create idempotency—are implemented in Draft PR #423 with additive tenant migration `0009`; exact-head CI and isolated customer-tenant Acceptance are pending. No Production migration, feature enablement, or deployment is authorized.  
+**Status:** The Monitoring control plane, entitlements, EF-credit integration, and isolated Acceptance harness were merged into `main` via PRs #420–#422 on 2026-12-18. Monitoring remains behind its explicit feature flag. The three API contract gaps—tenant-scoped get-by-ID, cursor pagination, and 24-hour create idempotency—are implemented in Draft PR #423 with additive tenant migration `0009`. Exact-head Worker CI [#50305435889](https://github.com/hhameranede/exportflow/actions/runs/50305435889) passed on 2026-12-18 (985/985 tests, `npm run check`, local Workerd + disposable D1, and eleven Wrangler dry-run bundles). Isolated customer-tenant Acceptance is still pending. No Production migration, feature enablement, or deployment is authorized.  
 **Date:** 2026-12-17  
 **Parent implementation:** PR #379 merged into `main` on 2026-12-18 (merge commit `bf5f47c250246a2ac15069c71b30c64d0aa6393f`).
 
