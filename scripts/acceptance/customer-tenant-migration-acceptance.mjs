@@ -23,7 +23,7 @@ const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
 const TARGET_BRANCH = "main";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
-// Remote Acceptance is manually dispatched on the Customer Acceptance integration branch only.
+// Remote Acceptance is manually dispatched on the exact, confirmed main SHA only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
