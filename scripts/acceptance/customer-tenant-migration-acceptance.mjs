@@ -13,6 +13,7 @@ import {
   deleteWorkerWithVerification,
   deployWorkerWithSubdomainRetry,
 } from "./cloudflare-worker-lifecycle.mjs";
+import { cleanupRunScopedAuthUsers } from "./auth-fixture-cleanup.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
@@ -438,6 +439,8 @@ async function main() {
   let tenantDatabaseId;
   let authJwksCountBefore;
   let authRunUsersBefore;
+  let authFixtureCleanupRequired = false;
+  let authFixtureCleanupVerified = false;
   let tenantDatabaseCreateAttempted = false;
   let workerCreated = false;
   let workerUploadAttempted = false;
@@ -588,6 +591,9 @@ async function main() {
       { sleep, maxAttempts: 3 },
     );
     workerCreated = true;
+    // The Worker may insert Auth fixtures before its response fails or is lost.
+    // Arm the runner-level fallback before sending the request.
+    if (authDatabaseId) authFixtureCleanupRequired = true;
     workerReport = await runWorkerAcceptance(workerUrl, token, runId, ACCEPTANCE_MODE);
 
     snapshotAfter = await snapshot(tenantDatabaseId);
@@ -619,6 +625,20 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
+    if (authDatabaseId && authFixtureCleanupRequired) {
+      try {
+        const cleanup = await cleanupRunScopedAuthUsers({
+          databaseId: authDatabaseId,
+          runId,
+          query: d1Query,
+        });
+        assert.equal(cleanup.verifiedAbsent, true, "Runner-level Auth fixture cleanup was not verified.");
+        authFixtureCleanupVerified = true;
+      } catch (error) {
+        cleanupErrors.push("Runner-level Auth fixture cleanup/verification failed: " +
+          String(error?.message || error).slice(0, 220));
+      }
+    }
     if (workerUploadAttempted || workerCreated || tenantDatabaseId || tenantDatabaseCreateAttempted) {
       if (workerUploadAttempted || workerCreated) {
         const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
@@ -667,7 +687,7 @@ async function main() {
     "",
     "- Mode: " + ACCEPTANCE_MODE,
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
-    "- Auth D1: " + (authDatabaseId ? "existing isolated Acceptance D1 reused; not migrated/deleted" :
+    "- Auth D1: " + (authDatabaseId ? "existing isolated Acceptance D1 reused; schema/JWKS preserved; run-scoped fixture cleanup " + (authFixtureCleanupVerified ? "verified" : (authFixtureCleanupRequired ? "not verified" : "not needed")) :
       (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not used")),
     "- Temporary Tenant D1: " + (tenantDatabaseId ? "created and cleanup verified" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup verified" :
