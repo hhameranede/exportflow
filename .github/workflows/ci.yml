@@ -1436,12 +1436,8 @@ jobs:
  # Release marker and explicit owner approval are required before the official Workers deploy.
  deploy-production:
   needs: test
-  if: >-
-   ${{ github.ref == 'refs/heads/main' &&
-       ((github.event_name == 'push' &&
-         (startsWith(github.event.head_commit.message, 'chore: authorized ExportFlow release') ||
-          startsWith(github.event.head_commit.message, 'Merge pull request #94 from hhameranede/fix/mcp-streaming-body-limit-20261121'))) ||
-        (github.event_name == 'workflow_dispatch' && inputs.release_production == true)) }}
+  # Retired: Production migrations and Worker deployment now have separate manual workflows.
+  if: ${{ false }}
   runs-on: ubuntu-latest
   steps:
    - uses: actions/checkout@v4
