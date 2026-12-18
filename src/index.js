@@ -19,6 +19,7 @@ export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
 export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
+import { handleWebsiteMonitoringRequest } from "./core/website-monitoring-control-plane.js";
 
 const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
   INVALID_TASK: 400,
@@ -496,9 +497,9 @@ export function createWorker(options = {}) {
         }
       }
 
-      // Website Monitoring is opt-in and isolated from EF Credits maintenance.
-      // It remains inert until the additive tenant migration and rollout gate are ready.
-      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
+      // Keep API/CRUD availability separate from scheduled execution. The scheduler
+      // gate must remain off until probe metering, retention, and budget enforcement are accepted.
+      if (env?.WEBSITE_MONITORING_ENABLED === "true" && env?.WEBSITE_MONITORING_SCHEDULER_ENABLED === "true" && env?.EXPORTFLOW_AUTH_DB) {
         try {
           const { runDueWebsiteMonitors } = await import("./core/website-monitoring.js");
           const summary = await runDueWebsiteMonitors({
@@ -506,6 +507,9 @@ export function createWorker(options = {}) {
             fetchImpl: options.monitorFetchImpl || globalThis.fetch,
             now: () => scheduledAt.toISOString(),
             batchSize: 5,
+            maxConcurrentChecksPerTenant: env?.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT === undefined
+              ? undefined
+              : Number(env.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT),
           });
           if (summary.status === "ok" && summary.completed > 0) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
@@ -627,6 +631,12 @@ export function createWorker(options = {}) {
           const oauthPageResponse = await handleOAuthBrowserPage(request, env);
           if (oauthPageResponse) return oauthPageResponse;
         }
+
+        const monitoringResponse = await handleWebsiteMonitoringRequest(request, env, {
+          authenticate: (req, runtimeEnv, authOptions) => tenantTaskGateway.authenticate(req, runtimeEnv, authOptions),
+          ...(options.now ? { now: options.now } : {}),
+        });
+        if (monitoringResponse) return monitoringResponse;
 
         const adminResponse = await tenantAdminHandler(request, env);
         if (adminResponse) return adminResponse;
