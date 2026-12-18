@@ -1,18 +1,26 @@
 name: Customer-tenant migration Acceptance
-# Exact commit-message gate: one disposable Monitoring + Freemius Acceptance retry with safe diagnostics.
+# Exact commit-message gate: one disposable Monitoring-only scheduler or full Monitoring + Freemius Acceptance.
 
 on:
   push:
     branches:
-      - repair/customer-freemius-d1-acceptance-restack-20261217
+      - repair/freemius-license-lifecycle-restack-20261217
   workflow_dispatch:
     inputs:
       acceptance_target_sha:
         description: "Must exactly match the checked-out feature-branch SHA"
         required: true
         type: string
+      acceptance_mode:
+        description: "Select the isolated acceptance lane"
+        required: true
+        type: choice
+        options:
+          - full
+          - monitoring-live
+        default: full
       confirm_isolated_acceptance:
-        description: "Confirm creation and deletion of one temporary EU D1 and one temporary Worker"
+        description: "Confirm temporary EU D1 resource creation/deletion (one Tenant D1 for monitoring-live; Auth + Tenant D1s for full) and one temporary Worker"
         required: true
         type: boolean
         default: false
@@ -26,11 +34,12 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'push' &&
-        github.ref == 'refs/heads/repair/customer-freemius-d1-acceptance-restack-20261217' &&
-        github.event.head_commit.message == 'acceptance: run isolated customer-tenant migration rehearsal'
+        github.ref == 'refs/heads/repair/freemius-license-lifecycle-restack-20261217' &&
+        (github.event.head_commit.message == 'acceptance: run isolated customer-tenant migration rehearsal' ||
+         github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance')
       ) || (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/repair/customer-freemius-d1-acceptance-restack-20261217' &&
+        github.ref == 'refs/heads/repair/freemius-license-lifecycle-restack-20261217' &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
@@ -59,6 +68,10 @@ jobs:
           node --check scripts/acceptance/customer-tenant-migration-acceptance.mjs
           node --check cloudflare/customer-tenant-acceptance/worker.js
           node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
+          node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
+          node --check tests/customer-tenant-monitoring-live-worker.test.mjs
+          node --check scripts/acceptance/cloudflare-worker-lifecycle.mjs
+          node --check tests/cloudflare-worker-lifecycle.test.mjs
 
       - name: Run exact-head sanitized customer-tenant D1 and Worker Acceptance
         env:
@@ -66,4 +79,5 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
           ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
           CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
+          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || (github.event_name == 'push' && github.event.head_commit.message == 'acceptance: run monitoring-live outbound scheduler acceptance' && 'monitoring-live') || 'full' }}"
         run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs

@@ -325,6 +325,64 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
     assert(staleState?.status === "released",
       "Stale undispatched reservation did not reach the released state.");
 
+    // These three lifecycle fixtures intentionally retain monitor leases while
+    // exercising reservation release/recovery. Clear those fixture-only leases
+    // before the live scheduler probe so they do not consume its tenant concurrency
+    // budget and starve the independent outbound-fetch acceptance.
+    await run(db,
+      "UPDATE monitors SET lease_token=NULL,lease_expires_at=NULL,updated_at=?1 " +
+      "WHERE tenant_id=?2 AND monitor_id IN (?3,?4,?5)",
+      STALE_AT, tenantId, releaseMonitorId, recoveryMonitorId, staleMonitorId);
+    const remainingFixtureLeases = Number((await first(db,
+      "SELECT COUNT(*) AS count FROM monitors WHERE tenant_id=?1 AND lease_token IS NOT NULL AND lease_expires_at>?2",
+      tenantId, NOW))?.count ?? -1);
+    assert(remainingFixtureLeases === 0,
+      "Lifecycle fixture leases were not cleared before the live scheduler probe.");
+
+    // Exercise the real scheduler's default globalThis.fetch path; keep EF billing stubbed.
+    const liveMonitorId = "mon_live_http_" + runId;
+    const liveMonitor = monitorSql(liveMonitorId, tenantId, NOW);
+    await run(db, liveMonitor[0], ...liveMonitor[1]);
+    let liveOutboundDispatches = 0;
+    const liveOutboundBilling = {
+      reconcile: async () => ({ ok: true }),
+      reserve: async () => ({ status: "reserved", reservationId: "live-http-" + runId }),
+      markDispatched: async () => {
+        liveOutboundDispatches += 1;
+        return { dispatched: true };
+      },
+      settle: async () => ({ status: "settled" }),
+      release: async () => ({ status: "released" }),
+      getState: async () => null,
+    };
+    const liveOutbound = await runDueWebsiteMonitors({
+      db,
+      now: () => NOW,
+      batchSize: 1,
+      maxConcurrentChecksPerTenant: 2,
+      billing: liveOutboundBilling,
+      billingEnabled: true,
+    });
+    const liveOutboundResult = liveOutbound.results?.[0];
+    assert(liveOutbound.status === "ok" && liveOutbound.claimed === 1 &&
+      liveOutbound.completed === 1 && liveOutboundDispatches === 1 &&
+      liveOutboundResult?.outcome === "up" &&
+      liveOutboundResult.statusCode >= 200 && liveOutboundResult.statusCode < 300,
+      "Monitoring scheduler did not complete one bounded live global fetch to example.com: " +
+      JSON.stringify({
+        status: liveOutbound.status,
+        reason: liveOutbound.reason ?? null,
+        claimed: liveOutbound.claimed,
+        completed: liveOutbound.completed,
+        dispatches: liveOutboundDispatches,
+        result: liveOutboundResult ? {
+          outcome: liveOutboundResult.outcome,
+          statusCode: liveOutboundResult.statusCode ?? null,
+          errorCode: liveOutboundResult.errorCode ?? null,
+          errorName: liveOutboundResult.errorName ?? null,
+        } : null,
+      }));
+
     let isolationRejected = false;
     try {
       await billing.reserve({
@@ -354,7 +412,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       "(SELECT COUNT(*) FROM monitor_checks WHERE tenant_id=?1) AS checks," +
       "(SELECT COUNT(*) FROM credit_ledger_entries WHERE tenant_id=?1) AS ledger_entries",
       tenantId);
-    assert(counts?.reservations === 7 && counts?.receipts === 5 && counts?.checks === 4,
+    assert(counts?.reservations === 7 && counts?.receipts === 5 && counts?.checks === 5,
       "Monitoring reservation/receipt/history counts do not match the expected lifecycle.");
 
     let receiptUpdateRejected = false;
@@ -380,6 +438,7 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
       tenantId,
       scenarios: {
         scheduledDispatch: "one mocked HTTP 503; reserve -> dispatch -> settle; exactly one EF consumed",
+        boundedLiveOutbound: "one real globalThis.fetch through runDueWebsiteMonitors; GET Range bytes=0-0; redirect manual; response body cancelled; billing stub isolated from EF accounting",
         duplicateLogicalCheck: "reused the immutable receipt; no second fetch, reservation, or charge",
         sameOriginRedirect: "two mocked HTTP requests shared one logical reservation and one EF settlement",
         networkFailure: "dispatched network failure settled once with a network_error receipt",
@@ -392,6 +451,15 @@ export async function runWebsiteMonitoringAcceptance({ db, runId } = {}) {
         accounting: "EF account, credit ledger, and grant-lot totals reconciled",
       },
       fetchCalls,
+      liveOutbound: {
+        dispatches: liveOutboundDispatches,
+        outcome: liveOutboundResult.outcome,
+        statusCode: liveOutboundResult.statusCode,
+        target: "https://example.com/",
+        method: "GET",
+        range: "bytes=0-0",
+        responseBodyRead: false,
+      },
       reservations: Number(counts.reservations),
       receipts: Number(counts.receipts),
       checks: Number(counts.checks),
