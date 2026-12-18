@@ -13,6 +13,10 @@ import {
   deleteWorkerWithVerification,
   deployWorkerWithSubdomainRetry,
 } from "./cloudflare-worker-lifecycle.mjs";
+import {
+  cleanupAuthAcceptanceUsers,
+  getAuthAcceptanceUserIds,
+} from "./auth-acceptance-cleanup.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
@@ -74,11 +78,11 @@ async function cloudflareRequest(method, path, payload, { allowNotFound = false 
   return body.result ?? body;
 }
 
-async function d1Query(databaseId, sql) {
+async function d1Query(databaseId, sql, params = []) {
   const result = await cloudflareRequest(
     "POST",
     "/accounts/" + ACCOUNT_ID + "/d1/database/" + databaseId + "/query",
-    { sql },
+    { sql, ...(params.length ? { params } : {}) },
   );
   const first = Array.isArray(result) ? result[0] : result;
   return first?.results || [];
@@ -474,6 +478,7 @@ async function main() {
   let tenantDatabaseId;
   let authJwksCountBefore;
   let authRunUsersBefore;
+  let authFixtureCleanupRequired = false;
   let tenantDatabaseCreateAttempted = false;
   let workerCreated = false;
   let workerUploadAttempted = false;
@@ -549,9 +554,10 @@ async function main() {
       const jwks = await d1Query(authDatabaseId, "SELECT COUNT(*) AS count FROM jwks");
       authJwksCountBefore = Number(jwks[0]?.count ?? 0);
       assert.ok(authJwksCountBefore >= 1, "Existing Auth Acceptance JWKS state is missing.");
+      const authUserIds = getAuthAcceptanceUserIds(runId);
       const runUsers = await d1Query(authDatabaseId,
-        "SELECT COUNT(*) AS count FROM user WHERE id IN ('qa_license_user_" + runId +
-        "','qa_license_new_user_" + runId + "')");
+        "SELECT COUNT(*) AS count FROM user WHERE id IN (?1,?2)",
+        [authUserIds.userId, authUserIds.newOwnerUserId]);
       authRunUsersBefore = Number(runUsers[0]?.count ?? -1);
       assert.equal(authRunUsersBefore, 0, "Run-scoped Auth fixtures already exist.");
     }
@@ -624,6 +630,9 @@ async function main() {
       { sleep, maxAttempts: 3 },
     );
     workerCreated = true;
+    // The POST may insert run-scoped Auth fixtures before the Worker returns or times out.
+    // Arm the outer finally before sending it so that a lost/failed response still gets cleanup.
+    if (ACCEPTANCE_MODE === "full" && authDatabaseId) authFixtureCleanupRequired = true;
     workerReport = await runWorkerAcceptance(workerUrl, token, runId, ACCEPTANCE_MODE);
 
     snapshotAfter = await snapshot(tenantDatabaseId);
@@ -631,9 +640,10 @@ async function main() {
       "The runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
     if (authDatabaseId) {
       const jwksAfter = await d1Query(authDatabaseId, "SELECT COUNT(*) AS count FROM jwks");
+      const authUserIds = getAuthAcceptanceUserIds(runId);
       const runUsersAfter = await d1Query(authDatabaseId,
-        "SELECT COUNT(*) AS count FROM user WHERE id IN ('qa_license_user_" + runId +
-        "','qa_license_new_user_" + runId + "')");
+        "SELECT COUNT(*) AS count FROM user WHERE id IN (?1,?2)",
+        [authUserIds.userId, authUserIds.newOwnerUserId]);
       assert.ok(Number(jwksAfter[0]?.count ?? 0) >= 1, "Auth Acceptance JWKS state is no longer present.");
       assert.equal(Number(runUsersAfter[0]?.count), authRunUsersBefore, "Auth fixture cleanup failed.");
     }
@@ -655,6 +665,24 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
+    if (authFixtureCleanupRequired && authDatabaseId) {
+      try {
+        const cleanup = await cleanupAuthAcceptanceUsers({
+          databaseId: authDatabaseId,
+          runId,
+          query: d1Query,
+        });
+        assert.equal(cleanup.verifiedAbsent, true,
+          "Run-scoped Auth Acceptance fixtures were not removed by outer fallback cleanup.");
+        console.log(JSON.stringify({
+          authFixtureCleanup: "verified-absent",
+          runScopedAuthUsers: cleanup.userIds.length,
+        }));
+      } catch (error) {
+        cleanupErrors.push("Shared Auth D1 run-scoped fixture cleanup/absence verification failed: " +
+          String(error?.message || error).slice(0, 220));
+      }
+    }
     if (workerUploadAttempted || workerCreated || tenantDatabaseId || tenantDatabaseCreateAttempted) {
       if (workerUploadAttempted || workerCreated) {
         const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
