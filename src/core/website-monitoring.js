@@ -79,6 +79,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     }
   }
 
+  const initialOrigin = current.origin;
   let redirects = 0;
   let currentEtag = etag;
   let currentLastModified = lastModified;
@@ -130,10 +131,30 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     const etag = boundedHeader(response.headers, "etag", 512);
     const lastModified = boundedHeader(response.headers, "last-modified", 128);
     await cancelBody(response);
+    // Persist validators only when the final response belongs to the monitor's
+    // configured origin. Cross-origin redirect validators must never be reused
+    // on the next scheduled probe, which starts again at the configured URL.
+    const validatorsMatchInitialOrigin = current.origin === initialOrigin;
+    const persistedEtag = validatorsMatchInitialOrigin ? etag : null;
+    const persistedLastModified = validatorsMatchInitialOrigin ? lastModified : null;
     if (statusCode >= 200 && statusCode < 300 || statusCode === 304) {
-      return { outcome: "up", statusCode, redirects, etag, lastModified, errorCode: null };
+      return {
+        outcome: "up",
+        statusCode,
+        redirects,
+        etag: persistedEtag,
+        lastModified: persistedLastModified,
+        errorCode: null,
+      };
     }
-    return { outcome: "http_error", statusCode, redirects, etag, lastModified, errorCode: "MONITOR_HTTP_ERROR" };
+    return {
+      outcome: "http_error",
+      statusCode,
+      redirects,
+      etag: persistedEtag,
+      lastModified: persistedLastModified,
+      errorCode: "MONITOR_HTTP_ERROR",
+    };
   }
 }
 
