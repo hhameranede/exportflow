@@ -17,7 +17,8 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "repair/freemius-license-lifecycle-restack-20261217";
+const TARGET_BRANCH = "repair/pr400-reuse-auth-d1-20261218";
+const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
 // One-shot trigger for the isolated Monitoring live-scheduler Acceptance lane.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
 const EXPECTED_MARKER = ACCEPTANCE_MODE === "monitoring-live"
@@ -414,27 +415,17 @@ async function main() {
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "This Acceptance runner is restricted to its isolated feature branch.");
   const eventName = process.env.GITHUB_EVENT_NAME;
-  if (eventName === "push") {
-    const eventPath = process.env.GITHUB_EVENT_PATH;
-    assert.ok(eventPath && existsSync(eventPath), "GitHub event payload is unavailable.");
-    const event = JSON.parse((await import("node:fs")).readFileSync(eventPath, "utf8"));
-    assert.equal(event.head_commit?.message, EXPECTED_MARKER,
-      "The exact one-shot Acceptance commit marker is missing.");
-  } else if (eventName === "workflow_dispatch") {
-    assert.equal(process.env.ACCEPTANCE_TARGET_SHA, process.env.GITHUB_SHA,
-      "Manual Acceptance target SHA must exactly equal the checked-out commit.");
-    assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
-      "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
-  } else {
-    throw new Error("Only the exact marker push or confirmed exact-SHA manual dispatch may run Acceptance.");
-  }
+  assert.equal(eventName, "workflow_dispatch",
+    "Only confirmed exact-SHA manual dispatch may run Acceptance.");
+  assert.equal(process.env.ACCEPTANCE_TARGET_SHA, process.env.GITHUB_SHA,
+    "Manual Acceptance target SHA must exactly equal the checked-out commit.");
+  assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
+    "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
   const runId = safeRunId();
   assert.ok(["full", "monitoring-live"].includes(ACCEPTANCE_MODE),
     "ACCEPTANCE_MODE must be full or monitoring-live.");
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
-  const authDatabaseName = ACCEPTANCE_MODE === "full"
-    ? "ef_auth_migration_acceptance_" + resourceSuffix
-    : null;
+  const authDatabaseName = ACCEPTANCE_MODE === "full" ? EXISTING_AUTH_ACCEPTANCE_D1.name : null;
   const tenantDatabaseName = (ACCEPTANCE_MODE === "monitoring-live"
     ? "ef_monitoring_live_tenant_acceptance_"
     : "ef_tenant_migration_acceptance_") + resourceSuffix;
@@ -448,7 +439,8 @@ async function main() {
   const tokenHash = sha256(token);
   let authDatabaseId;
   let tenantDatabaseId;
-  let authDatabaseCreateAttempted = false;
+  let authJwksCountBefore;
+  let authRunUsersBefore;
   let tenantDatabaseCreateAttempted = false;
   let workerCreated = false;
   let workerUploadAttempted = false;
@@ -485,7 +477,7 @@ async function main() {
       "[[d1_databases]]",
       'binding = "AUTH_DB"',
       `database_name = "${authDatabaseName}"`,
-      'database_id = "11111111-1111-1111-1111-111111111111"',
+      `database_id = "${EXISTING_AUTH_ACCEPTANCE_D1.id}"`,
       "",
     ] : []),
     "[[d1_databases]]",
@@ -511,9 +503,24 @@ async function main() {
   try {
     mkdirSync(workerDir, { recursive: true });
     if (ACCEPTANCE_MODE === "full") {
-      authDatabaseId = await createIsolatedD1Database(authDatabaseName, () => {
-        authDatabaseCreateAttempted = true;
-      });
+      const authMetadata = await cloudflareRequest("GET",
+        "/accounts/" + ACCOUNT_ID + "/d1/database/" + EXISTING_AUTH_ACCEPTANCE_D1.id);
+      assert.equal(authMetadata.uuid, EXISTING_AUTH_ACCEPTANCE_D1.id);
+      assert.equal(authMetadata.name, EXISTING_AUTH_ACCEPTANCE_D1.name);
+      authDatabaseId = authMetadata.uuid;
+      const columns = await d1Query(authDatabaseId, "PRAGMA table_info(user)");
+      const names = new Set(columns.map((column) => column.name));
+      for (const column of ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"]) {
+        assert.ok(names.has(column), "Better Auth user schema missing " + column);
+      }
+      const jwks = await d1Query(authDatabaseId, "SELECT COUNT(*) AS count FROM jwks");
+      authJwksCountBefore = Number(jwks[0]?.count ?? 0);
+      assert.ok(authJwksCountBefore >= 1, "Existing Auth Acceptance JWKS state is missing.");
+      const runUsers = await d1Query(authDatabaseId,
+        "SELECT COUNT(*) AS count FROM user WHERE id IN ('qa_license_user_" + runId +
+        "','qa_license_new_user_" + runId + "')");
+      authRunUsersBefore = Number(runUsers[0]?.count ?? -1);
+      assert.equal(authRunUsersBefore, 0, "Run-scoped Auth fixtures already exist.");
     }
     tenantDatabaseId = await createIsolatedD1Database(tenantDatabaseName, () => {
       tenantDatabaseCreateAttempted = true;
@@ -552,9 +559,7 @@ async function main() {
       "tenant-migrations/0003_customer_credit_grant_lots.sql",
       "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     ];
-    if (authDatabaseName) {
-      await applyMigration(authDatabaseName, configPath, "auth-migrations/0001_workspace_tables.sql");
-    }
+    // Existing Better Auth schema/JWKS are reused read-only except run-scoped fixture rows.
     for (const path of [...rootMigrations, ...customerBaseMigrations]) {
       await applyMigration(tenantDatabaseName, configPath, path);
     }
@@ -592,6 +597,14 @@ async function main() {
     snapshotAfter = await snapshot(tenantDatabaseId);
     assert.equal(snapshotAfter.digest, snapshotBefore.digest,
       "The runtime Acceptance mutated pre-existing synthetic tenant/task/receipt/ledger/grant-lot rows.");
+    if (authDatabaseId) {
+      const jwksAfter = await d1Query(authDatabaseId, "SELECT COUNT(*) AS count FROM jwks");
+      const runUsersAfter = await d1Query(authDatabaseId,
+        "SELECT COUNT(*) AS count FROM user WHERE id IN ('qa_license_user_" + runId +
+        "','qa_license_new_user_" + runId + "')");
+      assert.equal(Number(jwksAfter[0]?.count), authJwksCountBefore, "Auth JWKS state changed.");
+      assert.equal(Number(runUsersAfter[0]?.count), authRunUsersBefore, "Auth fixture cleanup failed.");
+    }
 
     console.log(JSON.stringify({
       status: "PASS",
@@ -610,8 +623,7 @@ async function main() {
   } catch (error) {
     primaryError = error;
   } finally {
-    if (workerUploadAttempted || workerCreated || authDatabaseId || tenantDatabaseId ||
-        authDatabaseCreateAttempted || tenantDatabaseCreateAttempted) {
+    if (workerUploadAttempted || workerCreated || tenantDatabaseId || tenantDatabaseCreateAttempted) {
       if (workerUploadAttempted || workerCreated) {
         const workerPath = "/accounts/" + ACCOUNT_ID + "/workers/scripts/" + workerName;
         try {
@@ -628,7 +640,6 @@ async function main() {
         }
       }
       for (const [label, name, id, attempted] of [
-        ["Auth D1", authDatabaseName, authDatabaseId, authDatabaseCreateAttempted],
         ["Tenant D1", tenantDatabaseName, tenantDatabaseId, tenantDatabaseCreateAttempted],
       ]) {
         if (!attempted && !id) continue;
@@ -643,7 +654,6 @@ async function main() {
             maxAttempts: 4,
           });
           assert.equal(cleanup.verifiedAbsent, true, label + " cleanup was not verified.");
-          if (label === "Auth D1" && !authDatabaseId && cleanup.databaseId) authDatabaseId = cleanup.databaseId;
           if (label === "Tenant D1" && !tenantDatabaseId && cleanup.databaseId) tenantDatabaseId = cleanup.databaseId;
         } catch (error) {
           cleanupErrors.push(label + " deletion/absence verification failed: " +
@@ -661,9 +671,9 @@ async function main() {
     "",
     "- Mode: " + ACCEPTANCE_MODE,
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
-    "- Isolated Auth D1: " + (authDatabaseId ? "created and cleanup attempted" :
-      (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not created")),
-    "- Isolated Tenant D1: " + (tenantDatabaseId ? "created and cleanup attempted" : "not created"),
+    "- Auth D1: " + (authDatabaseId ? "existing isolated Acceptance D1 reused; not migrated/deleted" :
+      (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not used")),
+    "- Temporary Tenant D1: " + (tenantDatabaseId ? "created and cleanup verified" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup verified" :
       (workerUploadAttempted ? "upload attempted; cleanup verified" : "not deployed")),
     "- Pre-existing synthetic rows preserved: " + (snapshotBefore && snapshotAfter && snapshotBefore.digest === snapshotAfter.digest ? "yes" : "not proven"),
