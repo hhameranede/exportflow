@@ -416,11 +416,6 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                   <td>Adapter catalog, lifecycle stages, and auth readiness indicator.</td>
                 </tr>
                 <tr>
-                  <td><code>/api/v1/router-preview</code></td>
-                  <td><code>GET</code></td>
-                  <td>Pure routing preview for <code>?javascript=true&amp;interaction=true</code> flags.</td>
-                </tr>
-                <tr>
                   <td><code>/api/auth/*</code></td>
                   <td><code>GET/POST</code></td>
                   <td>Better Auth session, Google OAuth, TOTP 2FA, and OAuth/MCP consent routes (requires <code>AUTH_DB</code>).</td>
