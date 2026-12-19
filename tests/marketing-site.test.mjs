@@ -54,23 +54,25 @@ test("contact form creates a safely encoded draft addressed to the official cont
   assert.doesNotMatch(MARKETING_JS, /No external submission endpoint is connected yet/);
 });
 
-test("contact page publishes the verified contact address while keeping unverified channels pending", async () => {
+test("contact page publishes active support and contact channels without pending placeholders", async () => {
   const response = getWebsiteResponse("/contact");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /href="mailto:contact@exportflow\.me">contact@exportflow\.me/);
-  assert.match(html, /Official contact email/);
-  assert.match(html, /ef-badge-available">Available/);
-  assert.match(html, /Cloudflare Email Routing/);
-  assert.match(html, /Business email and official social links will be published after verification/);
-  assert.match(html, /the site does not send or store the message/i);
+  assert.match(html, /href="mailto:support@exportflow\\.me">support@exportflow\\.me/);
+  assert.match(html, /Customer support/);
+  assert.match(html, /href="mailto:contact@exportflow\\.me">contact@exportflow\\.me/);
+  assert.match(html, /General contact/);
+  assert.equal((html.match(/ef-badge-available">Available/g) || []).length, 2);
+  assert.doesNotMatch(html, /Pending|Business email and official social links will be published after verification/);
+  assert.match(html, /your email app opens with the message ready to send/i);
+  assert.match(html, /the website does not transmit or store the message/i);
 
-  const french = await getWebsiteResponse("/fr/contact").text();
-  assert.match(french, /le site n’envoie ni ne stocke le message/i);
-  assert.match(french, /le site n’envoie ni ne stocke mon message/i);
+  const arabic = await getWebsiteResponse("/ar/contact").text();
+  assert.match(arabic, /support@exportflow\\.me/);
+  assert.match(arabic, /فريق الدعم/);
+  assert.doesNotMatch(arabic, /قريباً/);
 });
-
 test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
