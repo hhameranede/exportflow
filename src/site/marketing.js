@@ -73,22 +73,16 @@ export function isFreemiusProductionSandboxHost(value, env = {}) {
 const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
-  ["/solutions", "Solutions", "Controlled agent execution for real-world workflows."],
-  ["/pricing", "Pricing", "Simple, predictable SaaS subscriptions for AI agents. Compare Starter, Developer, and Pro plans."],
+  ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
   ["/checkout", "Checkout", "Complete your ExportFlow subscription or add an EF Credits top-up pack."],
   ["/about", "About ExportFlow", "An individually operated project building model-agnostic agent execution infrastructure."],
   ["/contact", "Contact", "Contact the ExportFlow project.", "contact"],
   ["/product/web-intelligence", "Web Intelligence", "Production-verified bounded retrieval, same-origin Map/Crawl, and supported Extract.", "available"],
   ["/product/execution-orchestration", "Execution Orchestration", "Tenant authorization, quotas, idempotency, and durable task status/results.", "available"],
   ["/product/persistent-intelligence", "Durable Task Lifecycle", "Production-verified tenant-scoped task records and 24-hour logical result availability; broader agent memory remains planned.", "available"],
-  ["/product/developer-platform", "Developer Platform", "Explore the developer entry points and current execution contract.", "development"],
   ["/developers", "Developer Center", "Build on a contract-first execution foundation.", "developers"],
-  ["/docs", "Documentation", "A developer documentation structure, ready for technical content."],
   ["/api-reference", "API Reference", "Current REST task operations, tenant scopes, and execution limits."],
-  ["/integrations", "Integrations", "Provider-neutral architecture and integration entry points."],
   ["/changelog", "Changelog", "A transparent record of product changes."],
-  ["/blog", "Blog", "Editorial posts and verified project updates."],
-  ["/resources", "Resources", "Technical resources for agent builders."],
   ["/faq", "Frequently Asked Questions", "Answers about ExportFlow capabilities, security boundaries, and current product status.", "faq"],
   ["/legal/terms", "Terms of Service", "Terms and conditions for use of ExportFlow."],
   ["/legal/privacy", "Privacy Policy", "How information is handled when using ExportFlow."],
@@ -187,6 +181,7 @@ function header(path, locale, t) {
   const nav = [
     ["/product", t.product],
     ["/platform", t.platform],
+    ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
   ];
@@ -194,6 +189,7 @@ function header(path, locale, t) {
   const drawerNav = [
     ["/product", t.product],
     ["/platform", t.platform],
+    ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
   ];
@@ -262,7 +258,7 @@ function footer(locale, t) {
   const ld = getLocaleData(locale);
   const groups = [
     [t.platform, [["/product", t.product], ["/platform", t.platform], ["/pricing", t.pricing]]],
-    [t.developers, [["/developers", t.developers], ["/workspace", at.workspaceNavLabel], ["/docs", ld.footerDocs], ["/faq", ld.footerFaq]]],
+    [t.developers, [["/developers", t.developers], ["/api-reference", "API Reference"], ["/workspace", at.workspaceNavLabel], ["/faq", ld.footerFaq]]],
     [t.footerLegal, [["/legal/terms", ld.footerTerms], ["/legal/privacy", ld.footerPrivacy], ["/legal/cookies", ld.footerCookies], ["/legal/security", ld.footerSecurity]]],
   ];
 
@@ -446,7 +442,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           ["هل تعتمد ExportFlow على مزود نموذج ذكاء اصطناعي واحد؟", "لا. عقد التنفيذ محايد تماماً عن النماذج؛ يرسل الوكيل النية والحدود فتتولى النواة التحقق والتوجيه وإرجاع النتائج."],
           ["هل تنفذ ExportFlow JavaScript داخل صفحات الويب؟", "لا. التنفيذ Request-first عبر HTTP(S) فقط. يمكن جلب public API endpoints والبيانات العامة مباشرة؛ أما المحتوى الذي يتطلب تشغيل JavaScript ولا يملك endpoint عاماً قابلاً للجلب فيُعتبر unsupported."],
           ["هل ExportFlow جاهزة للإنتاج الكامل؟", "المشروع في مرحلة بناء ومعاينة محكومة، ولا تضمن الاختبارات المحلية الجاهزية الإنتاجية المفتوحة."],
-          ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين واستخدم لوحة التجربة التفاعلية للتحقق من قواعد العقد والأدلة."],
+          ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين ومرجع API للاطلاع على عقد المهام وأمثلة الطلبات والاستجابات."],
         ]
       : [
           ["What is ExportFlow?",  "ExportFlow is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
@@ -491,14 +487,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${sections.map(([title, body]) => `<article class="ef-info-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
       <div class="ef-status-banner ef-mt-20"><span class="ef-badge ef-badge-available">${isAr ? "عقد منشور" : "Published contract"}</span><span>${isAr ? "استخدم مرجع المطورين للتحقق من الحقول والأمثلة الدقيقة قبل التكامل." : "Use the Developer Center to verify exact fields and examples before integrating."}</span></div>
       <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${isAr ? "الأسعار والخطط" : "View pricing"}</a></div></div></section>`;
-  }
-
-  if (path === "/blog") {
-    const heading = isAr ? "المقالات" : "Blog";
-    const message = isAr ? "لم تُنشر مقالات بعد. سننشر التحديثات التحريرية عندما تتوفر مواد موثقة." : "No articles have been published yet. Editorial posts will appear here when verified material is ready.";
-    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(message)}</p></div></section>
-      <section class="ef-section"><div class="ef-container"><article class="ef-info-card"><h2>${isAr ? "تابع التغييرات الموثقة" : "Follow verified changes"}</h2><p>${isAr ? "راجع سجل الإصدارات وموارد المطورين للحصول على معلومات تقنية محدثة." : "For verified release notes and technical details, use the Changelog and Developer Center."}</p>
-      <div class="ef-hero-actions ef-mt-20"><a class="ef-btn ef-btn-primary" href="${hrefFor("/changelog", locale)}">${isAr ? "سجل التغييرات" : "View Changelog"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">${isAr ? "موارد المطورين" : "Developer Center"}</a></div></article></div></section>`;
   }
 
   if (path === "/changelog") {
@@ -688,11 +676,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
        <p>${isAr ? "يتضمن المستودع محول جلب HTTP موثق محلياً مع حماية SSRF وحدود استجابة وإرفاق الأدلة." : "The repository includes a locally verified, authenticated HTTP Fetch adapter with egress controls, response limits, redirect validation, and source metadata. Production availability is not represented here."}</p>
        <div class="ef-sub-grid">
          <div class="ef-info-card">
-           <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(ld.browserPreview)}</h3></div>
-           <p>${isAr ? "اختبر قواعد التحقق وحواجز الأمان ومخرجات JSON في المعاينة المحلية." : "Inspect request validation, egress guards, and normalized JSON envelopes without sending external requests."}</p>
-           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">${escapeHtml(t.pricing)} ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
-         </div>
-         <div class="ef-info-card">
            <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(t.developers)}</h3></div>
            <p>${isAr ? "استعرض عقد المهام ومرجع المطورين وإرشادات التشغيل المحلي." : "Explore the current task contract, production-verified capability boundaries, and developer instructions."}</p>
            <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/developers", locale)}">${escapeHtml(t.exploreDocs)} ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
@@ -732,7 +715,6 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
   const title = route[1];
   const description = route[2];
   const isAuthRoute = AUTH_ROUTES.some(([authPath]) => authPath === routePath);
-  const isNonSitemapExtra = UNIFIED_NON_SITEMAP_ROUTES.some(([extraPath]) => extraPath === routePath);
 
   const body = `${header(routePath, selectedLocale, t)}${
     routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails, requestUrl, runtimeEnv)
@@ -766,8 +748,8 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     extraHeadHtml,
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
-    includeAlternates: !isAuthRoute && !isNonSitemapExtra,
-    robots: isAuthRoute || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
+    includeAlternates: !isAuthRoute && routePath !== "/checkout" && !routePath.startsWith("/legal/"),
+    robots: isAuthRoute || routePath === "/checkout" || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
     skipLabel: ld.skipToContent,
   });
 }
@@ -826,8 +808,8 @@ export function resolveMarketingRoute(pathname) {
   return { path, locale };
 }
 
-export const MARKETING_PATHS = ROUTES
-  .filter(([path]) => !AUTH_ROUTES.some(([authPath]) => authPath === path))
+export const MARKETING_PATHS = [...ROUTES, ...UNIFIED_NON_SITEMAP_ROUTES]
+  .filter(([path]) => path !== "/checkout" && !path.startsWith("/legal/") && !AUTH_ROUTES.some(([authPath]) => authPath === path))
   .map(([path]) => path)
   .flatMap((path) =>
     path === "/" ? ["/"] : [path, ...LANGUAGES.filter((locale) => locale !== "en").map((locale) => `/${locale}${path}`)],

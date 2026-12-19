@@ -2594,11 +2594,7 @@ export const MARKETING_JS = `(function () {
     btn.addEventListener("click", function () {
       var sourceId = btn.getAttribute("data-copy-source");
       var text = "";
-      if (sourceId === "demo-active-pre") {
-        var card = btn.closest("[data-tab-group]");
-        var activeCode = card ? card.querySelector("[data-tab-panel]:not([hidden]) code") : null;
-        text = activeCode ? activeCode.textContent || "" : "";
-      } else if (sourceId) {
+      if (sourceId) {
         var targetEl = document.getElementById(sourceId);
         text = targetEl ? targetEl.textContent || "" : "";
       }
@@ -2630,308 +2626,6 @@ export const MARKETING_JS = `(function () {
       }
     });
   });
-
-  /* ========================================================================
-     18. Bounded Execution Workbench Simulator (/demo)
-     ======================================================================== */
-  var demoWorkbench = document.querySelector("[data-demo-workbench]");
-  if (demoWorkbench) {
-    var presetsScript = demoWorkbench.querySelector("[data-demo-presets-json]");
-    var demoPresets = {};
-    if (presetsScript) {
-      try { demoPresets = JSON.parse(presetsScript.textContent || "{}"); } catch (_e) {}
-    }
-    var demoForm = demoWorkbench.querySelector("[data-demo-form]");
-    var presetBtns = demoWorkbench.querySelectorAll("[data-demo-preset]");
-    var resetBtn = demoWorkbench.querySelector("[data-demo-reset]");
-    var statusEl = demoWorkbench.querySelector("[data-demo-status]");
-    var httpBadge = demoWorkbench.querySelector("[data-demo-http-badge]");
-    var outEnvelope = demoWorkbench.querySelector('[data-demo-out="envelope"]');
-    var outPolicy = demoWorkbench.querySelector('[data-demo-out="policy"]');
-    var outEvidence = demoWorkbench.querySelector('[data-demo-out="evidence"]');
-    var outCurl = demoWorkbench.querySelector('[data-demo-out="curl"]');
-
-    function setStage(stageKey, label, stateClass) {
-      var stageEl = demoWorkbench.querySelector('[data-demo-stage="' + stageKey + '"]');
-      if (!stageEl) return;
-      stageEl.classList.remove("is-pass", "is-warn", "is-fail");
-      if (stateClass) stageEl.classList.add(stateClass);
-      var strong = stageEl.querySelector("[data-stage-state]");
-      if (strong) strong.textContent = label;
-    }
-
-    function setDemoFieldError(name, msg) {
-      if (!demoForm) return;
-      var input = demoForm.elements[name];
-      var err = demoForm.querySelector('[data-demo-error="' + name + '"]');
-      if (input) input.setAttribute("aria-invalid", msg ? "true" : "false");
-      if (err) err.textContent = msg || "";
-    }
-
-    function validatePreviewUrl(rawUrl) {
-      var trimmed = String(rawUrl || "").trim();
-      if (!trimmed) return { allowed: false, code: "INVALID_REQUEST", reason: tx("A target URL is required.", "الرابط الهدف مطلوب.") };
-      var parsed;
-      try { parsed = new URL(trimmed); } catch (_e) {
-        return { allowed: false, code: "INVALID_REQUEST", reason: tx("Provide a valid absolute URL including https://.", "أدخل رابطاً كاملاً صالحاً يبدأ بـ https://.") };
-      }
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        return { allowed: false, code: "URL_NOT_ALLOWED", reason: tx("Only http: and https: protocols are allowed.", "يُسمح فقط ببروتوكولي http: و https:.") };
-      }
-      if (parsed.username || parsed.password) {
-        return { allowed: false, code: "URL_NOT_ALLOWED", reason: tx("Embedded credentials in URLs are rejected.", "يتم رفض بيانات الاعتماد المضمنة داخل الرابط.") };
-      }
-      if (parsed.port) {
-        return { allowed: false, code: "URL_NOT_ALLOWED", reason: tx("Non-default URL ports are rejected by egress policy.", "المنافذ غير الافتراضية مرفوضة وفق سياسة الإخراج.") };
-      }
-      var host = parsed.hostname.toLowerCase();
-      if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
-          host.endsWith(".internal") || host.endsWith(".lan") ||
-          host === "exportflow.me" || host.endsWith(".exportflow.me") ||
-          host.endsWith(".exportflow.test") || host.endsWith(".workers.dev")) {
-        return { allowed: false, code: "URL_NOT_ALLOWED", reason: tx("Blocked internal, local, or self-targeting hostname.", "تم حظر النطاق الداخلي أو المحلي أو الذاتي.") };
-      }
-      var isIpv4Like = /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(host) || /^0x[0-9a-f]+$/i.test(host) || /^\\d+$/.test(host);
-      var isIpv6Like = host.indexOf(":") !== -1 || (host.startsWith("[") && host.endsWith("]"));
-      if (isIpv4Like || isIpv6Like) {
-        return { allowed: false, code: "URL_NOT_ALLOWED", reason: tx("Direct IP literals (v4, v6, integer, or hex) are blocked to prevent SSRF.", "يتم حظر عناوين IP المباشرة لمنع هجمات SSRF.") };
-      }
-      return { allowed: true, normalizedUrl: parsed.href, hostname: host, protocol: parsed.protocol };
-    }
-
-    function runDemoSimulation() {
-      if (!demoForm) return;
-      var goal = String(demoForm.elements.goal.value || "").trim();
-      var url = String(demoForm.elements.url.value || "").trim();
-      var operation = String(demoForm.elements.operation.value || "fetch");
-      var timeoutMs = Math.max(100, Math.min(8000, Number(demoForm.elements.timeoutMs.value) || 5000));
-      var maxBytes = Math.max(64, Math.min(1048576, Number(demoForm.elements.maxBytes.value) || 262144));
-      var maxRedirects = Math.max(0, Math.min(3, Number(demoForm.elements.maxRedirects.value) || 0));
-      var forceOutcome = demoForm.dataset.forceOutcome || "";
-
-      setDemoFieldError("goal", goal ? "" : tx("Provide a task goal description.", "أدخل وصفاً لهدف المهمة."));
-      var urlCheck = validatePreviewUrl(url);
-      setDemoFieldError("url", urlCheck.allowed ? "" : urlCheck.reason);
-
-      var requestPayload = {
-        goal: goal || "(missing)",
-        url: url,
-        operation: operation,
-        limits: { timeoutMs: timeoutMs, maxBytes: maxBytes, maxRedirects: maxRedirects }
-      };
-
-      var httpStatus = 200;
-      var envelope;
-      var policyReport;
-      var evidenceReport;
-
-      if (!goal) {
-        httpStatus = 400;
-        setStage("contract", "400 INVALID", "is-fail");
-        setStage("egress", "SKIPPED", "");
-        setStage("router", "SKIPPED", "");
-        setStage("engine", "NONE", "");
-        setStage("evidence", "0 SOURCES", "is-fail");
-        envelope = { error: { code: "INVALID_REQUEST", message: "goal must be a non-empty string (1–2,000 chars)." } };
-      } else if (!urlCheck.allowed) {
-        httpStatus = 400;
-        setStage("contract", "PASS", "is-pass");
-        setStage("egress", "400 BLOCKED", "is-fail");
-        setStage("router", "HALTED", "is-fail");
-        setStage("engine", "NONE", "");
-        setStage("evidence", "0 SOURCES", "is-fail");
-        envelope = {
-          state: "failed",
-          execution: { path: null, adapterId: null, reason: urlCheck.reason },
-          errors: [{ code: urlCheck.code, message: urlCheck.reason }],
-          result: { status: "failed", data: null, sources: [], warnings: [] }
-        };
-      } else if (forceOutcome === "NO_PUBLIC_HTTP_ENDPOINT") {
-        httpStatus = 501;
-        setStage("contract", "PASS", "is-pass");
-        setStage("egress", "PASS", "is-pass");
-        setStage("router", "HTTP ONLY", "is-warn");
-        setStage("engine", "NO PUBLIC ENDPOINT", "is-warn");
-        setStage("evidence", "UNSUPPORTED", "is-warn");
-        envelope = {
-          state: "unsupported",
-          execution: {
-            path: "http",
-            operation: "fetch",
-            adapterId: null,
-            reason: "No usable public HTTP/API endpoint exposes the required content. Page JavaScript is never executed."
-          },
-          errors: [{
-            code: "DYNAMIC_CONTENT_UNAVAILABLE",
-            message: "The required content is not exposed through a usable public HTTP/API endpoint."
-          }],
-          result: { status: "unsupported", data: null, sources: [], warnings: [
-            "No browser session was started and no page JavaScript was executed."
-          ] }
-        };
-      } else if (operation !== "fetch") {
-        httpStatus = 501;
-        setStage("contract", "PASS", "is-pass");
-        setStage("egress", "PASS", "is-pass");
-        setStage("router", operation, "is-warn");
-        setStage("engine", "501 DISABLED", "is-warn");
-        setStage("evidence", "UNSUPPORTED", "is-warn");
-        envelope = {
-          state: "unsupported",
-          execution: {
-            path: operation,
-            operation: operation,
-            adapterId: null,
-            reason: "Operation exists as an internal prototype adapter and returns HTTP 501 on Phase 1 REST until enabled."
-          },
-          errors: [{ code: "OPERATION_NOT_ENABLED", message: "Operation '" + operation + "' is not enabled in Phase 1." }],
-          result: { status: "unsupported", data: null, sources: [], warnings: [] }
-        };
-      } else {
-        httpStatus = 200;
-        setStage("contract", "PASS", "is-pass");
-        setStage("egress", "PASS", "is-pass");
-        setStage("router", "http", "is-pass");
-        setStage("engine", "http.fetch.v1", "is-pass");
-        setStage("evidence", "ATTACHED", "is-pass");
-        envelope = {
-          id: "sim-" + (Math.abs(urlCheck.hostname.length * 997) + 1000),
-          goal: goal,
-          requestedUrl: urlCheck.normalizedUrl,
-          state: "succeeded",
-          execution: {
-            path: "http",
-            operation: "fetch",
-            adapterId: "http.fetch.v1",
-            reason: "Public HTTP request permitted by the request-only execution policy."
-          },
-          usage: { durationMs: 142, requestsAttempted: 1, responseBytes: Math.min(maxBytes, 1480), cost: null },
-          errors: [],
-          result: {
-            status: "succeeded",
-            data: {
-              httpStatus: 200,
-              contentType: "text/html; charset=utf-8",
-              finalUrl: urlCheck.normalizedUrl,
-              redirects: []
-            },
-            sources: [{
-              url: urlCheck.normalizedUrl,
-              retrievedAt: "simulated",
-              evidence: [{ type: "http_response", status: 200, redirectCount: 0, maxBytesCap: maxBytes }]
-            }],
-            warnings: ["Simulation output — 0 external HTTP requests were sent."]
-          }
-        };
-      }
-
-      policyReport = {
-        simulationMode: true,
-        networkRequestsSent: 0,
-        authGates: ["Pre-auth IP limiter", "D1 SHA-256 ef_live_* key or OAuth tasks:fetch", "Durable Object TenantBurstRateLimiter", "D1 tenant_request_usage quota"],
-        contractChecks: {
-          bodyCapBytes: 32768,
-          timeoutMs: timeoutMs,
-          maxBytes: maxBytes,
-          maxRedirects: maxRedirects
-        },
-        egressGuard: urlCheck
-      };
-
-      evidenceReport = {
-        httpStatus: httpStatus,
-        routerPath: operation === "fetch" ? "http" : operation,
-        adapterId: httpStatus === 200 ? "http.fetch.v1" : null,
-        sources: envelope.result && envelope.result.sources ? envelope.result.sources : []
-      };
-
-      var curlCmd = [
-        "# Execute against a configured ExportFlow instance:",
-        "curl -s -X POST https://api.exportflow.me/api/v1/tasks \\\\",
-        "  -H 'authorization: Bearer ef_live_<keyId>_<secret>' \\\\",
-        "  -H 'content-type: application/json' \\\\",
-        "  -d '" + JSON.stringify(requestPayload) + "'"
-      ].join("\\n");
-
-      if (httpBadge) httpBadge.textContent = tx("SIMULATED HTTP ", "محاكاة HTTP ") + httpStatus;
-      if (outEnvelope) outEnvelope.textContent = JSON.stringify(envelope, null, 2);
-      if (outPolicy) outPolicy.textContent = JSON.stringify(policyReport, null, 2);
-      if (outEvidence) outEvidence.textContent = JSON.stringify(evidenceReport, null, 2);
-      if (outCurl) outCurl.textContent = curlCmd;
-      if (statusEl) {
-        statusEl.dataset.state = httpStatus === 200 ? "success" : "error";
-        statusEl.textContent = httpStatus === 200
-          ? tx("Simulated HTTP 200 on http.fetch.v1. No external network request was sent.", "محاكاة HTTP 200 عبر http.fetch.v1 بدون إرسال أي طلب شبكي خارجي.")
-          : tx("Simulation halted fail-closed with HTTP " + httpStatus + ". Inspect policy and envelope tabs.", "توقفت المحاكاة بأمان مع HTTP " + httpStatus + ". راجع تبويبات السياسة والغلاف.");
-      }
-    }
-
-    function applyDemoPreset(presetId) {
-      var preset = demoPresets[presetId];
-      if (!preset || !demoForm) return;
-      demoForm.elements.goal.value = preset.goal || "";
-      demoForm.elements.url.value = preset.url || "";
-      demoForm.elements.operation.value = preset.operation || "fetch";
-      demoForm.elements.timeoutMs.value = preset.timeoutMs || 5000;
-      demoForm.elements.maxBytes.value = preset.maxBytes || 262144;
-      demoForm.elements.maxRedirects.value = preset.maxRedirects != null ? preset.maxRedirects : 2;
-      demoForm.dataset.forceOutcome = preset.forceOutcome || "";
-      presetBtns.forEach(function (b) {
-        b.setAttribute("aria-pressed", String(b.getAttribute("data-demo-preset") === presetId));
-      });
-      runDemoSimulation();
-    }
-
-    var authGatePrompt = tMap({
-      en: "Sign in required to run interactive features.",
-      ar: "يجب تسجيل الدخول لتشغيل الميزات التفاعلية.",
-      fr: "Connexion requise pour utiliser les fonctionnalités interactives.",
-      es: "Inicia sesión para usar las funciones interactivas.",
-      de: "Anmeldung erforderlich, um interaktive Funktionen zu nutzen.",
-      pt: "É necessário entrar para usar os recursos interativos.",
-      zh: "需要登录才能使用交互功能。",
-      ja: "インタラクティブ機能を使用するにはサインインが必要です。"
-    });
-
-    presetBtns.forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        if (!currentAuthUser) {
-          showToast(authGatePrompt);
-          return;
-        }
-        applyDemoPreset(btn.getAttribute("data-demo-preset"));
-      });
-    });
-
-    if (demoForm) {
-      demoForm.addEventListener("submit", function (e) {
-        e.preventDefault();
-        if (!currentAuthUser) {
-          showToast(authGatePrompt);
-          return;
-        }
-        runDemoSimulation();
-      });
-    }
-
-    if (resetBtn) {
-      resetBtn.addEventListener("click", function () {
-        applyDemoPreset("public-fetch");
-        showToast(tMap({
-          en: "Reset workbench to default public HTTP fetch preset.",
-          ar: "تمت إعادة تعيين المختبر إلى الإعداد الافتراضي.",
-          fr: "Simulateur réinitialisé sur le préréglage HTTP par défaut.",
-          es: "Banco restablecido al ajuste HTTP predeterminado.",
-          de: "Werkbank auf Standard-HTTP-Vorgabe zurückgesetzt.",
-          pt: "Bancada redefinida para a predefinição HTTP padrão.",
-          zh: "已将工作台重置为默认 HTTP 预设。",
-          ja: "ワークベンチを既定の HTTP プリセットにリセットしました。"
-        }));
-      });
-    }
-
-    applyDemoPreset("public-fetch");
-  }
 
   function bindGoogleButtons() {
     document.querySelectorAll("[data-auth-google]").forEach(function (button) {
@@ -3688,18 +3382,12 @@ export const MARKETING_JS = `(function () {
 
     var summaryPlanLabel = app.querySelector("[data-summary-plan-label]");
     var summaryPlanPrice = app.querySelector("[data-summary-plan-price]");
-    var summaryDiscountRow = app.querySelector("[data-summary-discount-row]");
-    var summaryDiscount = app.querySelector("[data-summary-discount]");
     var summaryTopupRow = app.querySelector("[data-summary-topup-row]");
     var summaryTopupPrice = app.querySelector("[data-summary-topup-price]");
     var summaryTotal = app.querySelector("[data-summary-total]");
     var summaryQuota = app.querySelector("[data-summary-quota]");
     var freemiusBtn = app.querySelector("[data-checkout-freemius-btn]");
     var resultBox = app.querySelector("[data-checkout-result]");
-
-    function formatUsd(amount) {
-      return "$" + Number(amount || 0).toFixed(2);
-    }
 
     function updateSummary() {
       var selectedPlan = form.querySelector('input[name="plan"]:checked');
@@ -3709,22 +3397,22 @@ export const MARKETING_JS = `(function () {
       var planId = selectedPlan ? selectedPlan.value : "developer";
       var planName = selectedPlan ? selectedPlan.getAttribute("data-name") : "Developer";
       var planQuota = selectedPlan ? selectedPlan.getAttribute("data-quota") : "";
-      var monthlyPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-monthly") : 29);
-      var annualPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-annual") : 23);
       var billing = selectedBilling ? selectedBilling.value : "monthly";
-      var topupPrice = Number(selectedTopup ? selectedTopup.getAttribute("data-price") : 0);
+      var hasTopup = Boolean(selectedTopup && selectedTopup.value !== "0");
+      var confirmedPrice = tMap({
+        en: "Confirmed in Freemius",
+        fr: "Confirmé dans Freemius",
+        ar: "يؤكده Freemius"
+      });
+      var freeLabel = tMap({ en: "Free", fr: "Gratuit", ar: "مجاني" });
+      var planPriceLabel = planId === "free" ? freeLabel : confirmedPrice;
 
       form.querySelectorAll("[data-checkout-plan-card]").forEach(function (card) {
         var cid = card.getAttribute("data-checkout-plan-card");
         card.classList.toggle("is-selected", cid === planId);
-        var input = card.querySelector('input[name="plan"]');
         var priceEl = card.querySelector("[data-checkout-plan-price]");
-        if (input && priceEl) {
-          var pMonthly = Number(input.getAttribute("data-monthly") || 0);
-          var pAnnual = Number(input.getAttribute("data-annual") || 0);
-          var displayPrice = billing === "annual" ? pAnnual : pMonthly;
-          var suffix = displayPrice > 0 ? tMap({ en: "/ mo", fr: "/ mois", ar: "/ شهر" }) : "";
-          priceEl.textContent = "$" + displayPrice + (suffix ? " " + suffix : "");
+        if (priceEl) {
+          priceEl.textContent = cid === "free" ? freeLabel : confirmedPrice;
         }
       });
 
@@ -3737,31 +3425,24 @@ export const MARKETING_JS = `(function () {
         card.classList.toggle("is-selected", card.getAttribute("data-checkout-topup-card") === val);
       });
 
-      var isAnnual = billing === "annual";
-      var billedPlanTotal = monthlyPrice === 0 ? 0 : (isAnnual ? annualPrice * 12 : monthlyPrice);
-      var annualSavings = monthlyPrice === 0 ? 0 : (isAnnual ? (monthlyPrice - annualPrice) * 12 : 0);
-      var cycleLabel = isAnnual
+      var cycleLabel = billing === "annual"
         ? tMap({ en: "Annual", fr: "Annuel", ar: "سنوي" })
         : tMap({ en: "Monthly", fr: "Mensuel", ar: "شهري" });
 
       if (summaryPlanLabel) {
-        summaryPlanLabel.textContent = monthlyPrice === 0
-          ? planName + " (" + tMap({ en: "Free", fr: "Gratuit", ar: "مجاني" }) + ")"
+        summaryPlanLabel.textContent = planId === "free"
+          ? planName + " (" + freeLabel + ")"
           : planName + " (" + cycleLabel + ")";
       }
       if (summaryPlanPrice) {
-        summaryPlanPrice.textContent = formatUsd(billedPlanTotal);
-      }
-      if (summaryDiscountRow && summaryDiscount) {
-        summaryDiscountRow.hidden = annualSavings <= 0;
-        summaryDiscount.textContent = "-" + formatUsd(annualSavings);
+        summaryPlanPrice.textContent = planPriceLabel;
       }
       if (summaryTopupRow && summaryTopupPrice) {
-        summaryTopupRow.hidden = topupPrice <= 0;
-        summaryTopupPrice.textContent = formatUsd(topupPrice);
+        summaryTopupRow.hidden = !hasTopup;
+        summaryTopupPrice.textContent = confirmedPrice;
       }
       if (summaryTotal) {
-        summaryTotal.textContent = formatUsd(billedPlanTotal + topupPrice);
+        summaryTotal.textContent = planId === "free" && !hasTopup ? freeLabel : confirmedPrice;
       }
       if (summaryQuota && planQuota) {
         summaryQuota.textContent = planQuota;

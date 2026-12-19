@@ -9,33 +9,27 @@ export const SAAS_PLANS = Object.freeze({
     id: "free",
     requestsPerMonth: "1,000",
     creditsPerMonth: "1,000",
-    monthlyPrice: 0,
-    annualPrice: 0,
     badge: null,
   },
   developer: {
     id: "developer",
     requestsPerMonth: "5,000",
     creditsPerMonth: "5,000",
-    monthlyPrice: 29,
-    annualPrice: 23,
     badge: "popular",
   },
   pro: {
     id: "pro",
     requestsPerMonth: "25,000",
     creditsPerMonth: "25,000",
-    monthlyPrice: 99,
-    annualPrice: 79,
     badge: null,
   },
 });
 
 export const EF_TOPUP_PACKS = Object.freeze([
-  { credits: 1500, label: "1,500", price: 9 },
-  { credits: 2000, label: "2,000", price: 12 },
-  { credits: 3000, label: "3,000", price: 17 },
-  { credits: 4000, label: "4,000", price: 22 },
+  { credits: 1500, label: "1,500" },
+  { credits: 2000, label: "2,000" },
+  { credits: 3000, label: "3,000" },
+  { credits: 4000, label: "4,000" },
 ]);
 
 function checkIcon() {
@@ -54,7 +48,8 @@ function getSaasCopy(locale) {
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
       annual: "Annuel",
-      saveBadge: "−20 %",
+      priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
+      noTopup: "Sans recharge",
       perMonth: "/ mois",
       billedAnnually: "Facturé annuellement",
       billedMonthly: "Facturé mensuellement",
@@ -104,7 +99,7 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "Aperçu SaaS : les montants affichés préparent la grille tarifaire officielle. Aucun paiement réel n’est prélevé tant que Freemius Live n’est pas activé sur votre domaine.",
+      previewNote: "Les prix des abonnements ne sont pas publiés ici. Freemius confirme le montant final et les taxes avant le paiement.",
       liveNote: "Facturation sécurisée par Freemius. Le prix final et les taxes applicables sont confirmés dans la fenêtre Freemius avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
       topupsTitle: "Packs de recharge EF Credits",
@@ -139,7 +134,7 @@ function getSaasCopy(locale) {
       faqTitle: "Questions fréquentes sur les abonnements",
       faqs: [
         ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Vos quotas s’ajustent immédiatement à la période en cours."],
-        ["Comment fonctionne la remise annuelle ?", "La facturation annuelle applique automatiquement une remise de 20 % par rapport au tarif mensuel équivalent sur les plans Developer et Pro."],
+        ["Comment fonctionne la facturation annuelle ?", "Les options et le prix de la période annuelle sont confirmés dans la fenêtre Freemius avant validation du paiement."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
         ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez ajouter un pack EF Credits ou passer à Pro sans interruption."],
         ["Puis-je annuler sans engagement ?", "Oui. Tous les abonnements mensuels et annuels sont sans engagement caché et gérables depuis la page Compte."],
@@ -160,7 +155,6 @@ function getSaasCopy(locale) {
       submitCheckout: "Continuer vers le paiement sécurisé",
       summaryTitle: "Récapitulatif de commande",
       subtotal: "Total estimé",
-      annualSavings: "Économie annuelle",
       topupLine: "Pack EF Credits (unique)",
       dueToday: "Montant affiché",
       includedTitle: "Inclus immédiatement",
@@ -181,7 +175,8 @@ function getSaasCopy(locale) {
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
       annual: "سنوي",
-      saveBadge: "خصم 20%",
+      priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
+      noTopup: "بدون شحن",
       perMonth: "/ شهر",
       billedAnnually: "يُفوتر سنوياً",
       billedMonthly: "يُفوتر شهرياً",
@@ -231,7 +226,7 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "بيئة معاينة: تُعرض تفاصيل الخطط لتجهيز واجهة SaaS التجارية. لا يتم خصم أي مبلغ حقيقي قبل تفعيل Freemius Live.",
+      previewNote: "لا ننشر أسعار الاشتراكات هنا؛ يؤكد Freemius السعر النهائي والضرائب قبل الدفع.",
       liveNote: "الدفع يتم عبر Freemius. يُعرض السعر النهائي قبل تأكيد عملية الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
       topupsTitle: "حزم شحن EF Credits الإضافية",
@@ -266,7 +261,7 @@ function getSaasCopy(locale) {
       faqTitle: "الأسئلة الشائعة حول الاشتراكات",
       faqs: [
         ["هل يمكنني تغيير خطتي في أي وقت؟", "نعم، يمكنك الترقية أو التعديل بسهولة من صفحة الحساب وفق احتياجك."],
-        ["كيف يعمل الخصم السنوي؟", "يمنحك الدفع السنوي خصماً تلقائياً بنسبة 20% على خطط Developer وPro."],
+        ["كيف تعمل الفوترة السنوية؟", "تُعرض خيارات الفوترة والسعر النهائي للدورة السنوية داخل Freemius قبل تأكيد الدفع."],
         ["هل بيانات الدفع آمنة؟", "تُعالج المدفوعات عبر Freemius ولا تخزّن ExportFlow بيانات بطاقتك."],
         ["ماذا يحدث عند بلوغ الحد الشهري؟", "تعود الطلبات الإضافية برمز واضح مع موعد التجديد، ويمكنك الشحن أو الترقية فوراً."],
         ["هل يمكن الإلغاء بدون رسوم؟", "نعم، جميع الاشتراكات مرنة ويمكن إلغاؤها في أي وقت."],
@@ -287,7 +282,6 @@ function getSaasCopy(locale) {
       submitCheckout: "المتابعة إلى الدفع الآمن",
       summaryTitle: "ملخص الطلب",
       subtotal: "الإجمالي التقديري",
-      annualSavings: "وفر سنوياً",
       topupLine: "حزمة EF Credits (مرة واحدة)",
       dueToday: "المبلغ الموضح",
       includedTitle: "متاح فوراً",
@@ -307,7 +301,8 @@ function getSaasCopy(locale) {
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
     annual: "Annual",
-    saveBadge: "Save 20%",
+    priceOnCheckout: "Final price confirmed in Freemius before payment",
+    noTopup: "No top-up",
     perMonth: "/ mo",
     billedAnnually: "Billed annually",
     billedMonthly: "Billed monthly",
@@ -357,7 +352,7 @@ function getSaasCopy(locale) {
         ],
       },
     },
-    previewNote: "Preview mode: these plan cards showcase the official SaaS structure and quotas. No real card is charged unless Freemius Live checkout is enabled on this host.",
+    previewNote: "Subscription prices are not published here. Freemius confirms the final amount and applicable taxes before payment.",
     liveNote: "Checkout is processed by Freemius. Final price and applicable taxes are confirmed inside Freemius before payment.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
     topupsTitle: "EF Credits Top-Up Packs",
@@ -392,7 +387,7 @@ function getSaasCopy(locale) {
     faqTitle: "Subscription FAQ",
     faqs: [
       ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; quotas apply cleanly to the active billing window."],
-      ["How does annual billing work?", "Choosing annual billing applies a 20% discount across Developer and Pro compared to month-to-month pricing."],
+      ["How does annual billing work?", "Available billing cycles and the final annual amount are confirmed in Freemius before payment."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
       ["What happens if I hit my monthly quota?", "Requests above your plan limit return an explicit quota error with reset timing. Add an EF Credits top-up or upgrade to Pro instantly."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
@@ -413,7 +408,6 @@ function getSaasCopy(locale) {
     submitCheckout: "Continue to secure checkout",
     summaryTitle: "Order summary",
     subtotal: "Estimated total",
-    annualSavings: "Annual savings",
     topupLine: "EF Credits pack (one-time)",
     dueToday: "Displayed total",
     includedTitle: "Included with your plan",
@@ -451,7 +445,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
         </div>
         <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
           <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></button>
+          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
         </div>
       </div>
 
@@ -471,11 +465,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount" data-price-monthly="$${plan.monthlyPrice}" data-price-annual="$${plan.annualPrice}">$${plan.monthlyPrice}</span>
-              <span class="ef-price-meta">
-                <span>${plan.monthlyPrice === 0 ? escapeHtml(c.freeLabel) : escapeHtml(c.perMonth)}</span>
-                ${plan.monthlyPrice > 0 ? `<small data-cycle-note data-monthly="${escapeHtml(c.billedMonthly)}" data-annual="${escapeHtml(c.billedAnnually)}">${escapeHtml(c.billedMonthly)}</small>` : ""}
-              </span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -541,7 +531,7 @@ export function renderSaasPricingPage({
       <div class="ef-pricing-hero-controls">
         <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
           <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></button>
+          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
         </div>
       </div>
     </div>
@@ -567,11 +557,7 @@ export function renderSaasPricingPage({
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount" data-price-monthly="$${plan.monthlyPrice}" data-price-annual="$${plan.annualPrice}">$${plan.monthlyPrice}</span>
-              <span class="ef-price-meta">
-                <span>${plan.monthlyPrice === 0 ? escapeHtml(c.freeLabel) : escapeHtml(c.perMonth)}</span>
-                ${plan.monthlyPrice > 0 ? `<small data-cycle-note data-monthly="${escapeHtml(c.billedMonthly)}" data-annual="${escapeHtml(c.billedAnnually)}">${escapeHtml(c.billedMonthly)}</small>` : ""}
-              </span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -602,7 +588,7 @@ export function renderSaasPricingPage({
             <span class="ef-topup-credits">${escapeHtml(pack.label)}</span>
             <span class="ef-topup-unit">EF Credits · ${escapeHtml(c.oneTime)}</span>
           </div>
-          <div class="ef-topup-price">$${pack.price}</div>
+          <div class="ef-topup-price">${escapeHtml(c.priceOnCheckout)}</div>
           <a class="ef-btn ef-btn-secondary ef-btn-sm ef-topup-cta" href="${escapeHtml(`${hrefFor("/checkout", locale)}?plan=developer&topup=${pack.credits}`)}">${escapeHtml(c.topupsCta)}</a>
         </article>`).join("")}
       </div>
@@ -700,12 +686,12 @@ export function renderSaasCheckoutPage({
               const copy = c.plans[plan.id];
               const isDefault = plan.id === initialPlan.id;
               return `<label class="ef-checkout-plan-opt${isDefault ? " is-selected" : ""}" data-checkout-plan-card="${plan.id}">
-                <input type="radio" name="plan" value="${plan.id}"${isDefault ? " checked" : ""} data-monthly="${plan.monthlyPrice}" data-annual="${plan.annualPrice}" data-name="${escapeHtml(copy.name)}" data-quota="${escapeHtml(plan.requestsPerMonth)} ${escapeHtml(c.requestsUnit)}">
+                <input type="radio" name="plan" value="${plan.id}"${isDefault ? " checked" : ""} data-name="${escapeHtml(copy.name)}" data-quota="${escapeHtml(plan.requestsPerMonth)} ${escapeHtml(c.requestsUnit)}">
                 <div class="ef-checkout-plan-meta">
                   <strong>${escapeHtml(copy.name)}${plan.id === "developer" ? ` <span class="ef-plan-tag">${escapeHtml(c.mostPopular)}</span>` : ""}</strong>
                   <span>${escapeHtml(plan.requestsPerMonth)} ${escapeHtml(c.requestsUnit)}</span>
                 </div>
-                <span class="ef-checkout-plan-price" data-checkout-plan-price="${plan.id}">$${plan.monthlyPrice}${plan.monthlyPrice > 0 ? escapeHtml(c.perMonth) : ""}</span>
+                <span class="ef-checkout-plan-price" data-checkout-plan-price="${plan.id}">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
               </label>`;
             }).join("")}
           </div>
@@ -724,7 +710,7 @@ export function renderSaasCheckoutPage({
             <label class="ef-checkout-cycle-opt" data-checkout-cycle-card="annual">
               <input type="radio" name="billing" value="annual">
               <div>
-                <strong>${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></strong>
+                <strong>${escapeHtml(c.annual)}</strong>
                 <span>${escapeHtml(c.billedAnnually)}</span>
               </div>
             </label>
@@ -735,14 +721,14 @@ export function renderSaasCheckoutPage({
           <legend>${escapeHtml(c.step3)}</legend>
           <div class="ef-checkout-topup-row">
             <label class="ef-checkout-topup-opt is-selected" data-checkout-topup-card="0">
-              <input type="radio" name="topup" value="0" data-price="0" checked>
+              <input type="radio" name="topup" value="0" checked>
               <span>${escapeHtml(c.noTopup)}</span>
-              <strong>$0</strong>
+              <strong>${escapeHtml(c.noTopup)}</strong>
             </label>
             ${EF_TOPUP_PACKS.map((pack) => `<label class="ef-checkout-topup-opt" data-checkout-topup-card="${pack.credits}">
-              <input type="radio" name="topup" value="${pack.credits}" data-price="${pack.price}">
+              <input type="radio" name="topup" value="${pack.credits}" >
               <span>${escapeHtml(pack.label)} EF</span>
-              <strong>$${pack.price}</strong>
+              <strong>${escapeHtml(c.priceOnCheckout)}</strong>
             </label>`).join("")}
           </div>
         </fieldset>
@@ -812,19 +798,15 @@ export function renderSaasCheckoutPage({
         <dl class="ef-summary-dl">
           <div>
             <dt data-summary-plan-label>Developer (${escapeHtml(c.monthly)})</dt>
-            <dd data-summary-plan-price>$29.00</dd>
-          </div>
-          <div data-summary-discount-row hidden>
-            <dt>${escapeHtml(c.annualSavings)}</dt>
-            <dd class="ef-summary-discount" data-summary-discount>-$72.00</dd>
+            <dd data-summary-plan-price>${escapeHtml(c.priceOnCheckout)}</dd>
           </div>
           <div data-summary-topup-row hidden>
             <dt>${escapeHtml(c.topupLine)}</dt>
-            <dd data-summary-topup-price>$0.00</dd>
+            <dd data-summary-topup-price></dd>
           </div>
           <div class="ef-summary-total">
             <dt>${escapeHtml(c.dueToday)}</dt>
-            <dd data-summary-total>$29.00</dd>
+            <dd data-summary-total>${escapeHtml(c.priceOnCheckout)}</dd>
           </div>
         </dl>
 

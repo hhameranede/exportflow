@@ -6101,4 +6101,20 @@ html[data-theme="dark"] .ef-split-hero {
     grid-template-columns: minmax(0, 1.5fr) repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Keep billing controls inside the narrowest supported mobile viewport. */
+@media (max-width: 360px) {
+  .ef-billing-toggle {
+    max-width: 100%;
+    box-sizing: border-box;
+    flex-wrap: wrap;
+  }
+
+  .ef-billing-btn {
+    min-width: 0;
+    padding-inline: 10px;
+    white-space: normal;
+  }
+}
+
 `;

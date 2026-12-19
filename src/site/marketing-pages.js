@@ -1,6 +1,5 @@
 import {
   CAPABILITIES,
-  DEMO_PRESETS,
   DEVELOPER_ERROR_CODES,
   PLATFORM_LAYERS,
   USE_CASES,
@@ -545,162 +544,6 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
   </section>`;
 }
 
-export function renderUnifiedDemoPage({ locale, hrefFor, escapeHtml, arrowRightIcon }) {
-  const presets = Object.values(DEMO_PRESETS);
-  const initialPreset = DEMO_PRESETS["public-fetch"];
-
-  return `${pageHero({
-
-    title: "Bounded Execution Workbench",
-    description: "Inspect how ExportFlow enforces task contract bounds, SSRF egress rules, deterministic routing, and normalized provenance in the interactive preview.",
-    badgeHtml: `<span class="ef-badge ef-badge-dev"><span>Simulation only · 0 external network requests</span></span>`,
-
-    actionsHtml: `
-      <a class="ef-btn ef-btn-primary ef-btn-sm" href="${hrefFor("/workspace", locale)}"><span>Open Live Execution Workspace</span></a>
-      <a class="ef-text-link" href="${hrefFor("/developers", locale)}"><span>Read contract specification</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
-    `,
-  })}
-
-  <section class="ef-section ef-section-tinted" aria-labelledby="demo-workbench-heading">
-    <div class="ef-container" data-demo-workbench>
-      ${authGateWrap({
-        locale,
-        hrefFor,
-        escapeHtml,
-        nextPath: "/demo",
-        titleEn: "Sign in to use the Execution Workbench",
-        titleAr: "سجّل الدخول لاستخدام منصة التنفيذ التفاعلية",
-        descEn: "Sign in with your ExportFlow account to run presets, test SSRF egress rules, and inspect live execution envelopes.",
-        descAr: "سجّل الدخول بحسابك لتجربة السيناريوهات واختبار قواعد الأمان واستعراض النتائج.",
-        innerHtml: `<div class="ef-demo-preset-bar" role="group" aria-label="Simulation presets">
-        <span class="ef-demo-preset-label" id="demo-workbench-heading">Load scenario preset:</span>
-        ${presets.map((preset, index) => `<button
-          type="button"
-          class="ef-filter-pill ef-preset-btn"
-          data-demo-preset="${escapeHtml(preset.id)}"
-          aria-pressed="${index === 0 ? "true" : "false"}"
-        >${escapeHtml(preset.label)}</button>`).join("")}
-      </div>
-
-      <div class="ef-demo-grid ef-mt-20">
-        <form class="ef-contact-form ef-demo-form" data-demo-form novalidate>
-          <div class="ef-demo-form-head">
-            <h2>1. Agent Task Input</h2>
-            <span class="ef-code-caption">32 KiB JSON cap</span>
-          </div>
-
-          <div class="ef-field">
-            <label for="demo-goal">Task Goal</label>
-            <input id="demo-goal" name="goal" type="text" required maxlength="2000" value="${escapeHtml(initialPreset.goal)}">
-            <span class="ef-field-error" data-demo-error="goal"></span>
-          </div>
-
-          <div class="ef-field">
-            <label for="demo-url">Target Public URL</label>
-            <input id="demo-url" class="ef-ltr-input" name="url" type="url" required value="${escapeHtml(initialPreset.url)}" placeholder="https://example.com/">
-            <span class="ef-field-error" data-demo-error="url"></span>
-          </div>
-
-          <div class="ef-field-row">
-            <div class="ef-field">
-              <label for="demo-operation">Operation</label>
-              <select id="demo-operation" name="operation">
-                <option value="fetch" selected>fetch (simulation only)</option>
-              </select>
-              <p class="ef-field-help">This workbench simulates Fetch only and sends no live request. Map, Crawl, Extract, Search, and Research are available through the REST/MCP task surface; see API Reference. Search has limited dataset coverage, and Research requires 1–3 caller-supplied URLs.</p>
-            </div>
-            <div class="ef-field">
-              <label for="demo-redirects">Max Redirects (0–3)</label>
-              <input id="demo-redirects" name="maxRedirects" type="number" min="0" max="3" value="${initialPreset.maxRedirects}">
-            </div>
-          </div>
-
-          <div class="ef-field-row">
-            <div class="ef-field">
-              <label for="demo-timeout">Timeout ms (100–8000)</label>
-              <input id="demo-timeout" name="timeoutMs" type="number" min="100" max="8000" value="${initialPreset.timeoutMs}">
-            </div>
-            <div class="ef-field">
-              <label for="demo-max-bytes">Max Bytes (64–1048576)</label>
-              <input id="demo-max-bytes" name="maxBytes" type="number" min="64" max="1048576" value="${initialPreset.maxBytes}">
-            </div>
-          </div>
-
-          <div class="ef-hero-actions">
-            <button type="submit" class="ef-btn ef-btn-primary">
-              <span>Simulate Bounded Execution</span>
-              ${arrowRightIcon()}
-            </button>
-            <button type="button" class="ef-btn ef-btn-secondary" data-demo-reset>Reset</button>
-          </div>
-          <p class="ef-form-banner" role="status" data-demo-status>Ready. The preview is illustrative and sends no live upstream request.</p>
-        </form>
-
-        <div class="ef-demo-output-col">
-          <div class="ef-demo-stages" aria-label="Execution pipeline stages">
-            <div class="ef-demo-stage" data-demo-stage="contract">
-              <span>01 · Contract</span>
-              <strong data-stage-state>PASS</strong>
-            </div>
-            <div class="ef-demo-stage" data-demo-stage="egress">
-              <span>02 · Egress Guard</span>
-              <strong data-stage-state>PASS</strong>
-            </div>
-            <div class="ef-demo-stage" data-demo-stage="router">
-              <span>03 · Router</span>
-              <strong data-stage-state>http</strong>
-            </div>
-            <div class="ef-demo-stage" data-demo-stage="engine">
-              <span>04 · Engine</span>
-              <strong data-stage-state>http.fetch.v1</strong>
-            </div>
-            <div class="ef-demo-stage" data-demo-stage="evidence">
-              <span>05 · Evidence</span>
-              <strong data-stage-state>200 OK</strong>
-            </div>
-          </div>
-
-          <div class="ef-code-card ef-mt-20" data-tab-group="demo-output">
-            <div class="ef-code-head">
-              <div class="ef-code-tabs" role="tablist" aria-label="Simulation output views">
-                <button type="button" class="ef-code-tab" role="tab" id="tab-demo-envelope" aria-controls="panel-demo-envelope" aria-selected="true" tabindex="0" data-tab-trigger="envelope">Task Envelope</button>
-                <button type="button" class="ef-code-tab" role="tab" id="tab-demo-policy" aria-controls="panel-demo-policy" aria-selected="false" tabindex="-1" data-tab-trigger="policy">Policy &amp; Guardrails</button>
-                <button type="button" class="ef-code-tab" role="tab" id="tab-demo-evidence" aria-controls="panel-demo-evidence" aria-selected="false" tabindex="-1" data-tab-trigger="evidence">Provenance</button>
-                <button type="button" class="ef-code-tab" role="tab" id="tab-demo-curl" aria-controls="panel-demo-curl" aria-selected="false" tabindex="-1" data-tab-trigger="curl">cURL</button>
-              </div>
-              <div class="ef-code-tools">
-                <span class="ef-code-caption" data-demo-http-badge>Simulated HTTP 200</span>
-                ${copyButtonHtml("demo-active-pre", "Copy output")}
-              </div>
-            </div>
-
-            <div role="tabpanel" id="panel-demo-envelope" aria-labelledby="tab-demo-envelope" data-tab-panel="envelope">
-              <pre class="ef-code-pre ef-demo-pre"><code id="demo-active-pre" data-demo-out="envelope"></code></pre>
-            </div>
-            <div role="tabpanel" id="panel-demo-policy" aria-labelledby="tab-demo-policy" data-tab-panel="policy" hidden>
-              <pre class="ef-code-pre ef-demo-pre"><code data-demo-out="policy"></code></pre>
-            </div>
-            <div role="tabpanel" id="panel-demo-evidence" aria-labelledby="tab-demo-evidence" data-tab-panel="evidence" hidden>
-              <pre class="ef-code-pre ef-demo-pre"><code data-demo-out="evidence"></code></pre>
-            </div>
-            <div role="tabpanel" id="panel-demo-curl" aria-labelledby="tab-demo-curl" data-tab-panel="curl" hidden>
-              <pre class="ef-code-pre ef-demo-pre"><code data-demo-out="curl"></code></pre>
-            </div>
-
-            <div class="ef-code-foot">
-              <span>Deterministic request-policy simulation matching src/core/egress-guard.js &amp; task-contract.js</span>
-              <span>JSON</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <script type="application/json" data-demo-presets-json>${JSON.stringify(DEMO_PRESETS).replaceAll("<", "\\u003c")}</script>
-      `,
-      })}
-    </div>
-  </section>`;
-}
-
 export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, statusBadgeHtml }) {
   if (routePath === "/platform") {
     return renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, statusBadgeHtml });
@@ -718,7 +561,6 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     const productLinks = [
       ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search uses ExportFlow Search, while Research remains URL-first.", "web-intelligence"],
       ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
-      ["/product/developer-platform", "Developer Platform", "development", "REST API and MCP tools with Better Auth account and OAuth consent preview; self-serve onboarding is not open.", "developer-platform"],
       ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and status reads; background queues and resumable agent memory remain planned.", "persistent-intelligence"],
     ];
     return `${pageHero({
@@ -762,12 +604,6 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
         summary: "Validates strict JSON, authenticates tenant keys, enforces operation scopes and burst limits, reserves UTC quotas, and persists idempotent tenant-scoped task state.",
         details: "Task submissions still execute inline. Status/results are logically available for 24 hours with a 1.5 MB retained-result ceiling; background queues, resumable execution, streaming progress, and webhooks remain future stages.",
       },
-      "/product/developer-platform": {
-        state: "development",
-        modules: "src/index.js · src/core/auth-app.js · src/mcp/preview-worker.js",
-        summary: "Exposes /api/v1/health, /api/v1/platform, /api/v1/router-preview, and authenticated POST /api/v1/tasks alongside Better Auth (TOTP 2FA) and OAuth 2.0 / MCP preview authorization.",
-        details: "Local request-policy previews are available without remote credentials or outbound network calls.",
-      },
       "/product/persistent-intelligence": {
         state: "available",
         modules: "D1 tenant task store · migrations/0005_durable_task_lifecycle.sql",
@@ -808,80 +644,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     </section>`;
   }
 
-  if (routePath === "/solutions") {
-    return `${pageHero({
-
-      title: "Controlled Execution for Real Agent Workloads",
-      description: "See how bounded retrieval, deterministic extraction, and fail-closed security boundaries fit agent pipelines without coupling to one LLM vendor.",
-      actionsHtml: `<a class="ef-btn ef-btn-primary" href="${hrefFor("/use-cases", locale)}"><span>Inspect 5 workflow blueprints</span></a>`,
-    })}
-    <section class="ef-section">
-      <div class="ef-container ef-sub-grid">
-        ${USE_CASES.map((uc) => `<article class="ef-info-card">
-          <div class="ef-cap-top"><span class="ef-badge ${uc.maturityKey === "available" ? "ef-badge-available" : uc.maturityKey === "development" ? "ef-badge-dev" : "ef-badge-planned"}"><span>${escapeHtml(uc.maturity)}</span></span></div>
-          <h3>${escapeHtml(uc.title)}</h3>
-          <p>${escapeHtml(uc.summary)}</p>
-          <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/use-cases", locale)}#uc-${escapeHtml(uc.id)}">Inspect JSON envelope ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
-        </article>`).join("")}
-      </div>
-    </section>`;
-  }
-
-  if (routePath === "/pricing") {
-    return `${pageHero({
-
-      title: "Transparent Infrastructure Limits Before Billing Launches",
-      description: "Public commercial plans are not open yet. D1 quota windows and Durable Object burst controls are implemented in Core ahead of future plan publication.",
-      badgeHtml: statusBadgeHtml("planned", t),
-    })}
-    <section class="ef-section">
-      <div class="ef-container ef-article">
-        <div class="ef-status-banner">
-          ${statusBadgeHtml("development", t)}
-          <span>Plan quota enforcement (<code>src/core/plan-quota.js</code>) and shared burst rate limiting (<code>TenantBurstRateLimiter</code>) exist in Core; self-serve billing and checkout are not implemented.</span>
-        </div>
-        <h2>What exists in the foundation</h2>
-        <p>Tenants authenticate with D1-issued keys (<code>ef_live_*</code>) tied to UTC daily and monthly request quotas snapshotted per window in <code>tenant_request_usage</code>. Successful task responses return <code>x-plan-limit</code>, <code>x-plan-remaining</code>, and <code>x-plan-reset</code> headers while leaving <code>usage.cost</code> as <code>null</code>.</p>
-        <h2>How commercial tiers will be published</h2>
-        <p>Usage pricing, SLA commitments, and Stripe/billing workflows will only appear here once production multi-region workers and customer onboarding are completed.</p>
-        <p class="ef-mt-20"><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}"><span>Contact engineering</span>${arrowRightIcon()}</a></p>
-      </div>
-    </section>`;
-  }
-
-  if (routePath === "/integrations") {
-    return `${pageHero({
-
-      title: "Provider-Neutral REST & OAuth / MCP Entry Points",
-      description: "Connect any model, agent framework, or internal backend through versioned JSON contracts without vendor lock-in.",
-    })}
-    <section class="ef-section">
-      <div class="ef-container ef-sub-grid">
-        <article class="ef-info-card">
-          <div class="ef-cap-top">${statusBadgeHtml("available", t)}</div>
-          <h3>Versioned HTTP Task API</h3>
-          <p>Submit bounded JSON tasks to <code>POST /api/v1/tasks</code> using tenant Bearer keys (<code>ef_live_*</code>) and inspect discovery via <code>/api/v1/platform</code>.</p>
-        </article>
-        <article class="ef-info-card">
-          <div class="ef-cap-top">${statusBadgeHtml("development", t)}</div>
-          <h3>MCP Preview &amp; OAuth 2.0 Consent</h3>
-          <p><code>src/mcp/preview-worker.js</code> pairs Better Auth OAuth 2.0 flows (<code>/oauth/consent</code>, <code>/oauth/select-tenant</code>) with the shared Durable Object burst limiter.</p>
-        </article>
-        <article class="ef-info-card">
-          <div class="ef-cap-top">${statusBadgeHtml("development", t)}</div>
-          <h3>Account Identity &amp; Google Sign-In</h3>
-          <p>Human workspace operators authenticate via Better Auth with optional Google linking, email verification, and mandatory TOTP 2FA for administrative actions.</p>
-        </article>
-        <article class="ef-info-card">
-          <div class="ef-cap-top">${statusBadgeHtml("planned", t)}</div>
-          <h3>Official SDKs &amp; Async Webhooks</h3>
-          <p>Dedicated TypeScript/Python SDK wrappers and durable webhook callbacks are planned once Phase 2 adapters stabilize.</p>
-        </article>
-      </div>
-    </section>`;
-  }
-
-  if (routePath === "/docs" || routePath === "/api-reference" || routePath === "/resources" || routePath === "/changelog" || routePath === "/blog" || routePath === "/about") {
+  if (routePath === "/api-reference" || routePath === "/changelog" || routePath === "/about") {
     const milestones = [
       ["Phase 1 Core Foundation", "available", "Bounded http.fetch.v1 adapter, 32 KiB task contract, SSRF egress policy, redirect revalidation, and normalized source evidence."],
       ["Multi-Tenant D1 Auth & Quotas", "available", "Per-tenant ef_live_* API keys, atomic UTC plan quota windows, and shared TenantBurstRateLimiter Durable Object."],
