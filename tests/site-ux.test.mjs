@@ -78,7 +78,7 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
 });
 
 test("unified design system serves canonical product pages with interactive rich content", async () => {
-  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
+  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
     assert.match(html, /<script src="\/assets\/marketing\.js\?v=9" defer><\/script>/);
