@@ -12,6 +12,7 @@ function fixture(tenantIds = ["tenant_alpha"]) {
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0006_customer_live_freemius_billing.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0011_canonical_ef_credit_rate_policy_v2.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   for (const [index, tenantId] of tenantIds.entries()) {
     f.sqlite.prepare(
@@ -57,6 +58,11 @@ test("customer billing and Monitoring migrations apply together without activati
     ).get();
     assert.equal(policy?.status, "draft");
     assert.equal(policy?.effective_at, null);
+    const canonical = f.sqlite.prepare(
+      "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2'",
+    ).get();
+    assert.equal(canonical?.status, "draft");
+    assert.equal(canonical?.effective_at, null);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_entitlements").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_payment_events").get().count, 0);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 0);
