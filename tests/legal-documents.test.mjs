@@ -58,7 +58,7 @@ test("Refund policy explains monthly subscriptions and the actual support reques
 test("All policy documents avoid draft and preview disclaimers and provide clickable support contact", () => {
   for (const route of routes) for (const isArabic of [false, true]) {
     const html = renderLegalDocument(route, isArabic, String).html;
-    assert.doesNotMatch(html, /\\bdraft\\b|\\bpreview\\b|مسودة|معاينة|قيد التطوير/i, route);
+    assert.doesNotMatch(html, /draft|preview|مسودة|معاينة|قيد التطوير/i, route);
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
   }
 });
