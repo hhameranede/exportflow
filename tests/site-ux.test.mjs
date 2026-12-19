@@ -155,12 +155,12 @@ test("homepage bento cards pair feature icons with concise capability titles", a
     const html = await fetchHtml(path);
     const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\s\S]*?<\/a>/gu)].map((match) => match[0]);
 
-    assert.equal(cards.length, 4, path + " should render four core capability cards");
+    assert.equal(cards.length, 3, path + " should render the three core product capability cards");
     for (const card of cards) {
       assert.match(card, /<div class="ef-cap-top">[\s\S]*?<span class="ef-feature-icon"[^>]*>[\s\S]*?<svg/u,
         path + " should render a feature icon in each capability card");
       assert.match(card, /<h3>/u, path + " should give each capability card a semantic heading");
-      assert.match(card, /class="ef-badge/u, path + " should communicate capability maturity");
+      assert.doesNotMatch(card, /ef-badge|Production Verified|Planned/u, path + " should keep internal maturity labels out of public capability cards");
     }
   }
 
