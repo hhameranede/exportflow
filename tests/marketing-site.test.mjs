@@ -181,12 +181,13 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.match(aboutAr, /مشروع يُدار بشكل فردي/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /no paid plans are currently available/i);
-  assert.match(pricing, /no public paid subscription or checkout/i);
-  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d/);
+  assert.match(pricing, /Subscription prices are not published here/i);
+  assert.match(pricing, /Final price confirmed in Freemius before payment/i);
+  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /لا توجد خطط مدفوعة متاحة حالياً/);
+  assert.match(pricingAr, /لا ننشر أسعار الاشتراكات هنا/);
+  assert.match(pricingAr, /السعر النهائي يؤكده Freemius قبل الدفع/);
 });
 
 test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
@@ -245,9 +246,9 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const apiAr = await getWebsiteResponse("/ar/api-reference").text();
   assert.match(apiAr, /مرجع REST API/);
 
-  const blog = await getWebsiteResponse("/blog").text();
-  assert.match(blog, /No articles have been published yet/);
-  assert.match(blog, /View Changelog/);
+  const blog = getWebsiteResponse("/blog");
+  assert.equal(blog.status, 308);
+  assert.equal(blog.headers.get("location"), "/changelog");
 
   const changelog = await getWebsiteResponse("/changelog").text();
   assert.match(changelog, /User-Agent privacy hardening/);
@@ -256,6 +257,23 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
 
   const changelogAr = await getWebsiteResponse("/ar/changelog").text();
   assert.match(changelogAr, /سجل التغييرات/);
+});
+
+test("retired marketing routes redirect to their canonical destinations and preserve locale and query strings", () => {
+  const cases = [
+    ["/solutions?source=nav", "/use-cases?source=nav"],
+    ["/ar/solutions?source=nav", "/ar/use-cases?source=nav"],
+    ["/docs", "/developers"],
+    ["/fr/integrations", "/fr/developers"],
+    ["/resources", "/developers"],
+    ["/blog", "/changelog"],
+  ];
+  for (const [path, location] of cases) {
+    const response = getWebsiteResponse(path);
+    assert.ok(response, path + " should return a redirect");
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get("location"), location);
+  }
 });
 
 test("short legal aliases redirect to canonical localized legal routes and preserve query strings", () => {
@@ -347,6 +365,8 @@ test("marketing JavaScript, CSS, and sitemap are served by the website router", 
   const locations = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)]
     .map(([, value]) => new URL(value).pathname);
   assert.deepEqual(locations.slice().sort(), [...new Set(MARKETING_PATHS)].sort());
+  assert.equal(locations.includes("/checkout"), false);
+  assert.equal(locations.some((path) => path.startsWith("/legal/")), false);
 });
 
 test("account security page exposes authenticator enrollment without embedding a secret", async () => {
@@ -517,13 +537,13 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
   assert.match(signinHtml, /data-auth-google/);
   assert.doesNotMatch(signinHtml, /data-google-modal|data-google-preset/);
 
-  for (const path of ["/signin", "/signup", "/forgot-password", "/reset-password", "/account"]) {
+  for (const path of ["/signin", "/signup", "/forgot-password", "/reset-password", "/account", "/checkout", "/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     assert.equal(MARKETING_PATHS.includes(path), false, path + " must not appear in sitemap paths");
   }
 
   const sitemapResponse = getWebsiteResponse("/sitemap.xml");
   const sitemap = await sitemapResponse.text();
-  assert.doesNotMatch(sitemap, /<loc>https:\/\/exportflow\.test\/(?:ar\/)?(?:signin|signup|forgot-password|reset-password|account)<\/loc>/);
+  assert.doesNotMatch(sitemap, /<loc>https:\/\/exportflow\.test\/(?:ar\/)?(?:signin|signup|forgot-password|reset-password|account|checkout|legal\/)/);
 });
 
 
