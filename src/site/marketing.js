@@ -937,16 +937,6 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails, requestUrl, runtimeEnv)
   }${footer(selectedLocale, t)}`;
 
-  const fontFamilies = {
-    ar: "IBM+Plex+Sans+Arabic:wght@400;500;600;700",
-    zh: "Noto+Sans+SC:wght@400;500;600;700",
-    ja: "Noto+Sans+JP:wght@400;500;600;700",
-  };
-  const fontFamily = fontFamilies[selectedLocale];
-  const extraHeadHtml = fontFamily
-    ? `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${fontFamily}&display=swap">`
-    : "";
-
   const ogEyebrow = routePath === "/"
     ? t.eyebrow
     : routePath.startsWith("/legal/")
@@ -962,7 +952,6 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     isMarketing: true,
     locale: selectedLocale,
     dir: selectedLocale === "ar" ? "rtl" : null,
-    extraHeadHtml,
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
     includeAlternates: !isAuthRoute && !isNonSitemapExtra,

@@ -433,7 +433,8 @@ test("system-aware design system and interactive UX components are served cleanl
   const html = await home.text();
 
   assert.match(html, /<meta name="theme-color" content="#FBFCFE">/);
-  assert.match(html, /Plus\+Jakarta\+Sans/);
+  assert.match(html, /\/assets\/marketing\.css\?v=11/);
+  assert.doesNotMatch(html, /fonts\.googleapis\.com/);
   assert.match(html, /data-graph-scenario="http"/);
   assert.match(html, /data-graph-scenario="search"/);
   assert.doesNotMatch(html, /data-graph-scenario="browser"/);
@@ -449,6 +450,8 @@ test("system-aware design system and interactive UX components are served cleanl
   const css = await cssRes.text();
   assert.match(css, /:root\s*\{\s*color-scheme:\s*light;/);
   assert.match(css, /--bg:\s*#F3F6FA;/);
+  assert.match(css, /--font-sans:\s*Inter, ui-sans-serif/);
+  assert.match(css, /--canvas:\s*#0B1118;/);
   assert.match(css, /\.ef-step-inspector\b/);
   assert.match(css, /\.ef-cap-filter-bar\b/);
   assert.match(css, /\.ef-graph-scenarios\b/);
@@ -533,7 +536,7 @@ test("each legal route renders its own substantive English policy while remainin
   const cases = [
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
-    ["/legal/cookies", /Essential authentication storage/, /Google Fonts/],
+    ["/legal/cookies", /Essential authentication storage/, /system font stack/],
     ["/legal/refund-policy", /Current commercial status/, /No public paid plan or checkout/],
     ["/legal/acceptable-use", /Prohibited activity/, /SSRF protections/],
     ["/legal/security", /Verified application controls/, /Responsible disclosure/],
