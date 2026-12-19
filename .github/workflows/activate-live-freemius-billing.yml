@@ -79,7 +79,7 @@ jobs:
           captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"
           printf '%s\n' "$bookmark_output"
-          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\\2/p" <<< "$bookmark_output" | head -n 1)"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\2/p" <<< "$bookmark_output" | head -n 1)"
           [[ "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]
           bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
           {
@@ -195,7 +195,7 @@ jobs:
             "Tenant D1 is neither pristine nor the exact fully-applied 0013 state; refusing an unsafe partial recovery.");
           const activationMode = pristine ? "apply" : "resume";
           await import("node:fs/promises").then(({ appendFile }) =>
-            appendFile(process.env.GITHUB_OUTPUT, `activation_mode=${activationMode}\\n`));
+            appendFile(process.env.GITHUB_OUTPUT, `activation_mode=${activationMode}\n`));
           console.log(`Live EF Credits D1 preflight passed in ${activationMode} mode: exact six-rule rate card and monthly plans verified.`);
           NODE
 
@@ -210,8 +210,8 @@ jobs:
           fi
           [[ "$ACTIVATION_MODE" == "apply" ]] || { echo "::error::Unknown activation mode."; exit 1; }
           pending="$(npx --yes wrangler@4.171.1 d1 migrations list exportflow-tenant-production --remote --config wrangler.toml 2>&1)"
-          printf '%s\\n' "$pending"
-          pending_files="$(grep -Eo '[0-9]{4}_[A-Za-z0-9_.-]+\\.sql' <<< "$pending" | sort -u || true)"
+          printf '%s\n' "$pending"
+          pending_files="$(grep -Eo '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending" | sort -u || true)"
           if [[ -n "$pending_files" && "$pending_files" != "0013_activate_live_ef_credit_billing.sql" ]]; then
             echo "::error::Unexpected pending Tenant D1 migrations; refusing to apply them with billing activation."
             exit 1
