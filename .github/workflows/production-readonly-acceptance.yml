@@ -85,44 +85,15 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
+          import { verifyMcpProduction } from "./scripts/acceptance/production-mcp-health.mjs";
           const platform = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
           const platformBody = await platform.json();
           if (!platform.ok || platformBody.status !== "ok") throw new Error("Platform health failed");
-          const mcpHealth = await fetch("https://mcp.exportflow.me/health", { signal: AbortSignal.timeout(15000) });
-          const mcpHealthBody = await mcpHealth.json();
-          if (!mcpHealth.ok || mcpHealthBody.status !== "ok") throw new Error("MCP health failed");
-          const url = "https://mcp.exportflow.me/mcp";
-          const headers = {
-            "content-type": "application/json",
-            accept: "application/json, text/event-stream",
-            "mcp-protocol-version": "2025-11-25",
-          };
-          async function rpc(id, method, params = {}) {
-            const response = await fetch(url, {
-              method: "POST", headers,
-              body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-              signal: AbortSignal.timeout(20000),
-            });
-            if (!response.ok) throw new Error(method + " returned HTTP " + response.status);
-            return response.json();
-          }
-          const initialized = await rpc(1, "initialize", {
-            protocolVersion: "2025-11-25",
-            capabilities: {},
-            clientInfo: { name: "exportflow-readonly-acceptance", version: "1.0.0" },
+          const result = await verifyMcpProduction({
+            healthUrl: "https://mcp.exportflow.me/health",
+            rpcUrl: "https://mcp.exportflow.me/mcp",
           });
-          if (initialized.result?.serverInfo?.name !== "ExportFlow") throw new Error("Unexpected MCP initialize response");
-          const listed = await rpc(2, "tools/list");
-          const names = listed.result?.tools?.map((tool) => tool.name) || [];
-          const expected = [
-            "exportflow_capabilities", "web_credit_quote", "web_task_status",
-            "web_crawl_pages", "web_fetch", "web_map", "web_crawl",
-            "web_extract", "web_search", "web_research", "web_screenshot",
-          ];
-          for (const name of expected) {
-            if (!names.includes(name)) throw new Error("MCP tools/list is missing " + name);
-          }
-          console.log("Platform and MCP health passed; initialize passed; all 11 tools are advertised.");
+          console.log("Platform and MCP health passed; initialize passed; all " + result.tools.length + " tools are advertised.");
           NODE
       - name: Record read-only boundary
         if: always()
