@@ -34,7 +34,7 @@ test("marketing hierarchy uses semantic kickers, clear headings, and a concise e
     const html = await fetchHtml(path);
     assert.doesNotMatch(html, /class="ef-section-glyph"/, path + " should not render repeated heading icon tiles");
     assert.doesNotMatch(html, /class="ef-auth-brand-badge"/, path + " should not repeat the brand mark beside page titles");
-    assert.doesNotMatch(html, /assets\\/aistudio\\//, path + " should not reference generated Studio assets");
+    assert.doesNotMatch(html, /assets\/aistudio\//, path + " should not reference generated Studio assets");
   }
 
   const homeHtml = await fetchHtml("/");
@@ -120,14 +120,14 @@ test("homepage request/response tabs and contact form expose accessible states a
   assert.doesNotMatch(contactHtml, /class="ef-field-error"[^>]*role="alert"/);
   assert.match(contactHtml, /data-form-status/);
 
-  assert.match(MARKETING_CSS, /html\\[dir="rtl"\\] \\.ef-nav a::after\\s*\\{\\s*transform-origin:\\s*right;/);
-  assert.match(MARKETING_CSS, /\\.ef-faq-summary\\s*\\{[\\s\\S]*padding-inline-start:\\s*22px;[\\s\\S]*padding-inline-end:\\s*52px;/);
-  assert.match(MARKETING_CSS, /html\\[data-motion="paused"\\] \\.ef-reveal/);
-  assert.match(MARKETING_CSS, /min-height:\\s*44px;/);
+  assert.match(MARKETING_CSS, /html\[dir="rtl"\] \.ef-nav a::after\s*\{\s*transform-origin:\s*right;/);
+  assert.match(MARKETING_CSS, /\.ef-faq-summary\s*\{[\s\S]*padding-inline-start:\s*22px;[\s\S]*padding-inline-end:\s*52px;/);
+  assert.match(MARKETING_CSS, /html\[data-motion="paused"\] \.ef-reveal/);
+  assert.match(MARKETING_CSS, /min-height:\s*44px;/);
   assert.match(MARKETING_CSS, /--text: #172338/);
   assert.match(MARKETING_CSS, /--bg: #0B1322/);
-  assert.match(MARKETING_CSS, /\\.ef-account-settings-nav/);
-  assert.match(MARKETING_CSS, /\\.ef-legal-progress/);
+  assert.match(MARKETING_CSS, /\.ef-account-settings-nav/);
+  assert.match(MARKETING_CSS, /\.ef-legal-progress/);
 });
 test("every declared marketing route renders its shared navigation and page shell", async () => {
   for (const path of MARKETING_PATHS) {
@@ -153,21 +153,21 @@ test("legal routes expose readable section navigation without changing review-ga
 test("homepage bento cards pair feature icons with concise capability titles", async () => {
   for (const path of ["/", "/ar/"]) {
     const html = await fetchHtml(path);
-    const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\\s\\S]*?<\\/a>/gu)].map((match) => match[0]);
+    const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\s\S]*?<\/a>/gu)].map((match) => match[0]);
 
     assert.equal(cards.length, 5, path + " should render five core capability cards");
     for (const card of cards) {
-      assert.match(card, /<div class="ef-cap-top">[\\s\\S]*?<span class="ef-feature-icon"[^>]*>[\\s\\S]*?<svg/u,
+      assert.match(card, /<div class="ef-cap-top">[\s\S]*?<span class="ef-feature-icon"[^>]*>[\s\S]*?<svg/u,
         path + " should render a feature icon in each capability card");
       assert.match(card, /<h3>/u, path + " should give each capability card a semantic heading");
       assert.match(card, /class="ef-badge/u, path + " should communicate capability maturity");
     }
   }
 
-  assert.match(MARKETING_CSS, /\\.ef-bento-grid\\s*\\{/u, "capabilities should use the bento grid layout");
-  assert.match(MARKETING_CSS, /\\.ef-cap-top\\s*\\{/u, "icon and maturity status should share the card header");
-  assert.match(MARKETING_CSS, /\\.ef-kpi-strip\\s*\\{/u, "execution metrics should use the dedicated KPI strip");
-  assert.match(MARKETING_CSS, /@media \\(max-width: 767px\\)/u, "mobile layout rules should remain explicit");
+  assert.match(MARKETING_CSS, /\.ef-bento-grid\s*\{/u, "capabilities should use the bento grid layout");
+  assert.match(MARKETING_CSS, /\.ef-cap-top\s*\{/u, "icon and maturity status should share the card header");
+  assert.match(MARKETING_CSS, /\.ef-kpi-strip\s*\{/u, "execution metrics should use the dedicated KPI strip");
+  assert.match(MARKETING_CSS, /@media \(max-width: 767px\)/u, "mobile layout rules should remain explicit");
 });
 
 test("password visibility suppresses its inactive SVG despite the shared SVG display reset", async () => {
