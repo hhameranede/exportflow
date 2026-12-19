@@ -296,7 +296,7 @@ test("feature SVGs remain useful and all locales render without English leakage"
   const frHtml = await homeFr.text();
   assert.match(frHtml, /<html[^>]+lang="fr"/);
   assert.doesNotMatch(frHtml, /dir="rtl"/);
-  assert.match(frHtml, /Agent IA/);
+  assert.match(frHtml, /Donnez à l’IA le pouvoir d’agir/);
   assert.match(frHtml, /Aller au contenu/);
 
   const wsAr = await worker.fetch(new Request("http://127.0.0.1:3000/ar/workspace"), env);
