@@ -84,6 +84,7 @@ function signedRequest(event, secret = SECRET) {
 function envFor(fixture, overrides = {}) {
   return {
     FREEMIUS_PRODUCTION_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
     FREEMIUS_PRODUCT_ID: "48408",
     FREEMIUS_PLAN_DEVELOPER_ID: "85616",
     FREEMIUS_PLAN_PRO_ID: "85902",
