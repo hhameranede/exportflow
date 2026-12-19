@@ -496,16 +496,16 @@ test("current marketing design system serves accessible product interactions", a
 
   const cssRes = getWebsiteResponse("/assets/marketing.css");
   const css = await cssRes.text();
-  assert.match(css, /:root\\s*\\{\\s*color-scheme:\\s*light;/);
-  assert.match(css, /--bg:\\s*#FAFAFC;/);
-  assert.match(css, /\\.ef-bento-grid\\b/);
-  assert.match(css, /\\.ef-steps-row\\b/);
-  assert.match(css, /\\.ef-code-tabs\\b/);
-  assert.match(css, /\\.ef-billing-toggle\\b/);
+  assert.match(css, /:root\s*\{\s*color-scheme:\s*light;/);
+  assert.match(css, /--bg:\s*#FAFAFC;/);
+  assert.match(css, /\.ef-bento-grid\b/);
+  assert.match(css, /\.ef-steps-row\b/);
+  assert.match(css, /\.ef-code-tabs\b/);
+  assert.match(css, /\.ef-billing-toggle\b/);
 
   const jsRes = getWebsiteResponse("/assets/marketing.js");
   const js = await jsRes.text();
-  assert.match(js, /function getActiveTheme\\(\\)[\\s\\S]*return "system";/);
+  assert.match(js, /function getActiveTheme\(\)[\s\S]*return "system";/);
   assert.ok(js.includes("get-session"));
   assert.ok(js.includes("sign-in/social"));
   assert.ok(js.includes("authReady"));
