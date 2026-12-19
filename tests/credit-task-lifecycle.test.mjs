@@ -367,7 +367,13 @@ test("Search settles only from its persisted grounded WebSocket receipt", async 
       "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',2,NULL,0,'{}','candidate_not_billable',?5)",
     ).run(receiptId, TENANT, taskId, "b".repeat(64), NOW);
 
-    const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+    let settled;
+      try {
+        settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      } catch (error) {
+        error.message = item.taskId + ": " + error.message;
+        throw error;
+      }
     assert.equal(settled.settledAmount, 5);
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
     assert.equal(account.available_balance, 995);
