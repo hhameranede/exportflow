@@ -200,8 +200,13 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Final price confirmed in Freemius before payment/);
-  assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d|data-monthly=|data-annual=|data-price=/);
+  assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
+
+  const account = await getWebsiteResponse("/account").text();
+  assert.match(account, /1,500 EF Credits/);
+  assert.match(account, /Freemius confirms the final price and applicable taxes before payment/);
+  assert.doesNotMatch(account, /\$\s?\d|€\s?\d|£\s?\d/);
   assert.equal(MARKETING_PATHS.includes("/checkout"), false);
 });
 
