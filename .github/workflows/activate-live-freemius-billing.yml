@@ -79,7 +79,7 @@ jobs:
           captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"
           printf '%s\n' "$bookmark_output"
-          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\\2/p" <<< "$bookmark_output" | head -n 1)"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\2/p" <<< "$bookmark_output" | head -n 1)"
           [[ "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]
           bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
           {
@@ -123,6 +123,7 @@ jobs:
           NODE
 
       - name: Preflight exact Live EF Credits D1 activation state before migration
+        id: live-preflight
         run: |
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
@@ -149,12 +150,12 @@ jobs:
           const ledger = await query(
             "SELECT name FROM d1_migrations WHERE name='0013_activate_live_ef_credit_billing.sql' LIMIT 1",
           );
-          assert.equal(ledger.length, 0, "Live EF Credits migration is already recorded; refusing a duplicate activation.");
+          assert.ok(ledger.length <= 1, "Unexpected duplicate Live EF Credits migration ledger rows.");
           const policies = await query(
             "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-19-v3' LIMIT 1",
           );
-          assert.deepEqual(policies, [{ status: "draft", effective_at: null }],
-            "Expected the exact v3 rate policy to remain DRAFT/non-effective before activation.");
+          assert.equal(policies.length, 1, "Expected exactly one v3 rate policy.");
+          const policy = policies[0];
           const rules = await query(
             "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
             "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY operation,unit_code",
@@ -178,16 +179,36 @@ jobs:
             ["pro", "monthly", 25000, "active"],
           ], "Developer/Pro monthly request policies do not match the approved allowances.");
           const grants = await query(
-            "SELECT plan_code,monthly_allowance,status FROM credit_plan_grants " +
+            "SELECT plan_code,monthly_allowance,status,effective_at FROM credit_plan_grants " +
             "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY plan_code",
           );
-          assert.deepEqual(grants, [], "Unexpected existing v3 grants; refusing a potentially partial or duplicate activation.");
-          console.log("Live EF Credits D1 preflight passed: v3 DRAFT, six exact rules, monthly plans correct, no grants, migration not recorded.");
+          const pristine = ledger.length === 0 &&
+            policy.status === "draft" && policy.effective_at === null &&
+            grants.length === 0;
+          const resumed = ledger.length === 1 &&
+            policy.status === "active" && typeof policy.effective_at === "string" &&
+            grants.length === 2 &&
+            grants.every((g) => g.status === "active" && g.effective_at === policy.effective_at) &&
+            JSON.stringify(grants.map((g) => [g.plan_code, g.monthly_allowance])) ===
+              JSON.stringify([["developer", 5000], ["pro", 25000]]);
+          assert.ok(pristine || resumed,
+            "Tenant D1 is neither pristine nor the exact fully-applied 0013 state; refusing an unsafe partial recovery.");
+          const activationMode = pristine ? "apply" : "resume";
+          await import("node:fs/promises").then(({ appendFile }) =>
+            appendFile(process.env.GITHUB_OUTPUT, `activation_mode=${activationMode}\n`));
+          console.log(`Live EF Credits D1 preflight passed in ${activationMode} mode: exact six-rule rate card and monthly plans verified.`);
           NODE
 
-      - name: Apply only the approved Tenant D1 migration
+      - name: Apply or safely resume the approved Tenant D1 migration
+        env:
+          ACTIVATION_MODE: ${{ steps.live-preflight.outputs.activation_mode }}
         run: |
           set -euo pipefail
+          if [[ "$ACTIVATION_MODE" == "resume" ]]; then
+            echo "Migration 0013 and the exact active v3 policy/grants already exist; skipping migration to avoid duplicate activation."
+            exit 0
+          fi
+          [[ "$ACTIVATION_MODE" == "apply" ]] || { echo "::error::Unknown activation mode."; exit 1; }
           pending="$(npx --yes wrangler@4.171.1 d1 migrations list exportflow-tenant-production --remote --config wrangler.toml 2>&1)"
           printf '%s\n' "$pending"
           pending_files="$(grep -Eo '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending" | sort -u || true)"
@@ -196,7 +217,6 @@ jobs:
             exit 1
           fi
           npx --yes wrangler@4.171.1 d1 migrations apply exportflow-tenant-production --remote --config wrangler.toml
-
       - name: Verify Auth and Tenant D1 migration ledgers required by Live billing
         run: |
           set -euo pipefail
