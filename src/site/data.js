@@ -234,7 +234,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Does not search for or discover websites. It validates caller-supplied URLs, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays. The separate Search tool only queries selected public datasets.",
     sampleJson: {
-      taskId: "ef_demo_research_01",
+      taskId: "ef_example_research_01",
       state: "partial",
       execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
       result: {
@@ -269,7 +269,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Parses robots.txt under ExportFlowBot/0.1 rules, pins crawl redirects to the seed origin, caps traversal at 5 pages / depth 2, and enforces total byte ceilings.",
     sampleJson: {
-      taskId: "ef_demo_crawl_02",
+      taskId: "ef_example_crawl_02",
       state: "succeeded",
       execution: { path: "http", operation: "map", adapterId: "web.map.v1" },
       result: {
@@ -298,7 +298,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Persists tenant-scoped task metadata, bounded result JSON, usage, and lifecycle events with 24-hour logical availability. Tasks still execute inline; there are no background queues, automatic resume, or resumable Crawl.",
     sampleJson: {
-      taskId: "ef_demo_lifecycle_04",
+      taskId: "ef_example_lifecycle_04",
       state: "succeeded",
       events: [
         { type: "task.accepted", at: "2026-11-25T12:05:00.000Z" },
@@ -322,7 +322,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Retrieves eligible public resources through bounded HTTP requests, treats JavaScript assets as untrusted data, and reports unsupported when no usable public endpoint exists.",
     sampleJson: {
-      taskId: "ef_demo_request_discovery_06",
+      taskId: "ef_example_request_discovery_06",
       state: "planned",
       execution: { path: "http", operation: "fetch", adapterId: "http.fetch.v1" },
       result: {
@@ -347,7 +347,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Parses HTML/JSON deterministically (zero LLM inference, zero page script execution), validates extracted values against types, and reports missingRequired plus field-level source records.",
     sampleJson: {
-      taskId: "ef_demo_extract_05",
+      taskId: "ef_example_extract_05",
       state: "succeeded",
       execution: { path: "http", operation: "extract", adapterId: "web.extract.v1" },
       result: {
