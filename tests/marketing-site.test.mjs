@@ -390,6 +390,9 @@ test("marketing JavaScript, CSS, and sitemap are served by the website router", 
   assert.deepEqual(locations.slice().sort(), [...new Set(MARKETING_PATHS)].sort());
   assert.equal(locations.includes("/checkout"), false);
   assert.equal(locations.some((path) => path.startsWith("/legal/")), false);
+  assert.ok(locations.includes("/platform"));
+  assert.ok(locations.includes("/use-cases"));
+  assert.doesNotMatch(xml, /\/(?:solutions|docs|integrations|resources|blog)(?:\/|<)/);
 });
 
 test("account security page exposes authenticator enrollment without embedding a secret", async () => {
