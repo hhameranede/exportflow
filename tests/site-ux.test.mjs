@@ -73,7 +73,7 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
   assert.doesNotMatch(MARKETING_JS, /\bwindow\.alert\s*\(/);
   assert.match(MARKETING_JS, /function showInlineConfirm\(/);
   assert.match(MARKETING_JS, /data-tab-group/);
-  assert.match(MARKETING_JS, /data-demo-workbench/);
+  assert.doesNotMatch(MARKETING_JS, /data-demo-workbench|runDemoSimulation|Bounded Execution Workbench Simulator/);
   assert.match(MARKETING_JS, /e\.key === "Enter" \|\| e\.key === " "/);
 });
 
