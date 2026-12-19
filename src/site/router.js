@@ -1,15 +1,6 @@
 import { BRAND_MARK_SVG } from "./diagrams.js";
-import { SITE_JS } from "./client.js";
 import { renderRobotsTxt, renderSitemapXml } from "./layout.js";
 import { SEOManager } from "./seo-manager.js";
-import {
-  renderDevelopersPage,
-  renderFaqPage,
-  renderHomePage,
-  renderPlatformPage,
-  renderUseCasesPage,
-} from "./pages.js";
-import { SITE_CSS } from "./styles.js";
 import { MARKETING_PATHS, renderMarketingPage, resolveMarketingRoute, isFreemiusSandboxPreviewHost, isFreemiusProductionHost, isFreemiusProductionSandboxHost } from "./marketing.js";
 import { AUTH_ROUTES } from "./auth-pages.js";
 import { MARKETING_CSS } from "./marketing-styles.js";
@@ -61,15 +52,6 @@ const MARKETING_ROUTE_ALIASES = Object.freeze({
   "/integrations": "/developers",
   "/resources": "/developers",
   "/blog": "/platform",
-});
-
-const PAGE_ROUTES = Object.freeze({
-  "/": renderHomePage,
-  "/index.html": renderHomePage,
-  "/platform": renderPlatformPage,
-  "/use-cases": renderUseCasesPage,
-  "/developers": renderDevelopersPage,
-  "/faq": renderFaqPage,
 });
 
 export function handleWebsiteRequest(request, url, env = {}) {
@@ -125,12 +107,6 @@ export function handleWebsiteRequest(request, url, env = {}) {
     });
   }
 
-  if (pathname === "/assets/site.css") {
-    return assetResponse(SITE_CSS, "text/css; charset=utf-8", request.method);
-  }
-  if (pathname === "/assets/site.js") {
-    return assetResponse(SITE_JS, "application/javascript; charset=utf-8", request.method);
-  }
   if (pathname === "/assets/marketing.css") {
     return assetResponse(MARKETING_CSS, "text/css; charset=utf-8", request.method);
   }
@@ -165,11 +141,6 @@ export function handleWebsiteRequest(request, url, env = {}) {
       privateAccountRoute,
       checkoutCsp,
     );
-  }
-
-  const pageRenderer = PAGE_ROUTES[pathname];
-  if (pageRenderer) {
-    return htmlResponse(pageRenderer(request.url), request.method);
   }
 
   return null;
