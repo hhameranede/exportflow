@@ -77,22 +77,22 @@ jobs:
           const bindings = payload.result?.bindings ?? [];
           const values = Object.fromEntries(bindings
             .filter((binding) => [
-              "FREMIUS_PRODUCTION_ENABLED",
-              "FREMIUS_PRODUCTION_CHECKOUT_ENABLED",
+              "FREEMIUS_PRODUCTION_ENABLED",
+              "FREEMIUS_PRODUCTION_CHECKOUT_ENABLED",
               "EF_CREDITS_BILLING_ENABLED",
-              "FREMIUS_PRODUCTION_SANDBOX_ENABLED",
-              "FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
             ].includes(binding.name))
             .map((binding) => [binding.name, binding.text]));
-          assert.equal(values.FREMIUS_PRODUCTION_ENABLED, "false",
+          assert.equal(values.FREEMIUS_PRODUCTION_ENABLED, "false",
             "Live webhook receiver must be false before this one-time enable workflow.");
-          assert.equal(values.FREMIUS_PRODUCTION_CHECKOUT_ENABLED, "false",
+          assert.equal(values.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, "false",
             "Live checkout must remain disabled.");
           assert.equal(values.EF_CREDITS_BILLING_ENABLED, "false",
             "EF Credits billing must remain disabled.");
-          assert.equal(values.FREMIUS_PRODUCTION_SANDBOX_ENABLED, "false",
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_ENABLED, "false",
             "Production-hosted Sandbox webhook lane must remain disabled.");
-          assert.equal(values.FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false",
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false",
             "Sandbox execution must remain disabled.");
           console.log("Preflight passed: only the Live webhook receiver will be enabled.");
           NODE
@@ -100,7 +100,7 @@ jobs:
       - name: Enable Live webhook intake while keeping checkout and all credits grants disabled
         run: |
           npx --yes wrangler@4.171.1 deploy --config wrangler.toml \
-            --var FREMIUS_PRODUCTION_ENABLED:true \
+            --var FREEMIUS_PRODUCTION_ENABLED:true \
             --var EF_CREDITS_BILLING_ENABLED:false
 
       - name: Verify Production flags and Worker health after deployment
@@ -121,18 +121,18 @@ jobs:
           const bindings = payload.result?.bindings ?? [];
           const values = Object.fromEntries(bindings
             .filter((binding) => [
-              "FREMIUS_PRODUCTION_ENABLED",
-              "FREMIUS_PRODUCTION_CHECKOUT_ENABLED",
+              "FREEMIUS_PRODUCTION_ENABLED",
+              "FREEMIUS_PRODUCTION_CHECKOUT_ENABLED",
               "EF_CREDITS_BILLING_ENABLED",
-              "FREMIUS_PRODUCTION_SANDBOX_ENABLED",
-              "FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
             ].includes(binding.name))
             .map((binding) => [binding.name, binding.text]));
-          assert.equal(values.FREMIUS_PRODUCTION_ENABLED, "true", "Live webhook receiver did not become enabled.");
-          assert.equal(values.FREMIUS_PRODUCTION_CHECKOUT_ENABLED, "false", "Live checkout must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_ENABLED, "true", "Live webhook receiver did not become enabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, "false", "Live checkout must remain disabled.");
           assert.equal(values.EF_CREDITS_BILLING_ENABLED, "false", "EF Credits billing must remain disabled.");
-          assert.equal(values.FREMIUS_PRODUCTION_SANDBOX_ENABLED, "false", "Sandbox webhook lane must remain disabled.");
-          assert.equal(values.FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false", "Sandbox execution must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_ENABLED, "false", "Sandbox webhook lane must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false", "Sandbox execution must remain disabled.");
           const health = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
           const healthBody = await health.json();
           assert.equal(health.ok && healthBody.status === "ok", true, "Production health check failed.");
@@ -145,7 +145,7 @@ jobs:
           {
             echo "## Live Freemius webhook intake only"
             echo "Commit: $GITHUB_SHA"
-            echo "Enabled: FREMIUS_PRODUCTION_ENABLED=true"
-            echo "Kept false: FREMIUS_PRODUCTION_CHECKOUT_ENABLED, EF_CREDITS_BILLING_ENABLED, Sandbox webhook, Sandbox execution."
+            echo "Enabled: FREEMIUS_PRODUCTION_ENABLED=true"
+            echo "Kept false: FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, EF_CREDITS_BILLING_ENABLED, Sandbox webhook, Sandbox execution."
             echo "No D1 migrations, DNS, secrets, or permissions are changed."
           } >> "$GITHUB_STEP_SUMMARY"
