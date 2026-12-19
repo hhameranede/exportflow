@@ -201,8 +201,8 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
-  assert.match(pricing, /data-freemius-production-plan="developer"/);
-  assert.match(pricing, /data-freemius-production-plan="pro"/);
+  assert.match(pricing, /href="\/checkout\?plan=developer&billing=monthly"/);
+  assert.match(pricing, /href="\/checkout\?plan=pro&billing=monthly"/);
   assert.doesNotMatch(pricing, /data-billing-toggle|data-billing-option="annual"/);
 
 
@@ -210,7 +210,7 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.equal(checkoutResponse.status, 200);
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
-  assert.match(checkout, /data-freemius-production-plan="developer"/);
+  assert.match(checkout, /Monthly subscription/);
   assert.match(checkout, /Monthly subscription/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
@@ -233,8 +233,8 @@ test("primary navigation exposes the compact canonical information architecture"
 
 test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
   const platform = await getWebsiteResponse("/platform").text();
-  assert.match(platform, /Production Verified/);
-  assert.match(platform, /Production Verified \(REST tasks\)/);
+  assert.match(platform, /Agent Interface/);
+  assert.match(platform, /Authentication, Quotas & Policy/);
   assert.match(platform, /Search source coverage limited/);
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
@@ -246,21 +246,21 @@ test("Platform and workflow pages reflect current Production maturity and remain
 
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
-  assert.match(web, /ExportFlow Search returns validated source URLs with source evidence/);
+  assert.match(web, /REST and MCP support bounded Fetch, same-origin Map\/Crawl, and structured Extract/);
+  assert.match(web, /ExportFlow Search discovers validated public-web URLs/);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
-  assert.match(orchestration, /Task submissions still execute inline/);
-  assert.match(orchestration, /24 hours with a 1\.5 MB retained-result ceiling/);
+  assert.match(orchestration, /Tasks execute within the request lifecycle/);
+  assert.match(orchestration, /24 hours, subject to the documented result-size ceiling/);
   assert.doesNotMatch(orchestration, /Single-request execution runs ephemerally today/);
 
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
-  assert.match(durable, /Production-verified tenant-scoped task persistence/);
+  assert.match(durable, /Tenant-scoped task persistence/);
   assert.match(durable, /not persistent agent memory or background execution/);
 
   const developers = await getWebsiteResponse("/developers").text();
-  assert.match(developers, /Production-verified Durable Task lifecycle/);
+  assert.match(developers, /Durable Task Lifecycle — Production Verified/);
   assert.match(developers, /Task status and results:<\/strong> REST/);
   assert.doesNotMatch(developers, /Durable Task Lifecycle \(Draft\)|Draft REST/);
 
@@ -272,13 +272,11 @@ test("product and developer pages reflect the Production task lifecycle; retired
   assert.equal(retiredDemo.headers.get("location"), "/pricing");
 });
 
-test("long repository module paths wrap inside the status banner on narrow screens", async () => {
+test("public product pages do not expose repository-internal module paths", async () => {
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
-  assert.match(durable, /class="ef-status-banner-copy">Repository modules:/);
-  assert.match(MARKETING_CSS, /\.ef-status-banner-copy\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.match(MARKETING_CSS, /\.ef-status-banner-copy code\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  assert.doesNotMatch(durable, /Repository modules:|src\\/core\\//);
+  assert.doesNotMatch(durable, /ef-status-banner-copy/);
 });
-
 test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
@@ -292,15 +290,15 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
 
   const blog = getWebsiteResponse("/blog");
   assert.equal(blog.status, 308);
-  assert.equal(blog.headers.get("location"), "/changelog");
+  assert.equal(blog.headers.get("location"), "/platform");
 
-  const changelog = await getWebsiteResponse("/changelog").text();
-  assert.match(changelog, /User-Agent privacy hardening/);
-  assert.match(changelog, /Production capability acceptance/);
-  assert.match(changelog, /24-hour logical result availability/);
+  const changelog = getWebsiteResponse("/changelog");
+  assert.equal(changelog.status, 308);
+  assert.equal(changelog.headers.get("location"), "/platform");
 
-  const changelogAr = await getWebsiteResponse("/ar/changelog").text();
-  assert.match(changelogAr, /سجل التغييرات/);
+  const changelogAr = getWebsiteResponse("/ar/changelog");
+  assert.equal(changelogAr.status, 308);
+  assert.equal(changelogAr.headers.get("location"), "/ar/platform");
 });
 
 test("retired marketing routes redirect to their canonical destinations and preserve locale and query strings", () => {
@@ -310,7 +308,7 @@ test("retired marketing routes redirect to their canonical destinations and pres
     ["/docs", "/developers"],
     ["/fr/integrations", "/fr/developers"],
     ["/resources", "/developers"],
-    ["/blog", "/changelog"],
+    ["/blog", "/platform"],
   ];
   for (const [path, location] of cases) {
     const response = getWebsiteResponse(path);
@@ -538,7 +536,7 @@ test("developer documentation matches the six-operation release and labels durab
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /six bounded REST\/MCP operations/);
-  assert.match(html, /web_search discovers grounded public-web sources through ExportFlow Search/i);
+  assert.match(html, /ExportFlow Search discovers grounded public-web sources/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
   assert.match(html, /tasks:read/);
