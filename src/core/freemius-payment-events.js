@@ -172,7 +172,8 @@ export async function reconcilePendingFreemiusPaymentsForLicense({
 } = {}) {
   const normalizedLicenseId = numericId(licenseId);
   if (!normalizedLicenseId || !db || typeof db.prepare !== "function" ||
-      typeof db.batch !== "function" || env.FREEMIUS_PRODUCTION_ENABLED !== "true") {
+      typeof db.batch !== "function" || env.FREEMIUS_PRODUCTION_ENABLED !== "true" ||
+      env.EF_CREDITS_BILLING_ENABLED !== "true") {
     return { examined: 0, granted: 0, replayed: 0, deferred: 0 };
   }
 
