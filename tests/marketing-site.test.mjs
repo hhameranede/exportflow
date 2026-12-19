@@ -491,7 +491,7 @@ test("current marketing design system serves accessible product interactions", a
   assert.match(html, /data-code-tab="response"/);
   assert.match(html, /class="ef-bento-grid"/);
   assert.match(html, /class="ef-steps-row"/);
-  assert.match(html, /class="ef-kpi-strip"/);
+  assert.match(html, /class="ef-container ef-kpi-strip"/);
   assert.doesNotMatch(html, /data-graph-scenario=|data-cap-filter=|data-step-inspector/);
 
   const cssRes = getWebsiteResponse("/assets/marketing.css");
