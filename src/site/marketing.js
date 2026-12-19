@@ -356,7 +356,7 @@ function homeBody(t, locale) {
       </div>
 
       <div class="ef-bento-grid">
-        ${cards.map(([_num, title, desc, state, href, meta, iconName], i) => `<a class="ef-cap-card${i === 0 ? " ef-bento-wide" : ""} ef-reveal" href="${hrefFor(href, locale)}" data-reveal data-reveal-delay="${i * 45}" data-glow-card>
+        ${cards.filter((card) => card[3] !== "planned").map(([_num, title, desc, state, href, meta, iconName], i) => `<a class="ef-cap-card${i === 0 ? " ef-bento-wide" : ""} ef-reveal" href="${hrefFor(href, locale)}" data-reveal data-reveal-delay="${i * 45}" data-glow-card>
           <div class="ef-cap-top">
             ${renderFeatureIcon(iconName)}
             
@@ -396,7 +396,7 @@ function homeBody(t, locale) {
     </div>
   </section>
 
-  <!-- 4. SAAS PRICING PREVIEW -->
+  <!-- 4. PRICING SUMMARY -->
   ${renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRightIcon })}
 
   <!-- 5. FINAL CTA -->
@@ -452,7 +452,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           ["Does ExportFlow depend on one AI model provider?", "No. The execution contract is model-agnostic. Agents supply task intent through the documented interface; the Core validates the request, applies policy, routes supported work, and returns normalized output with provenance."],
           ["Does ExportFlow execute JavaScript inside websites?", "No. Execution is request-first over HTTP(S). Public API endpoints and public data can be retrieved directly; content that exists only after client-side JavaScript execution and has no usable public HTTP endpoint is unsupported."],
           ["Is ExportFlow ready for production customers?", "Core bounded REST/MCP operations are available for documented task paths. Free accounts start directly through registration; Developer and Pro subscriptions are monthly and processed securely by Freemius. Published limits define the supported scope of each operation."],
-          ["Where can developers see the current contract?", "Start with the Developers page and API Reference. Treat illustrative examples as examples only; verify the live capability response and published API contract before integrating."],
+          ["Where can developers see the current contract?", "Start with the Developers page and API Reference. Use the published request and response examples as integration references, and follow the documented limits for each operation."],
         ];
     return `<section class="ef-page-hero">
       <div class="ef-container">
