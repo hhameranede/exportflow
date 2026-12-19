@@ -42,7 +42,7 @@ test("marketing hierarchy uses semantic kickers, clear headings, and a concise e
   assert.match(homeHtml, /<h1 class="ef-hero-title">/, "the homepage should have one clear primary heading");
   assert.match(homeHtml, /class="ef-bento-grid"/, "capabilities should use the current bento layout");
   assert.match(homeHtml, /class="ef-steps-row"/, "the execution process should remain visible");
-  assert.equal((homeHtml.match(/class="ef-step-card(?:\\s|")/g) || []).length, 5, "the execution story should retain five steps");
+  assert.equal(homeHtml.split('class="ef-step-card ').length - 1, 5, "the execution story should retain five steps");
 
   const platformHtml = await fetchHtml("/platform");
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
