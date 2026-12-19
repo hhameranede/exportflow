@@ -561,11 +561,14 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
   }
 
   if (routePath === "/about") {
+    const isAr = locale === "ar";
     return `${pageHero({
-      title: "About ExportFlow",
-      description: "ExportFlow is an independently operated project building model-agnostic agent execution infrastructure — the execution layer that helps AI systems act within clear, verifiable boundaries.",
+      title: isAr ? "حول ExportFlow" : "About ExportFlow",
+      description: isAr
+        ? "ExportFlow مشروع مستقل يُدار بشكل فردي لبناء بنية تنفيذ محايدة تجاه نماذج الذكاء الاصطناعي، تساعد الأنظمة على تنفيذ المهام ضمن حدود واضحة وقابلة للتحقق."
+        : "ExportFlow is an independently operated project building model-agnostic agent execution infrastructure — the execution layer that helps AI systems act within clear, verifiable boundaries.",
       actionsHtml: `
-        <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}"><span>Explore the platform</span></a>
+        <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}"><span>${isAr ? "استكشف المنصة" : "Explore the platform"}</span></a>
         <a class="ef-text-link" href="${hrefFor("/developers", locale)}"><span>${escapeHtml(t.exploreDocs)}</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
       `,
     })}
@@ -573,25 +576,25 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       <div class="ef-container">
         <div class="ef-sub-grid">
           <article class="ef-info-card">
-            <h2>Our focus</h2>
-            <p>Give AI the Power to Execute. ExportFlow coordinates bounded public-web intelligence, request-first execution, policy enforcement, and structured results with source evidence.</p>
+            <h2>${isAr ? "ما الذي نبنيه" : "Our focus"}</h2>
+            <p>${isAr ? "امنح الذكاء الاصطناعي القدرة على التنفيذ. تنسق ExportFlow البحث المحدود في الويب والتنفيذ المباشر وتطبيق السياسات وإرجاع نتائج منظمة مدعومة بأدلة المصدر." : "Give AI the Power to Execute. ExportFlow coordinates bounded public-web intelligence, request-first execution, policy enforcement, and structured results with source evidence."}</p>
           </article>
           <article class="ef-info-card">
-            <h2>Designed for integration</h2>
-            <p>A model-agnostic REST and MCP interface lets agents connect without coupling their workflows to one model provider or execution engine.</p>
+            <h2>${isAr ? "مصممة للتكامل" : "Designed for integration"}</h2>
+            <p>${isAr ? "تتيح واجهات REST وMCP المحايدة تجاه النماذج للوكلاء الاتصال دون ربط سير العمل بمزود نموذج واحد أو محرك تنفيذ واحد." : "A model-agnostic REST and MCP interface lets agents connect without coupling their workflows to one model provider or execution engine."}</p>
           </article>
           <article class="ef-info-card">
-            <h2>Clear execution boundaries</h2>
-            <p>Tasks operate on eligible public HTTP(S) resources under explicit limits, tenant authorization, outbound security checks, and documented operation scopes.</p>
+            <h2>${isAr ? "حدود تنفيذ واضحة" : "Clear execution boundaries"}</h2>
+            <p>${isAr ? "تعمل المهام على موارد HTTP(S) عامة مؤهلة ضمن حدود صريحة وتفويض خاص بكل مساحة عمل وفحوص أمان للطلبات الصادرة ونطاقات عمليات موثقة." : "Tasks operate on eligible public HTTP(S) resources under explicit limits, tenant authorization, outbound security checks, and documented operation scopes."}</p>
           </article>
         </div>
         <div class="ef-final-cta ef-mt-28">
           <div class="ef-final-cta-box">
-            <h2>Built around verifiable execution.</h2>
-            <p class="ef-final-cta-sub">Explore the platform architecture or review the developer contract.</p>
+            <h2>${isAr ? "تنفيذ يمكن التحقق منه." : "Built around verifiable execution."}</h2>
+            <p class="ef-final-cta-sub">${isAr ? "استكشف بنية المنصة أو راجع مرجع المطورين." : "Explore the platform architecture or review the developer contract."}</p>
             <div class="ef-hero-actions">
-              <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}">Explore the platform</a>
-              <a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">Contact ExportFlow</a>
+              <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}">${isAr ? "استكشف المنصة" : "Explore the platform"}</a>
+              <a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل مع ExportFlow" : "Contact ExportFlow"}</a>
             </div>
           </div>
         </div>
