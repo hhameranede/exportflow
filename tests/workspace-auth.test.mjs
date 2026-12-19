@@ -238,7 +238,8 @@ test("brand mark, SVG favicon, spec metrics, task SVGs, and command palette rend
   assert.match(favRes.headers.get("content-type") || "", /image\/svg\+xml/);
   const favSvg = await favRes.text();
   assert.match(favSvg, /viewBox="0 0 64 64"/);
-  assert.match(favSvg, /M10 17L24 9L38 17L24 25L10 17Z/);\n  assert.match(favSvg, /M26 32V46L40 54V40L26 32Z/);
+  assert.match(favSvg, /M10 17L24 9L38 17L24 25L10 17Z/);
+  assert.match(favSvg, /M26 32V46L40 54V40L26 32Z/);
 
   const markRes = await worker.fetch(new Request("http://127.0.0.1:3000/assets/mark.svg"), env);
   assert.equal(markRes.status, 200);
