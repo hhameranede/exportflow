@@ -257,3 +257,68 @@ test("authentication fails closed for malformed scopes and invalid plan policy r
   });
   assert.equal(invalidPeriod.code, "AUTH_BACKEND_INVALID_RECORD");
 });
+
+
+test("monthly quota resets at the UTC month boundary without carrying unused requests forward", async () => {
+  const db = makeD1({ requestLimit: 2 });
+  const identity = {
+    tenantId: "tenant_alpha",
+    planCode: "free",
+    policyVersion: "free-v1",
+    quotaPeriod: "monthly",
+    requestLimit: 2,
+  };
+  const december = () => "2026-12-31T23:59:59.000Z";
+  const first = await reservePlanRequest({ db, identity, now: december });
+  const second = await reservePlanRequest({ db, identity, now: december });
+  const exhausted = await reservePlanRequest({ db, identity, now: december });
+  assert.equal(first.windowId, "2026-12");
+  assert.equal(second.remaining, 0);
+  assert.equal(exhausted.allowed, false);
+  assert.equal(exhausted.resetAt, "2027-01-01T00:00:00.000Z");
+
+  const january = await reservePlanRequest({
+    db,
+    identity,
+    now: () => "2027-01-01T00:00:00.000Z",
+  });
+  assert.equal(january.allowed, true);
+  assert.equal(january.windowId, "2027-01");
+  assert.equal(january.used, 1);
+  assert.equal(january.remaining, 1);
+  assert.equal(db.usage.get("tenant_alpha:2026-12").requests_used, 2);
+  assert.equal(db.usage.get("tenant_alpha:2027-01").requests_used, 1);
+});
+
+test("a mid-month plan change keeps the old snapshot until the next UTC month window", async () => {
+  const db = makeD1({ requestLimit: 2 });
+  const free = {
+    tenantId: "tenant_alpha",
+    planCode: "free",
+    policyVersion: "free-v1",
+    quotaPeriod: "monthly",
+    requestLimit: 2,
+  };
+  const december = () => "2026-12-20T12:00:00.000Z";
+  await reservePlanRequest({ db, identity: free, now: december });
+  await reservePlanRequest({ db, identity: free, now: december });
+
+  const changedPlanSameMonth = await reservePlanRequest({
+    db,
+    identity: { ...free, planCode: "developer", policyVersion: "developer-v1", requestLimit: 5000 },
+    now: december,
+  });
+  assert.equal(changedPlanSameMonth.allowed, false);
+  assert.equal(changedPlanSameMonth.limit, 2);
+  assert.equal(changedPlanSameMonth.used, 2);
+
+  const nextMonth = await reservePlanRequest({
+    db,
+    identity: { ...free, planCode: "developer", policyVersion: "developer-v1", requestLimit: 5000 },
+    now: () => "2027-01-01T00:00:00.000Z",
+  });
+  assert.equal(nextMonth.allowed, true);
+  assert.equal(nextMonth.limit, 5000);
+  assert.equal(nextMonth.used, 1);
+  assert.equal(nextMonth.remaining, 4999);
+});

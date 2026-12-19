@@ -1,7 +1,14 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createTenantAdminService } from "../src/core/tenant-admin.js";
+import { reservePlanRequest } from "../src/core/plan-quota.js";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 function makeD1({ changes = [1, 1, 1, 1], changesByBatch = null, fail = false } = {}) {
   const calls = [];
@@ -193,7 +200,7 @@ test("tenant suspension and plan reassignment are privileged and auditable", asy
   assert.deepEqual(authorizations.map((item) => item.action), ["tenants:status", "tenants:plan"]);
   assert.equal(db.calls.length, 2);
   assert.equal(db.calls[0].length, 2);
-  assert.equal(db.calls[1].length, 2);
+  assert.equal(db.calls[1].length, 3);
 });
 
 test("closed tenants cannot be reactivated or have plans reassigned", async () => {
@@ -283,7 +290,7 @@ test("tenant state updates accept D1 batch change counts that include membership
   assert.equal(plan.planCode, "pro");
   assert.equal(db.calls.length, 2);
   assert.equal(db.calls[0].length, 2);
-  assert.equal(db.calls[1].length, 2);
+  assert.equal(db.calls[1].length, 3);
 });
 
 test("administrative methods reject null or array inputs with a controlled error", async () => {
@@ -386,4 +393,112 @@ test("tenant membership assignment fails closed when the Better Auth directory i
     { code: "AUTH_USER_DIRECTORY_UNAVAILABLE", httpStatus: 503 },
   );
   assert.equal(unavailable.db.calls.length, 0);
+});
+
+
+function createSqliteD1(sqlite) {
+  return {
+    prepare(sql) {
+      let params = [];
+      return {
+        sql,
+        bind(...values) {
+          params = values;
+          this.params = params;
+          return this;
+        },
+        async first() {
+          return sqlite.prepare(sql).get(...params) ?? null;
+        },
+      };
+    },
+    async batch(statements) {
+      sqlite.exec("BEGIN");
+      try {
+        const results = statements.map((statement) => ({
+          meta: { changes: Number(sqlite.prepare(statement.sql).run(...statement.params).changes) },
+        }));
+        sqlite.exec("COMMIT");
+        return results;
+      } catch (error) {
+        sqlite.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
+test("mid-month plan reassignment snapshots the old monthly allowance even before the first request", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    sqlite.exec("PRAGMA foreign_keys = ON");
+    for (const filename of ["0001_tenant_auth_quota.sql", "0002_guard_quota_period_transitions.sql"]) {
+      sqlite.exec(readFileSync(resolve(ROOT, "migrations", filename), "utf8"));
+    }
+    for (const filename of ["0001_free_plan_policy.sql", "0010_monthly_request_plan_policies.sql"]) {
+      sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
+    }
+    sqlite.exec(
+      "CREATE TABLE tenant_admin_audit_log (" +
+      "event_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, action TEXT NOT NULL, " +
+      "resource_type TEXT NOT NULL, resource_id TEXT NOT NULL, details_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+    );
+    sqlite.prepare(
+      "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) VALUES (?, 'free', 'active', ?, ?)"
+    ).run("tenant_snapshot", "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+
+    const db = createSqliteD1(sqlite);
+    const service = createTenantAdminService({
+      db,
+      now: () => "2026-12-19T10:00:00.000Z",
+      authorizeAdmin: async () => ({ allowed: true, actorId: "operator_test" }),
+      cryptoImpl: globalThis.crypto,
+    });
+
+    await service.assignTenantPlan({ tenantId: "tenant_snapshot", planCode: "developer" });
+
+    const snapshot = sqlite.prepare(
+      "SELECT window_id, plan_code, policy_version, request_limit, requests_used " +
+      "FROM tenant_request_usage WHERE tenant_id = ? AND window_id = '2026-12'"
+    ).get("tenant_snapshot");
+    assert.deepEqual({ ...snapshot }, {
+      window_id: "2026-12",
+      plan_code: "free",
+      policy_version: "free-v1",
+      request_limit: 1000,
+      requests_used: 0,
+    });
+
+    const currentMonth = await reservePlanRequest({
+      db,
+      identity: {
+        tenantId: "tenant_snapshot",
+        planCode: "developer",
+        quotaPeriod: "monthly",
+        requestLimit: 5000,
+        policyVersion: "developer-request-quota-v1",
+      },
+      now: () => "2026-12-19T10:01:00.000Z",
+    });
+    assert.equal(currentMonth.allowed, true);
+    assert.equal(currentMonth.limit, 1000);
+    assert.equal(currentMonth.used, 1);
+
+    const nextMonth = await reservePlanRequest({
+      db,
+      identity: {
+        tenantId: "tenant_snapshot",
+        planCode: "developer",
+        quotaPeriod: "monthly",
+        requestLimit: 5000,
+        policyVersion: "developer-request-quota-v1",
+      },
+      now: () => "2027-01-01T00:00:00.000Z",
+    });
+    assert.equal(nextMonth.allowed, true);
+    assert.equal(nextMonth.limit, 5000);
+    assert.equal(nextMonth.used, 1);
+  } finally {
+    sqlite.close();
+  }
 });
