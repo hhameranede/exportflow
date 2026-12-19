@@ -251,9 +251,9 @@ test("product, developer and demo pages reflect the Production task lifecycle wi
   assert.match(developers, /Task status and results:<\/strong> REST/);
   assert.doesNotMatch(developers, /Durable Task Lifecycle \(Draft\)|Draft REST/);
 
-  const demo = await getWebsiteResponse("/demo").text();
-  assert.match(demo, /This workbench simulates Fetch only and sends no live request/);
-  assert.doesNotMatch(demo, /501 preview|Phase 1 active/);
+  const demo = getWebsiteResponse("/demo");
+  assert.equal(demo.status, 301);
+  assert.equal(demo.headers.get("location"), "/pricing");
 });
 
 test("long repository module paths wrap inside the status banner on narrow screens", async () => {
@@ -423,8 +423,8 @@ test("SEOManager emits canonical links, hreflang alternates, dynamic OG tags, an
     ["/ar/", `${ORIGIN}/ar`, 9, ["Organization", "WebSite", "SoftwareApplication"]],
     ["/product", `${ORIGIN}/product`, 9, ["WebPage", "BreadcrumbList"]],
     ["/developers", `${ORIGIN}/developers`, 9, ["TechArticle", "BreadcrumbList"]],
-    ["/demo", `${ORIGIN}/demo`, 0, ["WebPage", "BreadcrumbList"]],
-    ["/platform", `${ORIGIN}/platform`, 0, ["WebPage", "BreadcrumbList"]],
+    ["/platform", `${ORIGIN}/platform`, 9, ["WebPage", "BreadcrumbList"]],
+    ["/use-cases", `${ORIGIN}/use-cases`, 9, ["WebPage", "BreadcrumbList"]],
   ]) {
     const response = getWebsiteResponse(path);
     assert.ok(response, `${path} should resolve`);
