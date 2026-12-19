@@ -54,6 +54,8 @@ In the read-only Production audit on 2026-12-18, the customer Tenant D1 ledger w
 3. `0007_website_monitoring_ef_credit_metering.sql`
 4. `0008_customer_pdf_page_receipts.sql`
 5. `0009_website_monitoring_api_contracts.sql`
+6. `0010_monthly_request_plan_policies.sql`
+7. `0011_canonical_ef_credit_rate_policy_v2.sql`
 
 The sequence must be confirmed against the target's `d1_migrations` ledger immediately before execution. Do not assume the observed ledger remains current. Do not manually apply SQL files outside Wrangler's migration system.
 
