@@ -23,7 +23,7 @@ export const SAAS_PLANS = Object.freeze({
     id: "pro",
     requestsPerMonth: "25,000",
     creditsPerMonth: "25,000",
-    monthlyPrice: "$24.99",
+    monthlyPrice: "$29.99",
     badge: null,
   },
 });
@@ -44,7 +44,7 @@ function getSaasCopy(locale) {
       pricingLead: "Choisissez le forfait adapté à vos agents IA. Passez de la découverte à la production avec des quotas prévisibles, une sécurité SSRF intégrée et la facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
-      priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 24,99 $ / mois",
+      priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 29,99 $ / mois",
 
       perMonth: "/ mois",
       freeLabel: "Gratuit à vie",
@@ -93,8 +93,8 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "Developer coûte 9,99 $/mois et Pro 24,99 $/mois. Freemius affiche les taxes applicables avant confirmation.",
-      liveNote: "Prix mensuels publiés : Developer 9,99 $ et Pro 24,99 $. Freemius affiche les taxes applicables avant validation.",
+      previewNote: "Developer coûte 9,99 $/mois et Pro 29,99 $/mois. Freemius affiche les taxes applicables avant confirmation.",
+      liveNote: "Prix mensuels publiés : Developer 9,99 $ et Pro 29,99 $. Freemius affiche les taxes applicables avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
 
 
@@ -165,7 +165,7 @@ function getSaasCopy(locale) {
       pricingLead: "اختر الخطة المناسبة لوكلاء الذكاء الاصطناعي لديك. شغّل مهام الذكاء الاصطناعي في الإنتاج بحدود استخدام واضحة وحماية SSRF مدمجة ودفع آمن عبر Freemius.",
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
-      priceOnCheckout: "Developer: ‏9.99$ شهرياً · Pro: ‏24.99$ شهرياً",
+      priceOnCheckout: "Developer: ‏9.99$ شهرياً · Pro: ‏29.99$ شهرياً",
 
       perMonth: "/ شهر",
       freeLabel: "مجاني دائماً",
@@ -214,8 +214,8 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "سعر Developer هو 9.99$ شهرياً وPro هو 24.99$ شهرياً. يعرض Freemius الضرائب قبل تأكيد الدفع.",
-      liveNote: "الأسعار الشهرية: Developer بـ 9.99$ وPro بـ 24.99$. يعرض Freemius الضرائب قبل تأكيد الدفع.",
+      previewNote: "سعر Developer هو 9.99$ شهرياً وPro هو 29.99$ شهرياً. يعرض Freemius الضرائب قبل تأكيد الدفع.",
+      liveNote: "الأسعار الشهرية: Developer بـ 9.99$ وPro بـ 29.99$. يعرض Freemius الضرائب قبل تأكيد الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
 
 
@@ -285,7 +285,7 @@ function getSaasCopy(locale) {
     pricingLead: "Run production AI workflows with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
-    priceOnCheckout: "Developer: $9.99 / month · Pro: $24.99 / month",
+    priceOnCheckout: "Developer: $9.99 / month · Pro: $29.99 / month",
 
     perMonth: "/ mo",
     freeLabel: "Free forever",
@@ -334,8 +334,8 @@ function getSaasCopy(locale) {
         ],
       },
     },
-    previewNote: "Developer is $9.99/month and Pro is $24.99/month. Freemius displays applicable taxes before you confirm payment.",
-    liveNote: "Published monthly prices: Developer $9.99 and Pro $24.99. Freemius displays applicable taxes before payment confirmation.",
+    previewNote: "Developer is $9.99/month and Pro is $29.99/month. Freemius displays applicable taxes before you confirm payment.",
+    liveNote: "Published monthly prices: Developer $9.99 and Pro $29.99. Freemius displays applicable taxes before payment confirmation.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
 
 
