@@ -15,7 +15,7 @@ on:
         options:
           - full
           - monitoring-live
-        default: full
+        default: monitoring-live
       confirm_isolated_acceptance:
         description: "Confirm one temporary EU Tenant D1 and one temporary Worker; full mode reuses the existing isolated Auth Acceptance D1 without deleting or migrating it"
         required: true
@@ -31,9 +31,10 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canonical-ef-credit-policy-v2-20261219') &&
         inputs.confirm_isolated_acceptance == true &&
-        inputs.acceptance_target_sha == github.sha
+        inputs.acceptance_target_sha == github.sha &&
+        (github.ref == 'refs/heads/main' || inputs.acceptance_mode == 'monitoring-live')
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -74,6 +75,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
           ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
+          ACCEPTANCE_TARGET_BRANCH: ${{ github.ref_name }}
           CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
-          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || 'full' }}"
+          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || 'monitoring-live' }}"
         run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs

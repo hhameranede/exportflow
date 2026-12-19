@@ -63,6 +63,17 @@ test("Tenant migration filenames preserve the reviewed 0005-0009 order", async (
     "0009_website_monitoring_api_contracts.sql",
   ]);
 });
+test("canonical customer EF policy migration follows monthly request policies", async () => {
+  const files = await readdir(new URL("../tenant-migrations/", import.meta.url));
+  assert.ok(files.includes("0010_monthly_request_plan_policies.sql"));
+  assert.ok(files.includes("0011_canonical_ef_credit_rate_policy_v2.sql"));
+  const source = await readFile(new URL("../tenant-migrations/0011_canonical_ef_credit_rate_policy_v2.sql", import.meta.url), "utf8");
+  assert.match(source, /candidate-2026-12-15-v2/);
+  assert.match(source, /'successful_pdf_page',\s+1, 'exact', 0,\s+10/);
+  assert.match(source, /'successful_search_request',\s+2, 'exact', 0,\s+1/);
+  assert.doesNotMatch(source, /UPDATE\s+credit_rate_policies|SET\s+status\s*=\s*'active'/i);
+});
+
 test("Worker deployment requires explicit approval and blocks on pending migrations", () => {
   const source = workflows.workers;
   for (const input of ["deploy_platform", "deploy_mcp", "confirm_schema_current"]) {
