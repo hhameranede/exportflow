@@ -479,36 +479,33 @@ test("404 pages omit canonical links and emit noindex nofollow", () => {
   assert.ok(SEOManager.buildAlternates({ path: "/404", includeAlternates: false }).length === 0);
 });
 
-test("system-aware design system and interactive UX components are served cleanly", async () => {
+test("current marketing design system serves accessible product interactions", async () => {
   const home = getWebsiteResponse("/");
   assert.ok(home);
   const html = await home.text();
 
-  assert.match(html, /<meta name="theme-color" content="#FBFCFE">/);
-  assert.match(html, /Plus\+Jakarta\+Sans/);
-  assert.match(html, /data-graph-scenario="http"/);
-  assert.match(html, /data-graph-scenario="search"/);
-  assert.doesNotMatch(html, /data-graph-scenario="browser"/);
-  assert.match(html, /data-graph-scenario="http"/);
-  assert.match(html, /data-cap-filter="all"/);
-  assert.match(html, /data-cap-filter="available"/);
-  assert.match(html, /data-step-inspector/);
+  assert.match(html, /<meta name="theme-color" content="#FAFAFC">/);
+  assert.match(html, /family=.*Manrope/);
+  assert.match(html, /family=.*Sora/);
   assert.match(html, /data-code-tab="request"/);
   assert.match(html, /data-code-tab="response"/);
-  assert.match(html, /data-code-tab="guard"/);
+  assert.match(html, /class="ef-bento-grid"/);
+  assert.match(html, /class="ef-steps-row"/);
+  assert.match(html, /class="ef-kpi-strip"/);
+  assert.doesNotMatch(html, /data-graph-scenario=|data-cap-filter=|data-step-inspector/);
 
   const cssRes = getWebsiteResponse("/assets/marketing.css");
   const css = await cssRes.text();
-  assert.match(css, /:root\s*\{\s*color-scheme:\s*light;/);
-  assert.match(css, /--bg:\s*#F3F6FA;/);
-  assert.match(css, /\.ef-step-inspector\b/);
-  assert.match(css, /\.ef-cap-filter-bar\b/);
-  assert.match(css, /\.ef-graph-scenarios\b/);
-  assert.match(css, /\.ef-code-tabs\b/);
+  assert.match(css, /:root\\s*\\{\\s*color-scheme:\\s*light;/);
+  assert.match(css, /--bg:\\s*#FAFAFC;/);
+  assert.match(css, /\\.ef-bento-grid\\b/);
+  assert.match(css, /\\.ef-steps-row\\b/);
+  assert.match(css, /\\.ef-code-tabs\\b/);
+  assert.match(css, /\\.ef-billing-toggle\\b/);
 
   const jsRes = getWebsiteResponse("/assets/marketing.js");
   const js = await jsRes.text();
-  assert.match(js, /function getActiveTheme\(\)[\s\S]*return "system";/);
+  assert.match(js, /function getActiveTheme\\(\\)[\\s\\S]*return "system";/);
   assert.ok(js.includes("get-session"));
   assert.ok(js.includes("sign-in/social"));
   assert.ok(js.includes("authReady"));
