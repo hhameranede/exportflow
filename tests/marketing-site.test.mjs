@@ -246,7 +246,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
   assert.match(platform, /Seven-Layer Agent Execution Architecture/);
   assert.match(platform, /Inspect each execution boundary/);
   assert.match(platform, /Enforced Guardrails/);
-  assert.match(platform, /Search source coverage limited/);
+  assert.match(platform, /Search coverage is dataset-limited/);
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
   const useCases = await getWebsiteResponse("/use-cases").text();
