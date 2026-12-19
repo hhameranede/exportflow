@@ -381,18 +381,29 @@ export function createTenantAdminService({
       const updatedAt = timestampFrom(now);
       const results = await commit([
         db.prepare(
+          "INSERT INTO tenant_request_usage (tenant_id, window_id, plan_code, policy_version, request_limit, requests_used, updated_at) " +
+          "SELECT t.tenant_id, CASE p.quota_period WHEN 'daily' THEN strftime('%Y-%m-%d', ?2) ELSE strftime('%Y-%m', ?2) END, " +
+          "t.plan_code, p.policy_version, p.request_limit, 0, ?2 " +
+          "FROM tenants AS t JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
+          "WHERE t.tenant_id = ?3 AND t.status <> 'closed' AND t.plan_code <> ?1 " +
+          "AND EXISTS (SELECT 1 FROM plan_policies AS target WHERE target.plan_code = ?1 AND target.status = 'active') " +
+          "ON CONFLICT(tenant_id, window_id) DO NOTHING"
+        ).bind(planCode, updatedAt, tenantId),
+        db.prepare(
           "UPDATE tenants SET plan_code = ?1, updated_at = ?2 WHERE tenant_id = ?3 AND status <> 'closed' AND EXISTS (SELECT 1 FROM plan_policies WHERE plan_code = ?1 AND status = 'active')"
         ).bind(planCode, updatedAt, tenantId),
         db.prepare(
           "INSERT INTO tenant_admin_audit_log (event_id, actor_id, action, resource_type, resource_id, details_json, created_at) SELECT ?1, ?2, 'tenants:plan', 'tenant', ?3, ?4, ?5 WHERE changes() = 1"
         ).bind(cryptoImpl.randomUUID(), actorId, tenantId, JSON.stringify({ planCode }), updatedAt),
       ]);
+      // Snapshot the old plan's current UTC window before changing the tenant.
+      // This also freezes the allowance when no request has yet created a usage row.
       // Changing the plan also fires the tenant-state trigger and may
       // increment membership_version on several rows in the same D1 batch.
-      if (safeChanges(results[0]) < 1) {
+      if (safeChanges(results[1]) < 1) {
         throw new TenantAdminError("TENANT_OR_ACTIVE_PLAN_NOT_FOUND", "The tenant or active target plan was not found.", 404);
       }
-      return Object.freeze({ tenantId, planCode, updatedAt, quotaWindowNote: "An existing UTC usage window keeps its original policy snapshot." });
+      return Object.freeze({ tenantId, planCode, updatedAt, quotaWindowNote: "The current UTC usage window keeps its original policy snapshot." });
     },
 
     async assignTenantMembership(input = {}) {
