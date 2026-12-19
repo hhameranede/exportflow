@@ -280,10 +280,11 @@ test("feature SVGs remain useful and all locales render without English leakage"
   assert.equal(homeAr.status, 200);
   const arHtml = await homeAr.text();
   assert.match(arHtml, /<html[^>]+lang="ar"[^>]+dir="rtl"/);
-  assert.match(arHtml, /class="ef-section-title-row">\s*<h2/);
+  assert.match(arHtml, /<h2 id="cap-heading" class="ef-section-title">/);
   assert.doesNotMatch(arHtml, /ef-section-glyph/);
   assert.match(arHtml, /class="ef-kicker"/);
-  assert.match(arHtml, /class="ef-title-icon-row">\s*<span class="ef-feature-icon"[^>]*><svg[^>]*width="16" height="16"[\s\S]*?<h3/);
+  assert.match(arHtml, /class="ef-cap-top">\s*<span class="ef-feature-icon"[^>]*><svg[^>]*width="16" height="16"/);
+  assert.match(arHtml, /class="ef-cap-card[\s\S]*?<h3>/);
   assert.match(arHtml, /الوكيل الذكي/);
   assert.match(arHtml, /سياسة الأمان/);
   assert.doesNotMatch(arHtml, />Skip to content</);
@@ -309,4 +310,3 @@ test("feature SVGs remain useful and all locales render without English leakage"
   assert.match(jsText, /window\.location\.search \|\| ""/);
   assert.match(jsText, /window\.location\.hash \|\| ""/);
 });
-
