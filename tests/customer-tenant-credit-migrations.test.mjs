@@ -374,3 +374,40 @@ test("customer Free grant reversal records its source and remains idempotent", a
     fixture.close();
   }
 });
+
+
+test("monthly Developer and Pro request policies are seeded idempotently without EF grants", () => {
+  const fixture = createCustomerTenantDb();
+  try {
+    const migration = readFileSync(
+      resolve(ROOT, "tenant-migrations", "0010_monthly_request_plan_policies.sql"),
+      "utf8",
+    );
+    fixture.sqlite.exec(migration);
+    const policies = fixture.sqlite.prepare(
+      "SELECT plan_code,quota_period,request_limit,policy_version,status " +
+      "FROM plan_policies WHERE plan_code IN ('free','developer','pro') ORDER BY plan_code",
+    ).all();
+    assert.deepEqual(
+      policies.map((row) => [row.plan_code, row.quota_period, row.request_limit, row.policy_version, row.status]),
+      [
+        ["developer", "monthly", 5000, "developer-request-quota-v1", "active"],
+        ["free", "monthly", 1000, "free-v1", "active"],
+        ["pro", "monthly", 25000, "pro-request-quota-v1", "active"],
+      ],
+    );
+
+    fixture.sqlite.exec(migration);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM plan_policies WHERE plan_code IN ('developer','pro')",
+    ).get().count, 2);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE plan_code IN ('developer','pro')",
+    ).get().count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM freemius_payment_events",
+    ).get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
