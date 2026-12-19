@@ -27,7 +27,7 @@ test("Terms describe the current monthly service and support model", () => {
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.doesNotMatch(ar, /معاينة|مسودة|قيد التطوير/);
+  assert.doesNotMatch(ar, /معاينة|مسودة|تجريبية|قيد التطوير/);
 });
 
 test("Privacy describes data use, retention, payment processing, and active support", () => {
@@ -58,7 +58,7 @@ test("Refund policy explains monthly subscriptions and the actual support reques
 test("All policy documents avoid draft and preview disclaimers and provide clickable support contact", () => {
   for (const route of routes) for (const isArabic of [false, true]) {
     const html = renderLegalDocument(route, isArabic, String).html;
-    assert.doesNotMatch(html, /draft|preview|مسودة|معاينة|قيد التطوير/i, route);
+    assert.doesNotMatch(html, /draft|preview|مسودة|معاينة|تجريبية|قيد التطوير/i, route);
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
   }
 });
