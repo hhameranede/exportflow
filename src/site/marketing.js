@@ -73,8 +73,7 @@ export function isFreemiusProductionSandboxHost(value, env = {}) {
 const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
-  ["/solutions", "Solutions", "Controlled agent execution for real-world workflows."],
-  ["/pricing", "Pricing", "Simple, predictable SaaS subscriptions for AI agents. Compare Starter, Developer, and Pro plans."],
+  ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
   ["/checkout", "Checkout", "Complete your ExportFlow subscription or add an EF Credits top-up pack."],
   ["/about", "About ExportFlow", "An individually operated project building model-agnostic agent execution infrastructure."],
   ["/contact", "Contact", "Contact the ExportFlow project.", "contact"],
@@ -83,12 +82,8 @@ const ROUTES = [
   ["/product/persistent-intelligence", "Durable Task Lifecycle", "Production-verified tenant-scoped task records and 24-hour logical result availability; broader agent memory remains planned.", "available"],
   ["/product/developer-platform", "Developer Platform", "Explore the developer entry points and current execution contract.", "development"],
   ["/developers", "Developer Center", "Build on a contract-first execution foundation.", "developers"],
-  ["/docs", "Documentation", "A developer documentation structure, ready for technical content."],
   ["/api-reference", "API Reference", "Current REST task operations, tenant scopes, and execution limits."],
-  ["/integrations", "Integrations", "Provider-neutral architecture and integration entry points."],
   ["/changelog", "Changelog", "A transparent record of product changes."],
-  ["/blog", "Blog", "Editorial posts and verified project updates."],
-  ["/resources", "Resources", "Technical resources for agent builders."],
   ["/faq", "Frequently Asked Questions", "Answers about ExportFlow capabilities, security boundaries, and current product status.", "faq"],
   ["/legal/terms", "Terms of Service", "Terms and conditions for use of ExportFlow."],
   ["/legal/privacy", "Privacy Policy", "How information is handled when using ExportFlow."],
@@ -187,6 +182,7 @@ function header(path, locale, t) {
   const nav = [
     ["/product", t.product],
     ["/platform", t.platform],
+    ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
   ];
@@ -262,7 +258,7 @@ function footer(locale, t) {
   const ld = getLocaleData(locale);
   const groups = [
     [t.platform, [["/product", t.product], ["/platform", t.platform], ["/pricing", t.pricing]]],
-    [t.developers, [["/developers", t.developers], ["/workspace", at.workspaceNavLabel], ["/docs", ld.footerDocs], ["/faq", ld.footerFaq]]],
+    [t.developers, [["/developers", t.developers], ["/api-reference", "API Reference"], ["/workspace", at.workspaceNavLabel], ["/faq", ld.footerFaq]]],
     [t.footerLegal, [["/legal/terms", ld.footerTerms], ["/legal/privacy", ld.footerPrivacy], ["/legal/cookies", ld.footerCookies], ["/legal/security", ld.footerSecurity]]],
   ];
 
@@ -767,7 +763,7 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
     includeAlternates: !isAuthRoute && !isNonSitemapExtra,
-    robots: isAuthRoute || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
+    robots: isAuthRoute || routePath === "/checkout" || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
     skipLabel: ld.skipToContent,
   });
 }
@@ -827,7 +823,7 @@ export function resolveMarketingRoute(pathname) {
 }
 
 export const MARKETING_PATHS = ROUTES
-  .filter(([path]) => !AUTH_ROUTES.some(([authPath]) => authPath === path))
+  .filter(([path]) => path !== "/checkout" && !path.startsWith("/legal/") && !AUTH_ROUTES.some(([authPath]) => authPath === path))
   .map(([path]) => path)
   .flatMap((path) =>
     path === "/" ? ["/"] : [path, ...LANGUAGES.filter((locale) => locale !== "en").map((locale) => `/${locale}${path}`)],
