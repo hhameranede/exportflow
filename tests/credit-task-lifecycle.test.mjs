@@ -6,7 +6,7 @@ import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
-import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
+import { createTaskReceiptSetDigest, reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
 
 const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
@@ -566,3 +566,109 @@ test("gated PDF page metering persists one immutable receipt and settles parsed 
   }
 });
 
+
+
+test("canonical EF Credits v2 deducts the correct amount for all six billable units", async () => {
+  const fixture = createDurableTaskD1({ customerTenantMigrations: true, customerPdfPageMigrations: true });
+  const env = { EF_CREDITS_BILLING_ENABLED: "true" };
+  try {
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active', effective_at=?1 WHERE policy_version='candidate-2026-12-15-v2'",
+    ).run(NOW);
+    await seedAccount(fixture);
+
+    const cases = [
+      { operation: "fetch", unitCode: "successful_resource", taskId: "canonical_fetch_01", expected: 1 },
+      { operation: "map", unitCode: "successful_map", taskId: "canonical_map_01", expected: 1 },
+      { operation: "crawl", unitCode: "successful_crawl_page", taskId: "canonical_crawl_01", input: { maxPages: 5 }, expected: 2 },
+      { operation: "extract", unitCode: "successful_document", taskId: "canonical_extract_01", expected: 1 },
+      { operation: "search", unitCode: "successful_search_request", taskId: "canonical_search_01", expected: 2 },
+      { operation: "extract", unitCode: "successful_pdf_page", taskId: "canonical_pdf_01", pdf: true, expected: 2 },
+    ];
+
+    for (const item of cases) {
+      const taskId = item.taskId;
+      const taskEnv = item.pdf
+        ? { ...env, EF_CREDITS_PDF_PAGE_METERING_ENABLED: "true" }
+        : env;
+      const reservation = await reserveTaskCredits({
+        env: taskEnv, db: fixture.db, tenantId: TENANT, taskId,
+        operation: item.operation, input: item.input || {}, expiresAt: EXPIRY, now: () => NOW,
+      });
+      assert.equal(reservation.reserved, true, item.taskId + " must reserve");
+      assert.equal(reservation.policyVersion, "candidate-2026-12-15-v2", item.taskId + " must use canonical v2");
+
+      const receiptIds = item.operation === "crawl"
+        ? [taskId + ":page:1", taskId + ":page:2"]
+        : [taskId + ":receipt:1"];
+      const usageCandidate = item.pdf
+        ? {
+            ...candidate("extract", "successful_pdf_page", receiptIds),
+            successfulUnits: 2,
+            receiptSetSha256: await createTaskReceiptSetDigest([{
+              receipt_id: receiptIds[0],
+              source_digest: "a".repeat(64),
+              source_status: 200,
+              response_bytes: 128,
+              extraction_format: "pdf",
+              page_count: 2,
+            }]),
+          }
+        : candidate(item.operation, item.unitCode, receiptIds, {
+            digests: receiptIds.map((_, index) => (index ? "e" : "d").repeat(64)),
+            digest: item.operation === "search" ? "b".repeat(64) : undefined,
+            responseBytes: 256,
+            groundedResultCount: 2,
+          });
+
+      seedTask(fixture.sqlite, {
+        taskId, operation: item.operation,
+        state: item.operation === "crawl" ? "partial" : "succeeded",
+        usage: { billableOutput: usageCandidate },
+      });
+
+      if (item.pdf) {
+        fixture.sqlite.prepare(
+          "INSERT INTO task_extract_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units," +
+          "extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at) " +
+          "VALUES (?1,?2,?3,'extract','successful_pdf_page',1,'pdf',2,?4,200,128,'candidate_not_billable',?5)",
+        ).run(receiptIds[0], TENANT, taskId, "a".repeat(64), NOW);
+      } else if (item.operation === "search") {
+        fixture.sqlite.prepare(
+          "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units," +
+          "output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count," +
+          "search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+          "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',2,NULL,0,'{}','candidate_not_billable',?5)",
+        ).run(receiptIds[0], TENANT, taskId, "b".repeat(64), NOW);
+      } else {
+        for (let index = 0; index < receiptIds.length; index++) {
+          insertSourceReceipt(fixture.sqlite, {
+            id: receiptIds[index], taskId, operation: item.operation, unitCode: item.unitCode,
+            digest: (index ? "e" : "d").repeat(64),
+          });
+        }
+      }
+
+      const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(settled.settled, true, item.taskId + " must settle");
+      assert.equal(settled.settledAmount, item.expected, item.taskId + " must deduct the canonical amount");
+      const reservationRow = fixture.sqlite.prepare(
+        "SELECT status,settled_amount,pricing_policy_version FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId);
+      assert.equal(reservationRow.status, "settled");
+      assert.equal(reservationRow.settled_amount, item.expected);
+      assert.equal(reservationRow.pricing_policy_version, "candidate-2026-12-15-v2");
+    }
+
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 991);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 9);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id=?1 AND entry_type='settle'",
+    ).get(TENANT).count, 6);
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).reconcile(TENANT)).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
