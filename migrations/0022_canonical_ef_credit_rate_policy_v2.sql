@@ -8,23 +8,35 @@ INSERT OR IGNORE INTO credit_rate_policies
 VALUES
   ('candidate-2026-12-15-v2', 'draft', NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
 
+-- Keep each conditional rule insert separate. Cloudflare D1 enforces a lower
+-- compound-SELECT term limit than local SQLite, so a UNION ALL chain is unsafe.
 INSERT OR IGNORE INTO credit_rate_rules
   (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'fetch', 'successful_resource', 1, 'exact', 0, 10000, 'active'
-WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft')
-UNION ALL
+WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'map', 'successful_map', 1, 'exact', 0, 1, 'active'
-WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft')
-UNION ALL
+WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'crawl', 'successful_crawl_page', 1, 'exact', 0, 10000, 'active'
-WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft')
-UNION ALL
+WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'extract', 'successful_document', 1, 'exact', 0, 10000, 'active'
-WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft')
-UNION ALL
+WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'extract', 'successful_pdf_page', 1, 'exact', 0, 10, 'active'
-WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft')
-UNION ALL
+WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
 SELECT 'candidate-2026-12-15-v2', 'search', 'successful_search_request', 2, 'exact', 0, 1, 'active'
 WHERE EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2' AND status='draft');
 
