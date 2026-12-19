@@ -442,7 +442,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           ["هل تعتمد ExportFlow على مزود نموذج ذكاء اصطناعي واحد؟", "لا. عقد التنفيذ محايد تماماً عن النماذج؛ يرسل الوكيل النية والحدود فتتولى النواة التحقق والتوجيه وإرجاع النتائج."],
           ["هل تنفذ ExportFlow JavaScript داخل صفحات الويب؟", "لا. التنفيذ Request-first عبر HTTP(S) فقط. يمكن جلب public API endpoints والبيانات العامة مباشرة؛ أما المحتوى الذي يتطلب تشغيل JavaScript ولا يملك endpoint عاماً قابلاً للجلب فيُعتبر unsupported."],
           ["هل ExportFlow جاهزة للإنتاج الكامل؟", "المشروع في مرحلة بناء ومعاينة محكومة، ولا تضمن الاختبارات المحلية الجاهزية الإنتاجية المفتوحة."],
-          ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين واستخدم لوحة التجربة التفاعلية للتحقق من قواعد العقد والأدلة."],
+          ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين ومرجع API للاطلاع على عقد المهام وأمثلة الطلبات والاستجابات."],
         ]
       : [
           ["What is ExportFlow?",  "ExportFlow is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
@@ -487,14 +487,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${sections.map(([title, body]) => `<article class="ef-info-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
       <div class="ef-status-banner ef-mt-20"><span class="ef-badge ef-badge-available">${isAr ? "عقد منشور" : "Published contract"}</span><span>${isAr ? "استخدم مرجع المطورين للتحقق من الحقول والأمثلة الدقيقة قبل التكامل." : "Use the Developer Center to verify exact fields and examples before integrating."}</span></div>
       <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${isAr ? "الأسعار والخطط" : "View pricing"}</a></div></div></section>`;
-  }
-
-  if (path === "/blog") {
-    const heading = isAr ? "المقالات" : "Blog";
-    const message = isAr ? "لم تُنشر مقالات بعد. سننشر التحديثات التحريرية عندما تتوفر مواد موثقة." : "No articles have been published yet. Editorial posts will appear here when verified material is ready.";
-    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(message)}</p></div></section>
-      <section class="ef-section"><div class="ef-container"><article class="ef-info-card"><h2>${isAr ? "تابع التغييرات الموثقة" : "Follow verified changes"}</h2><p>${isAr ? "راجع سجل الإصدارات وموارد المطورين للحصول على معلومات تقنية محدثة." : "For verified release notes and technical details, use the Changelog and Developer Center."}</p>
-      <div class="ef-hero-actions ef-mt-20"><a class="ef-btn ef-btn-primary" href="${hrefFor("/changelog", locale)}">${isAr ? "سجل التغييرات" : "View Changelog"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">${isAr ? "موارد المطورين" : "Developer Center"}</a></div></article></div></section>`;
   }
 
   if (path === "/changelog") {
@@ -683,11 +675,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
        <h2>${isAr ? "الأساس الحالي" : "Current foundation"}</h2>
        <p>${isAr ? "يتضمن المستودع محول جلب HTTP موثق محلياً مع حماية SSRF وحدود استجابة وإرفاق الأدلة." : "The repository includes a locally verified, authenticated HTTP Fetch adapter with egress controls, response limits, redirect validation, and source metadata. Production availability is not represented here."}</p>
        <div class="ef-sub-grid">
-         <div class="ef-info-card">
-           <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(ld.browserPreview)}</h3></div>
-           <p>${isAr ? "اختبر قواعد التحقق وحواجز الأمان ومخرجات JSON في المعاينة المحلية." : "Inspect request validation, egress guards, and normalized JSON envelopes without sending external requests."}</p>
-           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">${escapeHtml(t.pricing)} ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
-         </div>
          <div class="ef-info-card">
            <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(t.developers)}</h3></div>
            <p>${isAr ? "استعرض عقد المهام ومرجع المطورين وإرشادات التشغيل المحلي." : "Explore the current task contract, production-verified capability boundaries, and developer instructions."}</p>
