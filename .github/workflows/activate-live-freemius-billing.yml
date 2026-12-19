@@ -197,10 +197,13 @@ jobs:
           fi
           npx --yes wrangler@4.171.1 d1 migrations apply exportflow-tenant-production --remote --config wrangler.toml
 
-      - name: Verify all Production D1 migration ledgers are current
+      - name: Verify Auth and Tenant D1 migration ledgers required by Live billing
         run: |
           set -euo pipefail
-          for database in exportflow-auth-production exportflow-tenant-production exportflow-freemius-sandbox-production; do
+          # Live subscription activation depends on the Auth and customer Tenant databases.
+          # The dedicated Freemius Sandbox database is an isolated test lane and must not
+          # block or be migrated as part of a Live billing rollout.
+          for database in exportflow-auth-production exportflow-tenant-production; do
             pending="$(npx --yes wrangler@4.171.1 d1 migrations list "$database" --remote --config wrangler.toml 2>&1)"
             printf '%s\n' "$pending"
             if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
