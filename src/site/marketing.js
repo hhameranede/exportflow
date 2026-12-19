@@ -729,7 +729,6 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
   const title = route[1];
   const description = route[2];
   const isAuthRoute = AUTH_ROUTES.some(([authPath]) => authPath === routePath);
-  const isNonSitemapExtra = UNIFIED_NON_SITEMAP_ROUTES.some(([extraPath]) => extraPath === routePath);
 
   const body = `${header(routePath, selectedLocale, t)}${
     routePath === "/" ? homeBody(t, selectedLocale) : genericBody(route, routePath, t, selectedLocale, oauthDetails, requestUrl, runtimeEnv)
@@ -763,7 +762,7 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     extraHeadHtml,
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
-    includeAlternates: !isAuthRoute && !isNonSitemapExtra && routePath !== "/checkout" && !routePath.startsWith("/legal/"),
+    includeAlternates: !isAuthRoute && routePath !== "/checkout" && !routePath.startsWith("/legal/"),
     robots: isAuthRoute || routePath === "/checkout" || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
     skipLabel: ld.skipToContent,
   });
@@ -823,7 +822,7 @@ export function resolveMarketingRoute(pathname) {
   return { path, locale };
 }
 
-export const MARKETING_PATHS = ROUTES
+export const MARKETING_PATHS = [...ROUTES, ...UNIFIED_NON_SITEMAP_ROUTES]
   .filter(([path]) => path !== "/checkout" && !path.startsWith("/legal/") && !AUTH_ROUTES.some(([authPath]) => authPath === path))
   .map(([path]) => path)
   .flatMap((path) =>
