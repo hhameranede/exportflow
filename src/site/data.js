@@ -3,7 +3,7 @@ export const SITE_META = Object.freeze({
   tagline: "Give AI the Power to Execute.",
   positioning: "Agent Execution Infrastructure — The Execution Layer for AI.",
   defaultOrigin: "https://exportflow.me",
-  stageNote: "Production-verified core · Controlled preview",
+  stageNote: "Production-verified bounded execution core",
 });
 
 export const NAV_ITEMS = Object.freeze([
