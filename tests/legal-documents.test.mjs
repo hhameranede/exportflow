@@ -39,8 +39,8 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(ar, /تتولى Freemius معالجة بيانات Checkout والدفع/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.doesNotMatch(en, /draft|must be confirmed|must be verified/i);
-  assert.doesNotMatch(ar, /مسودة|يجب التحقق نهائياً/);
+  assert.doesNotMatch(en, /draft|must be confirmed|must be verified|full third-party request and cookie inventory remains subject to final browser verification/i);
+  assert.doesNotMatch(ar, /مسودة|يجب التحقق نهائياً|الجرد الكامل.*بحاجة إلى تحقق|المصدر الحالي وسجلات الإصدارات/);
 });
 
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
