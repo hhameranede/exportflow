@@ -190,6 +190,29 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.match(pricingAr, /السعر النهائي يؤكده Freemius قبل الدفع/);
 });
 
+test("pricing and checkout never publish unverified subscription or top-up amounts", async () => {
+  const pricing = await getWebsiteResponse("/pricing").text();
+  assert.match(pricing, /Final price confirmed in Freemius before payment/);
+  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+
+  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=annual&topup=1500");
+  assert.equal(checkoutResponse.status, 200);
+  assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
+  const checkout = await checkoutResponse.text();
+  assert.match(checkout, /Final price confirmed in Freemius before payment/);
+  assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d|data-monthly=|data-annual=|data-price=/);
+  assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
+  assert.equal(MARKETING_PATHS.includes("/checkout"), false);
+});
+
+test("primary navigation exposes the compact canonical information architecture", async () => {
+  const home = await getWebsiteResponse("/").text();
+  assert.match(home, /href="\/use-cases"/);
+  assert.match(home, /href="\/developers"/);
+  assert.match(home, /href="\/api-reference"/);
+  assert.doesNotMatch(home, /href="\/(?:solutions|docs|integrations|resources|blog)"/);
+});
+
 test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
   const platform = await getWebsiteResponse("/platform").text();
   assert.match(platform, /Production Verified/);
