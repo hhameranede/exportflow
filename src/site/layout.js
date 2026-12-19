@@ -92,7 +92,7 @@ export function renderDocument({
 
   const scriptHtml = marketingDetected
     ? `<div class="ef-toast-region" data-toast-region aria-live="polite" aria-atomic="true"></div>
-  <script src="/assets/marketing.js?v=8" defer></script>`
+  <script src="/assets/marketing.js?v=9" defer></script>`
     : `<script src="/assets/site.js" defer></script>`;
 
   const seoHeadTags = SEOManager.renderHeadTags({
@@ -118,7 +118,7 @@ export function renderDocument({
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 ${seoHeadTags}
-  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
+  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg?v=2">
   ${stylesheetsHtml}
   ${extraHeadHtml}
 </head>
