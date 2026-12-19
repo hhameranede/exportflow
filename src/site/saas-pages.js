@@ -50,6 +50,7 @@ function getSaasCopy(locale) {
       annual: "Annuel",
       saveBadge: "Choisir la période",
       priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
+      noTopup: "Sans recharge",
       perMonth: "/ mois",
       billedAnnually: "Facturé annuellement",
       billedMonthly: "Facturé mensuellement",
@@ -178,6 +179,7 @@ function getSaasCopy(locale) {
       annual: "سنوي",
       saveBadge: "اختر دورة الفوترة",
       priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
+      noTopup: "بدون شحن",
       perMonth: "/ شهر",
       billedAnnually: "يُفوتر سنوياً",
       billedMonthly: "يُفوتر شهرياً",
@@ -305,6 +307,7 @@ function getSaasCopy(locale) {
     annual: "Annual",
     saveBadge: "Choose a billing cycle",
     priceOnCheckout: "Final price confirmed in Freemius before payment",
+    noTopup: "No top-up",
     perMonth: "/ mo",
     billedAnnually: "Billed annually",
     billedMonthly: "Billed monthly",
@@ -724,9 +727,9 @@ export function renderSaasCheckoutPage({
           <legend>${escapeHtml(c.step3)}</legend>
           <div class="ef-checkout-topup-row">
             <label class="ef-checkout-topup-opt is-selected" data-checkout-topup-card="0">
-              <input type="radio" name="topup" value="0" data-price="0" checked>
+              <input type="radio" name="topup" value="0" checked>
               <span>${escapeHtml(c.noTopup)}</span>
-              <strong>$0</strong>
+              <strong>${escapeHtml(c.noTopup)}</strong>
             </label>
             ${EF_TOPUP_PACKS.map((pack) => `<label class="ef-checkout-topup-opt" data-checkout-topup-card="${pack.credits}">
               <input type="radio" name="topup" value="${pack.credits}" >
