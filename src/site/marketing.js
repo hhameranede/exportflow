@@ -763,7 +763,7 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     extraHeadHtml,
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
-    includeAlternates: !isAuthRoute && !isNonSitemapExtra,
+    includeAlternates: !isAuthRoute && !isNonSitemapExtra && routePath !== "/checkout" && !routePath.startsWith("/legal/"),
     robots: isAuthRoute || routePath === "/checkout" || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
     skipLabel: ld.skipToContent,
   });
