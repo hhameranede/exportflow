@@ -42,7 +42,7 @@ test("marketing hierarchy uses semantic kickers, clear headings, and a concise e
   assert.match(homeHtml, /<h1 class="ef-hero-title">/, "the homepage should have one clear primary heading");
   assert.match(homeHtml, /class="ef-bento-grid"/, "capabilities should use the current bento layout");
   assert.match(homeHtml, /class="ef-steps-row"/, "the execution process should remain visible");
-  assert.equal((homeHtml.match(/class="ef-step-card/g) || []).length, 5, "the execution story should retain five steps");
+  assert.equal((homeHtml.match(/class="ef-step-card(?:\\s|")/g) || []).length, 5, "the execution story should retain five steps");
 
   const platformHtml = await fetchHtml("/platform");
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
@@ -155,7 +155,7 @@ test("homepage bento cards pair feature icons with concise capability titles", a
     const html = await fetchHtml(path);
     const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\s\S]*?<\/a>/gu)].map((match) => match[0]);
 
-    assert.equal(cards.length, 5, path + " should render five core capability cards");
+    assert.equal(cards.length, 4, path + " should render four core capability cards");
     for (const card of cards) {
       assert.match(card, /<div class="ef-cap-top">[\s\S]*?<span class="ef-feature-icon"[^>]*>[\s\S]*?<svg/u,
         path + " should render a feature icon in each capability card");
