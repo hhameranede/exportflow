@@ -81,7 +81,7 @@ test("unified design system serves canonical product pages with interactive rich
   for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
-    assert.match(html, /<script src="\/assets\/marketing\.js\?v=8" defer><\/script>/);
+    assert.match(html, /<script src="\/assets\/marketing\.js\?v=9" defer><\/script>/);
     assert.doesNotMatch(html, /\/assets\/site\.(?:css|js)/);
     assert.doesNotMatch(html, /EXPORTFLOW_API_TOKEN/);
   }
