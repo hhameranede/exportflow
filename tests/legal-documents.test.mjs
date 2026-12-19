@@ -49,6 +49,10 @@ test("Refund policy explains monthly subscriptions and the actual support reques
   assert.match(en, /Subscriptions are offered through the monthly plans/i);
   assert.ok(en.includes("support@exportflow.me"));
   assert.match(en, /Refund eligibility is assessed under applicable consumer-protection law/i);
+  assert.ok(en.includes('href="https://customers.freemius.com/"'));
+  assert.ok(en.includes('href="https://customers.freemius.com/withdraw"'));
+  assert.ok(ar.includes('href="https://customers.freemius.com/"'));
+  assert.ok(ar.includes('href="https://customers.freemius.com/withdraw"'));
   assert.match(ar, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.doesNotMatch(en, /preview|draft|not yet available/i);
