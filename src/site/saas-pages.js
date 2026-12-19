@@ -93,7 +93,7 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "Les prix des abonnements ne sont pas publiés ici. Freemius confirme le montant final et les taxes avant le paiement.",
+      previewNote: "Developer coûte 9,99 $/mois et Pro 24,99 $/mois. Freemius affiche les taxes applicables avant confirmation.",
       liveNote: "Prix mensuels publiés : Developer 9,99 $ et Pro 24,99 $. Freemius affiche les taxes applicables avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
 
