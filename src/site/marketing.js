@@ -190,6 +190,7 @@ function header(path, locale, t) {
   const drawerNav = [
     ["/product", t.product],
     ["/platform", t.platform],
+    ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
   ];
