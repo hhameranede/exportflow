@@ -124,8 +124,8 @@ test("homepage request/response tabs and contact form expose accessible states a
   assert.match(MARKETING_CSS, /\.ef-faq-summary\s*\{[\s\S]*padding-inline-start:\s*22px;[\s\S]*padding-inline-end:\s*52px;/);
   assert.match(MARKETING_CSS, /html\[data-motion="paused"\] \.ef-reveal/);
   assert.match(MARKETING_CSS, /min-height:\s*44px;/);
-  assert.match(MARKETING_CSS, /--text: #172338/);
-  assert.match(MARKETING_CSS, /--bg: #0B1322/);
+  assert.match(MARKETING_CSS, /--text: #F8FAFC/);
+  assert.match(MARKETING_CSS, /--bg: #080C14/);
   assert.match(MARKETING_CSS, /\.ef-account-settings-nav/);
   assert.match(MARKETING_CSS, /\.ef-legal-progress/);
 });
