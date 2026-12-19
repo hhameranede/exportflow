@@ -48,7 +48,7 @@ test("Refund policy explains monthly subscriptions and the actual support reques
   const ar = renderLegalDocument("/legal/refund-policy", true, String).html;
   assert.match(en, /ExportFlow subscriptions are offered on a monthly basis only/i);
   assert.ok(en.includes("support@exportflow.me"));
-  assert.match(en, /Refund eligibility is assessed under applicable consumer-protection law/i);
+  assert.match(en, /Freemius assesses eligibility according to the buyer’s country/i);
   assert.ok(en.includes('href="https://customers.freemius.com/"'));
   assert.ok(en.includes('href="https://customers.freemius.com/withdraw"'));
   assert.ok(ar.includes('href="https://customers.freemius.com/"'));
