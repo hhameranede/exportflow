@@ -1,5 +1,5 @@
 /**
- * Redesigned duotone architectural SVG iconography and geometric Flow Prism brand emblem.
+ * ExportFlow Cat & Mouse brand emblem and product iconography.
  * Swiss mineral palette — crisp squared geometry, subtle accent fills, zero external icon fonts.
  */
 
