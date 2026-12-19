@@ -7,17 +7,20 @@ const workflow = await readFile(workflowPath, "utf8");
 
 test("Live Freemius billing activation is manual, exact-SHA gated, and fail-closed", () => {
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /RELEASE_SHA == "\$DISPATCH_SHA"/);
+  assert.match(workflow, /inputs\.release_sha/);
+  assert.match(workflow, /\[\[ "\$RELEASE_SHA" == "\$DISPATCH_SHA" \]\]/);
   assert.match(workflow, /ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT/);
   assert.match(workflow, /refs\/heads\/main/);
-  assert.match(workflow, /CONFIRM_TIME_TRAVEL.*true/);
+  assert.match(workflow, /CONFIRM_TIME_TRAVEL/);
+  assert.match(workflow, /\[\[ "\$CONFIRM_TIME_TRAVEL" == "true" \]\]/);
   assert.match(workflow, /npm test/);
   assert.match(workflow, /npm run check/);
 });
 
-test("Live billing activation requires the approved Tenant D1 migration before deployment", () => {
-  assert.match(workflow, /d1 migrations list exportflow-tenant-production --remote/);
+test("Live billing activation applies only the reviewed Tenant D1 migration", () => {
   assert.match(workflow, /0013_activate_live_ef_credit_billing\.sql/);
+  assert.match(workflow, /d1 migrations apply exportflow-tenant-production --remote/);
+  assert.match(workflow, /d1 migrations list exportflow-tenant-production --remote/);
   assert.match(workflow, /candidate-2026-12-19-v3/);
   assert.match(workflow, /monthly_allowance/);
   assert.match(workflow, /5000/);
