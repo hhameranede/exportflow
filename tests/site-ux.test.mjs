@@ -30,7 +30,7 @@ test("FAQ is included in the marketing routes and renders eight accessible discl
 });
 
 test("marketing hierarchy removes decorative overlines and keeps meaningful process context", async () => {
-  for (const path of ["/", "/platform", "/use-cases", "/developers", "/demo", "/faq", "/contact", "/signin", "/signup", "/account"]) {
+  for (const path of ["/", "/platform", "/use-cases", "/developers", "/pricing", "/faq", "/contact", "/signin", "/signup", "/account"]) {
     const html = await fetchHtml(path);
     assert.doesNotMatch(html, /class="ef-kicker(?:\s|")/, path + " should not render decorative overlines");
     assert.doesNotMatch(html, /class="ef-section-glyph"/, path + " should not render repeated heading icon tiles");
@@ -79,7 +79,7 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
 });
 
 test("unified design system serves canonical product pages with interactive rich content", async () => {
-  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/demo", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
+  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
     assert.match(html, /<script src="\/assets\/marketing\.js\?v=3" defer><\/script>/);
@@ -104,12 +104,9 @@ test("unified design system serves canonical product pages with interactive rich
   assert.equal(MARKETING_PATHS.includes("/product/browser-automation"), false);
   assert.match(developersHtml, /TenantBurstRateLimiter/);
 
-  const demoHtml = await fetchHtml("/demo");
-  assert.match(demoHtml, /data-demo-workbench/);
-  assert.match(demoHtml, /Simulation only · 0 external network requests/);
-  assert.equal((demoHtml.match(/data-demo-preset="/g) || []).length, 5);
-  assert.equal((demoHtml.match(/data-demo-stage="/g) || []).length, 5);
-  assert.equal((demoHtml.match(/data-demo-out="/g) || []).length, 4);
+  const demoRedirect = await handleWebsiteRequest(new Request(ORIGIN + "/demo"), new URL(ORIGIN + "/demo"));
+  assert.equal(demoRedirect.status, 301);
+  assert.equal(demoRedirect.headers.get("location"), "/pricing");
 });
 
 test("execution graph and contact form expose accessible roles, states, and RTL-ready styles", async () => {
