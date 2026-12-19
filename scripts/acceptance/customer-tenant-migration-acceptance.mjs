@@ -486,6 +486,10 @@ async function main() {
   assert.ok(API_TOKEN, "Cloudflare API token is not available.");
   assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
   assert.ok(ALLOWED_TARGET_BRANCHES.includes(TARGET_BRANCH), "Acceptance target branch is not allowlisted.");
+  if (TARGET_BRANCH !== "main") {
+    assert.equal(ACCEPTANCE_MODE, "monitoring-live",
+      "The canonical policy PR branch is restricted to Monitoring-only Acceptance; Full mode may only run on main.");
+  }
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "Acceptance workflow ref must exactly match the allowlisted target branch.");
   const eventName = process.env.GITHUB_EVENT_NAME;
