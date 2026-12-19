@@ -461,7 +461,7 @@ test("mid-month plan reassignment snapshots the old monthly allowance even befor
       "SELECT window_id, plan_code, policy_version, request_limit, requests_used " +
       "FROM tenant_request_usage WHERE tenant_id = ? AND window_id = '2026-12'"
     ).get("tenant_snapshot");
-    assert.deepEqual(snapshot, {
+    assert.deepEqual({ ...snapshot }, {
       window_id: "2026-12",
       plan_code: "free",
       policy_version: "free-v1",
