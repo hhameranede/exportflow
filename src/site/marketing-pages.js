@@ -26,45 +26,12 @@ function copyButtonHtml(copyId, label = "Copy") {
   </button>`;
 }
 
-function authGateWrap({ locale, hrefFor, escapeHtml, nextPath, titleEn, titleAr, descEn, descAr, innerHtml }) {
-  const isAr = locale === "ar";
-  const title = isAr ? titleAr : titleEn;
-  const desc = isAr ? descAr : descEn;
-  const signInLabel = isAr ? "تسجيل الدخول للمتابعة" : "Sign in to continue";
-  const signUpLabel = isAr ? "إنشاء حساب" : "Create account";
-  const signinHref = `${hrefFor("/signin", locale)}?next=${encodeURIComponent(hrefFor(nextPath, locale))}`;
-  const signupHref = `${hrefFor("/signup", locale)}?next=${encodeURIComponent(hrefFor(nextPath, locale))}`;
-
-  return `<div class="ef-auth-gate-shell" data-requires-auth="true" data-auth-locked="true">
-    <div class="ef-auth-gate" data-auth-gate hidden role="region" aria-label="${escapeHtml(title)}">
-      <div class="ef-auth-gate-card">
-        <div class="ef-auth-gate-icon" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="4" y="11" width="16" height="9" rx="2"/>
-            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
-          </svg>
-        </div>
-        <h3>${escapeHtml(title)}</h3>
-        <p>${escapeHtml(desc)}</p>
-        <div class="ef-hero-actions">
-          <a class="ef-btn ef-btn-primary ef-btn-sm" href="${escapeHtml(signinHref)}">${escapeHtml(signInLabel)}</a>
-          <a class="ef-btn ef-btn-secondary ef-btn-sm" href="${escapeHtml(signupHref)}">${escapeHtml(signUpLabel)}</a>
-        </div>
-      </div>
-    </div>
-    <div class="ef-auth-gate-content" data-auth-gate-content>
-      ${innerHtml}
-    </div>
-  </div>`;
-}
-
 export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, statusBadgeHtml }) {
   const pillarIcons = ["controlled", "transparent", "provenance", "resource-limits"];
   return `${pageHero({
 
     title: "Seven-Layer Agent Execution Architecture",
     description: "Explore how ExportFlow separates agent intent from bounded HTTP retrieval, policy verification, deterministic routing, and verifiable source evidence.",
-    badgeHtml: `${statusBadgeHtml("available", { available: `${t.available} · Core & REST` })} <span aria-hidden="true">·</span> ${statusBadgeHtml("development", t)}`,
 
     actionsHtml: `
       <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -81,19 +48,10 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="layers-heading" class="ef-section-title">Inspect each execution boundary</h2>
-        <p class="ef-section-lead">Select a layer to inspect its runtime maturity, module responsibility, and enforced fail-closed guardrails.</p>
+        <p class="ef-section-lead">Select a layer to explore its responsibility, integration boundary, and enforced safeguards.</p>
       </div>
 
-      ${authGateWrap({
-        locale,
-        hrefFor,
-        escapeHtml,
-        nextPath: "/platform",
-        titleEn: "Sign in to explore platform layers",
-        titleAr: "سجّل الدخول لاستكشاف طبقات المنصة",
-        descEn: "Interactive architecture inspection requires an active ExportFlow account.",
-        descAr: "يتطلب استعراض البنية التفاعلية حساباً نشطاً في ExportFlow.",
-        innerHtml: `<div class="ef-layer-explorer" data-tab-group="platform-layers">
+<div class="ef-layer-explorer" data-tab-group="platform-layers">
         <div class="ef-layer-tabs" role="tablist" aria-label="ExportFlow platform layers">
           ${PLATFORM_LAYERS.map((layer, index) => `<button
             type="button"
@@ -126,9 +84,6 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
                   <span class="ef-layer-step">${escapeHtml(layer.step)}</span>
                 </div>
               </div>
-              <span class="ef-badge ${layer.maturity.includes("Production Verified") ? "ef-badge-available" : "ef-badge-dev"}">
-                <span>${escapeHtml(layer.maturity)}</span>
-              </span>
             </div>
             <dl class="ef-layer-dl">
               <div>
@@ -146,8 +101,7 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
             </dl>
           </article>`).join("")}
         </div>
-      </div>`,
-      })}
+      </div>
     </div>
   </section>
 
@@ -199,23 +153,13 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="uc-heading" class="ef-section-title">Execution patterns across Core adapters</h2>
-        <p class="ef-section-lead">Each blueprint distinguishes Production-verified bounded operations, ExportFlow Search discovery, URL-first Research, and planned capabilities.</p>
+        <p class="ef-section-lead">Explore practical agent workflows built on ExportFlow Search, caller-supplied URLs, bounded execution, and verifiable source evidence.</p>
       </div>
 
-      ${authGateWrap({
-        locale,
-        hrefFor,
-        escapeHtml,
-        nextPath: "/use-cases",
-        titleEn: "Sign in to access workflow blueprints",
-        titleAr: "سجّل الدخول للوصول إلى نماذج سير العمل",
-        descEn: "Sign in or create an account to inspect and copy agent workflow JSON contracts.",
-        descAr: "سجّل الدخول أو أنشئ حساباً لاستعراض ونسخ عقود JSON لسير عمل الوكلاء.",
-        innerHtml: `<div class="ef-uc-stack">
+<div class="ef-uc-stack">
         ${USE_CASES.map((uc, index) => {
           const jsonStr = JSON.stringify(uc.sampleJson, null, 2);
-          const badgeClass = uc.maturityKey === "available" ? "ef-badge-available" : uc.maturityKey === "in-development" ? "ef-badge-dev" : "ef-badge-planned";
-          const codeId = `uc-json-${index}`;
+                    const codeId = `uc-json-${index}`;
           return `<article class="ef-uc-card" id="uc-${escapeHtml(uc.id)}">
             <div class="ef-uc-head">
               <div class="ef-uc-title-row">
@@ -225,7 +169,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
                   <p class="ef-uc-summary">${escapeHtml(uc.summary)}</p>
                 </div>
               </div>
-              <span class="ef-badge ${badgeClass}"><span>${escapeHtml(uc.maturity)}</span></span>
+              
             </div>
 
             <div class="ef-uc-grid">
@@ -246,7 +190,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
 
               <div class="ef-code-card ef-uc-code">
                 <div class="ef-code-head">
-                  <span class="ef-code-caption">Illustrative envelope</span>
+                  <span class="ef-code-caption">Request example</span>
                   ${copyButtonHtml(codeId, "Copy JSON")}
                 </div>
                 <pre class="ef-code-pre ef-code-pre-compact"><code id="${codeId}">${escapeHtml(jsonStr)}</code></pre>
@@ -254,8 +198,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
             </div>
           </article>`;
         }).join("")}
-      </div>`,
-      })}
+      </div>
     </div>
   </section>`;
 }
@@ -559,9 +502,9 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
   if (routePath === "/product") {
     const productLinks = [
-      ["/product/web-intelligence", "Web Intelligence", "available", "Production-verified Fetch, same-origin Map/Crawl, and supported Extract; Search uses ExportFlow Search, while Research remains URL-first.", "web-intelligence"],
+      ["/product/web-intelligence", "Web Intelligence", "available", "Bounded Fetch, same-origin Map/Crawl, structured Extract, ExportFlow Search, and URL-first Research.", "web-intelligence"],
       ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
-      ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and status reads; background queues and resumable agent memory remain planned.", "persistent-intelligence"],
+      ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and 24-hour status and result availability.", "persistent-intelligence"],
     ];
     return `${pageHero({
 
@@ -579,7 +522,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
           ${productLinks.map(([href, name, state, summary, iconName]) => `<a class="ef-info-card ef-card-link" href="${hrefFor(href, locale)}">
             <div class="ef-cap-card-head">
               ${renderFeatureIcon(iconName)}
-              <div class="ef-cap-top">${statusBadgeHtml(state, t)}</div>
+              
             </div>
             <h2 class="ef-card-title">${escapeHtml(name)}</h2>
             <p>${escapeHtml(summary)}</p>
@@ -594,21 +537,18 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     const moduleSpecs = {
       "/product/web-intelligence": {
         state: "available",
-        modules: "src/core/http-fetch.js · src/core/egress-guard.js · src/core/map-crawl.js · src/core/extract.js",
-        summary: "Production REST/MCP acceptance covers bounded Fetch, same-origin Map/Crawl, and supported Extract. Fetch is capped at 1 MiB, 8 seconds, and 3 redirects.",
-        details: "ExportFlow Search returns validated source URLs with source evidence. Research requires 1–3 caller-supplied URLs. ExportFlow does not provide page JavaScript execution or general browser interaction; Screenshot is a separate screenshot-only path.",
+        summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
+        details: "ExportFlow Search discovers validated public-web URLs. Fetch, Map, Crawl, Extract, and Research operate on caller-supplied public URLs; Research accepts 1–3 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",
-        modules: "src/core/tasks.js · src/core/router.js · src/core/tenant-task-gateway.js · D1 task store · Durable Object burst limiter",
-        summary: "Validates strict JSON, authenticates tenant keys, enforces operation scopes and burst limits, reserves UTC quotas, and persists idempotent tenant-scoped task state.",
-        details: "Task submissions still execute inline. Status/results are logically available for 24 hours with a 1.5 MB retained-result ceiling; background queues, resumable execution, streaming progress, and webhooks remain future stages.",
+        summary: "Validates structured requests, authenticates tenant keys, enforces operation scopes and rate limits, reserves usage quotas, and persists idempotent tenant-scoped task state.",
+        details: "Tasks execute within the request lifecycle. Status and results remain available for 24 hours, subject to the documented result-size ceiling. Background queues, resumable execution, streaming progress, and webhooks are outside the current service scope.",
       },
       "/product/persistent-intelligence": {
         state: "available",
-        modules: "D1 tenant task store · migrations/0005_durable_task_lifecycle.sql",
-        summary: "Production-verified tenant-scoped task persistence, idempotency, quota reservation, lifecycle events, and status reads with 24-hour logical result availability.",
-        details: "This is durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks remain planned.",
+        summary: "Tenant-scoped task persistence, idempotency, quota reservation, lifecycle events, and status reads with 24-hour logical result availability.",
+        details: "This provides durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks are not part of the current service.",
       },
     }[routePath];
 
@@ -616,17 +556,13 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
       title: escapeHtml(title),
       description: escapeHtml(description),
-      badgeHtml: statusBadgeHtml(moduleSpecs.state, t),
     })}
     <section class="ef-section">
       <article class="ef-container ef-article">
-        <div class="ef-status-banner">
-          ${statusBadgeHtml(moduleSpecs.state, t)}
-          <span class="ef-status-banner-copy">Repository modules: <code>${escapeHtml(moduleSpecs.modules)}</code></span>
-        </div>
-        <h2>Current Runtime Scope</h2>
+        
+        <h2>How ExportFlow executes</h2>
         <p>${escapeHtml(moduleSpecs.summary)}</p>
-        <h2>Boundaries &amp; Next Stages</h2>
+        <h2>Execution boundaries</h2>
         <p>${escapeHtml(moduleSpecs.details)}</p>
         <div class="ef-sub-grid">
           <div class="ef-info-card">
@@ -636,7 +572,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
           </div>
           <div class="ef-info-card">
             <h3>Plans &amp; Quotas</h3>
-            <p>Compare Starter, Developer, and Pro subscriptions, EF Credits packs, and billing options.</p>
+            <p>Compare monthly plans, usage allowances, and billing details.</p>
             <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">View pricing ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
           </div>
         </div>
@@ -666,7 +602,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       <div class="ef-container">
         <div class="ef-sub-grid">
           ${milestones.map(([name, state, summary]) => `<article class="ef-info-card">
-            <div class="ef-cap-top">${statusBadgeHtml(state, t)}</div>
+            
             <h3>${escapeHtml(name)}</h3>
             <p>${escapeHtml(summary)}</p>
           </article>`).join("")}
