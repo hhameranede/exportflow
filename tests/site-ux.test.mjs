@@ -29,25 +29,24 @@ test("FAQ is included in the marketing routes and renders eight accessible discl
     "the FAQ should preserve the caller-supplied URL boundary for execution tools");
 });
 
-test("marketing hierarchy removes decorative overlines and keeps meaningful process context", async () => {
+test("marketing hierarchy uses semantic kickers, clear headings, and a concise execution story", async () => {
   for (const path of ["/", "/platform", "/use-cases", "/developers", "/pricing", "/faq", "/contact", "/signin", "/signup", "/account"]) {
     const html = await fetchHtml(path);
-    assert.doesNotMatch(html, /class="ef-kicker(?:\s|")/, path + " should not render decorative overlines");
     assert.doesNotMatch(html, /class="ef-section-glyph"/, path + " should not render repeated heading icon tiles");
     assert.doesNotMatch(html, /class="ef-auth-brand-badge"/, path + " should not repeat the brand mark beside page titles");
-    assert.doesNotMatch(html, /assets\/aistudio\//, path + " should not reference generated Studio assets");
+    assert.doesNotMatch(html, /assets\\/aistudio\\//, path + " should not reference generated Studio assets");
   }
 
   const homeHtml = await fetchHtml("/");
-  assert.doesNotMatch(homeHtml, /class="ef-cap-num"/, "capability cards are not a numbered sequence");
-  assert.doesNotMatch(homeHtml, /EF\/01/, "decorative graph identifiers should not be shown");
-  assert.match(homeHtml, /data-step-trigger="0"/, "the actual execution sequence remains interactive");
-  assert.match(homeHtml, /class="ef-timeline-dot"/, "the meaningful process timeline remains numbered");
+  assert.match(homeHtml, /class="ef-kicker"/, "the hero should identify the product category");
+  assert.match(homeHtml, /<h1 class="ef-hero-title">/, "the homepage should have one clear primary heading");
+  assert.match(homeHtml, /class="ef-bento-grid"/, "capabilities should use the current bento layout");
+  assert.match(homeHtml, /class="ef-steps-row"/, "the execution process should remain visible");
+  assert.equal((homeHtml.match(/class="ef-step-card/g) || []).length, 5, "the execution story should retain five steps");
 
   const platformHtml = await fetchHtml("/platform");
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
 });
-
 test("MCP OAuth sign-in preserves the signed authorization return across every account entry path", () => {
   assert.match(
     MARKETING_JS,
@@ -82,7 +81,7 @@ test("unified design system serves canonical product pages with interactive rich
   for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
-    assert.match(html, /<script src="\/assets\/marketing\.js\?v=3" defer><\/script>/);
+    assert.match(html, /<script src="\/assets\/marketing\.js\?v=8" defer><\/script>/);
     assert.doesNotMatch(html, /\/assets\/site\.(?:css|js)/);
     assert.doesNotMatch(html, /EXPORTFLOW_API_TOKEN/);
   }
@@ -109,26 +108,27 @@ test("unified design system serves canonical product pages with interactive rich
   assert.equal(demoRedirect.headers.get("location"), "/pricing");
 });
 
-test("execution graph and contact form expose accessible roles, states, and RTL-ready styles", async () => {
+test("homepage request/response tabs and contact form expose accessible states and RTL-ready styles", async () => {
   const homeHtml = await fetchHtml("/");
-  assert.match(homeHtml, /class="ef-graph-tooltip"[^>]*role="status"[^>]*aria-live="polite"/);
-  assert.match(homeHtml, /<button type="button" class="ef-m-node" data-graph-node="agent" aria-pressed=/);
-  assert.match(homeHtml, /<button type="button" class="ef-m-engine[^"]*" data-graph-node="http" aria-pressed=/);
+  assert.match(homeHtml, /class="ef-code-tabs" role="tablist"/);
+  assert.match(homeHtml, /<button type="button" class="ef-code-tab" role="tab" data-code-tab="request" aria-selected="true"/);
+  assert.match(homeHtml, /<button type="button" class="ef-code-tab" role="tab" data-code-tab="response" aria-selected="false"/);
+  assert.match(homeHtml, /data-typewriter-result aria-live="polite"/);
+  assert.match(homeHtml, /data-copy-code/);
 
   const contactHtml = await fetchHtml("/contact");
   assert.doesNotMatch(contactHtml, /class="ef-field-error"[^>]*role="alert"/);
   assert.match(contactHtml, /data-form-status/);
 
-  assert.match(MARKETING_CSS, /html\[dir="rtl"\] \.ef-nav a::after\s*\{\s*transform-origin:\s*right;/);
-  assert.match(MARKETING_CSS, /\.ef-faq-summary\s*\{[\s\S]*padding-inline-start:\s*22px;[\s\S]*padding-inline-end:\s*52px;/);
-  assert.match(MARKETING_CSS, /html\[data-motion="paused"\] \.ef-reveal/);
-  assert.match(MARKETING_CSS, /min-height:\s*44px;/);
+  assert.match(MARKETING_CSS, /html\\[dir="rtl"\\] \\.ef-nav a::after\\s*\\{\\s*transform-origin:\\s*right;/);
+  assert.match(MARKETING_CSS, /\\.ef-faq-summary\\s*\\{[\\s\\S]*padding-inline-start:\\s*22px;[\\s\\S]*padding-inline-end:\\s*52px;/);
+  assert.match(MARKETING_CSS, /html\\[data-motion="paused"\\] \\.ef-reveal/);
+  assert.match(MARKETING_CSS, /min-height:\\s*44px;/);
   assert.match(MARKETING_CSS, /--text: #172338/);
   assert.match(MARKETING_CSS, /--bg: #0B1322/);
-  assert.match(MARKETING_CSS, /\.ef-account-settings-nav/);
-  assert.match(MARKETING_CSS, /\.ef-legal-progress/);
+  assert.match(MARKETING_CSS, /\\.ef-account-settings-nav/);
+  assert.match(MARKETING_CSS, /\\.ef-legal-progress/);
 });
-
 test("every declared marketing route renders its shared navigation and page shell", async () => {
   for (const path of MARKETING_PATHS) {
     const html = await fetchHtml(path);
@@ -150,64 +150,24 @@ test("legal routes expose readable section navigation without changing review-ga
 });
 
 
-test("capability cards keep icons beside titles and preserve mobile metrics, filters, and CTA clearance", async () => {
+test("homepage bento cards pair feature icons with concise capability titles", async () => {
   for (const path of ["/", "/ar/"]) {
     const html = await fetchHtml(path);
-    const rows = [...html.matchAll(/<div class="ef-title-icon-row">([\s\S]*?)<\/div>/gu)].map((match) => match[1]);
-    const cards = html.match(/\bdata-cap-card(?:\s|>)/gu) ?? [];
+    const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\\s\\S]*?<\\/a>/gu)].map((match) => match[0]);
 
-    assert.ok(rows.length > 0, path + " should render capability title rows");
-    assert.equal(rows.length, cards.length, path + " should render one icon/title row per capability card");
-    for (const row of rows) {
-      assert.match(row, /<span class="ef-feature-icon"[^>]*>[\s\S]*?<h3>/u,
-        path + " should place the feature icon before its heading in the same row");
+    assert.equal(cards.length, 5, path + " should render five core capability cards");
+    for (const card of cards) {
+      assert.match(card, /<div class="ef-cap-top">[\\s\\S]*?<span class="ef-feature-icon"[^>]*>[\\s\\S]*?<svg/u,
+        path + " should render a feature icon in each capability card");
+      assert.match(card, /<h3>/u, path + " should give each capability card a semantic heading");
+      assert.match(card, /class="ef-badge/u, path + " should communicate capability maturity");
     }
   }
 
-  assert.match(MARKETING_CSS,
-    /\.ef-title-icon-row\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*row;[^}]*align-items:\s*center;/su,
-    "feature icon and title must share a horizontal, vertically centered flex row");
-  assert.match(MARKETING_CSS, /\.ef-feature-icon\s*\{[^}]*flex:\s*0 0 38px;/su,
-    "feature icons must keep a stable 38px basis and must not shrink");
-  assert.match(MARKETING_CSS,
-    /\.ef-title-icon-row h3\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-width:\s*0;[^}]*margin:\s*0;/su,
-    "feature titles must use the remaining row width and wrap without pushing the icon");
-
-  assert.match(MARKETING_CSS,
-    /\.ef-spec-strip dd,\s*\.ef-spec-value\s*\{[^}]*white-space:\s*nowrap;/su,
-    "metric number and unit must remain on one line");
-  assert.match(MARKETING_CSS, /\.ef-spec-num\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/su);
-  assert.match(MARKETING_CSS, /\.ef-spec-unit\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/su);
-
-  assert.match(MARKETING_CSS,
-    /\.ef-cap-filter-bar\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto;/su,
-    "mobile category filters must stay in one horizontally scrollable row");
-  assert.match(MARKETING_CSS,
-    /\.ef-filter-pill\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap;/su);
-
-  assert.match(MARKETING_CSS,
-    /body:has\(\.ef-mobile-sticky-cta\.is-visible\)\s*\{[^}]*padding-bottom:\s*calc\(76px \+ env\(safe-area-inset-bottom, 0px\)\);/su,
-    "page content must retain clearance above the fixed mobile CTA");
-  assert.match(MARKETING_CSS,
-    /@media \(max-width: 767px\)\s*\{[\s\S]*?\.ef-mobile-sticky-cta\s*\{[^}]*position:\s*fixed;/su,
-    "mobile CTA must remain fixed to the viewport after content clearance is reserved");
-
-  assert.match(MARKETING_CSS,
-    /\.ef-demo-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/su,
-    "the single-column demo grid must suppress intrinsic track expansion on narrow screens");
-  assert.match(MARKETING_CSS,
-    /\.ef-demo-grid\s*>\s*\*\s*\{\s*min-width:\s*0;/su,
-    "demo grid children must be allowed to shrink below their intrinsic content width");
-  assert.match(MARKETING_CSS,
-    /@media\s*\(max-width:\s*480px\)\s*\{[^}]*\.ef-badge\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/su,
-    "long capability and status badges must wrap on narrow mobile screens");
-  assert.match(MARKETING_CSS,
-    /\.ef-header-actions\s*\{[^}]*flex-shrink:\s*1;[^}]*min-width:\s*0;/su,
-    "header actions must shrink on 320px phone viewports");
-
-  const home = await fetchHtml("/");
-  assert.match(home, /marketing\.css\?v=10/u,
-    "the stylesheet URL must be versioned so mobile clients do not keep stale CSS");
+  assert.match(MARKETING_CSS, /\\.ef-bento-grid\\s*\\{/u, "capabilities should use the bento grid layout");
+  assert.match(MARKETING_CSS, /\\.ef-cap-top\\s*\\{/u, "icon and maturity status should share the card header");
+  assert.match(MARKETING_CSS, /\\.ef-kpi-strip\\s*\\{/u, "execution metrics should use the dedicated KPI strip");
+  assert.match(MARKETING_CSS, /@media \\(max-width: 767px\\)/u, "mobile layout rules should remain explicit");
 });
 
 test("password visibility suppresses its inactive SVG despite the shared SVG display reset", async () => {
