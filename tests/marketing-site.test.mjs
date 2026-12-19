@@ -188,17 +188,18 @@ test("about and pricing pages accurately describe the live individually operated
   assert.doesNotMatch(aboutAr, /المعاينة المحلية|لوحة التجربة التفاعلية/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /Developer and Pro are monthly subscriptions/i);
+  assert.match(pricing, /Developer is \$9\.99\/month and Pro is \$24\.99\/month/i);
   assert.doesNotMatch(pricing, /Subscription prices are not published here|annual|annually|yearly/i);
   assert.match(pricing, /Developer and Pro are monthly subscriptions/i);
-  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+  assert.match(pricing, /\$9\.99/);
+  assert.match(pricing, /\$24\.99/);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /اشتراكا Developer وPro شهريان/);
-  assert.match(pricingAr, /يعرض Freemius السعر النهائي والضرائب قبل تأكيد الدفع/);
+  assert.match(pricingAr, /Developer: ‏?9\.99\$ شهرياً · Pro: ‏?24\.99\$ شهرياً/);
+  assert.match(pricingAr, /يعرض Freemius الضرائب قبل تأكيد الدفع/);
 });
 
-test("pricing and checkout never publish unverified subscription or top-up amounts", async () => {
+test("pricing and checkout publish documented subscription and EF Credits top-up amounts", async () => {
   const liveEnv = {
     FREEMIUS_PRODUCTION_ENABLED: "true",
     FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
@@ -206,8 +207,7 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
-  assert.match(pricing, /Checkout is processed by Freemius/);
-  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+  assert.match(pricing, /Developer: \$9\.99 \/ month · Pro: \$24\.99 \/ month/);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
   assert.match(pricing, /data-freemius-production-plan="developer"/);
@@ -222,13 +222,12 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.match(checkout, /Monthly subscription/);
   assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
-  assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
+  assert.match(checkout, /\$9\.99/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
 
   const account = await getWebsiteResponse("/account").text();
   assert.match(account, /1,500 EF Credits/);
-  assert.match(account, /Freemius confirms the final price and applicable taxes before payment/);
-  assert.doesNotMatch(account, /\$\s?\d|€\s?\d|£\s?\d/);
+  for (const price of ["$2.99", "$3.99", "$5.99", "$7.99"]) assert.ok(account.includes(price), "Missing documented top-up price " + price);
   assert.equal(MARKETING_PATHS.includes("/checkout"), false);
 });
 
