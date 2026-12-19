@@ -281,7 +281,8 @@ test("product and developer pages reflect the Production task lifecycle; retired
 
 test("public product pages do not expose repository-internal module paths", async () => {
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
-  assert.doesNotMatch(durable, /Repository modules:|src\\/core\\//);
+  assert.doesNotMatch(durable, /Repository modules:/);
+  assert.ok(!durable.includes("src/core/"));
   assert.doesNotMatch(durable, /ef-status-banner-copy/);
 });
 test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
