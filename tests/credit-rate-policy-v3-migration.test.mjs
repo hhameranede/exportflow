@@ -68,7 +68,7 @@ test("Sandbox v3 migration preserves immutable active v2 and adds a complete dra
     ).get().effective_at;
 
     const migration = readFileSync(
-      resolve(ROOT, "migrations", "0022_canonical_ef_credit_rate_policy_v3.sql"),
+      resolve(ROOT, "migrations", "0022_canonical_ef_credit_rate_policy_v2.sql"),
       "utf8",
     );
     sqlite.exec(migration);
