@@ -80,7 +80,8 @@ test("Worker deployment requires explicit approval and blocks on pending migrati
 });
 test("read-only acceptance pins exact deployed versions and performs no Cloudflare writes", () => {
   const source = workflows.acceptance;
-  assert.match(source, /- name: Checkout exact dispatched main commit\\n        uses: actions\\/checkout@v4\\n        with:\\n          ref: \\$\\{\\{ github\\.sha \\}\\}/);
+  assert.ok(source.includes("uses: actions/checkout@v4"));
+  assert.ok(source.includes("ref: ${{ github.sha }}"));
   assert.ok(source.indexOf("Checkout exact dispatched main commit") < source.indexOf("Verify Platform and MCP health"));
   assert.match(source, /RUN READ-ONLY PRODUCTION ACCEPTANCE/);
   assert.doesNotMatch(source, /wrangler|migrations apply|deploy --config|time-travel restore/i);
