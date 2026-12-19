@@ -1,0 +1,285 @@
+name: Activate Live Freemius Subscription Billing
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_time_travel:
+        description: Confirm a fresh Tenant D1 Time Travel bookmark is captured before migration
+        type: boolean
+        required: true
+        default: false
+      release_sha:
+        description: Exact reviewed main commit SHA to activate
+        type: string
+        required: true
+        default: ""
+      confirmation:
+        description: Type ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT
+        type: string
+        required: true
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exportflow-live-freemius-subscription-billing
+  cancel-in-progress: false
+
+jobs:
+  activate-live-billing:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+    steps:
+      - name: Checkout exact reviewed main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install locked dependencies and run exact-release checks
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run check
+
+      - name: Verify explicit approval, exact release SHA, and target identities
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          CONFIRM_TIME_TRAVEL: ${{ inputs.confirm_time_travel }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          [[ "$REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$CONFIRMATION" == "ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT" ]]
+          [[ "$CONFIRM_TIME_TRAVEL" == "true" ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]]
+          grep -Fq 'database_name = "exportflow-auth-production"' wrangler.toml
+          grep -Fq 'database_id = "0bd9f873-a1d5-4d90-b3fc-1c4b47e1aa67"' wrangler.toml
+          grep -Fq 'database_name = "exportflow-tenant-production"' wrangler.toml
+          grep -Fq 'database_id = "535fce81-b961-4097-b83f-c87e56c390bb"' wrangler.toml
+          grep -Fq 'database_name = "exportflow-freemius-sandbox-production"' wrangler.toml
+          grep -Fq 'database_id = "a1ff5b03-5db3-4568-994a-7a1e4920fb25"' wrangler.toml
+          echo "Dispatch pinned to reviewed main commit $DISPATCH_SHA."
+
+      - name: Capture fresh Tenant D1 Time Travel bookmark
+        run: |
+          set -euo pipefail
+          captured_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          bookmark_output="$(npx --yes wrangler@4.171.1 d1 time-travel info exportflow-tenant-production --timestamp="$captured_at" --config wrangler.toml 2>&1)"
+          printf '%s\n' "$bookmark_output"
+          bookmark="$(sed -nE "s/.*(current bookmark is|corresponds with bookmark) '([^']+)'.*/\\2/p" <<< "$bookmark_output" | head -n 1)"
+          [[ "$bookmark" =~ ^[0-9a-f-]{40,}$ ]]
+          bookmark_sha256="$(printf '%s' "$bookmark" | sha256sum | awk '{print $1}')"
+          {
+            echo "Recovery timestamp: $captured_at"
+            echo "Bookmark SHA-256: $bookmark_sha256"
+            echo "Raw bookmark omitted from public logs."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify existing Live Worker bindings and closed checkout gates
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-platform/settings";
+          const response = await fetch(url, {
+            headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true, "Could not read Production Worker settings.");
+          const bindings = payload.result?.bindings ?? [];
+          const byName = new Map(bindings.map((binding) => [binding.name, binding]));
+          const value = (name) => byName.get(name)?.text;
+          assert.equal(value("FREMIUS_PRODUCTION_ENABLED"), "true", "Live webhook intake must already be enabled.");
+          assert.equal(value("FREMIUS_PRODUCTION_CHECKOUT_ENABLED"), "false", "Checkout must still be closed before rollout.");
+          assert.equal(value("EF_CREDITS_BILLING_ENABLED"), "false", "EF Credits billing must still be closed before rollout.");
+          assert.notEqual(value("FREMIUS_TOPUPS_ENABLED"), "true", "Top-Ups must remain disabled.");
+          assert.equal(value("FREMIUS_PRODUCTION_SANDBOX_ENABLED"), "false", "Production-hosted Sandbox must remain disabled.");
+          assert.equal(value("FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED"), "false", "Sandbox execution must remain disabled.");
+          assert.equal(value("FREMIUS_PRODUCT_ID"), "48408");
+          assert.equal(value("FREMIUS_PLAN_DEVELOPER_ID"), "85616");
+          assert.equal(value("FREMIUS_PLAN_PRO_ID"), "85902");
+          for (const name of ["FREMIUS_PUBLIC_KEY", "FREMIUS_API_KEY", "FREMIUS_SECRET_KEY"]) {
+            assert.ok(byName.has(name), "Missing existing Live secret binding: " + name);
+          }
+          for (const name of ["AUTH_DB", "EXPORTFLOW_AUTH_DB"]) {
+            assert.ok(byName.has(name), "Missing required D1 binding: " + name);
+          }
+          assert.equal(value("BETTER_AUTH_URL"), "https://exportflow.me");
+          console.log("Live product/plan IDs, secret names, D1 bindings and closed gates verified.");
+          NODE
+
+      - name: Apply only the approved Tenant D1 migration
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.171.1 d1 migrations apply exportflow-tenant-production --remote --config wrangler.toml
+
+      - name: Verify all Production D1 migration ledgers are current
+        run: |
+          set -euo pipefail
+          for database in exportflow-auth-production exportflow-tenant-production exportflow-freemius-sandbox-production; do
+            pending="$(npx --yes wrangler@4.171.1 d1 migrations list "$database" --remote --config wrangler.toml 2>&1)"
+            printf '%s\n' "$pending"
+            if grep -Eq '[0-9]{4}_[A-Za-z0-9_.-]+\.sql' <<< "$pending"; then
+              echo "::error::$database still reports unapplied migrations."
+              exit 1
+            fi
+          done
+
+      - name: Verify Live EF Credits policy, monthly grants, and migration receipt
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID +
+            "/d1/database/535fce81-b961-4097-b83f-c87e56c390bb/query";
+          async function query(sql) {
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+                "content-type": "application/json",
+                accept: "application/json",
+              },
+              body: JSON.stringify({ sql }),
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true, "Tenant D1 query failed.");
+            const statement = payload.result?.[0];
+            assert.equal(statement?.success, true, "Tenant D1 statement failed: " + sql);
+            return statement.results ?? [];
+          }
+          const migration = await query(
+            "SELECT name FROM d1_migrations WHERE name='0013_activate_live_ef_credit_billing.sql' LIMIT 1",
+          );
+          assert.equal(migration.length, 1, "Approved Live EF Credits migration is not recorded.");
+          const policies = await query(
+            "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-19-v3' LIMIT 1",
+          );
+          assert.equal(policies.length, 1);
+          assert.equal(policies[0].status, "active");
+          assert.ok(policies[0].effective_at);
+          const rules = await query(
+            "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY operation,unit_code",
+          );
+          const expectedRules = [
+            ["crawl", "successful_crawl_page", 1, 10000, "active"],
+            ["extract", "successful_document", 1, 10000, "active"],
+            ["extract", "successful_pdf_page", 1, 10, "active"],
+            ["fetch", "successful_resource", 1, 10000, "active"],
+            ["map", "successful_map", 1, 1, "active"],
+            ["search", "successful_search_request", 2, 1, "active"],
+          ];
+          assert.deepEqual(rules.map((r) => [r.operation, r.unit_code, r.credits_per_unit, r.max_units, r.status]), expectedRules);
+          const grants = await query(
+            "SELECT plan_code,monthly_allowance,status,effective_at FROM credit_plan_grants " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY plan_code",
+          );
+          assert.deepEqual(
+            grants.map((g) => [g.plan_code, g.monthly_allowance, g.status, g.effective_at]),
+            [
+              ["developer", 5000, "active", policies[0].effective_at],
+              ["pro", 25000, "active", policies[0].effective_at],
+            ],
+          );
+          const plans = await query(
+            "SELECT plan_code,quota_period,request_limit,status FROM plan_policies " +
+            "WHERE plan_code IN ('developer','pro') ORDER BY plan_code",
+          );
+          assert.deepEqual(plans.map((p) => [p.plan_code, p.quota_period, p.request_limit, p.status]), [
+            ["developer", "monthly", 5000, "active"],
+            ["pro", "monthly", 25000, "active"],
+          ]);
+          console.log("Verified six active EF rate rules, Developer 5,000 EF, Pro 25,000 EF, and migration ledger.");
+          NODE
+
+      - name: Deploy Live subscription checkout and EF Credits billing
+        run: |
+          npx --yes wrangler@4.171.1 deploy --config wrangler.toml \
+            --var FREMIUS_PRODUCTION_ENABLED:true \
+            --var FREMIUS_PRODUCTION_CHECKOUT_ENABLED:true \
+            --var EF_CREDITS_BILLING_ENABLED:true \
+            --var FREMIUS_TOPUPS_ENABLED:false \
+            --var FREMIUS_PRODUCTION_SANDBOX_ENABLED:false \
+            --var FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED:false \
+            --var FREMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED:false
+
+      - name: Verify Live checkout route, Production health, and final safety flags
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const base = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-platform";
+          const response = await fetch(base + "/settings", {
+            headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true, "Could not read deployed Worker settings.");
+          const bindings = new Map((payload.result?.bindings ?? []).map((binding) => [binding.name, binding.text]));
+          for (const [name, expected] of [
+            ["FREMIUS_PRODUCTION_ENABLED", "true"],
+            ["FREMIUS_PRODUCTION_CHECKOUT_ENABLED", "true"],
+            ["EF_CREDITS_BILLING_ENABLED", "true"],
+            ["FREMIUS_TOPUPS_ENABLED", "false"],
+            ["FREMIUS_PRODUCTION_SANDBOX_ENABLED", "false"],
+            ["FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED", "false"],
+            ["FREMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED", "false"],
+          ]) assert.equal(bindings.get(name), expected, name + " final value mismatch.");
+          const health = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const healthBody = await health.json();
+          assert.equal(health.ok && healthBody.status === "ok", true, "Production health check failed.");
+          const checkout = await fetch("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+            method: "POST",
+            headers: {
+              origin: "https://exportflow.me",
+              "sec-fetch-site": "same-origin",
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({ plan: "developer" }),
+            signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(checkout.status, 401, "Live checkout route should be reachable and require an authenticated session.");
+          const webhook = await fetch("https://exportflow.me/api/webhooks/freemius", { method: "GET", signal: AbortSignal.timeout(15000) });
+          assert.equal(webhook.status, 405, "Live webhook receiver should remain POST-only.");
+          console.log("Live subscription checkout route is open behind authentication; EF billing enabled; Top-Ups and Sandbox remain off.");
+          NODE
+
+      - name: Record exact Production Worker version and rollout scope
+        if: success()
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { appendFileSync } from "node:fs";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-platform/deployments?per_page=1";
+          const response = await fetch(url, {
+            headers: { authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN, accept: "application/json" },
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true, "Could not verify active Worker deployment.");
+          const versions = payload.result?.deployments?.[0]?.versions ?? [];
+          assert.equal(versions.length, 1);
+          assert.equal(versions[0].percentage, 100);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            "- Platform Worker version: `" + versions[0].version_id + "` (100%)\n" +
+            "- Enabled: Live subscription Checkout and EF Credits billing.\n" +
+            "- Kept disabled: Top-Ups, Production-hosted Sandbox, Sandbox execution.\n");
+          console.log("Active Platform Worker version " + versions[0].version_id + " serves 100% traffic.");
+          NODE
