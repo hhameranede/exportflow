@@ -984,21 +984,21 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
               '<p class="ef-acc-card-desc" data-freemius-topup-eligibility hidden>' + (locale === "ar" ? "لا يمكن الشحن حتى يوجد اشتراك Developer أو Pro نشط واحد وحساب EF Credits فعّال." : "Top-ups require exactly one active Developer or Pro subscription and an active EF Credits account.") + '</p>' +
               '<div data-freemius-topup-options hidden>' +
                 '<div data-freemius-topup-live hidden>' +
-                  '<p class="ef-acc-card-desc">' + (locale === "ar" ? "شحن مباشر للحساب بعد التحقق من الدفع." : "Live top-ups are credited after payment verification.") + '</p>' +
+                  '<p class="ef-acc-card-desc">' + (locale === "ar" ? "يؤكد Freemius السعر النهائي والضرائب قبل الدفع." : "Freemius confirms the final price and applicable taxes before payment.") + '</p>' +
                   '<div class="ef-profile-actions">' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="1500">1,500 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="2000">2,000 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="3000">3,000 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="production" data-freemius-topup-credits="4000">4,000 EF Credits</button>' +
                   '</div>' +
                 '</div>' +
                 '<div data-freemius-topup-sandbox hidden>' +
                   '<p class="ef-acc-card-desc">' + (locale === "ar" ? "اختبار Sandbox فقط: لا تُخصم أموال حقيقية، ويُضاف الرصيد إلى حساب Sandbox المعزول وليس رصيد Live." : "Sandbox test only: no real funds are charged; credits go to the isolated Sandbox account, not your Live balance.") + '</p>' +
                   '<div class="ef-profile-actions">' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="1500">1,500 EF — $2.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="2000">2,000 EF — $3.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="3000">3,000 EF — $5.99</button>' +
-                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="4000">4,000 EF — $7.99</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="1500">1,500 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="2000">2,000 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="3000">3,000 EF Credits</button>' +
+                    '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-topup-mode="sandbox" data-freemius-topup-credits="4000">4,000 EF Credits</button>' +
                   '</div>' +
                 '</div>' +
               '</div>' +
