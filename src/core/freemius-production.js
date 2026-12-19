@@ -411,6 +411,7 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
         user_email: email,
         readonly_user: true,
         licenses: 1,
+        billing_cycle: "monthly",
       },
     }, 200);
   } catch {
