@@ -94,7 +94,7 @@ const ROUTES = [
 
 const UNIFIED_NON_SITEMAP_ROUTES = [
   ["/platform", "Platform Architecture", "Seven execution layers from Agent Interface to bounded Evidence & Provenance.", "platform"],
-  ["/use-cases", "Use Cases & Workflows", "Five bounded agent workflows showing problem solved, agent role, and ExportFlow boundary.", "use-cases"],
+  ["/use-cases", "Use Cases & Workflows", "Four production-verified agent workflows showing the problem solved, agent role, and ExportFlow execution boundary.", "use-cases"],
 ];
 
 function hrefFor(path, locale) {
