@@ -206,7 +206,7 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
-  assert.match(pricing, /Published monthly prices: Developer \\$9\\.99 and Pro \\$24\\.99\\./);
+  assert.match(pricing, /Published monthly prices: Developer \$9\.99 and Pro \$24\.99\./);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
   assert.match(pricing, /data-freemius-production-plan="developer"/);
