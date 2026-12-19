@@ -34,6 +34,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Checkout exact dispatched main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - name: Verify exact main SHA and read-only confirmation
         env:
           RELEASE_SHA: ${{ inputs.release_sha }}
