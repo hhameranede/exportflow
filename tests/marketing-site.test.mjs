@@ -188,13 +188,13 @@ test("about and pricing pages accurately describe the live individually operated
   assert.doesNotMatch(aboutAr, /المعاينة المحلية|لوحة التجربة التفاعلية/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /Developer is \$9\.99\/month and Pro is \$24\.99\/month/i);
+  assert.match(pricing, /Developer is \$9\.99\/month and Pro is \$29\.99\/month/i);
   assert.doesNotMatch(pricing, /Subscription prices are not published here|annual|annually|yearly/i);
   assert.match(pricing, /\$9\.99/);
-  assert.match(pricing, /\$24\.99/);
+  assert.match(pricing, /\$29\.99/);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /سعر Developer هو 9\.99\$ شهرياً وPro هو 24\.99\$ شهرياً/);
+  assert.match(pricingAr, /سعر Developer هو 9\.99\$ شهرياً وPro هو 29\.99\$ شهرياً/);
   assert.match(pricingAr, /يعرض Freemius الضرائب قبل تأكيد الدفع/);
 });
 
@@ -206,7 +206,7 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
-  assert.match(pricing, /Published monthly prices: Developer \$9\.99 and Pro \$24\.99\./);
+  assert.match(pricing, /Published monthly prices: Developer \$9\.99 and Pro \$29\.99\./);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
   assert.match(pricing, /data-freemius-production-plan="developer"/);
