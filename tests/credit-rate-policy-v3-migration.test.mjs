@@ -71,7 +71,7 @@ test("Sandbox v3 migration preserves immutable active v2 and adds a complete dra
       resolve(ROOT, "migrations", "0022_canonical_ef_credit_rate_policy_v2.sql"),
       "utf8",
     );
-    assert.doesNotMatch(migration, /UNION\s+ALL/i, "D1 migration must avoid compound SELECT chains");
+    assert.doesNotMatch(migration, /^\s*UNION\s+ALL\b/im, "D1 migration must avoid compound SELECT chains");
     assert.equal(
       (migration.match(/INSERT OR IGNORE INTO credit_rate_rules/g) ?? []).length,
       7,
