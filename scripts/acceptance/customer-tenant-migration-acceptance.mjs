@@ -610,6 +610,7 @@ async function main() {
       "tenant-migrations/0007_website_monitoring_ef_credit_metering.sql",
       "tenant-migrations/0008_customer_pdf_page_receipts.sql",
       "tenant-migrations/0009_website_monitoring_api_contracts.sql",
+      "tenant-migrations/0010_monthly_request_plan_policies.sql",
     ];
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
