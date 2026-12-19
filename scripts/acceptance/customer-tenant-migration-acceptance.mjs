@@ -259,6 +259,21 @@ async function verifyMigrationSchema(databaseId) {
   ];
   for (const table of expected) assert.ok(names.has(table), "Missing migrated table: " + table);
 
+  const requestPolicies = await d1Query(databaseId,
+    "SELECT plan_code, quota_period, request_limit, policy_version, status " +
+    "FROM plan_policies WHERE plan_code IN ('free','developer','pro') ORDER BY plan_code");
+  assert.deepEqual(requestPolicies.map((row) => ({
+    plan_code: row.plan_code,
+    quota_period: row.quota_period,
+    request_limit: Number(row.request_limit),
+    policy_version: row.policy_version,
+    status: row.status,
+  })), [
+    { plan_code: "developer", quota_period: "monthly", request_limit: 5000, policy_version: "developer-request-quota-v1", status: "active" },
+    { plan_code: "free", quota_period: "monthly", request_limit: 1000, policy_version: "free-v1", status: "active" },
+    { plan_code: "pro", quota_period: "monthly", request_limit: 25000, policy_version: "pro-request-quota-v1", status: "active" },
+  ], "Customer-tenant migration did not produce the approved monthly Request Quota policies.");
+
   const draftRate = await d1Query(databaseId,
     "SELECT policy_version, status, effective_at FROM credit_rate_policies " +
     "WHERE policy_version='live-target-2026-12-16-v1'");
