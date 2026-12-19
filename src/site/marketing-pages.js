@@ -157,7 +157,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
       </div>
 
 <div class="ef-uc-stack">
-        ${USE_CASES.map((uc, index) => {
+        ${USE_CASES.filter((uc) => uc.maturityKey === "available").map((uc, index) => {
           const jsonStr = JSON.stringify(uc.sampleJson, null, 2);
                     const codeId = `uc-json-${index}`;
           return `<article class="ef-uc-card" id="uc-${escapeHtml(uc.id)}">
