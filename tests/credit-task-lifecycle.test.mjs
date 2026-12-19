@@ -617,7 +617,7 @@ test("canonical EF Credits v2 deducts the correct amount for all six billable un
         : candidate(item.operation, item.unitCode, receiptIds, {
             digests: receiptIds.map((_, index) => (index ? "e" : "d").repeat(64)),
             digest: item.operation === "search" ? "b".repeat(64) : undefined,
-            responseBytes: 256,
+            responseBytes: item.operation === "search" ? 256 : 120,
             groundedResultCount: 2,
           });
 
