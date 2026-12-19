@@ -21,7 +21,8 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "main";
+const ALLOWED_TARGET_BRANCHES = ["main", "fix/canonical-ef-credit-policy-v2-20261219"];
+const TARGET_BRANCH = process.env.ACCEPTANCE_TARGET_BRANCH || "main";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
 // Remote Acceptance is manually dispatched on the exact, confirmed main SHA only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
@@ -288,8 +289,17 @@ async function verifyMigrationSchema(databaseId) {
   assert.equal(canonicalRate[0].effective_at, null);
   const canonicalRules = await d1Query(databaseId,
     "SELECT operation, unit_code, credits_per_unit, max_units FROM credit_rate_rules " +
-    "WHERE policy_version='candidate-2026-12-15-v2'");
-  assert.equal(canonicalRules.length, 6);
+    "WHERE policy_version='candidate-2026-12-15-v2' ORDER BY operation, unit_code");
+  assert.deepEqual(canonicalRules.map((row) => [
+    row.operation, row.unit_code, Number(row.credits_per_unit), Number(row.max_units),
+  ]), [
+    ["crawl", "successful_crawl_page", 1, 10000],
+    ["extract", "successful_document", 1, 10000],
+    ["extract", "successful_pdf_page", 1, 10],
+    ["fetch", "successful_resource", 1, 10000],
+    ["map", "successful_map", 1, 1],
+    ["search", "successful_search_request", 2, 1],
+  ], "Customer-tenant migration did not install the exact six canonical v2 rates.");
 
   const activePolicies = await d1Query(databaseId,
     "SELECT policy_version FROM credit_rate_policies WHERE status='active'");
@@ -475,8 +485,9 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
 async function main() {
   assert.ok(API_TOKEN, "Cloudflare API token is not available.");
   assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
+  assert.ok(ALLOWED_TARGET_BRANCHES.includes(TARGET_BRANCH), "Acceptance target branch is not allowlisted.");
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
-    "This Acceptance runner is restricted to its isolated feature branch.");
+    "Acceptance workflow ref must exactly match the allowlisted target branch.");
   const eventName = process.env.GITHUB_EVENT_NAME;
   assert.equal(eventName, "workflow_dispatch",
     "Only confirmed exact-SHA manual dispatch may run Acceptance.");
