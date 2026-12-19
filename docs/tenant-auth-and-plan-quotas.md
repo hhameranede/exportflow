@@ -62,7 +62,11 @@ Tables:
 - `tenant_memberships`: tenant/user membership roles and status used for OAuth tenant authorization.
 - `tenant_oauth_selections`: persisted tenant selection for OAuth authorization flows.
 
-The migrations intentionally seed no plan, tenant or API key. Do not invent Free/Developer/Pro allowances. Decide limits and approve the trusted provisioning/revocation workflow before onboarding customers.
+The customer-tenant migration `0001_free_plan_policy.sql` seeds the approved Free policy at 1,000 accepted Tasks per UTC calendar month. Migration `0010_monthly_request_plan_policies.sql` seeds the owner-approved Developer policy at 5,000 requests/month and Pro policy at 25,000 requests/month. All three policies use `quota_period = 'monthly'`. The migration creates plan policies only: it does not create tenants, API keys, EF Credit grants, Freemius entitlements, payments, or enable checkout/Live billing. Applying customer-tenant migrations remains a separately approved release action.
+
+Request usage is snapshotted per tenant and UTC month (`YYYY-MM`). At the next UTC month boundary, the next accepted request creates/uses a fresh monthly usage row with the then-effective plan policy and full allowance. Unused request allowance expires; it is not carried forward. Historical `tenant_request_usage` rows remain for auditability and are not deleted. A plan change during a month does not retroactively change that month's existing usage snapshot; the new plan allowance is picked up in the next monthly window.
+
+EF Credits are a separate ledger. Free monthly EF grant lots expire at the next UTC calendar-month boundary; verified paid monthly grants expire at the verified Freemius paid-period end. Unused EF Credits are not rolled into a later grant period. Historical ledger and grant-lot records are retained. The paid credit grant policy remains separately gated and does not become active merely because Developer/Pro request quota policies are seeded.
 
 An isolated Tenant Acceptance D1 has been verified to contain the tenant tables and quota, audit, membership and membership-version triggers. A separate read-only Cloudflare settings check on 24 November 2026 confirmed that both Production Workers have the `EXPORTFLOW_AUTH_DB` binding to the shared tenant database. Binding presence does not prove that migration 0005 is applied, that the Task schema is ready, or that authenticated Production task execution has passed. This documentation update does not apply migrations or change any D1 database.
 
