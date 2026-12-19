@@ -281,7 +281,8 @@ test("feature SVGs remain useful and all locales render without English leakage"
   const arHtml = await homeAr.text();
   assert.match(arHtml, /<html[^>]+lang="ar"[^>]+dir="rtl"/);
   assert.match(arHtml, /class="ef-section-title-row">\s*<h2/);
-  assert.doesNotMatch(arHtml, /ef-section-glyph/);\n  assert.match(arHtml, /class="ef-kicker"/);
+  assert.doesNotMatch(arHtml, /ef-section-glyph/);
+  assert.match(arHtml, /class="ef-kicker"/);
   assert.match(arHtml, /class="ef-title-icon-row">\s*<span class="ef-feature-icon"[^>]*><svg[^>]*width="16" height="16"[\s\S]*?<h3/);
   assert.match(arHtml, /الوكيل الذكي/);
   assert.match(arHtml, /سياسة الأمان/);
