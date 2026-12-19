@@ -638,13 +638,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   const legalSectionIds = legalDocument?.sectionIds ?? [];
 
   const content = isLegal
-    ? (isAr
-        ? `<div class="ef-legal-review" role="note">${escapeHtml(t.legalReview)}</div>
-           <p>هذه الصفحة مسودة أولية للمراجعة وليست سياسة نهائية أو استشارة قانونية أو شروطاً تعاقدية ملزمة.</p>
-           ${legalDocument?.html ?? ""}`
-        : `<div class="ef-legal-review" role="note">${escapeHtml(t.legalReview)}</div>
-           <p>This page is a draft framework for review. It is not legal advice, a finalized policy, or a binding statement of terms.</p>
-           ${legalDocument?.html ?? ""}`)
+    ? (legalDocument?.html ?? "")
     : `<div class="ef-status-banner">
          ${statusBadgeHtml(badgeState, t)}
          <span>${isAr ? "تُعرض حالة الميزات بشفافية وهي خاضعة للتحديث المستمر." : "Capability status is described conservatively and is subject to change."}</span>
