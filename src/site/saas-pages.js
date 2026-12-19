@@ -51,7 +51,7 @@ function getSaasCopy(locale) {
       plans: {
         free: {
           name: "Starter",
-          tagline: "Pour explorer l’API et prototyper vos premiers workflows IA.",
+          tagline: "Pour les développeurs indépendants qui intègrent leurs premiers workflows délimités.",
           cta: "Démarrer gratuitement",
           features: [
             "1 000 requêtes mensuelles incluses",
@@ -211,7 +211,7 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "لا ننشر أسعار الاشتراكات هنا؛ يؤكد Freemius السعر النهائي والضرائب قبل الدفع.",
+      previewNote: "اشتراكا Developer وPro شهريان. يعرض Freemius السعر النهائي والضرائب قبل تأكيد الدفع.",
       liveNote: "الدفع يتم عبر Freemius. يُعرض السعر النهائي قبل تأكيد عملية الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
 
@@ -331,7 +331,7 @@ function getSaasCopy(locale) {
         ],
       },
     },
-    previewNote: "Subscription prices are not published here. Freemius confirms the final amount and applicable taxes before payment.",
+    previewNote: "Developer and Pro are monthly subscriptions. Freemius displays the exact price and applicable taxes before you confirm payment.",
     liveNote: "Checkout is processed by Freemius. Final price and applicable taxes are confirmed inside Freemius before payment.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
 
