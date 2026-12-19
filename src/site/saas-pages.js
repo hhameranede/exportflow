@@ -48,7 +48,6 @@ function getSaasCopy(locale) {
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
       annual: "Annuel",
-      saveBadge: "Choisir la période",
       priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
       noTopup: "Sans recharge",
       perMonth: "/ mois",
@@ -156,7 +155,6 @@ function getSaasCopy(locale) {
       submitCheckout: "Continuer vers le paiement sécurisé",
       summaryTitle: "Récapitulatif de commande",
       subtotal: "Total estimé",
-      annualSavings: "Économie annuelle",
       topupLine: "Pack EF Credits (unique)",
       dueToday: "Montant affiché",
       includedTitle: "Inclus immédiatement",
@@ -177,7 +175,6 @@ function getSaasCopy(locale) {
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
       annual: "سنوي",
-      saveBadge: "اختر دورة الفوترة",
       priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
       noTopup: "بدون شحن",
       perMonth: "/ شهر",
@@ -285,7 +282,6 @@ function getSaasCopy(locale) {
       submitCheckout: "المتابعة إلى الدفع الآمن",
       summaryTitle: "ملخص الطلب",
       subtotal: "الإجمالي التقديري",
-      annualSavings: "وفر سنوياً",
       topupLine: "حزمة EF Credits (مرة واحدة)",
       dueToday: "المبلغ الموضح",
       includedTitle: "متاح فوراً",
@@ -305,7 +301,6 @@ function getSaasCopy(locale) {
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
     annual: "Annual",
-    saveBadge: "Choose a billing cycle",
     priceOnCheckout: "Final price confirmed in Freemius before payment",
     noTopup: "No top-up",
     perMonth: "/ mo",
@@ -413,7 +408,6 @@ function getSaasCopy(locale) {
     submitCheckout: "Continue to secure checkout",
     summaryTitle: "Order summary",
     subtotal: "Estimated total",
-    annualSavings: "Annual savings",
     topupLine: "EF Credits pack (one-time)",
     dueToday: "Displayed total",
     includedTitle: "Included with your plan",
@@ -805,10 +799,6 @@ export function renderSaasCheckoutPage({
           <div>
             <dt data-summary-plan-label>Developer (${escapeHtml(c.monthly)})</dt>
             <dd data-summary-plan-price>${escapeHtml(c.priceOnCheckout)}</dd>
-          </div>
-          <div data-summary-discount-row hidden>
-            <dt>${escapeHtml(c.annualSavings)}</dt>
-            <dd class="ef-summary-discount" data-summary-discount></dd>
           </div>
           <div data-summary-topup-row hidden>
             <dt>${escapeHtml(c.topupLine)}</dt>
