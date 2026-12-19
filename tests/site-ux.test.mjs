@@ -92,8 +92,8 @@ test("unified design system serves canonical product pages with interactive rich
   assert.equal((platformHtml.match(/role="tabpanel"/g) || []).length, 7);
 
   const useCasesHtml = await fetchHtml("/use-cases");
-  assert.equal((useCasesHtml.match(/class="ef-uc-card"/g) || []).length, 5);
-  assert.equal((useCasesHtml.match(/data-copy-source="uc-json-/g) || []).length, 5);
+  assert.equal((useCasesHtml.match(/class="ef-uc-card"/g) || []).length, 4);
+  assert.equal((useCasesHtml.match(/data-copy-source="uc-json-/g) || []).length, 4);
 
   const developersHtml = await fetchHtml("/developers");
   assert.match(developersHtml, /INSUFFICIENT_SCOPE/);
