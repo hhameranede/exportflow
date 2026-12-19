@@ -138,7 +138,7 @@ test("every declared marketing route renders its shared navigation and page shel
   }
 });
 
-test("legal routes expose readable section navigation without changing review-gated copy", async () => {
+test("legal routes expose readable customer-facing policy navigation while remaining noindex", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await fetchHtml(path);
     assert.match(html, /data-legal-document/u, path + " should use the legal reading layout");
