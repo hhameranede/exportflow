@@ -67,9 +67,9 @@ export const MARKETING_CSS = `/* ===============================================
   /* Font Stacks */
   --font-sans: "Plus Jakarta Sans", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-ar: "IBM Plex Sans Arabic", "Noto Sans Arabic", var(--font-sans);
-  --font-zh: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", var(--font-sans);
-  --font-ja: "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic", var(--font-sans);
+  --font-ar: var(--font-sans);
+  --font-zh: var(--font-sans);
+  --font-ja: var(--font-sans);
 
   /* Fluid Type Scale */
   --text-xs: 0.75rem;
@@ -4771,6 +4771,181 @@ html[dir="rtl"] .ef-legal-progress span {
 
   .ef-lang-trigger > span:first-of-type {
     display: none;
+  }
+}
+
+/* Shared ExportFlow interface system */
+:root {
+  --font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --canvas: #F3F6FA;
+  --bg: #F3F6FA;
+  --bg-tinted: #E9EEF5;
+  --surface-1: #FFFFFF;
+  --surface-2: #E9EEF5;
+  --border: #D8E0EA;
+  --border-strong: #BFCBDA;
+  --text: #142033;
+  --text-primary: #142033;
+  --text-muted: #53647A;
+  --text-dim: #66778C;
+  --accent: #2458C6;
+  --accent-hover: #1949AD;
+  --accent-tint: rgba(36, 88, 198, 0.09);
+  --accent-border: rgba(36, 88, 198, 0.28);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --container-max: 1180px;
+}
+
+html[data-theme="dark"] {
+  --bg: #0B1118;
+  --canvas: #0B1118;
+  --bg-tinted: #111A24;
+  --surface-1: #111A24;
+  --surface-2: #182330;
+  --surface-glass: rgba(11, 17, 24, 0.92);
+  --border: #263341;
+  --border-strong: #354557;
+  --text: #F2F6FA;
+  --text-primary: #F2F6FA;
+  --text-muted: #B1BDCA;
+  --text-dim: #8998A8;
+  --accent: #77B9FF;
+  --accent-hover: #A0CFFF;
+  --accent-ink: #0B1118;
+  --accent-tint: rgba(119, 185, 255, 0.12);
+  --accent-border: rgba(119, 185, 255, 0.34);
+  --code-bg: #0D151E;
+  --code-head: #111A24;
+}
+
+.ef-header-new {
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
+  border-bottom-color: var(--border);
+}
+
+.ef-hero {
+  padding-block: clamp(64px, 9vw, 116px) clamp(52px, 7vw, 88px);
+  background: var(--canvas);
+}
+
+.ef-hero-editorial {
+  align-items: flex-start;
+  max-width: var(--container-max);
+  text-align: start;
+}
+
+.ef-hero-title {
+  max-width: 12ch;
+  margin-inline: 0;
+  font-size: clamp(3rem, 7.4vw, 6.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.065em;
+}
+
+html[dir="rtl"] .ef-hero-title {
+  max-width: 13ch;
+  line-height: 1.15;
+}
+
+.ef-hero-lead {
+  margin-inline: 0;
+  max-width: 60ch;
+}
+
+.ef-hero-actions,
+.ef-hero-meta {
+  justify-content: flex-start;
+}
+
+.ef-hero-stage {
+  margin-top: clamp(34px, 5vw, 56px);
+}
+
+.ef-section {
+  border-top-color: var(--border);
+}
+
+.ef-cap-card,
+.ef-account-card,
+.ef-step-inspector,
+.ef-docs-nav,
+.ef-legal-toc {
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.ef-cap-card:hover,
+.ef-account-card:hover {
+  border-color: var(--border-strong);
+}
+
+.ef-workspace-stats {
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.ef-stat-card {
+  min-height: 96px;
+  padding: 18px 20px;
+  background: var(--surface-1);
+}
+
+.ef-stat-card span {
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ef-stat-card strong {
+  font-size: 1.25rem;
+  letter-spacing: -0.035em;
+}
+
+.ef-account-card {
+  border-radius: var(--radius-md);
+  padding: clamp(18px, 2.2vw, 26px);
+}
+
+.ef-account-card-head {
+  align-items: flex-start;
+}
+
+.ef-code-card,
+.ef-code-wrap {
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.ef-btn {
+  font-weight: 600;
+}
+
+@media (max-width: 767px) {
+  .ef-hero-editorial {
+    width: min(var(--container-max), calc(100% - 36px));
+  }
+
+  .ef-hero-title {
+    font-size: clamp(2.9rem, 14vw, 4.5rem);
+  }
+
+  .ef-hero-actions {
+    align-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ef-hero-stagger {
+    animation: none;
+    opacity: 1;
+    transform: none;
   }
 }
 `;

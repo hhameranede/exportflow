@@ -1405,4 +1405,27 @@ code {
     animation-duration: 0.01ms !important;
   }
 }
+
+:root {
+  --font-sans: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --bg-canvas: #f3f6fa;
+  --bg-surface: #ffffff;
+  --bg-surface-raised: #e9eef5;
+  --bg-code: #f1f5f9;
+  --border-hairline: #d8e0ea;
+  --border-strong: #bfcbda;
+  --text-primary: #142033;
+  --text-secondary: #45566d;
+  --text-muted: #66778c;
+  --accent: #2458c6;
+  --accent-hover: #1949ad;
+  --accent-ink: #ffffff;
+  --accent-tint: rgba(36, 88, 198, 0.09);
+  --accent-border: rgba(36, 88, 198, 0.28);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --max-width: 1180px;
+}
 `;
