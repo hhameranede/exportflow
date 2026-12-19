@@ -54,12 +54,13 @@ const LEGAL_ROUTE_ALIASES = Object.freeze({
 });
 
 const MARKETING_ROUTE_ALIASES = Object.freeze({
+  "/register": "/signup",
   "/changelog": "/platform",
   "/solutions": "/use-cases",
   "/docs": "/developers",
   "/integrations": "/developers",
   "/resources": "/developers",
-  "/blog": "/changelog",
+  "/blog": "/platform",
 });
 
 const PAGE_ROUTES = Object.freeze({
