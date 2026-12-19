@@ -48,7 +48,7 @@ const LOCALE_DATA = {
     cards: [
       ["01", "Web Intelligence", "Retrieve public web information through bounded execution paths with egress protection and structured provenance metadata.", "available", "/product/web-intelligence", ["http.fetch.v1", "1 MiB cap", "SSRF Guard"], "web-intelligence"],
       ["02", "Execution Orchestration", "Validate incoming task contracts, route supported requests deterministically, and return consistent normalized envelopes.", "development", "/product/execution-orchestration", ["Task schema", "Deterministic routing"], "execution-orchestration"],
-      ["03", "Developer Platform", "Contract-first entry points, machine-readable capabilities, interactive request-policy preview, and observable execution diagnostics.", "development", "/product/developer-platform", ["REST contract", "Structured errors"], "developer-platform"],
+      ["03", "Developer Center", "Build with the published REST API and MCP task contract, including structured errors and tenant-scoped task status.", "available", "/developers", ["REST API", "MCP tools"], "developer-platform"],
       ["04", "Persistent Intelligence", "Durable execution continuity and tenant-scoped history foundations planned alongside controlled operational rollouts.", "planned", "/product/persistent-intelligence", ["Provenance ledger", "Tenant scoping"], "persistent-intelligence"],
     ],
     stepSpecs: [
@@ -152,7 +152,7 @@ const LOCALE_DATA = {
     cards: [
       ["01", "ذكاء الويب", "استرجاع محتوى الويب العام عبر مسارات تنفيذ منضبطة مع حماية المخارج وإرفاق بيانات المصدر.", "available", "/product/web-intelligence", ["http.fetch.v1", "حد 1 MiB", "حماية SSRF"], "web-intelligence"],
       ["02", "تنسيق التنفيذ", "التحقق من عقود المهام الواردة، وتوجيه الطلبات المسموح بها بحتمية، وإرجاع مخرجات موحدة.", "development", "/product/execution-orchestration", ["مخطط المهمة", "توجيه حتمي"], "execution-orchestration"],
-      ["03", "منصة المطورين", "نقاط دخول قائمة على العقود، ووصف قدرات قابل للقراءة آلياً، ومعاينة تفاعلية لسياسات الطلب.", "development", "/product/developer-platform", ["عقد REST", "أخطاء مهيكلة"], "developer-platform"],
+      ["03", "مركز المطورين", "اطّلع على عقد REST API وأدوات MCP وأكواد الأخطاء وحالة المهام التابعة لمساحة العمل.", "available", "/developers", ["REST API", "أدوات MCP"], "developer-platform"],
       ["04", "الاستمرارية والسياق", "استمرارية المهام وسجلات التنفيذ المعزولة لكل مساحة عمل وفق التوسع المرحلي المنضبط.", "planned", "/product/persistent-intelligence", ["سجل الأدلة", "عزل المساحات"], "persistent-intelligence"],
     ],
     stepSpecs: [
@@ -256,7 +256,7 @@ const LOCALE_DATA = {
     cards: [
       ["01", "Intelligence Web", "Récupérez des ressources publiques via des chemins bornés avec garde-fou SSRF et preuves structurées.", "available", "/product/web-intelligence", ["http.fetch.v1", "Plafond 1 MiB", "Garde SSRF"], "web-intelligence"],
       ["02", "Orchestration", "Validez les contrats de tâches entrants, routez les requêtes de façon déterministe et unifiez les réponses.", "development", "/product/execution-orchestration", ["Schéma de tâche", "Routage déterministe"], "execution-orchestration"],
-      ["03", "Plateforme Développeur", "Points d’entrée orientés contrat, capacités lisibles par machine et aperçu des règles de requête.", "development", "/product/developer-platform", ["Contrat REST", "Erreurs structurées"], "developer-platform"],
+      ["03", "Centre développeur", "Intégrez le contrat REST API et les outils MCP avec erreurs structurées et état des tâches par espace.", "available", "/developers", ["REST API", "Outils MCP"], "developer-platform"],
       ["04", "Intelligence Persistante", "Continuité durable et historique par espace prévus lors des déploiements contrôlés.", "planned", "/product/persistent-intelligence", ["Journal de preuves", "Isolation par espace"], "persistent-intelligence"],
     ],
     stepSpecs: [
