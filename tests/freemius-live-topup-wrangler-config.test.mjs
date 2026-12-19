@@ -28,6 +28,6 @@ test("Live top-up runtime variables use the names consumed by the Platform code"
     );
   }
 
-  assert.doesNotMatch(config, /^\\s*FREMIUS_/m, "No misspelled FREMIUS variables may remain.");
-  assert.match(config, /^keep_vars\\s*=\\s*true$/m, "Existing Production runtime variables must be preserved on deploy.");
+  assert.doesNotMatch(config, /^\s*FREMIUS_/m, "No misspelled FREMIUS variables may remain.");
+  assert.match(config, /^keep_vars\s*=\s*true$/m, "Existing Production runtime variables must be preserved on deploy.");
 });
