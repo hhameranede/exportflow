@@ -87,16 +87,15 @@ export const CAPABILITIES = Object.freeze([
     index: "05",
     name: "Gateway, Auth & Quotas",
     adapterId: "tenant-task-gateway / Better Auth",
-    maturity: "Production Verified (task lifecycle) · Account onboarding preview",
+    maturity: "Production Verified",
     maturityKey: "available",
     summary:
       "Tenant API-key authentication, operation scopes, UTC quota windows, Durable Object burst limits, and D1-backed task lifecycle.",
     details:
-      "The tested REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status/results. Better Auth account onboarding and OAuth consent remain controlled preview flows.",
+      "The REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status and results.",
     limits: [
       "Tasks execute inline; no background queue, automatic resume, or resumable Crawl",
       "Task result/status availability is logically limited to 24 hours (1.5 MB retained-result ceiling)",
-      "No public billing: usage.cost remains null and no checkout is enabled",
     ],
   },
 ]);
@@ -145,11 +144,11 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "agent-interface",
     step: "Layer 01",
     name: "Agent Interface",
-    maturity: "Production Verified (REST tasks) · MCP OAuth preview",
+    maturity: "Production Verified",
     responsibility:
       "Entry point where AI systems and developer services submit structured execution requests and inspect platform capabilities.",
     howItWorks:
-      "The versioned REST task API and MCP tool surface are deployed for the verified bounded operations. MCP OAuth consent and account onboarding remain controlled preview flows; execution requires tenant authorization.",
+      "The versioned REST task API and MCP tool surface expose the documented bounded operations. Execution requires tenant authorization and operation-specific scopes.",
     controls: "Strict HTTP method handling, content-type enforcement, fail-closed JSON errors.",
   },
   {
@@ -306,7 +305,7 @@ export const USE_CASES = Object.freeze([
         { type: "task.started", at: "2026-11-25T12:05:00.015Z", executionPath: "http" },
         { type: "task.succeeded", at: "2026-11-25T12:05:00.340Z" },
       ],
-      note: "Illustrative only: task metadata/results are logically available for 24 hours; execution is inline.",
+      note: "Task metadata and results remain logically available for 24 hours; execution runs within the request lifecycle.",
     },
   },
   {
@@ -435,14 +434,14 @@ export const FAQ_ITEMS = Object.freeze([
     category: "Status",
     question: "Is the platform publicly available?",
     answer:
-      "The bounded REST task API and MCP tool surface are deployed and production-verified for the tested operation paths. Access requires tenant credentials and operation scopes. ExportFlow remains in controlled preview for general customer onboarding: public self-serve registration, paid plans, checkout, and SLA commitments are not open.",
+      "The bounded REST task API and MCP tool surface expose the documented operation paths. Access requires tenant credentials and operation scopes. Subscription availability and plan entitlements are described on the Pricing page.",
   },
   {
     id: "api-or-mcp",
     category: "Integration",
     question: "Can developers integrate through an API or MCP?",
     answer:
-      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. MCP OAuth consent and account onboarding remain controlled preview flows; verify the current capability response before integrating.",
+      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. Review the current capability response and operation contract before integrating.",
   },
   {
     id: "ssrf-defense",
