@@ -364,6 +364,7 @@ test("Production checkout options require the exact live origin, verified owner 
       user_email: "owner@example.com",
       readonly_user: true,
       licenses: 1,
+      billing_cycle: "monthly",
     });
 
     // Use a separate fixture because production policy invariants allow only

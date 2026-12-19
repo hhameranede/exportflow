@@ -653,6 +653,14 @@ export function createWorker(options = {}) {
           return sandboxResponse || json({ error: "not_found" }, 404);
         }
 
+        if (url.pathname === "/api/auth/freemius/production-checkout-options") {
+          const { getAuthInstance } = await import("./core/auth-app.js");
+          const { handleFreemiusProductionCheckoutOptions } = await import("./core/freemius-production.js");
+          const auth = options.freemiusProductionCheckoutOptions?.auth || getAuthInstance(env);
+          const checkoutResponse = await handleFreemiusProductionCheckoutOptions(request, env, auth);
+          return checkoutResponse || json({ error: "not_found" }, 404);
+        }
+
         if (url.pathname === "/api/webhooks/freemius") {
           const { handleFreemiusPaymentWebhook } = await import("./core/freemius-payment-events.js");
           const paymentResponse = await handleFreemiusPaymentWebhook(
