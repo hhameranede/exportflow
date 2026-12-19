@@ -33,3 +33,10 @@ test("remote customer-tenant Acceptance remains manual and exact-SHA gated", () 
   assert.match(runner, /assert\.equal\(process\.env\.ACCEPTANCE_TARGET_SHA, process\.env\.GITHUB_SHA/);
   assert.match(runner, /assert\.equal\(process\.env\.CONFIRM_ISOLATED_ACCEPTANCE, "true"/);
 });
+
+test("the canonical policy PR branch is restricted to Monitoring-only Acceptance", () => {
+  assert.match(workflow, /default: monitoring-live/);
+  assert.match(workflow, /inputs\.acceptance_mode == 'monitoring-live'/);
+  assert.match(runner, /if \(TARGET_BRANCH !== "main"\)/);
+  assert.match(runner, /assert\.equal\(ACCEPTANCE_MODE, "monitoring-live"/);
+});
