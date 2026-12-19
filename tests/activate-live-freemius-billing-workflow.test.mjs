@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const workflowPath = new URL("../.github/workflows/activate-live-freemius-billing.yml", import.meta.url);
+const workflow = await readFile(workflowPath, "utf8");
+
+test("Live Freemius billing activation is manual, exact-SHA gated, and fail-closed", () => {
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /inputs\.release_sha == github\.sha/);
+  assert.match(workflow, /ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT/);
+  assert.match(workflow, /refs\/heads\/main/);
+  assert.match(workflow, /npm test/);
+  assert.match(workflow, /npm run check/);
+});
+
+test("Live billing activation requires the approved Tenant D1 migration before deployment", () => {
+  assert.match(workflow, /d1 migrations list exportflow-tenant-production --remote/);
+  assert.match(workflow, /0013_activate_live_ef_credit_billing\.sql/);
+  assert.match(workflow, /candidate-2026-12-19-v3/);
+  assert.match(workflow, /monthly_allowance/);
+  assert.match(workflow, /5000/);
+  assert.match(workflow, /25000/);
+  assert.match(workflow, /FREMIUS_PRODUCTION_CHECKOUT_ENABLED:true/);
+  assert.match(workflow, /EF_CREDITS_BILLING_ENABLED:true/);
+});
+
+test("Live activation preserves provider and Sandbox boundaries", () => {
+  assert.match(workflow, /FREMIUS_PRODUCTION_ENABLED:true/);
+  assert.match(workflow, /FREMIUS_TOPUPS_ENABLED:false/);
+  assert.match(workflow, /FREMIUS_PRODUCTION_SANDBOX_ENABLED:false/);
+  assert.match(workflow, /FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED:false/);
+  assert.match(workflow, /FREMIUS_PUBLIC_KEY/);
+  assert.match(workflow, /FREMIUS_API_KEY/);
+  assert.match(workflow, /FREMIUS_SECRET_KEY/);
+  assert.match(workflow, /https:\/\/exportflow\.me\/health/);
+  assert.match(workflow, /production-checkout-options/);
+});
