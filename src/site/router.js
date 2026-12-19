@@ -53,6 +53,14 @@ const LEGAL_ROUTE_ALIASES = Object.freeze({
   "/terms": "/legal/terms",
 });
 
+const MARKETING_ROUTE_ALIASES = Object.freeze({
+  "/solutions": "/use-cases",
+  "/docs": "/developers",
+  "/integrations": "/developers",
+  "/resources": "/developers",
+  "/blog": "/changelog",
+});
+
 const PAGE_ROUTES = Object.freeze({
   "/": renderHomePage,
   "/index.html": renderHomePage,
@@ -79,6 +87,21 @@ export function handleWebsiteRequest(request, url, env = {}) {
       headers: {
         location: `${targetPath}${url.search}`,
         "cache-control": "public, max-age=3600",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+      },
+    });
+  }
+
+  const canonicalMarketingPath = MARKETING_ROUTE_ALIASES[unlocalizedPath];
+  if (canonicalMarketingPath) {
+    const locale = localePrefix?.[1] ?? "en";
+    const targetPath = locale === "en" ? canonicalMarketingPath : `/${locale}${canonicalMarketingPath}`;
+    return new Response(null, {
+      status: 308,
+      headers: {
+        location: `${targetPath}${url.search}`,
+        "cache-control": "public, max-age=300",
         "x-content-type-options": "nosniff",
         "referrer-policy": "strict-origin-when-cross-origin",
       },
