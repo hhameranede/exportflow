@@ -5,6 +5,7 @@ import { createWorker } from "../src/index.js";
 
 function billingDatabase() {
   return {
+    async batch() { return []; },
     prepare(sql) {
       return {
         bind(...values) {
