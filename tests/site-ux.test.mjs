@@ -78,8 +78,8 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
   assert.match(MARKETING_JS, /e\.key === "Enter" \|\| e\.key === " "/);
 });
 
-test("unified design system serves /platform, /use-cases, /developers, /demo, and /index.html with interactive rich content", async () => {
-  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/demo", "/product", "/pricing", "/integrations", "/solutions", "/about"]) {
+test("unified design system serves canonical product pages with interactive rich content", async () => {
+  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/demo", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
     assert.match(html, /<script src="\/assets\/marketing\.js\?v=3" defer><\/script>/);
