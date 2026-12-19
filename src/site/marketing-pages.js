@@ -565,8 +565,8 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     return `${pageHero({
       title: isAr ? "حول ExportFlow" : "About ExportFlow",
       description: isAr
-        ? "ExportFlow مشروع مستقل يُدار بشكل فردي لبناء بنية تنفيذ محايدة تجاه نماذج الذكاء الاصطناعي، تساعد الأنظمة على تنفيذ المهام ضمن حدود واضحة وقابلة للتحقق."
-        : "ExportFlow is an independently operated project building model-agnostic agent execution infrastructure — the execution layer that helps AI systems act within clear, verifiable boundaries.",
+        ? "ExportFlow مشروع يُدار بشكل فردي لبناء بنية تنفيذ محايدة تجاه نماذج الذكاء الاصطناعي، تساعد الأنظمة على تنفيذ المهام ضمن حدود واضحة وقابلة للتحقق."
+        : "ExportFlow is an individually operated project building model-agnostic agent execution infrastructure — the execution layer that helps AI systems act within clear, verifiable boundaries.",
       actionsHtml: `
         <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}"><span>${isAr ? "استكشف المنصة" : "Explore the platform"}</span></a>
         <a class="ef-text-link" href="${hrefFor("/developers", locale)}"><span>${escapeHtml(t.exploreDocs)}</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
