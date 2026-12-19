@@ -210,8 +210,8 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
-  assert.match(pricing, /href="\/checkout\?plan=developer&billing=monthly"/);
-  assert.match(pricing, /href="\/checkout\?plan=pro&billing=monthly"/);
+  assert.match(pricing, /data-freemius-production-plan="developer"/);
+  assert.match(pricing, /data-freemius-production-plan="pro"/);
   assert.doesNotMatch(pricing, /data-billing-toggle|data-billing-option="annual"/);
 
 
