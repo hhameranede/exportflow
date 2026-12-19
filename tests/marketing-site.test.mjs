@@ -342,19 +342,17 @@ test("short legal aliases redirect to canonical localized legal routes and prese
   }
 });
 
-test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
+test("legal routes render customer-facing policies while remaining excluded from indexing", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
-    assert.match(html, /Review required before publication/);
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
-    assert.match(html, /draft framework for review\. It is not legal advice, a finalized policy/i);
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
     assert.doesNotMatch(html, /publication-ready structure/i);
   }
 
   const arabic = await getWebsiteResponse("/ar/legal/privacy").text();
-  assert.match(arabic, /مسودة أولية للمراجعة/);
+  assert.doesNotMatch(arabic, /مسودة أولية للمراجعة|مراجعة قبل النشر/);
 });
-
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
   const paths = [...new Set(MARKETING_PATHS)];
   assert.ok(paths.length > 0, "marketing sitemap should expose routes");
