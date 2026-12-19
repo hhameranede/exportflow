@@ -1,7 +1,7 @@
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-4-live";
 export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
 
 export class SearchAdapterError extends Error {
@@ -231,6 +231,34 @@ function sanitizeLiveUsageMetadata(value) {
   return Object.keys(sanitized).length ? sanitized : null;
 }
 
+
+const LIVE_PROVIDER_ERROR_STATUSES = new Set([
+  "INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED", "NOT_FOUND",
+  "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "INTERNAL", "UNAVAILABLE",
+]);
+
+function classifyLiveProviderError(input) {
+  let value = input;
+  if (typeof value === "string") {
+    try { value = JSON.parse(value); } catch { value = null; }
+  }
+  const detail = value && typeof value === "object" && !Array.isArray(value)
+    ? (value.error && typeof value.error === "object" ? value.error : value)
+    : {};
+  const rawCode = detail.code;
+  const code = Number.isInteger(rawCode) && rawCode >= 100 && rawCode <= 599 ? rawCode : null;
+  const rawStatus = typeof detail.status === "string" ? detail.status.toUpperCase() : "";
+  const status = LIVE_PROVIDER_ERROR_STATUSES.has(rawStatus) ? rawStatus : null;
+  const errorClass = status === "UNAUTHENTICATED" ? "authentication"
+    : status === "PERMISSION_DENIED" ? "permission"
+    : status === "NOT_FOUND" ? "model_or_resource"
+    : status === "INVALID_ARGUMENT" || status === "FAILED_PRECONDITION" ? "invalid_setup"
+    : status === "RESOURCE_EXHAUSTED" ? "quota"
+    : status === "INTERNAL" || status === "UNAVAILABLE" ? "upstream_internal"
+    : "unclassified";
+  return { providerErrorCode: code, providerErrorStatus: status, providerErrorClass: errorClass };
+}
+
 async function runGeminiLiveSearch(query, limit, options = {}) {
   const apiKey = typeof options.geminiApiKey === "string" ? options.geminiApiKey.trim() : "";
   if (!apiKey || apiKey.length > 512) {
@@ -447,6 +475,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);
         }
         if (message.error) {
+          const providerError = classifyLiveProviderError(message.error);
+          try { options.onDiagnostic?.({ reason: "provider_error_message", ...providerError }); } catch {}
           const status = String(message.error.status || "").toUpperCase();
           const code = Number(message.error.code);
           const rateLimited = code === 429 || status === "RESOURCE_EXHAUSTED";
@@ -529,10 +559,30 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       }
     });
 
-    socket.addEventListener("error", () => {
-      finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
+    socket.addEventListener("error", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_error",
+          eventType: typeof event?.type === "string" ? event.type : "error",
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
+      // The close event carries the useful provider close code. The existing
+      // timeout remains the fallback if the runtime never emits close.
     });
     socket.addEventListener("close", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "websocket_closed",
+          closeCode: Number.isInteger(event?.code) ? event.code : null,
+          wasClean: typeof event?.wasClean === "boolean" ? event.wasClean : null,
+          closeReasonLength: typeof event?.reason === "string" ? event.reason.length : 0,
+          ...classifyLiveProviderError(event?.reason),
+          setupComplete: setupSent,
+          requestSent: searchRequestSent,
+        });
+      } catch {}
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(
