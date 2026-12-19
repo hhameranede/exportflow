@@ -391,34 +391,41 @@ export async function handleFreemiusPaymentWebhook(
     }
 
     if (!isTopupPayment && processingStatus === "verified" && isPaymentCreated) {
-      let paidPeriodEndsAt = null;
-      if (observed.billingCycle === 1) {
-        const priorClaim = await db.prepare(
-          "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
-        ).bind(observed.id).first();
-        if (priorClaim) {
-          paidPeriodEndsAt = priorClaim.paid_period_ends_at;
-        } else {
-          try {
-            paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
-          } catch {
-            return json({ error: "subscription_period_verification_unavailable" }, 503);
+      if (env.EF_CREDITS_BILLING_ENABLED !== "true") {
+        // Intake-only Live webhook mode: record the verified payment event, but
+        // never issue monthly credits until billing is explicitly enabled.
+        creditActionStatus = "manual_review";
+        failureCode = "MONTHLY_CREDIT_BILLING_NOT_ENABLED";
+      } else {
+        let paidPeriodEndsAt = null;
+        if (observed.billingCycle === 1) {
+          const priorClaim = await db.prepare(
+            "SELECT paid_period_ends_at FROM freemius_credit_grant_claims WHERE payment_id = ?1 LIMIT 1",
+          ).bind(observed.id).first();
+          if (priorClaim) {
+            paidPeriodEndsAt = priorClaim.paid_period_ends_at;
+          } else {
+            try {
+              paidPeriodEndsAt = await fetchMonthlyPeriodEnd({ config, payment: observed, fetchImpl });
+            } catch {
+              return json({ error: "subscription_period_verification_unavailable" }, 503);
+            }
           }
         }
+        grantResult = await grantMonthlyCreditsForVerifiedPayment({
+          db,
+          payment: observed,
+          entitlement,
+          paidPeriodEndsAt,
+          now,
+        });
+        if (grantResult.status === "pending_policy") {
+          // Return a retryable response without recording a terminal journal row.
+          return json({ error: "credit_grant_policy_not_ready" }, 503);
+        }
+        creditActionStatus = grantResult.status === "granted" ? "granted" : "manual_review";
+        failureCode = grantResult.failureCode || null;
       }
-      grantResult = await grantMonthlyCreditsForVerifiedPayment({
-        db,
-        payment: observed,
-        entitlement,
-        paidPeriodEndsAt,
-        now,
-      });
-      if (grantResult.status === "pending_policy") {
-        // Return a retryable response without recording a terminal journal row.
-        return json({ error: "credit_grant_policy_not_ready" }, 503);
-      }
-      creditActionStatus = grantResult.status === "granted" ? "granted" : "manual_review";
-      failureCode = grantResult.failureCode || null;
     }
 
     await db.prepare(
