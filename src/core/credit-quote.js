@@ -1,6 +1,7 @@
 import { calculateCredits } from "./credit-ledger.js";
 import { SEARCH_LIMITS } from "./search.js";
 import { resolveCreditPricingRule } from "./credit-billing-gate.js";
+import { SEARCH_LIMITS } from "./search.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
   fetch: "successful_resource",
