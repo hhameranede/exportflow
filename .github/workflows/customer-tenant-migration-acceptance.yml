@@ -31,7 +31,7 @@ jobs:
     if: >-
       ${{ (
         github.event_name == 'workflow_dispatch' &&
-        github.ref == 'refs/heads/main' &&
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canonical-ef-credit-policy-v2-20261219') &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha
       ) }}
@@ -74,6 +74,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: "435030befbb9df09ab76f69209c05347"
           ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
+          ACCEPTANCE_TARGET_BRANCH: ${{ github.ref_name }}
           CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
           ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || 'full' }}"
         run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs
