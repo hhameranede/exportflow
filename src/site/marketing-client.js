@@ -3688,8 +3688,6 @@ export const MARKETING_JS = `(function () {
 
     var summaryPlanLabel = app.querySelector("[data-summary-plan-label]");
     var summaryPlanPrice = app.querySelector("[data-summary-plan-price]");
-    var summaryDiscountRow = app.querySelector("[data-summary-discount-row]");
-    var summaryDiscount = app.querySelector("[data-summary-discount]");
     var summaryTopupRow = app.querySelector("[data-summary-topup-row]");
     var summaryTopupPrice = app.querySelector("[data-summary-topup-price]");
     var summaryTotal = app.querySelector("[data-summary-total]");
@@ -3744,9 +3742,6 @@ export const MARKETING_JS = `(function () {
       }
       if (summaryPlanPrice) {
         summaryPlanPrice.textContent = planPriceLabel;
-      }
-      if (summaryDiscountRow) {
-        summaryDiscountRow.hidden = true;
       }
       if (summaryTopupRow && summaryTopupPrice) {
         summaryTopupRow.hidden = !hasTopup;
