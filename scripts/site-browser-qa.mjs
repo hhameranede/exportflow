@@ -17,8 +17,8 @@ const screenshotDir = resolve(process.env.SITE_SCREENSHOT_DIR || "artifacts/site
 const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
 const specialRoutes = ["/platform", "/use-cases", "/demo", "/index.html"];
 const screenshotRoutes = new Set([
-  "/", "/platform", "/use-cases", "/demo", "/developers", "/docs", "/api-reference",
-  "/integrations", "/pricing", "/solutions", "/about", "/contact", "/faq",
+  "/", "/platform", "/use-cases", "/demo", "/developers", "/api-reference", "/pricing",
+  "/about", "/contact", "/faq", "/changelog",
   "/legal/privacy", "/legal/terms", "/legal/security", "/signin", "/signup",
   "/forgot-password", "/account", "/workspace", "/oauth/consent",
   "/ar/", "/ar/platform", "/ar/account", "/ar/workspace"
@@ -65,8 +65,8 @@ function buildRouteInventory() {
 
 const routes = buildRouteInventory();
 const mobileRegressionRoutes = [
-  "/", "/platform", "/use-cases", "/demo", "/developers", "/pricing", "/solutions",
-  "/about", "/contact", "/faq", "/legal/privacy", "/legal/terms", "/signin", "/signup",
+  "/", "/platform", "/use-cases", "/demo", "/developers", "/api-reference", "/pricing",
+  "/about", "/contact", "/faq", "/changelog", "/legal/privacy", "/legal/terms", "/signin", "/signup",
   "/forgot-password", "/account", "/workspace", "/oauth/consent", "/oauth/select-tenant",
   "/ar/", "/ar/platform", "/ar/use-cases", "/ar/demo", "/ar/contact", "/ar/account", "/ar/workspace"
 ];
