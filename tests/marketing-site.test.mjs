@@ -601,7 +601,7 @@ test("each legal route renders its substantive English policy with active suppor
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
     ["/legal/cookies", /Essential authentication storage/, /Google Fonts/],
-    ["/legal/refund-policy", /Subscriptions and payment processing/, /customers\\.freemius\\.com\\/withdraw/],
+    ["/legal/refund-policy", /Subscriptions and payment processing/, /customers\.freemius\.com\/withdraw/],
     ["/legal/acceptable-use", /Prohibited activity/, /SSRF protections/],
     ["/legal/security", /Verified application controls/, /Responsible disclosure/],
   ];
@@ -611,7 +611,7 @@ test("each legal route renders its substantive English policy with active suppor
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
     assert.match(html, /noindex, nofollow/);
-    assert.match(html, /support@exportflow\\.me/);
+    assert.match(html, /support@exportflow\.me/);
     assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
   }
 
