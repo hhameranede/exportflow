@@ -27,12 +27,18 @@ test("unauthenticated workspace endpoints fail closed with 401 and public market
   }), env);
   assert.equal(execRes.status, 401);
 
-  for (const route of ["/demo", "/platform", "/use-cases", "/developers", "/ar/demo"]) {
+  for (const route of ["/platform", "/use-cases", "/developers"]) {
     const page = await worker.fetch(new Request(`http://127.0.0.1:3000${route}`), env);
     assert.equal(page.status, 200, `${route} should return 200`);
     const html = await page.text();
     assert.match(html, /data-requires-auth="true"/);
     assert.match(html, /data-auth-gate/);
+  }
+
+  for (const [route, destination] of [["/demo", "/pricing"], ["/ar/demo", "/ar/pricing"]]) {
+    const page = await worker.fetch(new Request(`http://127.0.0.1:3000${route}`), env);
+    assert.equal(page.status, 301, `${route} should permanently redirect`);
+    assert.equal(page.headers.get("location"), destination);
   }
 
   for (const route of ["/account", "/workspace", "/ar/account", "/ar/workspace"]) {
@@ -232,7 +238,7 @@ test("brand mark, SVG favicon, spec metrics, task SVGs, and command palette rend
   assert.match(favRes.headers.get("content-type") || "", /image\/svg\+xml/);
   const favSvg = await favRes.text();
   assert.match(favSvg, /viewBox="0 0 64 64"/);
-  assert.match(favSvg, /M44\.5 56\.5/);
+  assert.match(favSvg, /M10 17L24 9L38 17L24 25L10 17Z/);\n  assert.match(favSvg, /M26 32V46L40 54V40L26 32Z/);
 
   const markRes = await worker.fetch(new Request("http://127.0.0.1:3000/assets/mark.svg"), env);
   assert.equal(markRes.status, 200);
@@ -251,7 +257,7 @@ test("brand mark, SVG favicon, spec metrics, task SVGs, and command palette rend
     assert.match(html, /data-cmd-backdrop/);
   }
 
-  for (const sub of ["/platform", "/use-cases", "/product", "/developers", "/demo"]) {
+  for (const sub of ["/platform", "/use-cases", "/product", "/developers"]) {
     const res = await worker.fetch(new Request(`http://127.0.0.1:3000${sub}`), env);
     assert.equal(res.status, 200);
     const html = await res.text();
@@ -274,7 +280,7 @@ test("feature SVGs remain useful and all locales render without English leakage"
   const arHtml = await homeAr.text();
   assert.match(arHtml, /<html[^>]+lang="ar"[^>]+dir="rtl"/);
   assert.match(arHtml, /class="ef-section-title-row">\s*<h2/);
-  assert.doesNotMatch(arHtml, /ef-section-glyph|ef-kicker/);
+  assert.doesNotMatch(arHtml, /ef-section-glyph/);\n  assert.match(arHtml, /class="ef-kicker"/);
   assert.match(arHtml, /class="ef-title-icon-row">\s*<span class="ef-feature-icon"[^>]*><svg[^>]*width="16" height="16"[\s\S]*?<h3/);
   assert.match(arHtml, /الوكيل الذكي/);
   assert.match(arHtml, /سياسة الأمان/);
