@@ -89,9 +89,9 @@ test("read-only acceptance pins exact deployed versions and performs no Cloudfla
   const apiRead = source.slice(source.indexOf("Verify exact active Worker versions"), source.indexOf("Verify Platform and MCP health"));
   assert.doesNotMatch(apiRead, /method:\s*"(POST|PUT|PATCH|DELETE)"/);
   assert.match(source, /active\[0\]\.version_id, expected/);
-  assert.match(source, /production-mcp-health\\.mjs/);
-  assert.match(workflows.mcpProbe, /tools\\/list/);
-  assert.match(workflows.mcpProbe, /text\\/event-stream/);
+  assert.match(source, /production-mcp-health\.mjs/);
+  assert.match(workflows.mcpProbe, /tools\/list/);
+  assert.match(workflows.mcpProbe, /text\/event-stream/);
   assert.match(workflows.mcpProbe, /mcp-session-id/);
   assert.match(workflows.mcpProbe, /body prefix/);
   assert.match(workflows.mcpProbe, /attempts = 6/);
