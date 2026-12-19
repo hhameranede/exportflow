@@ -232,7 +232,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
   assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
 });
 
-test("product, developer and demo pages reflect the Production task lifecycle without overstating browser or search scope", async () => {
+test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
   assert.match(web, /ExportFlow Search returns validated source URLs with source evidence/);
@@ -252,9 +252,12 @@ test("product, developer and demo pages reflect the Production task lifecycle wi
   assert.match(developers, /Task status and results:<\/strong> REST/);
   assert.doesNotMatch(developers, /Durable Task Lifecycle \(Draft\)|Draft REST/);
 
-  const demo = getWebsiteResponse("/demo");
-  assert.equal(demo.status, 301);
-  assert.equal(demo.headers.get("location"), "/pricing");
+  const retiredDeveloperPreview = getWebsiteResponse("/product/developer-platform");
+  assert.equal(retiredDeveloperPreview, null, "the internal developer preview is not a public product page");
+
+  const retiredDemo = getWebsiteResponse("/demo");
+  assert.equal(retiredDemo.status, 301);
+  assert.equal(retiredDemo.headers.get("location"), "/pricing");
 });
 
 test("long repository module paths wrap inside the status banner on narrow screens", async () => {
