@@ -185,6 +185,36 @@ test("verified monthly payment.created grants the Developer allowance once", asy
 
 
 
+
+test("Live webhook intake records verified monthly payment without granting credits when billing is disabled", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedEntitlement(fixture);
+    seedMonthlyCreditPolicy(fixture);
+    const event = { id: "event-intake-only-9001", type: "payment.created", objects: { payment: { id: 9001 } } };
+    const response = await handleFreemiusPaymentWebhook(
+      signedRequest(event),
+      { ...envFor(fixture), EF_CREDITS_BILLING_ENABLED: "false" },
+      { fetchImpl: paymentAndSubscriptionFetch(), now: () => NOW },
+    );
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, manualReview: true });
+    const receipt = fixture.sqlite.prepare(
+      "SELECT processing_status, credit_action_status, failure_code FROM freemius_payment_events WHERE payment_id='9001'",
+    ).get();
+    assert.deepEqual({ ...receipt }, {
+      processing_status: "verified",
+      credit_action_status: "manual_review",
+      failure_code: "MONTHLY_CREDIT_BILLING_NOT_ENABLED",
+    });
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE entry_type='grant'").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_claims").get().count, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM freemius_credit_grant_receipts").get().count, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("Live Freemius payment and refund paths run against the complete customer-tenant migration chain", async () => {
   const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
