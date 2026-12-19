@@ -145,8 +145,7 @@ export function renderLegalDocument(path, isArabic, escapeHtml) {
   const renderParagraph = (paragraph) => escapeHtml(paragraph)
     .replaceAll("support@exportflow.me", '<a href="mailto:support@exportflow.me">support@exportflow.me</a>')
     .replaceAll("contact@exportflow.me", '<a href="mailto:contact@exportflow.me">contact@exportflow.me</a>')
-    .replaceAll("https://customers.freemius.com/withdraw", '<a href="https://customers.freemius.com/withdraw" target="_blank" rel="noopener noreferrer">https://customers.freemius.com/withdraw</a>')
-    .replaceAll("https://customers.freemius.com/", '<a href="https://customers.freemius.com/" target="_blank" rel="noopener noreferrer">https://customers.freemius.com/</a>');
+    .replace(/https:\/\/customers\.freemius\.com\/withdraw|https:\/\/customers\.freemius\.com\//g, (url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
   const html = selected.sections.map(([heading, paragraphs], index) =>
     `<section aria-labelledby="${sectionIds[index]}"><h2 id="${sectionIds[index]}">${escapeHtml(heading)}</h2>${paragraphs.map((paragraph) => `<p>${renderParagraph(paragraph)}</p>`).join("")}</section>`
   ).join("");
