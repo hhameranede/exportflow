@@ -1,7 +1,7 @@
 /**
  * Executive SaaS Pricing & Checkout pages for ExportFlow.
  * Grounded in real repository plan policies (free: 1,000 req/mo, developer: 5,000 req/mo,
- * pro: 25,000 req/mo) and EF Credit top-up packs (1,500 / 2,000 / 3,000 / 4,000).
+
  */
 
 export const SAAS_PLANS = Object.freeze({
@@ -25,7 +25,6 @@ export const SAAS_PLANS = Object.freeze({
   },
 });
 
-export const EF_TOPUP_PACKS = Object.freeze([
   { credits: 1500, label: "1,500" },
   { credits: 2000, label: "2,000" },
   { credits: 3000, label: "3,000" },
@@ -48,7 +47,7 @@ function getSaasCopy(locale) {
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
       priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
-      noTopup: "Sans recharge",
+
       perMonth: "/ mois",
       freeLabel: "Gratuit à vie",
       mostPopular: "Le plus choisi",
@@ -99,9 +98,9 @@ function getSaasCopy(locale) {
       previewNote: "Les prix des abonnements ne sont pas publiés ici. Freemius confirme le montant final et les taxes avant le paiement.",
       liveNote: "Facturation sécurisée par Freemius. Le prix final et les taxes applicables sont confirmés dans la fenêtre Freemius avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
-      topupsTitle: "Packs de recharge EF Credits",
-      topupsLead: "Besoin de capacité ponctuelle lors d’un pic d’extraction ou de recherche ? Ajoutez des crédits à la demande sans changer d’abonnement.",
-      topupsCta: "Ajouter au paiement",
+
+
+
       oneTime: "Achat unique",
       benefitsTitle: "Pourquoi s’abonner à ExportFlow ?",
       benefitsLead: "Bien plus qu’un quota de requêtes : une couche d’infrastructure fiable qui fait gagner des semaines d’ingénierie à votre équipe.",
@@ -131,14 +130,14 @@ function getSaasCopy(locale) {
         ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Vos quotas s’ajustent immédiatement à la période en cours."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
         ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez attendre le renouvellement mensuel ou changer de formule."],
-        ["Puis-je annuler sans engagement ?", "Oui. Tous les abonnements mensuels et annuels sont sans engagement caché et gérables depuis la page Compte."],
+
       ],
       checkoutTitle: "Finaliser votre abonnement",
       checkoutLead: "Vérifiez votre formule, choisissez votre cycle de facturation et préparez l’activation de votre espace ExportFlow.",
       step1: "1. Choisissez votre formule",
       step2: "2. Cycle de facturation",
       step3: "3. Pack EF Credits optionnel",
-      noTopup: "Aucun pack supplémentaire",
+
       step4: "4. Informations de l’espace de travail",
       fullName: "Nom complet",
       workEmail: "E-mail professionnel",
@@ -149,7 +148,7 @@ function getSaasCopy(locale) {
       submitCheckout: "Continuer vers le paiement sécurisé",
       summaryTitle: "Récapitulatif de commande",
       subtotal: "Total estimé",
-      topupLine: "Pack EF Credits (unique)",
+
       dueToday: "Montant affiché",
       includedTitle: "Inclus immédiatement",
       trustLine: "Traitement chiffré via Freemius · Sans engagement · Accès immédiat après vérification",
@@ -169,7 +168,7 @@ function getSaasCopy(locale) {
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
       priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
-      noTopup: "بدون شحن",
+
       perMonth: "/ شهر",
       freeLabel: "مجاني دائماً",
       mostPopular: "الأكثر اختياراً",
@@ -220,9 +219,9 @@ function getSaasCopy(locale) {
       previewNote: "لا ننشر أسعار الاشتراكات هنا؛ يؤكد Freemius السعر النهائي والضرائب قبل الدفع.",
       liveNote: "الدفع يتم عبر Freemius. يُعرض السعر النهائي قبل تأكيد عملية الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
-      topupsTitle: "حزم شحن EF Credits الإضافية",
-      topupsLead: "هل تحتاج رصيداً إضافياً وقت الذروة؟ أضف رصيداً لمرة واحدة دون ترقية اشتراكك.",
-      topupsCta: "إضافة إلى الدفع",
+
+
+
       oneTime: "دفعة واحدة",
       benefitsTitle: "لماذا تشترك في ExportFlow؟",
       benefitsLead: "أكثر من مجرد حصص طلبات: بنية تنفيذ موثوقة توفر على فريقك أسابيع من العمل الهندسي.",
@@ -251,7 +250,7 @@ function getSaasCopy(locale) {
       faqs: [
         ["هل يمكنني تغيير خطتي في أي وقت؟", "نعم، يمكنك الترقية أو التعديل بسهولة من صفحة الحساب وفق احتياجك."],
         ["هل بيانات الدفع آمنة؟", "تُعالج المدفوعات عبر Freemius ولا تخزّن ExportFlow بيانات بطاقتك."],
-        ["ماذا يحدث عند بلوغ الحد الشهري؟", "تعود الطلبات الإضافية برمز واضح مع موعد التجديد، ويمكنك انتظار تجديد الحصة الشهرية أو ترقية خطتك."],
+        ["ماذا يحدث عند بلوغ الحد الشهري؟", "تُرفض الطلبات التي تتجاوز الحصة حتى موعد التجديد الشهري أو ترقية الخطة."],
         ["هل يمكن الإلغاء بدون رسوم؟", "نعم، جميع الاشتراكات مرنة ويمكن إلغاؤها في أي وقت."],
       ],
       checkoutTitle: "إتمام الاشتراك",
@@ -259,7 +258,7 @@ function getSaasCopy(locale) {
       step1: "1. اختر الخطة",
       step2: "2. دورة الفوترة",
       step3: "3. حزمة EF Credits اختيارية",
-      noTopup: "بدون حزمة إضافية",
+
       step4: "4. بيانات مساحة العمل",
       fullName: "الاسم الكامل",
       workEmail: "البريد الإلكتروني المهني",
@@ -270,7 +269,7 @@ function getSaasCopy(locale) {
       submitCheckout: "المتابعة إلى الدفع الآمن",
       summaryTitle: "ملخص الطلب",
       subtotal: "الإجمالي التقديري",
-      topupLine: "حزمة EF Credits (مرة واحدة)",
+
       dueToday: "المبلغ الموضح",
       includedTitle: "متاح فوراً",
       trustLine: "دفع مشفّر عبر Freemius · بدون التزام · تفعيل فوري بعد التحقق",
@@ -289,7 +288,7 @@ function getSaasCopy(locale) {
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
     priceOnCheckout: "Final price confirmed in Freemius before payment",
-    noTopup: "No top-up",
+
     perMonth: "/ mo",
     freeLabel: "Free forever",
     mostPopular: "Most popular",
@@ -340,9 +339,9 @@ function getSaasCopy(locale) {
     previewNote: "Subscription prices are not published here. Freemius confirms the final amount and applicable taxes before payment.",
     liveNote: "Checkout is processed by Freemius. Final price and applicable taxes are confirmed inside Freemius before payment.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
-    topupsTitle: "EF Credits Top-Up Packs",
-    topupsLead: "Need extra headroom for a burst of extraction or research tasks? Add one-off credits without changing your subscription.",
-    topupsCta: "Add to checkout",
+
+
+
     oneTime: "One-time",
     benefitsTitle: "Why teams subscribe to ExportFlow",
     benefitsLead: "More than request quotas — production execution guardrails that save weeks of custom infrastructure work.",
@@ -370,7 +369,7 @@ function getSaasCopy(locale) {
     faqs: [
       ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; quotas apply cleanly to the active billing window."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
-      ["What happens if I hit my monthly quota?", "Requests above your plan limit return an explicit quota error with reset timing. Wait for the monthly quota reset or upgrade your plan."],
+      ["What happens if I hit my monthly quota?", "Requests above your plan limit return a quota error until the monthly allowance resets or you change plans."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
     ],
     checkoutTitle: "Complete your subscription",
@@ -378,7 +377,7 @@ function getSaasCopy(locale) {
     step1: "1. Select your plan",
     step2: "2. Billing cycle",
     step3: "3. Optional EF Credits pack",
-    noTopup: "No extra credits",
+
     step4: "4. Workspace billing details",
     fullName: "Full name",
     workEmail: "Work email",
@@ -389,7 +388,7 @@ function getSaasCopy(locale) {
     submitCheckout: "Continue to secure checkout",
     summaryTitle: "Order summary",
     subtotal: "Estimated total",
-    topupLine: "EF Credits pack (one-time)",
+
     dueToday: "Displayed total",
     includedTitle: "Included with your plan",
     trustLine: "Encrypted checkout via Freemius · Cancel anytime · Instant workspace setup",
