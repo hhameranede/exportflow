@@ -79,7 +79,8 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   assert.ok(preview);
   const previewHtml = await preview.text();
   assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
-  assert.match(previewHtml, /Test Pro \(Sandbox\)/);
+  assert.match(previewHtml, /Test Developer \(Sandbox\)/);
+  assert.doesNotMatch(previewHtml, /data-freemius-sandbox-plan="pro"/);
   assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const defaultPage = getWebsiteResponse("/pricing");
