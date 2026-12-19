@@ -196,7 +196,13 @@ test("about and pricing pages accurately describe the live individually operated
 });
 
 test("pricing and checkout never publish unverified subscription or top-up amounts", async () => {
-  const pricing = await getWebsiteResponse("/pricing").text();
+  const liveEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
   assert.match(pricing, /Final price confirmed in Freemius before payment/);
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
@@ -206,12 +212,13 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.doesNotMatch(pricing, /data-billing-toggle|data-billing-option="annual"/);
 
 
-  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=monthly");
+  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=monthly", liveEnv, "https://exportflow.me");
   assert.equal(checkoutResponse.status, 200);
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
   assert.match(checkout, /Monthly subscription/);
+  assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
