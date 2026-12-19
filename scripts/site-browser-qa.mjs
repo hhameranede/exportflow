@@ -15,9 +15,9 @@ const port = Number(process.env.PORT || 3187);
 const baseUrl = "http://127.0.0.1:" + port;
 const screenshotDir = resolve(process.env.SITE_SCREENSHOT_DIR || "artifacts/site-browser");
 const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
-const specialRoutes = ["/platform", "/use-cases", "/demo", "/index.html"];
+const specialRoutes = ["/platform", "/use-cases", "/index.html"];
 const screenshotRoutes = new Set([
-  "/", "/platform", "/use-cases", "/demo", "/developers", "/api-reference", "/pricing",
+  "/", "/platform", "/use-cases", "/developers", "/api-reference", "/pricing",
   "/about", "/contact", "/faq", "/changelog",
   "/legal/privacy", "/legal/terms", "/legal/security", "/signin", "/signup",
   "/forgot-password", "/account", "/workspace", "/oauth/consent",
@@ -65,10 +65,10 @@ function buildRouteInventory() {
 
 const routes = buildRouteInventory();
 const mobileRegressionRoutes = [
-  "/", "/platform", "/use-cases", "/demo", "/developers", "/api-reference", "/pricing",
+  "/", "/platform", "/use-cases", "/developers", "/api-reference", "/pricing",
   "/about", "/contact", "/faq", "/changelog", "/legal/privacy", "/legal/terms", "/signin", "/signup",
   "/forgot-password", "/account", "/workspace", "/oauth/consent", "/oauth/select-tenant",
-  "/ar/", "/ar/platform", "/ar/use-cases", "/ar/demo", "/ar/contact", "/ar/account", "/ar/workspace"
+  "/ar/", "/ar/platform", "/ar/use-cases", "/ar/contact", "/ar/account", "/ar/workspace"
 ];
 
 await mkdir(screenshotDir, { recursive: true });
@@ -462,20 +462,9 @@ async function checkFeaturePages(browser) {
   await faqItems.nth(1).locator("summary").click();
   assert.equal(await faqItems.nth(1).evaluate((node) => node.open), true, "FAQ disclosure did not open");
 
-  await page.goto(baseUrl + "/demo", { waitUntil: "domcontentloaded" });
-  const presets = page.locator("[data-demo-workbench] [data-demo-preset]");
-  assert.equal(await presets.count(), 5, "Demo should expose five illustrative scenario presets");
-  const publicFetch = page.locator('[data-demo-preset="public-fetch"]');
-  assert.equal(await publicFetch.count(), 1, "Demo public-fetch preset is missing");
-  const demoIsLocked = await publicFetch.evaluate((element) => Boolean(element.closest("[inert]")));
-  if (demoIsLocked) {
-    const authGate = page.locator("[data-auth-gate]").first();
-    assert.ok(await authGate.isVisible(), "Demo's auth gate must be visible while its workbench is inert");
-    assert.ok(await authGate.locator('a[href*="/signin"]').count(), "Demo sign-in action is missing");
-  } else {
-    await publicFetch.click();
-    assert.equal(await publicFetch.getAttribute("aria-pressed"), "true", "Demo preset did not become selected");
-  }
+  const demoRedirect = await page.goto(baseUrl + "/demo", { waitUntil: "domcontentloaded" });
+  assert.ok(demoRedirect, "Legacy Demo route should return a redirect response");
+  assert.equal(new URL(page.url()).pathname, "/pricing", "Legacy Demo route should resolve to Pricing");
 
   await context.close();
 }
@@ -920,14 +909,8 @@ async function checkLocalAccountLifecycle(browser) {
     "Verified account should be able to activate platform architecture layers");
 
   await page.goto(baseUrl + "/demo", { waitUntil: "domcontentloaded" });
-  const authenticatedDemoPreset = page.locator('[data-demo-preset="public-fetch"]');
-  await page.waitForFunction(() => {
-    const button = document.querySelector('[data-demo-preset="public-fetch"]');
-    return Boolean(button && !button.closest("[inert]"));
-  }, null, { timeout: 15000 });
-  await authenticatedDemoPreset.click();
-  assert.equal(await authenticatedDemoPreset.getAttribute("aria-pressed"), "true",
-    "Verified account should be able to activate an interactive Demo preset");
+  assert.equal(new URL(page.url()).pathname, "/pricing",
+    "Legacy Demo route should redirect regardless of authentication state");
 
   await context.close();
 }
