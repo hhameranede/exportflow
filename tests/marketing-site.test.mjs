@@ -217,7 +217,6 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
-  assert.match(checkout, /Monthly subscription/);
   assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
@@ -241,7 +240,7 @@ test("primary navigation exposes the compact canonical information architecture"
 test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
   const platform = await getWebsiteResponse("/platform").text();
   assert.match(platform, /Agent Interface/);
-  assert.match(platform, /Authentication, Quotas & Policy/);
+  assert.match(platform, /Authentication, Tenant Quotas/);
   assert.match(platform, /Search source coverage limited/);
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
@@ -597,12 +596,12 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
 
 
 
-test("each legal route renders its own substantive English policy while remaining draft and noindex", async () => {
+test("each legal route renders its substantive English policy with active support and noindex", async () => {
   const cases = [
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
     ["/legal/cookies", /Essential authentication storage/, /Google Fonts/],
-    ["/legal/refund-policy", /Current commercial status/, /No public paid plan or checkout/],
+    ["/legal/refund-policy", /Subscriptions and payment processing/, /customers\\.freemius\\.com\\/withdraw/],
     ["/legal/acceptable-use", /Prohibited activity/, /SSRF protections/],
     ["/legal/security", /Verified application controls/, /Responsible disclosure/],
   ];
@@ -611,9 +610,9 @@ test("each legal route renders its own substantive English policy while remainin
     const html = await getWebsiteResponse(path).text();
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
-    assert.match(html, /Review required before publication/);
     assert.match(html, /noindex, nofollow/);
-    assert.match(html, /contact@exportflow\.me/);
+    assert.match(html, /support@exportflow\\.me/);
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
   }
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
@@ -621,9 +620,9 @@ test("each legal route renders its own substantive English policy while remainin
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
-  assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
+  assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
+  assert.match(refundAr, /support@exportflow\\.me/);
 });
-
 test("Production-hosted Sandbox account top-ups allow the official Freemius Checkout SDK under CSP", async () => {
   const sandboxEnv = {
     FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
