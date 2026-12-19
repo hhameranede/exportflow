@@ -15,28 +15,54 @@ test("all six policy routes render English and Arabic content", () => {
   }
 });
 
-test("Terms accurately describe preview status and constrained capabilities", () => {
+test("Terms describe the current monthly service and support model", () => {
   const en = renderLegalDocument("/legal/terms", false, String).html;
   const ar = renderLegalDocument("/legal/terms", true, String).html;
-  assert.match(en, /active public checkout/i);
-  assert.match(en, /Search is limited to supported datasets/i);
-  assert.match(en, /screenshot capture, not general-purpose browsing/i);
-  assert.match(ar, /لا يوفر الموقع خططاً مدفوعة عامة/);
-  assert.match(ar, /ليست تصفحاً عاماً أو تحكماً كاملاً في المتصفح/);
+  assert.match(en, /Subscriptions offered through the Pricing page are monthly/i);
+  assert.match(en, /Freemius/);
+  assert.ok(en.includes("support@exportflow.me"));
+  assert.ok(en.includes('href="mailto:support@exportflow.me"'));
+  assert.match(en, /not a general-purpose browser/i);
+  assert.doesNotMatch(en, /preview|draft|under development/i);
+  assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
+  assert.ok(ar.includes("support@exportflow.me"));
+  assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
+  assert.doesNotMatch(ar, /معاينة|مسودة|تجريبية|قيد التطوير/);
 });
 
-test("Privacy describes observed processing and avoids unsupported guarantees", () => {
+test("Privacy describes data use, retention, payment processing, and active support", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
   assert.match(en, /search queries and request parameters/i);
-  assert.match(en, /does not promise a particular data-residency region/i);
-  assert.match(en, /does not promise a response deadline/i);
-  assert.match(ar, /لا يَعِد عنوان التواصل بمدة استجابة محددة/);
+  assert.match(en, /Freemius processes subscription checkout and payment information/i);
+  assert.ok(en.includes("support@exportflow.me"));
+  assert.ok(en.includes('href="mailto:support@exportflow.me"'));
+  assert.match(ar, /تتولى Freemius معالجة بيانات Checkout والدفع/);
+  assert.ok(ar.includes("support@exportflow.me"));
+  assert.doesNotMatch(en, /draft|must be confirmed|must be verified|full third-party request and cookie inventory remains subject to final browser verification/i);
+  assert.doesNotMatch(ar, /مسودة|يجب التحقق نهائياً|الجرد الكامل.*بحاجة إلى تحقق|المصدر الحالي وسجلات الإصدارات/);
 });
 
-test("Refund policy states public paid checkout is unavailable", () => {
+test("Refund policy explains monthly subscriptions and the actual support request route", () => {
   const en = renderLegalDocument("/legal/refund-policy", false, String).html;
   const ar = renderLegalDocument("/legal/refund-policy", true, String).html;
-  assert.match(en, /No public paid plan or checkout is currently available/i);
-  assert.match(ar, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
+  assert.match(en, /ExportFlow subscriptions are offered on a monthly basis only/i);
+  assert.ok(en.includes("support@exportflow.me"));
+  assert.match(en, /Freemius assesses eligibility according to the buyer’s country/i);
+  assert.ok(en.includes('href="https://customers.freemius.com/"'));
+  assert.ok(en.includes('href="https://customers.freemius.com/withdraw"'));
+  assert.ok(ar.includes('href="https://customers.freemius.com/"'));
+  assert.ok(ar.includes('href="https://customers.freemius.com/withdraw"'));
+  assert.match(ar, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
+  assert.ok(ar.includes("support@exportflow.me"));
+  assert.doesNotMatch(en, /preview|draft|not yet available/i);
+  assert.doesNotMatch(ar, /معاينة|مسودة|مستقبلاً/);
+});
+
+test("All policy documents avoid draft and preview disclaimers and provide clickable support contact", () => {
+  for (const route of routes) for (const isArabic of [false, true]) {
+    const html = renderLegalDocument(route, isArabic, String).html;
+    assert.doesNotMatch(html, /draft|preview|مسودة|معاينة|تجريبية|قيد التطوير/i, route);
+    assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
+  }
 });

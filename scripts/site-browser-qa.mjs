@@ -404,7 +404,7 @@ async function checkHomeInteractions(browser) {
   assert.equal(await menuButton.getAttribute("aria-expanded"), "false", "Escape did not close mobile navigation");
 
   const capabilityCards = page.locator(".ef-bento-grid .ef-cap-card");
-  assert.equal(await capabilityCards.count(), 4, "Homepage should show four canonical capability cards");
+  assert.equal(await capabilityCards.count(), 3, "Homepage should show three canonical capability cards");
   for (const card of await capabilityCards.all()) {
     assert.equal(await card.locator(".ef-feature-icon svg").count(), 1, "Each capability card should include its feature icon");
     assert.equal(await card.locator("h3").count(), 1, "Each capability card should include one semantic heading");
@@ -447,15 +447,18 @@ async function checkFeaturePages(browser) {
   assert.equal(await layerTabs.count(), 7, "Platform must expose seven architecture layers");
   assert.equal(await layerTabs.nth(0).getAttribute("aria-selected"), "true",
     "Platform must expose its default layer in the signed-out view");
-  assert.equal(await layerTabs.nth(1).evaluate((element) => Boolean(element.closest("[inert]"))), true,
-    "Unauthenticated visitors must not interact with gated platform-layer controls");
+  assert.equal(await layerTabs.nth(1).evaluate((element) => Boolean(element.closest("[inert]"))), false,
+    "Public platform-layer controls should remain interactive for signed-out visitors");
+  await layerTabs.nth(1).click();
+  assert.equal(await layerTabs.nth(1).getAttribute("aria-selected"), "true",
+    "Signed-out visitors should be able to explore public platform layers");
   const activePanels = page.locator('[data-tab-group="platform-layers"] [data-tab-panel]:not([hidden])');
   assert.equal(await activePanels.count(), 1, "Platform must display exactly one active layer panel while signed out");
 
   await page.goto(baseUrl + "/use-cases", { waitUntil: "domcontentloaded" });
-  assert.equal(await page.locator(".ef-uc-card").count(), 5, "Use Cases should render five workflow cards");
+  assert.equal(await page.locator(".ef-uc-card").count(), 4, "Use Cases should render four available workflow cards");
   const useCaseCopyButtons = page.locator('[data-copy-source^="uc-json-"]');
-  assert.equal(await useCaseCopyButtons.count(), 5, "Each Use Case should expose its JSON copy action");
+  assert.equal(await useCaseCopyButtons.count(), 4, "Each available Use Case should expose its JSON copy action");
 
   await page.goto(baseUrl + "/faq", { waitUntil: "domcontentloaded" });
   const faqItems = page.locator("details[data-faq-item]");
@@ -875,39 +878,12 @@ async function checkLocalAccountLifecycle(browser) {
   }, null, { timeout: 15000 });
   assert.ok(await page.locator("[data-ws-history-list] li").count() > 0, "Workspace execution was not recorded in local history");
 
-  // Prove authentication unlocks controls that were inert in the signed-out route sweep.
+  // Platform architecture layers are intentionally public; authentication is not required to inspect them.
   await page.goto(baseUrl + "/platform", { waitUntil: "domcontentloaded" });
   const authenticatedLayerTabs = page.locator('[data-tab-group="platform-layers"] [data-tab-trigger]');
-  try {
-    await page.waitForFunction(() => {
-      const shell = document.querySelector('[data-requires-auth="true"]');
-      return Boolean(shell && shell.getAttribute("data-auth-locked") === "false");
-    }, null, { timeout: 15000 });
-  } catch (error) {
-    const state = await page.evaluate(async () => {
-      const shell = document.querySelector('[data-requires-auth="true"]');
-      const content = shell?.querySelector("[data-auth-gate-content]");
-      let session = { status: null, hasUser: false };
-      try {
-        const response = await fetch("/api/auth/get-session", { credentials: "include", cache: "no-store" });
-        const body = await response.json().catch(() => null);
-        session = { status: response.status, hasUser: Boolean(body?.user?.id) };
-      } catch (cause) {
-        session = { error: String(cause) };
-      }
-      return {
-        authLocked: shell?.getAttribute("data-auth-locked") ?? null,
-        contentInert: Boolean(content?.hasAttribute("inert")),
-        session
-      };
-    });
-    throw new Error("Authenticated platform gate did not unlock after Workspace simulation: " +
-      JSON.stringify(state) + "; " + (error?.message || String(error)));
-  }
-  await authenticatedLayerTabs.nth(1).scrollIntoViewIfNeeded();
   await authenticatedLayerTabs.nth(1).click();
   assert.equal(await authenticatedLayerTabs.nth(1).getAttribute("aria-selected"), "true",
-    "Verified account should be able to activate platform architecture layers");
+    "Platform architecture layers should remain explorable after Workspace authentication");
 
   await page.goto(baseUrl + "/demo", { waitUntil: "domcontentloaded" });
   assert.equal(new URL(page.url()).pathname, "/pricing",

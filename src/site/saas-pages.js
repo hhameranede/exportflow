@@ -1,7 +1,7 @@
 /**
  * Executive SaaS Pricing & Checkout pages for ExportFlow.
  * Grounded in real repository plan policies (free: 1,000 req/mo, developer: 5,000 req/mo,
- * pro: 25,000 req/mo) and EF Credit top-up packs (1,500 / 2,000 / 3,000 / 4,000).
+
  */
 
 export const SAAS_PLANS = Object.freeze({
@@ -9,28 +9,25 @@ export const SAAS_PLANS = Object.freeze({
     id: "free",
     requestsPerMonth: "1,000",
     creditsPerMonth: "1,000",
+    monthlyPrice: "$0",
     badge: null,
   },
   developer: {
     id: "developer",
     requestsPerMonth: "5,000",
     creditsPerMonth: "5,000",
+    monthlyPrice: "$9.99",
     badge: "popular",
   },
   pro: {
     id: "pro",
     requestsPerMonth: "25,000",
     creditsPerMonth: "25,000",
+    monthlyPrice: "$29.99",
     badge: null,
   },
 });
 
-export const EF_TOPUP_PACKS = Object.freeze([
-  { credits: 1500, label: "1,500" },
-  { credits: 2000, label: "2,000" },
-  { credits: 3000, label: "3,000" },
-  { credits: 4000, label: "4,000" },
-]);
 
 function checkIcon() {
   return `<svg class="ef-check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" fill="var(--status-available-bg)" stroke="currentColor" stroke-width="1.6"/><polyline points="7.5 12.2 10.6 15.2 16.5 9.2" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
@@ -47,12 +44,9 @@ function getSaasCopy(locale) {
       pricingLead: "Choisissez le forfait adapté à vos agents IA. Passez de la découverte à la production avec des quotas prévisibles, une sécurité SSRF intégrée et la facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
-      annual: "Annuel",
-      priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
-      noTopup: "Sans recharge",
+      priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 29,99 $ / mois",
+
       perMonth: "/ mois",
-      billedAnnually: "Facturé annuellement",
-      billedMonthly: "Facturé mensuellement",
       freeLabel: "Gratuit à vie",
       mostPopular: "Le plus choisi",
       requestsUnit: "requêtes / mois",
@@ -60,7 +54,7 @@ function getSaasCopy(locale) {
       plans: {
         free: {
           name: "Starter",
-          tagline: "Pour explorer l’API et prototyper vos premiers workflows IA.",
+          tagline: "Pour les développeurs indépendants qui intègrent leurs premiers workflows délimités.",
           cta: "Démarrer gratuitement",
           features: [
             "1 000 requêtes mensuelles incluses",
@@ -99,12 +93,12 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "Les prix des abonnements ne sont pas publiés ici. Freemius confirme le montant final et les taxes avant le paiement.",
-      liveNote: "Facturation sécurisée par Freemius. Le prix final et les taxes applicables sont confirmés dans la fenêtre Freemius avant validation.",
+      previewNote: "Developer coûte 9,99 $/mois et Pro 29,99 $/mois. Freemius affiche les taxes applicables avant confirmation.",
+      liveNote: "Prix mensuels publiés : Developer 9,99 $ et Pro 29,99 $. Freemius affiche les taxes applicables avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
-      topupsTitle: "Packs de recharge EF Credits",
-      topupsLead: "Besoin de capacité ponctuelle lors d’un pic d’extraction ou de recherche ? Ajoutez des crédits à la demande sans changer d’abonnement.",
-      topupsCta: "Ajouter au paiement",
+
+
+
       oneTime: "Achat unique",
       benefitsTitle: "Pourquoi s’abonner à ExportFlow ?",
       benefitsLead: "Bien plus qu’un quota de requêtes : une couche d’infrastructure fiable qui fait gagner des semaines d’ingénierie à votre équipe.",
@@ -113,7 +107,6 @@ function getSaasCopy(locale) {
         ["Sécurité zéro-confiance intégrée", "Le garde-fou SSRF bloque automatiquement les réseaux privés, métadonnées cloud et adresses IP brutes avant tout appel réseau."],
         ["Preuves vérifiables attachées", "Chaque résultat retourne l’URL finale, le statut HTTP, les redirections suivies et l’horodatage exact pour vos audits IA."],
         ["Agnostique de vos modèles IA", "Connectez librement Claude, Gemini, GPT ou vos orchestrateurs internes via REST JSON ou le protocole MCP."],
-        ["Montée en charge instantanée", "Passez de Starter à Developer ou Pro en un clic, ou ajoutez un pack EF Credits lors de vos pics d’activité."],
         ["Liberté totale d’annulation", "Changez de formule ou annulez votre abonnement à tout moment depuis votre espace compte, sans frais cachés."],
       ],
       compareTitle: "Comparer les fonctionnalités",
@@ -128,23 +121,21 @@ function getSaasCopy(locale) {
         ["Clés idempotentes & état durable (24 h)", true, true, true],
         ["Protection SSRF fail-closed", true, true, true],
         ["OAuth 2.0 / MCP multi-espaces", false, true, true],
-        ["Recharges EF Credits à la demande", false, true, true],
         ["Support prioritaire & audit", false, "E-mail", "Prioritaire"],
       ],
       faqTitle: "Questions fréquentes sur les abonnements",
       faqs: [
         ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Vos quotas s’ajustent immédiatement à la période en cours."],
-        ["Comment fonctionne la facturation annuelle ?", "Les options et le prix de la période annuelle sont confirmés dans la fenêtre Freemius avant validation du paiement."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
-        ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez ajouter un pack EF Credits ou passer à Pro sans interruption."],
-        ["Puis-je annuler sans engagement ?", "Oui. Tous les abonnements mensuels et annuels sont sans engagement caché et gérables depuis la page Compte."],
+        ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez attendre le renouvellement mensuel ou changer de formule."],
+
       ],
       checkoutTitle: "Finaliser votre abonnement",
       checkoutLead: "Vérifiez votre formule, choisissez votre cycle de facturation et préparez l’activation de votre espace ExportFlow.",
       step1: "1. Choisissez votre formule",
       step2: "2. Cycle de facturation",
       step3: "3. Pack EF Credits optionnel",
-      noTopup: "Aucun pack supplémentaire",
+
       step4: "4. Informations de l’espace de travail",
       fullName: "Nom complet",
       workEmail: "E-mail professionnel",
@@ -155,7 +146,7 @@ function getSaasCopy(locale) {
       submitCheckout: "Continuer vers le paiement sécurisé",
       summaryTitle: "Récapitulatif de commande",
       subtotal: "Total estimé",
-      topupLine: "Pack EF Credits (unique)",
+
       dueToday: "Montant affiché",
       includedTitle: "Inclus immédiatement",
       trustLine: "Traitement chiffré via Freemius · Sans engagement · Accès immédiat après vérification",
@@ -171,15 +162,12 @@ function getSaasCopy(locale) {
   if (locale === "ar") {
     return {
       pricingTitle: "أسعار واضحة مصممة للنمو والتوسع.",
-      pricingLead: "اختر الخطة المناسبة لوكلاء الذكاء الاصطناعي لديك. انتقل من التجربة إلى الإنتاج بحدود استخدام واضحة وحماية SSRF مدمجة ودفع آمن عبر Freemius.",
+      pricingLead: "اختر الخطة المناسبة لوكلاء الذكاء الاصطناعي لديك. شغّل مهام الذكاء الاصطناعي في الإنتاج بحدود استخدام واضحة وحماية SSRF مدمجة ودفع آمن عبر Freemius.",
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
-      annual: "سنوي",
-      priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
-      noTopup: "بدون شحن",
+      priceOnCheckout: "Developer: ‏9.99$ شهرياً · Pro: ‏29.99$ شهرياً",
+
       perMonth: "/ شهر",
-      billedAnnually: "يُفوتر سنوياً",
-      billedMonthly: "يُفوتر شهرياً",
       freeLabel: "مجاني دائماً",
       mostPopular: "الأكثر اختياراً",
       requestsUnit: "طلب / شهر",
@@ -226,12 +214,12 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "لا ننشر أسعار الاشتراكات هنا؛ يؤكد Freemius السعر النهائي والضرائب قبل الدفع.",
-      liveNote: "الدفع يتم عبر Freemius. يُعرض السعر النهائي قبل تأكيد عملية الدفع.",
+      previewNote: "سعر Developer هو 9.99$ شهرياً وPro هو 29.99$ شهرياً. يعرض Freemius الضرائب قبل تأكيد الدفع.",
+      liveNote: "الأسعار الشهرية: Developer بـ 9.99$ وPro بـ 29.99$. يعرض Freemius الضرائب قبل تأكيد الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
-      topupsTitle: "حزم شحن EF Credits الإضافية",
-      topupsLead: "هل تحتاج رصيداً إضافياً وقت الذروة؟ أضف رصيداً لمرة واحدة دون ترقية اشتراكك.",
-      topupsCta: "إضافة إلى الدفع",
+
+
+
       oneTime: "دفعة واحدة",
       benefitsTitle: "لماذا تشترك في ExportFlow؟",
       benefitsLead: "أكثر من مجرد حصص طلبات: بنية تنفيذ موثوقة توفر على فريقك أسابيع من العمل الهندسي.",
@@ -240,7 +228,6 @@ function getSaasCopy(locale) {
         ["حماية SSRF مدمجة", "حظر تلقائي للشبكات الخاصة وعناوين IP المباشرة قبل أي اتصال خارجي."],
         ["أدلة قابلة للتحقق", "كل استجابة تتضمن الرابط النهائي والحالة والتوقيت الدقيق."],
         ["مستقلة عن نماذج الذكاء الاصطناعي", "اعمل مع أي نموذج أو إطار عمل عبر REST JSON أو MCP."],
-        ["توسع فوري", "بدّل خطتك أو أضف حزمة EF Credits في أي وقت."],
         ["إلغاء في أي وقت", "تحكم كامل باشتراكك من صفحة الحساب بدون شروط مخفية."],
       ],
       compareTitle: "مقارنة الميزات والخطط",
@@ -255,15 +242,13 @@ function getSaasCopy(locale) {
         ["Idempotency وحفظ الحالة (24 ساعة)", true, true, true],
         ["حماية SSRF التلقائية", true, true, true],
         ["OAuth 2.0 / MCP متعدد المساحات", false, true, true],
-        ["شحن EF Credits عند الطلب", false, true, true],
         ["الدعم الفني والأولوية", false, "بريد إلكتروني", "أولوية عالية"],
       ],
       faqTitle: "الأسئلة الشائعة حول الاشتراكات",
       faqs: [
         ["هل يمكنني تغيير خطتي في أي وقت؟", "نعم، يمكنك الترقية أو التعديل بسهولة من صفحة الحساب وفق احتياجك."],
-        ["كيف تعمل الفوترة السنوية؟", "تُعرض خيارات الفوترة والسعر النهائي للدورة السنوية داخل Freemius قبل تأكيد الدفع."],
         ["هل بيانات الدفع آمنة؟", "تُعالج المدفوعات عبر Freemius ولا تخزّن ExportFlow بيانات بطاقتك."],
-        ["ماذا يحدث عند بلوغ الحد الشهري؟", "تعود الطلبات الإضافية برمز واضح مع موعد التجديد، ويمكنك الشحن أو الترقية فوراً."],
+        ["ماذا يحدث عند بلوغ الحد الشهري؟", "تُرفض الطلبات التي تتجاوز الحصة حتى موعد التجديد الشهري أو ترقية الخطة."],
         ["هل يمكن الإلغاء بدون رسوم؟", "نعم، جميع الاشتراكات مرنة ويمكن إلغاؤها في أي وقت."],
       ],
       checkoutTitle: "إتمام الاشتراك",
@@ -271,7 +256,7 @@ function getSaasCopy(locale) {
       step1: "1. اختر الخطة",
       step2: "2. دورة الفوترة",
       step3: "3. حزمة EF Credits اختيارية",
-      noTopup: "بدون حزمة إضافية",
+
       step4: "4. بيانات مساحة العمل",
       fullName: "الاسم الكامل",
       workEmail: "البريد الإلكتروني المهني",
@@ -282,7 +267,7 @@ function getSaasCopy(locale) {
       submitCheckout: "المتابعة إلى الدفع الآمن",
       summaryTitle: "ملخص الطلب",
       subtotal: "الإجمالي التقديري",
-      topupLine: "حزمة EF Credits (مرة واحدة)",
+
       dueToday: "المبلغ الموضح",
       includedTitle: "متاح فوراً",
       trustLine: "دفع مشفّر عبر Freemius · بدون التزام · تفعيل فوري بعد التحقق",
@@ -297,15 +282,12 @@ function getSaasCopy(locale) {
 
   return {
     pricingTitle: "Simple, predictable pricing built to scale.",
-    pricingLead: "Move from prototype to production AI execution with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
+    pricingLead: "Run production AI workflows with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
-    annual: "Annual",
-    priceOnCheckout: "Final price confirmed in Freemius before payment",
-    noTopup: "No top-up",
+    priceOnCheckout: "Developer: $9.99 / month · Pro: $29.99 / month",
+
     perMonth: "/ mo",
-    billedAnnually: "Billed annually",
-    billedMonthly: "Billed monthly",
     freeLabel: "Free forever",
     mostPopular: "Most popular",
     requestsUnit: "requests / month",
@@ -352,12 +334,12 @@ function getSaasCopy(locale) {
         ],
       },
     },
-    previewNote: "Subscription prices are not published here. Freemius confirms the final amount and applicable taxes before payment.",
-    liveNote: "Checkout is processed by Freemius. Final price and applicable taxes are confirmed inside Freemius before payment.",
+    previewNote: "Developer is $9.99/month and Pro is $29.99/month. Freemius displays applicable taxes before you confirm payment.",
+    liveNote: "Published monthly prices: Developer $9.99 and Pro $29.99. Freemius displays applicable taxes before payment confirmation.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
-    topupsTitle: "EF Credits Top-Up Packs",
-    topupsLead: "Need extra headroom for a burst of extraction or research tasks? Add one-off credits without changing your subscription.",
-    topupsCta: "Add to checkout",
+
+
+
     oneTime: "One-time",
     benefitsTitle: "Why teams subscribe to ExportFlow",
     benefitsLead: "More than request quotas — production execution guardrails that save weeks of custom infrastructure work.",
@@ -365,8 +347,7 @@ function getSaasCopy(locale) {
       ["Predictable costs & ceilings", "Every request enforces explicit bounds (1 MiB, 8s timeout, 3 redirects). Zero runaway bills at month end."],
       ["Built-in zero-trust security", "SSRF egress guards block private networks, cloud metadata endpoints, and raw IP literals before connecting."],
       ["Verifiable source evidence", "Every task envelope preserves final URLs, HTTP status codes, redirect hops, and UTC timestamps."],
-      ["Model-agnostic REST & MCP", "Connect Claude, Gemini, GPT, or custom agent orchestrators through one stable JSON contract."],
-      ["Instant scaling with top-ups", "Upgrade from Starter to Developer or Pro in seconds, or attach a one-time EF Credits pack on demand."],
+      ["Model-agnostic REST & MCP", "Connect any model provider or custom agent orchestrator through one stable JSON contract."],
       ["Cancel or switch anytime", "No long-term lock-in. Manage your plan, seats, and sessions directly from your account settings."],
     ],
     compareTitle: "Compare plan features",
@@ -374,22 +355,19 @@ function getSaasCopy(locale) {
     colFeature: "Capability",
     compareRows: [
       ["Monthly request quota", "1,000", "5,000", "25,000"],
-      ["Monthly EF Credits (when enabled)", "1,000", "5,000", "25,000"],
       ["Bounded HTTP Fetch (1 MiB / 8 s / 3 hops)", true, true, true],
       ["Map, Crawl & structured Extract", false, true, true],
       ["ExportFlow Search & Research (1–3 URLs)", false, true, true],
       ["Idempotency & durable state (24 h)", true, true, true],
       ["Fail-closed SSRF egress protection", true, true, true],
       ["Multi-tenant OAuth 2.0 / MCP access", false, true, true],
-      ["On-demand EF Credits top-ups", false, true, true],
       ["Support level", false, "Email", "Priority"],
     ],
     faqTitle: "Subscription FAQ",
     faqs: [
       ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; quotas apply cleanly to the active billing window."],
-      ["How does annual billing work?", "Available billing cycles and the final annual amount are confirmed in Freemius before payment."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
-      ["What happens if I hit my monthly quota?", "Requests above your plan limit return an explicit quota error with reset timing. Add an EF Credits top-up or upgrade to Pro instantly."],
+      ["What happens if I hit my monthly quota?", "Requests above your plan limit return a quota error until the monthly allowance resets or you change plans."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
     ],
     checkoutTitle: "Complete your subscription",
@@ -397,7 +375,7 @@ function getSaasCopy(locale) {
     step1: "1. Select your plan",
     step2: "2. Billing cycle",
     step3: "3. Optional EF Credits pack",
-    noTopup: "No extra credits",
+
     step4: "4. Workspace billing details",
     fullName: "Full name",
     workEmail: "Work email",
@@ -408,7 +386,7 @@ function getSaasCopy(locale) {
     submitCheckout: "Continue to secure checkout",
     summaryTitle: "Order summary",
     subtotal: "Estimated total",
-    topupLine: "EF Credits pack (one-time)",
+
     dueToday: "Displayed total",
     includedTitle: "Included with your plan",
     trustLine: "Encrypted checkout via Freemius · Cancel anytime · Instant workspace setup",
@@ -443,10 +421,6 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
           <h2 id="home-pricing-heading" class="ef-section-title">${escapeHtml(c.pricingTitle)}</h2>
           <p class="ef-section-lead">${escapeHtml(c.pricingLead)}</p>
         </div>
-        <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
-          <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
-        </div>
       </div>
 
       <div class="ef-pricing-grid">
@@ -465,7 +439,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -529,10 +503,6 @@ export function renderSaasPricingPage({
       <h1 class="ef-saas-h1">${escapeHtml(c.pricingTitle)}</h1>
       <p class="ef-page-lead">${escapeHtml(c.pricingLead)}</p>
       <div class="ef-pricing-hero-controls">
-        <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
-          <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
-        </div>
       </div>
     </div>
   </section>
@@ -557,7 +527,7 @@ export function renderSaasPricingPage({
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -576,24 +546,6 @@ export function renderSaasPricingPage({
     </div>
   </section>
 
-  <section class="ef-section" aria-labelledby="topups-heading">
-    <div class="ef-container">
-      <div class="ef-section-head">
-        <h2 id="topups-heading" class="ef-section-title">${escapeHtml(c.topupsTitle)}</h2>
-        <p class="ef-section-lead">${escapeHtml(c.topupsLead)}</p>
-      </div>
-      <div class="ef-topup-grid">
-        ${EF_TOPUP_PACKS.map((pack) => `<article class="ef-topup-card">
-          <div class="ef-topup-head">
-            <span class="ef-topup-credits">${escapeHtml(pack.label)}</span>
-            <span class="ef-topup-unit">EF Credits · ${escapeHtml(c.oneTime)}</span>
-          </div>
-          <div class="ef-topup-price">${escapeHtml(c.priceOnCheckout)}</div>
-          <a class="ef-btn ef-btn-secondary ef-btn-sm ef-topup-cta" href="${escapeHtml(`${hrefFor("/checkout", locale)}?plan=developer&topup=${pack.credits}`)}">${escapeHtml(c.topupsCta)}</a>
-        </article>`).join("")}
-      </div>
-    </div>
-  </section>
 
   <section class="ef-section ef-section-tinted" aria-labelledby="benefits-heading">
     <div class="ef-container">
@@ -662,170 +614,54 @@ export function renderSaasCheckoutPage({
   arrowRightIcon,
   productionCheckout = false,
   productionSandboxCheckout = false,
+  plan = "developer",
 }) {
   const c = getSaasCopy(locale);
-  const plans = [SAAS_PLANS.developer, SAAS_PLANS.pro, SAAS_PLANS.free];
-  const initialPlan = SAAS_PLANS.developer;
+  const planId = plan === "pro" ? "pro" : plan === "free" ? "free" : "developer";
+  const selected = c.plans[planId];
+  const quota = SAAS_PLANS[planId].requestsPerMonth;
+
+  if (planId === "free") {
+    return `
+      <section class="ef-page-hero">
+        <div class="ef-container">
+          <p class="ef-kicker">ExportFlow · Free</p>
+          <h1>${escapeHtml(selected.name)} — ${escapeHtml(c.freeLabel)}</h1>
+          <p class="ef-page-lead">${escapeHtml(selected.tagline)}</p>
+          <a class="ef-btn ef-btn-primary" href="${hrefFor("/signup", locale)}">${escapeHtml(selected.cta)} ${arrowRightIcon()}</a>
+        </div>
+      </section>`;
+  }
+
+  const checkoutButton = productionCheckout
+    ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-plan="${planId}">${escapeHtml(selected.ctaLive || selected.cta)}</button>`
+    : productionSandboxCheckout
+      ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-sandbox-plan="${planId}">${escapeHtml(selected.ctaSandbox || selected.cta)}</button>`
+      : `<p class="ef-pricing-disclaimer">${escapeHtml(c.previewNote)}</p>`;
 
   return `
-  <section class="ef-saas-hero ef-checkout-hero">
-    <div class="ef-container">
-      <p class="ef-kicker">ExportFlow Checkout · ${escapeHtml(c.trustLine)}</p>
-      <h1 class="ef-saas-h1">${escapeHtml(c.checkoutTitle)}</h1>
-      <p class="ef-page-lead">${escapeHtml(c.checkoutLead)}</p>
-    </div>
-  </section>
-
-  <section class="ef-section ef-section-tinted" aria-label="Checkout">
-    <div class="ef-container ef-checkout-layout" data-checkout-app>
-      <form class="ef-checkout-form" data-checkout-form novalidate>
-        <fieldset class="ef-checkout-block">
-          <legend>${escapeHtml(c.step1)}</legend>
-          <div class="ef-checkout-plan-list">
-            ${plans.map((plan) => {
-              const copy = c.plans[plan.id];
-              const isDefault = plan.id === initialPlan.id;
-              return `<label class="ef-checkout-plan-opt${isDefault ? " is-selected" : ""}" data-checkout-plan-card="${plan.id}">
-                <input type="radio" name="plan" value="${plan.id}"${isDefault ? " checked" : ""} data-name="${escapeHtml(copy.name)}" data-quota="${escapeHtml(plan.requestsPerMonth)} ${escapeHtml(c.requestsUnit)}">
-                <div class="ef-checkout-plan-meta">
-                  <strong>${escapeHtml(copy.name)}${plan.id === "developer" ? ` <span class="ef-plan-tag">${escapeHtml(c.mostPopular)}</span>` : ""}</strong>
-                  <span>${escapeHtml(plan.requestsPerMonth)} ${escapeHtml(c.requestsUnit)}</span>
-                </div>
-                <span class="ef-checkout-plan-price" data-checkout-plan-price="${plan.id}">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
-              </label>`;
-            }).join("")}
+    <section class="ef-page-hero ef-checkout-hero">
+      <div class="ef-container">
+        <p class="ef-kicker">ExportFlow · ${escapeHtml(c.monthly)} subscription</p>
+        <h1>${escapeHtml(c.checkoutTitle)} — ${escapeHtml(selected.name)}</h1>
+        <p class="ef-page-lead">${escapeHtml(c.checkoutLead)}</p>
+      </div>
+    </section>
+    <section class="ef-section ef-section-tinted" aria-label="Secure subscription checkout">
+      <div class="ef-container ef-checkout-layout">
+        <article class="ef-checkout-summary">
+          <h2>${escapeHtml(selected.name)}</h2>
+          <p class="ef-plan-tagline">${escapeHtml(selected.tagline)}</p>
+          <p class="ef-plan-price"><strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)} ${escapeHtml(c.perMonth)}</strong></p>
+          <p class="ef-plan-quota"><strong>${escapeHtml(quota)}</strong> ${escapeHtml(c.requestsUnit)}</p>
+          <p class="ef-pricing-disclaimer">${escapeHtml(c.liveNote)}</p>
+          <div class="ef-hero-actions">
+            ${checkoutButton}
+            <a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${escapeHtml(c.backToPricing)}</a>
           </div>
-        </fieldset>
-
-        <fieldset class="ef-checkout-block">
-          <legend>${escapeHtml(c.step2)}</legend>
-          <div class="ef-checkout-cycle-row">
-            <label class="ef-checkout-cycle-opt is-selected" data-checkout-cycle-card="monthly">
-              <input type="radio" name="billing" value="monthly" checked>
-              <div>
-                <strong>${escapeHtml(c.monthly)}</strong>
-                <span>${escapeHtml(c.billedMonthly)}</span>
-              </div>
-            </label>
-            <label class="ef-checkout-cycle-opt" data-checkout-cycle-card="annual">
-              <input type="radio" name="billing" value="annual">
-              <div>
-                <strong>${escapeHtml(c.annual)}</strong>
-                <span>${escapeHtml(c.billedAnnually)}</span>
-              </div>
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="ef-checkout-block">
-          <legend>${escapeHtml(c.step3)}</legend>
-          <div class="ef-checkout-topup-row">
-            <label class="ef-checkout-topup-opt is-selected" data-checkout-topup-card="0">
-              <input type="radio" name="topup" value="0" checked>
-              <span>${escapeHtml(c.noTopup)}</span>
-              <strong>${escapeHtml(c.noTopup)}</strong>
-            </label>
-            ${EF_TOPUP_PACKS.map((pack) => `<label class="ef-checkout-topup-opt" data-checkout-topup-card="${pack.credits}">
-              <input type="radio" name="topup" value="${pack.credits}" >
-              <span>${escapeHtml(pack.label)} EF</span>
-              <strong>${escapeHtml(c.priceOnCheckout)}</strong>
-            </label>`).join("")}
-          </div>
-        </fieldset>
-
-        <fieldset class="ef-checkout-block">
-          <legend>${escapeHtml(c.step4)}</legend>
-          <div class="ef-field-row">
-            <div class="ef-field">
-              <label for="co-name">${escapeHtml(c.fullName)}</label>
-              <input id="co-name" name="fullName" autocomplete="name" required maxlength="120" placeholder="Alex Martin">
-              <span class="ef-field-error" data-co-error="fullName"></span>
-            </div>
-            <div class="ef-field">
-              <label for="co-email">${escapeHtml(c.workEmail)}</label>
-              <input id="co-email" class="ef-ltr-input" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="alex@company.com">
-              <span class="ef-field-error" data-co-error="email"></span>
-            </div>
-          </div>
-          <div class="ef-field-row">
-            <div class="ef-field">
-              <label for="co-company">${escapeHtml(c.company)}</label>
-              <input id="co-company" name="company" autocomplete="organization" required maxlength="120" placeholder="Acme AI">
-              <span class="ef-field-error" data-co-error="company"></span>
-            </div>
-            <div class="ef-field">
-              <label for="co-country">${escapeHtml(c.country)}</label>
-              <select id="co-country" name="country" required>
-                <option value="FR">France</option>
-                <option value="US">United States</option>
-                <option value="GB">United Kingdom</option>
-                <option value="DE">Germany</option>
-                <option value="CA">Canada</option>
-                <option value="ES">Spain</option>
-                <option value="BE">Belgium</option>
-                <option value="CH">Switzerland</option>
-                <option value="MA">Morocco</option>
-                <option value="AE">United Arab Emirates</option>
-                <option value="JP">Japan</option>
-              </select>
-            </div>
-          </div>
-          <div class="ef-field">
-            <label for="co-vat">${escapeHtml(c.vatId)}</label>
-            <input id="co-vat" class="ef-ltr-input" name="vatId" maxlength="64" placeholder="FR XX 123456789">
-          </div>
-          <label class="ef-consent ef-mt-12">
-            <input type="checkbox" name="terms" required>
-            <span>${escapeHtml(c.termsLabel)}</span>
-          </label>
-          <span class="ef-field-error" data-co-error="terms"></span>
-        </fieldset>
-
-        ${productionCheckout
-          ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-plan="developer" data-checkout-freemius-btn><span>${escapeHtml(c.submitCheckout)}</span>${arrowRightIcon()}</button>`
-          : productionSandboxCheckout
-            ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-sandbox-plan="developer" data-checkout-freemius-btn><span>${escapeHtml(c.submitCheckout)}</span>${arrowRightIcon()}</button>`
-            : `<button type="submit" class="ef-btn ef-btn-primary ef-checkout-submit"><span>${escapeHtml(c.submitCheckout)}</span>${arrowRightIcon()}</button>`}
-
-        <div class="ef-checkout-result" data-checkout-result role="status" aria-live="polite" hidden>
-          <p>${escapeHtml(c.checkoutConfirmed)}</p>
-          <a class="ef-btn ef-btn-secondary ef-btn-sm" href="${hrefFor("/signup", locale)}">${escapeHtml(c.createAccountCta)}</a>
-        </div>
-      </form>
-
-      <aside class="ef-checkout-summary" aria-label="${escapeHtml(c.summaryTitle)}">
-        <h2>${escapeHtml(c.summaryTitle)}</h2>
-        <dl class="ef-summary-dl">
-          <div>
-            <dt data-summary-plan-label>Developer (${escapeHtml(c.monthly)})</dt>
-            <dd data-summary-plan-price>${escapeHtml(c.priceOnCheckout)}</dd>
-          </div>
-          <div data-summary-topup-row hidden>
-            <dt>${escapeHtml(c.topupLine)}</dt>
-            <dd data-summary-topup-price></dd>
-          </div>
-          <div class="ef-summary-total">
-            <dt>${escapeHtml(c.dueToday)}</dt>
-            <dd data-summary-total>${escapeHtml(c.priceOnCheckout)}</dd>
-          </div>
-        </dl>
-
-        <div class="ef-summary-included">
-          <h3>${escapeHtml(c.includedTitle)}</h3>
-          <ul>
-            <li>${checkIcon()}<span data-summary-quota>5,000 ${escapeHtml(c.requestsUnit)}</span></li>
-            <li>${checkIcon()}<span>SSRF fail-closed guardrails</span></li>
-            <li>${checkIcon()}<span>24h durable task provenance</span></li>
-            <li>${checkIcon()}<span>REST &amp; MCP contract access</span></li>
-          </ul>
-        </div>
-
-        <p class="ef-summary-trust">${escapeHtml(c.trustLine)}</p>
-        <a class="ef-text-link ef-summary-back" href="${hrefFor("/pricing", locale)}">
-          <span>${escapeHtml(c.backToPricing)}</span>
-          ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-        </a>
-      </aside>
-    </div>
-  </section>`;
+          <p class="ef-plan-status" data-freemius-production-status aria-live="polite"></p>
+          <p class="ef-summary-trust">${escapeHtml(c.trustLine)}</p>
+        </article>
+      </div>
+    </section>`;
 }

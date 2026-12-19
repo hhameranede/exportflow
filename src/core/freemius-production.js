@@ -1,5 +1,7 @@
 import { Freemius } from "@freemius/sdk";
 import { getFreemiusTopupConfig } from "./freemius-topups.js";
+import { provisionPersonalWorkspace } from "./personal-workspace.js";
+import { grantMonthlyFreeCreditsForTenant } from "./free-monthly-credit-grants.js";
 import { reconcilePendingFreemiusPaymentsForLicense } from "./freemius-payment-events.js";
 import {
   getFreemiusConfig,
@@ -358,13 +360,35 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
   const planCode = PLAN_CODES[payload.plan];
   const db = env.EXPORTFLOW_AUTH_DB;
   try {
-    const owners = await db.prepare(
+    let owners = await db.prepare(
       "SELECT m.tenant_id FROM tenant_memberships AS m " +
       "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
       "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
       "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
     ).bind(session.user.id).all();
-    const ownerRows = owners?.results || [];
+    let ownerRows = owners?.results || [];
+
+    // Older accounts may predate automatic Free workspace provisioning.
+    // Create the deterministic personal workspace only when no active owner
+    // tenant exists; never select, adopt, or modify another tenant.
+    if (ownerRows.length === 0) {
+      const workspace = await provisionPersonalWorkspace({ db, userId: session.user.id });
+      if (workspace.role === "owner") {
+        try {
+          await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
+        } catch {
+          // The paid checkout gate below still requires its own active grant.
+          // A transient Free grant failure must not alter paid-plan policy.
+        }
+      }
+      owners = await db.prepare(
+        "SELECT m.tenant_id FROM tenant_memberships AS m " +
+        "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+        "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+        "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
+      ).bind(session.user.id).all();
+      ownerRows = owners?.results || [];
+    }
     if (ownerRows.length !== 1) return json({ error: "one_active_owner_tenant_required" }, 409);
 
     const policy = await db.prepare(

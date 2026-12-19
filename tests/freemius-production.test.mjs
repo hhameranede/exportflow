@@ -328,6 +328,56 @@ test("Unmapped plan and ambiguous account mapping are recorded for manual review
 });
 
 
+test("Production checkout provisions a missing personal Free owner workspace before opening Freemius", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: [] });
+  try {
+    fixture.sqlite.prepare(
+      "INSERT INTO plan_policies " +
+      "(plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
+      "VALUES ('free', 'monthly', 1000, 'free-v1', 'active', ?, ?)",
+    ).run(NOW, NOW);
+    seedCreditPlan(fixture, "developer");
+    const env = envFor(fixture, {
+      FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
+      BETTER_AUTH_URL: "https://exportflow.me",
+    });
+    const auth = { api: { async getSession() {
+      return {
+        user: { id: "user_owner", email: "owner@example.com", emailVerified: true },
+        session: { id: "session_owner" },
+      };
+    } } };
+    const response = await handleFreemiusProductionCheckoutOptions(
+      new Request("https://exportflow.me/api/auth/freemius/production-checkout-options", {
+        method: "POST",
+        headers: {
+          origin: "https://exportflow.me",
+          "sec-fetch-site": "same-origin",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ plan: "developer" }),
+      }),
+      env,
+      auth,
+    );
+    assert.equal(response.status, 200);
+    const owners = fixture.sqlite.prepare(
+      "SELECT m.tenant_id FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "WHERE m.user_id = 'user_owner' AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active'",
+    ).all();
+    assert.equal(owners.length, 1);
+    assert.match(owners[0].tenant_id, /^tenant_personal_[a-f0-9]{40}$/);
+    const freeGrant = fixture.sqlite.prepare(
+      "SELECT amount FROM credit_ledger_entries WHERE tenant_id = ? AND reason_code = 'FREE_MONTHLY_ALLOWANCE'",
+    ).get(owners[0].tenant_id);
+    assert.equal(freeGrant.amount, 1000);
+  } finally {
+    fixture.close();
+  }
+});
+
 test("Production checkout options require the exact live origin, verified owner session, and active plan policy", async () => {
   const fixture = createDurableTaskD1();
   try {

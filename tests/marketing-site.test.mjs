@@ -45,7 +45,7 @@ test("public branding names the platform ExportFlow and keeps search under Expor
   assert.match(about, /ExportFlow is an individually operated project/i);
 });
 
-test("contact form creates a safely encoded draft addressed to the official contact address", () => {
+test("contact form opens a safely encoded email addressed to the official contact address", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
   assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
@@ -54,23 +54,25 @@ test("contact form creates a safely encoded draft addressed to the official cont
   assert.doesNotMatch(MARKETING_JS, /No external submission endpoint is connected yet/);
 });
 
-test("contact page publishes the verified contact address while keeping unverified channels pending", async () => {
+test("contact page publishes active support and contact channels without pending placeholders", async () => {
   const response = getWebsiteResponse("/contact");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /href="mailto:contact@exportflow\.me">contact@exportflow\.me/);
-  assert.match(html, /Official contact email/);
-  assert.match(html, /ef-badge-available">Available/);
-  assert.match(html, /Cloudflare Email Routing/);
-  assert.match(html, /Business email and official social links will be published after verification/);
-  assert.match(html, /the site does not send or store the message/i);
+  assert.ok(html.includes('href="mailto:support@exportflow.me">support@exportflow.me'));
+  assert.match(html, /Customer support/);
+  assert.ok(html.includes('href="mailto:contact@exportflow.me">contact@exportflow.me'));
+  assert.match(html, /General contact/);
+  assert.equal((html.match(/ef-badge-available">Available/g) || []).length, 2);
+  assert.doesNotMatch(html, /Pending|Business email and official social links will be published after verification/);
+  assert.match(html, /your email app opens with the message ready to send/i);
+  assert.match(html, /the website does not transmit or store the message/i);
 
-  const french = await getWebsiteResponse("/fr/contact").text();
-  assert.match(french, /le site n’envoie ni ne stocke le message/i);
-  assert.match(french, /le site n’envoie ni ne stocke mon message/i);
+  const arabic = await getWebsiteResponse("/ar/contact").text();
+  assert.ok(arabic.includes("support@exportflow.me"));
+  assert.match(arabic, /فريق الدعم/);
+  assert.doesNotMatch(arabic, /قريباً/);
 });
-
 test("Freemius Sandbox checkout UI is visible only on its explicitly configured Preview origin", async () => {
   const previewEnv = {
     FREEMIUS_SANDBOX_ENABLED: "true",
@@ -174,7 +176,7 @@ test("Account billing UI exposes verified plan and EF Credit status before purch
   assert.match(account, /لا تمثل رصيد Live|isolated Sandbox account, not your Live balance/);
 });
 
-test("about and pricing pages accurately describe the individually operated preview project", async () => {
+test("about and pricing pages accurately describe the live individually operated project", async () => {
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /individually operated project/i);
   assert.match(about, /model-agnostic agent execution infrastructure/i);
@@ -186,32 +188,45 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.doesNotMatch(aboutAr, /المعاينة المحلية|لوحة التجربة التفاعلية/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /Subscription prices are not published here/i);
-  assert.match(pricing, /Final price confirmed in Freemius before payment/i);
-  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+  assert.match(pricing, /Developer is \$9\.99\/month and Pro is \$29\.99\/month/i);
+  assert.doesNotMatch(pricing, /Subscription prices are not published here|annual|annually|yearly/i);
+  assert.match(pricing, /\$9\.99/);
+  assert.match(pricing, /\$29\.99/);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /لا ننشر أسعار الاشتراكات هنا/);
-  assert.match(pricingAr, /السعر النهائي يؤكده Freemius قبل الدفع/);
+  assert.match(pricingAr, /سعر Developer هو 9\.99\$ شهرياً وPro هو 29\.99\$ شهرياً/);
+  assert.match(pricingAr, /يعرض Freemius الضرائب قبل تأكيد الدفع/);
 });
 
-test("pricing and checkout never publish unverified subscription or top-up amounts", async () => {
-  const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /Final price confirmed in Freemius before payment/);
-  assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+test("pricing and checkout publish documented subscription and EF Credits top-up amounts", async () => {
+  const liveEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
+  assert.match(pricing, /Published monthly prices: Developer \$9\.99 and Pro \$29\.99\./);
+  assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
+  assert.match(pricing, /href="\/signup"/);
+  assert.match(pricing, /data-freemius-production-plan="developer"/);
+  assert.match(pricing, /data-freemius-production-plan="pro"/);
+  assert.doesNotMatch(pricing, /data-billing-toggle|data-billing-option="annual"/);
 
-  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=annual&topup=1500");
+
+  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=monthly", liveEnv, "https://exportflow.me");
   assert.equal(checkoutResponse.status, 200);
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
-  assert.match(checkout, /Final price confirmed in Freemius before payment/);
-  assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
+  assert.match(checkout, /Monthly subscription/);
+  assert.match(checkout, /data-freemius-production-plan="developer"/);
+  assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
+  assert.match(checkout, /\$9\.99/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
 
   const account = await getWebsiteResponse("/account").text();
   assert.match(account, /1,500 EF Credits/);
-  assert.match(account, /Freemius confirms the final price and applicable taxes before payment/);
-  assert.doesNotMatch(account, /\$\s?\d|€\s?\d|£\s?\d/);
+  for (const price of ["$2.99", "$3.99", "$5.99", "$7.99"]) assert.ok(account.includes(price), "Missing documented top-up price " + price);
   assert.equal(MARKETING_PATHS.includes("/checkout"), false);
 });
 
@@ -225,34 +240,37 @@ test("primary navigation exposes the compact canonical information architecture"
 
 test("Platform and workflow pages reflect current Production maturity and remaining limits", async () => {
   const platform = await getWebsiteResponse("/platform").text();
-  assert.match(platform, /Production Verified/);
-  assert.match(platform, /Production Verified \(REST tasks\)/);
-  assert.match(platform, /Search source coverage limited/);
+  assert.match(platform, /Agent Interface/);
+  assert.match(platform, /Seven-Layer Agent Execution Architecture/);
+  assert.match(platform, /Inspect each execution boundary/);
+  assert.match(platform, /Enforced Guardrails/);
+  assert.match(platform, /Search coverage is dataset-limited/);
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
   const useCases = await getWebsiteResponse("/use-cases").text();
-  assert.match(useCases, /Production Verified/);
+  assert.equal((useCases.match(/class="ef-uc-card"/g) || []).length, 4);
+  assert.doesNotMatch(useCases, /Request-first Dynamic Content Discovery|Planned · HTTP-only|ef-badge-plan/);
   assert.match(useCases, /Durable Task Tracking/);
   assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
 });
 
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(web, /Production REST\/MCP acceptance covers bounded Fetch, same-origin Map\/Crawl, and supported Extract/);
-  assert.match(web, /ExportFlow Search returns validated source URLs with source evidence/);
+  assert.match(web, /REST and MCP support bounded Fetch, same-origin Map\/Crawl, and structured Extract/);
+  assert.match(web, /ExportFlow Search discovers validated public-web URLs/);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
-  assert.match(orchestration, /Task submissions still execute inline/);
-  assert.match(orchestration, /24 hours with a 1\.5 MB retained-result ceiling/);
+  assert.match(orchestration, /Tasks execute within the request lifecycle/);
+  assert.match(orchestration, /24 hours, subject to the documented result-size ceiling/);
   assert.doesNotMatch(orchestration, /Single-request execution runs ephemerally today/);
 
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
-  assert.match(durable, /Production-verified tenant-scoped task persistence/);
+  assert.match(durable, /Tenant-scoped task persistence/);
   assert.match(durable, /not persistent agent memory or background execution/);
 
   const developers = await getWebsiteResponse("/developers").text();
-  assert.match(developers, /Production-verified Durable Task lifecycle/);
+  assert.match(developers, /Durable Task Lifecycle — Production Verified/);
   assert.match(developers, /Task status and results:<\/strong> REST/);
   assert.doesNotMatch(developers, /Durable Task Lifecycle \(Draft\)|Draft REST/);
 
@@ -264,13 +282,12 @@ test("product and developer pages reflect the Production task lifecycle; retired
   assert.equal(retiredDemo.headers.get("location"), "/pricing");
 });
 
-test("long repository module paths wrap inside the status banner on narrow screens", async () => {
+test("public product pages do not expose repository-internal module paths", async () => {
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
-  assert.match(durable, /class="ef-status-banner-copy">Repository modules:/);
-  assert.match(MARKETING_CSS, /\.ef-status-banner-copy\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/s);
-  assert.match(MARKETING_CSS, /\.ef-status-banner-copy code\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/s);
+  assert.doesNotMatch(durable, /Repository modules:/);
+  assert.ok(!durable.includes("src/core/"));
+  assert.doesNotMatch(durable, /ef-status-banner-copy/);
 });
-
 test("API Reference, Blog, and Changelog pages disclose the current state without placeholder claims", async () => {
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
@@ -284,15 +301,15 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
 
   const blog = getWebsiteResponse("/blog");
   assert.equal(blog.status, 308);
-  assert.equal(blog.headers.get("location"), "/changelog");
+  assert.equal(blog.headers.get("location"), "/platform");
 
-  const changelog = await getWebsiteResponse("/changelog").text();
-  assert.match(changelog, /User-Agent privacy hardening/);
-  assert.match(changelog, /Production capability acceptance/);
-  assert.match(changelog, /24-hour logical result availability/);
+  const changelog = getWebsiteResponse("/changelog");
+  assert.equal(changelog.status, 308);
+  assert.equal(changelog.headers.get("location"), "/platform");
 
-  const changelogAr = await getWebsiteResponse("/ar/changelog").text();
-  assert.match(changelogAr, /سجل التغييرات/);
+  const changelogAr = getWebsiteResponse("/ar/changelog");
+  assert.equal(changelogAr.status, 308);
+  assert.equal(changelogAr.headers.get("location"), "/ar/platform");
 });
 
 test("retired marketing routes redirect to their canonical destinations and preserve locale and query strings", () => {
@@ -302,7 +319,7 @@ test("retired marketing routes redirect to their canonical destinations and pres
     ["/docs", "/developers"],
     ["/fr/integrations", "/fr/developers"],
     ["/resources", "/developers"],
-    ["/blog", "/changelog"],
+    ["/blog", "/platform"],
   ];
   for (const [path, location] of cases) {
     const response = getWebsiteResponse(path);
@@ -328,19 +345,17 @@ test("short legal aliases redirect to canonical localized legal routes and prese
   }
 });
 
-test("legal routes are visibly marked as drafts pending factual and legal review", async () => {
+test("legal routes render customer-facing policies while remaining excluded from indexing", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
-    assert.match(html, /Review required before publication/);
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
-    assert.match(html, /draft framework for review\. It is not legal advice, a finalized policy/i);
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
     assert.doesNotMatch(html, /publication-ready structure/i);
   }
 
   const arabic = await getWebsiteResponse("/ar/legal/privacy").text();
-  assert.match(arabic, /مسودة أولية للمراجعة/);
+  assert.doesNotMatch(arabic, /مسودة أولية للمراجعة|مراجعة قبل النشر/);
 });
-
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
   const paths = [...new Set(MARKETING_PATHS)];
   assert.ok(paths.length > 0, "marketing sitemap should expose routes");
@@ -530,7 +545,7 @@ test("developer documentation matches the six-operation release and labels durab
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /six bounded REST\/MCP operations/);
-  assert.match(html, /web_search discovers grounded public-web sources through ExportFlow Search/i);
+  assert.match(html, /ExportFlow Search discovers grounded public-web sources/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
   assert.match(html, /tasks:read/);
@@ -585,12 +600,12 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
 
 
 
-test("each legal route renders its own substantive English policy while remaining draft and noindex", async () => {
+test("each legal route renders its substantive English policy with active support and noindex", async () => {
   const cases = [
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
     ["/legal/cookies", /Essential authentication storage/, /Google Fonts/],
-    ["/legal/refund-policy", /Current commercial status/, /No public paid plan or checkout/],
+    ["/legal/refund-policy", /Subscriptions and payment processing/, /customers\.freemius\.com\/withdraw/],
     ["/legal/acceptable-use", /Prohibited activity/, /SSRF protections/],
     ["/legal/security", /Verified application controls/, /Responsible disclosure/],
   ];
@@ -599,9 +614,9 @@ test("each legal route renders its own substantive English policy while remainin
     const html = await getWebsiteResponse(path).text();
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
-    assert.match(html, /Review required before publication/);
     assert.match(html, /noindex, nofollow/);
-    assert.match(html, /contact@exportflow\.me/);
+    assert.match(html, /support@exportflow\.me/);
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
   }
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
@@ -609,9 +624,9 @@ test("each legal route renders its own substantive English policy while remainin
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
-  assert.match(refundAr, /لا تتوفر خطة مدفوعة عامة أو Checkout حالياً/);
+  assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
+  assert.ok(refundAr.includes("support@exportflow.me"));
 });
-
 test("Production-hosted Sandbox account top-ups allow the official Freemius Checkout SDK under CSP", async () => {
   const sandboxEnv = {
     FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",

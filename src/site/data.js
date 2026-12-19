@@ -3,7 +3,7 @@ export const SITE_META = Object.freeze({
   tagline: "Give AI the Power to Execute.",
   positioning: "Agent Execution Infrastructure — The Execution Layer for AI.",
   defaultOrigin: "https://exportflow.me",
-  stageNote: "Production-verified core · Controlled preview",
+  stageNote: "Production-verified bounded execution core",
 });
 
 export const NAV_ITEMS = Object.freeze([
@@ -87,16 +87,15 @@ export const CAPABILITIES = Object.freeze([
     index: "05",
     name: "Gateway, Auth & Quotas",
     adapterId: "tenant-task-gateway / Better Auth",
-    maturity: "Production Verified (task lifecycle) · Account onboarding preview",
+    maturity: "Production Verified",
     maturityKey: "available",
     summary:
       "Tenant API-key authentication, operation scopes, UTC quota windows, Durable Object burst limits, and D1-backed task lifecycle.",
     details:
-      "The tested REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status/results. Better Auth account onboarding and OAuth consent remain controlled preview flows.",
+      "The REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status and results.",
     limits: [
       "Tasks execute inline; no background queue, automatic resume, or resumable Crawl",
       "Task result/status availability is logically limited to 24 hours (1.5 MB retained-result ceiling)",
-      "No public billing: usage.cost remains null and no checkout is enabled",
     ],
   },
 ]);
@@ -145,11 +144,11 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "agent-interface",
     step: "Layer 01",
     name: "Agent Interface",
-    maturity: "Production Verified (REST tasks) · MCP OAuth preview",
+    maturity: "Production Verified",
     responsibility:
       "Entry point where AI systems and developer services submit structured execution requests and inspect platform capabilities.",
     howItWorks:
-      "The versioned REST task API and MCP tool surface are deployed for the verified bounded operations. MCP OAuth consent and account onboarding remain controlled preview flows; execution requires tenant authorization.",
+      "The versioned REST task API and MCP tool surface expose the documented bounded operations. Execution requires tenant authorization and operation-specific scopes.",
     controls: "Strict HTTP method handling, content-type enforcement, fail-closed JSON errors.",
   },
   {
@@ -235,7 +234,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Does not search for or discover websites. It validates caller-supplied URLs, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays. The separate Search tool only queries selected public datasets.",
     sampleJson: {
-      taskId: "ef_demo_research_01",
+      taskId: "ef_example_research_01",
       state: "partial",
       execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
       result: {
@@ -270,7 +269,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Parses robots.txt under ExportFlowBot/0.1 rules, pins crawl redirects to the seed origin, caps traversal at 5 pages / depth 2, and enforces total byte ceilings.",
     sampleJson: {
-      taskId: "ef_demo_crawl_02",
+      taskId: "ef_example_crawl_02",
       state: "succeeded",
       execution: { path: "http", operation: "map", adapterId: "web.map.v1" },
       result: {
@@ -299,14 +298,14 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Persists tenant-scoped task metadata, bounded result JSON, usage, and lifecycle events with 24-hour logical availability. Tasks still execute inline; there are no background queues, automatic resume, or resumable Crawl.",
     sampleJson: {
-      taskId: "ef_demo_lifecycle_04",
+      taskId: "ef_example_lifecycle_04",
       state: "succeeded",
       events: [
         { type: "task.accepted", at: "2026-11-25T12:05:00.000Z" },
         { type: "task.started", at: "2026-11-25T12:05:00.015Z", executionPath: "http" },
         { type: "task.succeeded", at: "2026-11-25T12:05:00.340Z" },
       ],
-      note: "Illustrative only: task metadata/results are logically available for 24 hours; execution is inline.",
+      note: "Task metadata and results remain logically available for 24 hours; execution runs within the request lifecycle.",
     },
   },
   {
@@ -323,14 +322,14 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Retrieves eligible public resources through bounded HTTP requests, treats JavaScript assets as untrusted data, and reports unsupported when no usable public endpoint exists.",
     sampleJson: {
-      taskId: "ef_demo_request_discovery_06",
+      taskId: "ef_example_request_discovery_06",
       state: "planned",
       execution: { path: "http", operation: "fetch", adapterId: "http.fetch.v1" },
       result: {
         status: "partial",
         data: { discoveredPublicEndpoints: [], scriptExecution: false },
         sources: [{ url: "https://example.org/app", evidence: [{ type: "http_response", status: 200 }] }],
-        warnings: ["Illustrative only: no browser session or page JavaScript execution is available."],
+        warnings: ["This HTTP-only execution path does not create browser sessions or run page JavaScript."],
       },
     },
   },
@@ -348,7 +347,7 @@ export const USE_CASES = Object.freeze([
     exportflowRole:
       "Parses HTML/JSON deterministically (zero LLM inference, zero page script execution), validates extracted values against types, and reports missingRequired plus field-level source records.",
     sampleJson: {
-      taskId: "ef_demo_extract_05",
+      taskId: "ef_example_extract_05",
       state: "succeeded",
       execution: { path: "http", operation: "extract", adapterId: "web.extract.v1" },
       result: {
@@ -435,14 +434,14 @@ export const FAQ_ITEMS = Object.freeze([
     category: "Status",
     question: "Is the platform publicly available?",
     answer:
-      "The bounded REST task API and MCP tool surface are deployed and production-verified for the tested operation paths. Access requires tenant credentials and operation scopes. ExportFlow remains in controlled preview for general customer onboarding: public self-serve registration, paid plans, checkout, and SLA commitments are not open.",
+      "The bounded REST task API and MCP tool surface expose the documented operation paths. Access requires tenant credentials and operation scopes. Subscription availability and plan entitlements are described on the Pricing page.",
   },
   {
     id: "api-or-mcp",
     category: "Integration",
     question: "Can developers integrate through an API or MCP?",
     answer:
-      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. MCP OAuth consent and account onboarding remain controlled preview flows; verify the current capability response before integrating.",
+      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. Review the current capability response and operation contract before integrating.",
   },
   {
     id: "ssrf-defense",

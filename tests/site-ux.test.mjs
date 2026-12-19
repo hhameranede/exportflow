@@ -78,10 +78,10 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
 });
 
 test("unified design system serves canonical product pages with interactive rich content", async () => {
-  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about", "/changelog"]) {
+  for (const path of ["/", "/index.html", "/platform", "/use-cases", "/developers", "/product", "/pricing", "/api-reference", "/about"]) {
     const html = await fetchHtml(path);
     assert.match(html, /<link rel="stylesheet" href="\/assets\/marketing\.css\?v=\d+">/);
-    assert.match(html, /<script src="\/assets\/marketing\.js\?v=8" defer><\/script>/);
+    assert.match(html, /<script src="\/assets\/marketing\.js\?v=9" defer><\/script>/);
     assert.doesNotMatch(html, /\/assets\/site\.(?:css|js)/);
     assert.doesNotMatch(html, /EXPORTFLOW_API_TOKEN/);
   }
@@ -92,8 +92,8 @@ test("unified design system serves canonical product pages with interactive rich
   assert.equal((platformHtml.match(/role="tabpanel"/g) || []).length, 7);
 
   const useCasesHtml = await fetchHtml("/use-cases");
-  assert.equal((useCasesHtml.match(/class="ef-uc-card"/g) || []).length, 5);
-  assert.equal((useCasesHtml.match(/data-copy-source="uc-json-/g) || []).length, 5);
+  assert.equal((useCasesHtml.match(/class="ef-uc-card"/g) || []).length, 4);
+  assert.equal((useCasesHtml.match(/data-copy-source="uc-json-/g) || []).length, 4);
 
   const developersHtml = await fetchHtml("/developers");
   assert.match(developersHtml, /INSUFFICIENT_SCOPE/);
@@ -138,14 +138,14 @@ test("every declared marketing route renders its shared navigation and page shel
   }
 });
 
-test("legal routes expose readable section navigation without changing review-gated copy", async () => {
+test("legal routes expose readable customer-facing policy navigation while remaining noindex", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await fetchHtml(path);
     assert.match(html, /data-legal-document/u, path + " should use the legal reading layout");
     assert.match(html, /data-reading-progress/u, path + " should expose reading progress");
     assert.equal((html.match(/data-legal-toc-link/g) || []).length, (html.match(/id="legal-section-/g) || []).length, path + " should link every document section");
-    assert.match(html, /Review required before publication/u, path + " must retain the legal review notice");
-    assert.match(html, /It is not legal advice/u, path + " must retain the existing legal disclaimer");
+    assert.match(html, /<meta name="robots" content="noindex, nofollow">/u, path + " must remain excluded from indexing pending legal review");
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/u, path + " must not expose internal draft warnings");
   }
 });
 
@@ -155,12 +155,12 @@ test("homepage bento cards pair feature icons with concise capability titles", a
     const html = await fetchHtml(path);
     const cards = [...html.matchAll(/<a class="ef-cap-card[^"]*"[^>]*>[\s\S]*?<\/a>/gu)].map((match) => match[0]);
 
-    assert.equal(cards.length, 4, path + " should render four core capability cards");
+    assert.equal(cards.length, 3, path + " should render the three core product capability cards");
     for (const card of cards) {
       assert.match(card, /<div class="ef-cap-top">[\s\S]*?<span class="ef-feature-icon"[^>]*>[\s\S]*?<svg/u,
         path + " should render a feature icon in each capability card");
       assert.match(card, /<h3>/u, path + " should give each capability card a semantic heading");
-      assert.match(card, /class="ef-badge/u, path + " should communicate capability maturity");
+      assert.doesNotMatch(card, /ef-badge|Production Verified|Planned/u, path + " should keep internal maturity labels out of public capability cards");
     }
   }
 
