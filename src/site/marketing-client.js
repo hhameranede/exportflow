@@ -3697,10 +3697,6 @@ export const MARKETING_JS = `(function () {
     var freemiusBtn = app.querySelector("[data-checkout-freemius-btn]");
     var resultBox = app.querySelector("[data-checkout-result]");
 
-    function formatUsd(amount) {
-      return "$" + Number(amount || 0).toFixed(2);
-    }
-
     function updateSummary() {
       var selectedPlan = form.querySelector('input[name="plan"]:checked');
       var selectedBilling = form.querySelector('input[name="billing"]:checked');
@@ -3709,22 +3705,22 @@ export const MARKETING_JS = `(function () {
       var planId = selectedPlan ? selectedPlan.value : "developer";
       var planName = selectedPlan ? selectedPlan.getAttribute("data-name") : "Developer";
       var planQuota = selectedPlan ? selectedPlan.getAttribute("data-quota") : "";
-      var monthlyPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-monthly") : 29);
-      var annualPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-annual") : 23);
       var billing = selectedBilling ? selectedBilling.value : "monthly";
-      var topupPrice = Number(selectedTopup ? selectedTopup.getAttribute("data-price") : 0);
+      var hasTopup = Boolean(selectedTopup && selectedTopup.value !== "0");
+      var confirmedPrice = tMap({
+        en: "Confirmed in Freemius",
+        fr: "Confirmé dans Freemius",
+        ar: "يؤكده Freemius"
+      });
+      var freeLabel = tMap({ en: "Free", fr: "Gratuit", ar: "مجاني" });
+      var planPriceLabel = planId === "free" ? freeLabel : confirmedPrice;
 
       form.querySelectorAll("[data-checkout-plan-card]").forEach(function (card) {
         var cid = card.getAttribute("data-checkout-plan-card");
         card.classList.toggle("is-selected", cid === planId);
-        var input = card.querySelector('input[name="plan"]');
         var priceEl = card.querySelector("[data-checkout-plan-price]");
-        if (input && priceEl) {
-          var pMonthly = Number(input.getAttribute("data-monthly") || 0);
-          var pAnnual = Number(input.getAttribute("data-annual") || 0);
-          var displayPrice = billing === "annual" ? pAnnual : pMonthly;
-          var suffix = displayPrice > 0 ? tMap({ en: "/ mo", fr: "/ mois", ar: "/ شهر" }) : "";
-          priceEl.textContent = "$" + displayPrice + (suffix ? " " + suffix : "");
+        if (priceEl) {
+          priceEl.textContent = cid === "free" ? freeLabel : confirmedPrice;
         }
       });
 
@@ -3737,31 +3733,27 @@ export const MARKETING_JS = `(function () {
         card.classList.toggle("is-selected", card.getAttribute("data-checkout-topup-card") === val);
       });
 
-      var isAnnual = billing === "annual";
-      var billedPlanTotal = monthlyPrice === 0 ? 0 : (isAnnual ? annualPrice * 12 : monthlyPrice);
-      var annualSavings = monthlyPrice === 0 ? 0 : (isAnnual ? (monthlyPrice - annualPrice) * 12 : 0);
-      var cycleLabel = isAnnual
+      var cycleLabel = billing === "annual"
         ? tMap({ en: "Annual", fr: "Annuel", ar: "سنوي" })
         : tMap({ en: "Monthly", fr: "Mensuel", ar: "شهري" });
 
       if (summaryPlanLabel) {
-        summaryPlanLabel.textContent = monthlyPrice === 0
-          ? planName + " (" + tMap({ en: "Free", fr: "Gratuit", ar: "مجاني" }) + ")"
+        summaryPlanLabel.textContent = planId === "free"
+          ? planName + " (" + freeLabel + ")"
           : planName + " (" + cycleLabel + ")";
       }
       if (summaryPlanPrice) {
-        summaryPlanPrice.textContent = formatUsd(billedPlanTotal);
+        summaryPlanPrice.textContent = planPriceLabel;
       }
-      if (summaryDiscountRow && summaryDiscount) {
-        summaryDiscountRow.hidden = annualSavings <= 0;
-        summaryDiscount.textContent = "-" + formatUsd(annualSavings);
+      if (summaryDiscountRow) {
+        summaryDiscountRow.hidden = true;
       }
       if (summaryTopupRow && summaryTopupPrice) {
-        summaryTopupRow.hidden = topupPrice <= 0;
-        summaryTopupPrice.textContent = formatUsd(topupPrice);
+        summaryTopupRow.hidden = !hasTopup;
+        summaryTopupPrice.textContent = confirmedPrice;
       }
       if (summaryTotal) {
-        summaryTotal.textContent = formatUsd(billedPlanTotal + topupPrice);
+        summaryTotal.textContent = planId === "free" && !hasTopup ? freeLabel : confirmedPrice;
       }
       if (summaryQuota && planQuota) {
         summaryQuota.textContent = planQuota;
