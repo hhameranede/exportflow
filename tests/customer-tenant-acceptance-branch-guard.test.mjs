@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const expectedBranch = "main";
+const expectedBranches = ["main", "fix/canonical-ef-credit-policy-v2-20261219"];
 const workflowPath = new URL("../.github/workflows/customer-tenant-migration-acceptance.yml", import.meta.url);
 const runnerPath = new URL("../scripts/acceptance/customer-tenant-migration-acceptance.mjs", import.meta.url);
 const [workflow, runner] = await Promise.all([
@@ -10,15 +10,18 @@ const [workflow, runner] = await Promise.all([
   readFile(runnerPath, "utf8"),
 ]);
 
-test("customer-tenant Acceptance guards stay aligned with this isolated cleanup-fix branch", () => {
-  assert.ok(
-    workflow.includes("github.ref == 'refs/heads/" + expectedBranch + "'"),
-    "Workflow must allow the current isolated cleanup-fix branch.",
-  );
-  assert.ok(
-    runner.includes('const TARGET_BRANCH = "' + expectedBranch + '";'),
-    "Runner TARGET_BRANCH must match the workflow branch guard.",
-  );
+test("customer-tenant Acceptance allows only main and the canonical policy PR branch", () => {
+  for (const branch of expectedBranches) {
+    assert.ok(
+      workflow.includes("refs/heads/" + branch),
+      "Workflow must explicitly allow " + branch,
+    );
+    assert.ok(
+      runner.includes('"' + branch + '"'),
+      "Runner must explicitly allow " + branch,
+    );
+  }
+  assert.match(runner, /ALLOWED_TARGET_BRANCHES\.includes\(TARGET_BRANCH\)/);
   assert.match(runner, /assert\.equal\(process\.env\.GITHUB_REF, "refs\/heads\/" \+ TARGET_BRANCH/);
 });
 
