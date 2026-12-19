@@ -120,6 +120,28 @@ async function postJsonRpc(url, request, {
   return { message, sessionId: response.headers.get("mcp-session-id") || sessionId || null };
 }
 
+async function postInitializedNotification(url, {
+  fetchImpl,
+  sessionId,
+} = {}) {
+  const headers = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+    "mcp-protocol-version": "2025-11-25",
+  };
+  if (sessionId) headers["mcp-session-id"] = sessionId;
+  const response = await fetchImpl(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (response.status !== 202) {
+    const body = await response.text();
+    throw new Error(diagnostic("MCP notifications/initialized", response, body));
+  }
+}
+
 export async function verifyMcpProduction({
   healthUrl = "https://mcp.exportflow.me/health",
   rpcUrl = "https://mcp.exportflow.me/mcp",
@@ -140,6 +162,10 @@ export async function verifyMcpProduction({
   if (initialized.message.result?.serverInfo?.name !== "ExportFlow") {
     throw new Error("Unexpected MCP initialize response: " + JSON.stringify(initialized.message).slice(0, 400));
   }
+  await postInitializedNotification(rpcUrl, {
+    fetchImpl,
+    sessionId: initialized.sessionId,
+  });
   const listed = await postJsonRpc(rpcUrl, {
     jsonrpc: "2.0",
     id: 2,
