@@ -14,7 +14,7 @@ on:
         required: true
         default: ""
       confirmation:
-        description: Type ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT
+        description: Type ENABLE APPROVED LIVE FREEMIUS BILLING AND CHECKOUT
         type: string
         required: true
         default: ""
@@ -62,7 +62,7 @@ jobs:
           [[ "$REF" == "refs/heads/main" ]]
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
-          [[ "$CONFIRMATION" == "ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT" ]]
+          [[ "$CONFIRMATION" == "ENABLE APPROVED LIVE FREEMIUS BILLING AND CHECKOUT" ]]
           [[ "$CONFIRM_TIME_TRAVEL" == "true" ]]
           [[ -n "$CLOUDFLARE_API_TOKEN" ]]
           grep -Fq 'database_name = "exportflow-auth-production"' wrangler.toml
@@ -103,16 +103,16 @@ jobs:
           const bindings = payload.result?.bindings ?? [];
           const byName = new Map(bindings.map((binding) => [binding.name, binding]));
           const value = (name) => byName.get(name)?.text;
-          assert.equal(value("FREMIUS_PRODUCTION_ENABLED"), "true", "Live webhook intake must already be enabled.");
-          assert.equal(value("FREMIUS_PRODUCTION_CHECKOUT_ENABLED"), "false", "Checkout must still be closed before rollout.");
+          assert.equal(value("FREEMIUS_PRODUCTION_ENABLED"), "true", "Live webhook intake must already be enabled.");
+          assert.equal(value("FREEMIUS_PRODUCTION_CHECKOUT_ENABLED"), "false", "Checkout must still be closed before rollout.");
           assert.equal(value("EF_CREDITS_BILLING_ENABLED"), "false", "EF Credits billing must still be closed before rollout.");
-          assert.notEqual(value("FREMIUS_TOPUPS_ENABLED"), "true", "Top-Ups must remain disabled.");
-          assert.equal(value("FREMIUS_PRODUCTION_SANDBOX_ENABLED"), "false", "Production-hosted Sandbox must remain disabled.");
-          assert.equal(value("FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED"), "false", "Sandbox execution must remain disabled.");
-          assert.equal(value("FREMIUS_PRODUCT_ID"), "48408");
-          assert.equal(value("FREMIUS_PLAN_DEVELOPER_ID"), "85616");
-          assert.equal(value("FREMIUS_PLAN_PRO_ID"), "85902");
-          for (const name of ["FREMIUS_PUBLIC_KEY", "FREMIUS_API_KEY", "FREMIUS_SECRET_KEY"]) {
+          assert.notEqual(value("FREEMIUS_TOPUPS_ENABLED"), "true", "Top-Ups must remain disabled.");
+          assert.equal(value("FREEMIUS_PRODUCTION_SANDBOX_ENABLED"), "false", "Production-hosted Sandbox must remain disabled.");
+          assert.equal(value("FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED"), "false", "Sandbox execution must remain disabled.");
+          assert.equal(value("FREEMIUS_PRODUCT_ID"), "48408");
+          assert.equal(value("FREEMIUS_PLAN_DEVELOPER_ID"), "85616");
+          assert.equal(value("FREEMIUS_PLAN_PRO_ID"), "85902");
+          for (const name of ["FREEMIUS_PUBLIC_KEY", "FREEMIUS_API_KEY", "FREEMIUS_SECRET_KEY"]) {
             assert.ok(byName.has(name), "Missing existing Live secret binding: " + name);
           }
           for (const name of ["AUTH_DB", "EXPORTFLOW_AUTH_DB"]) {
@@ -120,6 +120,69 @@ jobs:
           }
           assert.equal(value("BETTER_AUTH_URL"), "https://exportflow.me");
           console.log("Live product/plan IDs, secret names, D1 bindings and closed gates verified.");
+          NODE
+
+      - name: Preflight exact Live EF Credits D1 activation state before migration
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID +
+            "/d1/database/535fce81-b961-4097-b83f-c87e56c390bb/query";
+          async function query(sql) {
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+                "content-type": "application/json",
+                accept: "application/json",
+              },
+              body: JSON.stringify({ sql }),
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true, "Tenant D1 preflight query failed.");
+            const statement = payload.result?.[0];
+            assert.equal(statement?.success, true, "Tenant D1 preflight statement failed: " + sql);
+            return statement.results ?? [];
+          }
+          const ledger = await query(
+            "SELECT name FROM d1_migrations WHERE name='0013_activate_live_ef_credit_billing.sql' LIMIT 1",
+          );
+          assert.equal(ledger.length, 0, "Live EF Credits migration is already recorded; refusing a duplicate activation.");
+          const policies = await query(
+            "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-19-v3' LIMIT 1",
+          );
+          assert.deepEqual(policies, [{ status: "draft", effective_at: null }],
+            "Expected the exact v3 rate policy to remain DRAFT/non-effective before activation.");
+          const rules = await query(
+            "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY operation,unit_code",
+          );
+          const expectedRules = [
+            ["crawl", "successful_crawl_page", 1, 10000, "active"],
+            ["extract", "successful_document", 1, 10000, "active"],
+            ["extract", "successful_pdf_page", 1, 10, "active"],
+            ["fetch", "successful_resource", 1, 10000, "active"],
+            ["map", "successful_map", 1, 1, "active"],
+            ["search", "successful_search_request", 2, 1, "active"],
+          ];
+          assert.deepEqual(rules.map((r) => [r.operation, r.unit_code, r.credits_per_unit, r.max_units, r.status]),
+            expectedRules, "The exact six-rule v3 rate card is not present.");
+          const plans = await query(
+            "SELECT plan_code,quota_period,request_limit,status FROM plan_policies " +
+            "WHERE plan_code IN ('developer','pro') ORDER BY plan_code",
+          );
+          assert.deepEqual(plans.map((p) => [p.plan_code, p.quota_period, p.request_limit, p.status]), [
+            ["developer", "monthly", 5000, "active"],
+            ["pro", "monthly", 25000, "active"],
+          ], "Developer/Pro monthly request policies do not match the approved allowances.");
+          const grants = await query(
+            "SELECT plan_code,monthly_allowance,status FROM credit_plan_grants " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY plan_code",
+          );
+          assert.deepEqual(grants, [], "Unexpected existing v3 grants; refusing a potentially partial or duplicate activation.");
+          console.log("Live EF Credits D1 preflight passed: v3 DRAFT, six exact rules, monthly plans correct, no grants, migration not recorded.");
           NODE
 
       - name: Apply only the approved Tenant D1 migration
@@ -218,13 +281,13 @@ jobs:
       - name: Deploy Live subscription checkout and EF Credits billing
         run: |
           npx --yes wrangler@4.171.1 deploy --config wrangler.toml \
-            --var FREMIUS_PRODUCTION_ENABLED:true \
-            --var FREMIUS_PRODUCTION_CHECKOUT_ENABLED:true \
+            --var FREEMIUS_PRODUCTION_ENABLED:true \
+            --var FREEMIUS_PRODUCTION_CHECKOUT_ENABLED:true \
             --var EF_CREDITS_BILLING_ENABLED:true \
-            --var FREMIUS_TOPUPS_ENABLED:false \
-            --var FREMIUS_PRODUCTION_SANDBOX_ENABLED:false \
-            --var FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED:false \
-            --var FREMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED:false
+            --var FREEMIUS_TOPUPS_ENABLED:false \
+            --var FREEMIUS_PRODUCTION_SANDBOX_ENABLED:false \
+            --var FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED:false \
+            --var FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED:false
 
       - name: Verify Live checkout route, Production health, and final safety flags
         run: |
@@ -240,13 +303,13 @@ jobs:
           assert.equal(response.ok && payload.success === true, true, "Could not read deployed Worker settings.");
           const bindings = new Map((payload.result?.bindings ?? []).map((binding) => [binding.name, binding.text]));
           for (const [name, expected] of [
-            ["FREMIUS_PRODUCTION_ENABLED", "true"],
-            ["FREMIUS_PRODUCTION_CHECKOUT_ENABLED", "true"],
+            ["FREEMIUS_PRODUCTION_ENABLED", "true"],
+            ["FREEMIUS_PRODUCTION_CHECKOUT_ENABLED", "true"],
             ["EF_CREDITS_BILLING_ENABLED", "true"],
-            ["FREMIUS_TOPUPS_ENABLED", "false"],
-            ["FREMIUS_PRODUCTION_SANDBOX_ENABLED", "false"],
-            ["FREMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED", "false"],
-            ["FREMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED", "false"],
+            ["FREEMIUS_TOPUPS_ENABLED", "false"],
+            ["FREEMIUS_PRODUCTION_SANDBOX_ENABLED", "false"],
+            ["FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED", "false"],
+            ["FREEMIUS_PRODUCTION_SANDBOX_TOPUPS_ENABLED", "false"],
           ]) assert.equal(bindings.get(name), expected, name + " final value mismatch.");
           const health = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
           const healthBody = await health.json();
