@@ -82,7 +82,6 @@ const ROUTES = [
   ["/product/persistent-intelligence", "Durable Task Lifecycle", "Tenant-scoped task records, idempotency, and 24-hour logical result availability.", "available"],
   ["/developers", "Developer Center", "Build on a contract-first execution foundation.", "developers"],
   ["/api-reference", "API Reference", "Current REST task operations, tenant scopes, and execution limits."],
-  ,
   ["/faq", "Frequently Asked Questions", "Answers about ExportFlow capabilities, security boundaries, and current product status.", "faq"],
   ["/legal/terms", "Terms of Service", "Terms and conditions for use of ExportFlow."],
   ["/legal/privacy", "Privacy Policy", "How information is handled when using ExportFlow."],
