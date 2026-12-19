@@ -104,7 +104,10 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   if (!customerTenantMigrations || planCode !== "free") {
     db.prepare(
       "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
-      "VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?5)",
+      "VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?5) " +
+      "ON CONFLICT(plan_code) DO UPDATE SET " +
+      "quota_period = excluded.quota_period, request_limit = excluded.request_limit, " +
+      "policy_version = excluded.policy_version, status = excluded.status, updated_at = excluded.updated_at",
     ).bind(planCode, quotaPeriod, requestLimit, policyVersion, timestamp).run();
   }
 
