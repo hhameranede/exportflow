@@ -21,9 +21,9 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || "435030befbb9df09ab76f69209c05347";
 const API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN;
-const TARGET_BRANCH = "main";
+const TARGET_BRANCH = "acceptance/pr432-monthly-request-quota-20261219";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
-// Remote Acceptance is manually dispatched on the exact, confirmed main SHA only.
+// Remote Acceptance is manually dispatched on the exact, confirmed PR #432 acceptance-branch SHA only.
 const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
