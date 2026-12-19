@@ -255,7 +255,8 @@ test("brand mark, SVG favicon, execution metrics, feature icons, and theme contr
     assert.match(html, /<span class="ef-spec-num">8<\/span><span class="ef-spec-unit">sec<\/span>/);
     assert.doesNotMatch(html, /ef-section-glyph/);
     assert.match(html, /ef-feature-icon/);
-    assert.match(html, /data-theme-toggle/);\n    assert.match(html, /data-lang-switcher/);
+    assert.match(html, /data-theme-toggle/);
+    assert.match(html, /data-lang-switcher/);
   }
 
   for (const sub of ["/platform", "/use-cases", "/product", "/developers"]) {
@@ -285,7 +286,8 @@ test("feature SVGs remain useful and all locales render without English leakage"
   assert.match(arHtml, /class="ef-kicker"/);
   assert.match(arHtml, /class="ef-cap-top">\s*<span class="ef-feature-icon"[^>]*><svg[^>]*width="16" height="16"/);
   assert.match(arHtml, /class="ef-cap-card[\s\S]*?<h3>/);
-  assert.match(arHtml, /ذكاء الويب/);\n  assert.match(arHtml, /تنسيق التنفيذ/);
+  assert.match(arHtml, /ذكاء الويب/);
+  assert.match(arHtml, /تنسيق التنفيذ/);
   assert.match(arHtml, /سياسة الأمان/);
   assert.doesNotMatch(arHtml, />Skip to content</);
 
