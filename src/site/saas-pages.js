@@ -560,11 +560,7 @@ export function renderSaasPricingPage({
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount" data-price-monthly="$${plan.monthlyPrice}" data-price-annual="$${plan.annualPrice}">$${plan.monthlyPrice}</span>
-              <span class="ef-price-meta">
-                <span>${plan.monthlyPrice === 0 ? escapeHtml(c.freeLabel) : escapeHtml(c.perMonth)}</span>
-                ${plan.monthlyPrice > 0 ? `<small data-cycle-note data-monthly="${escapeHtml(c.billedMonthly)}" data-annual="${escapeHtml(c.billedAnnually)}">${escapeHtml(c.billedMonthly)}</small>` : ""}
-              </span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
