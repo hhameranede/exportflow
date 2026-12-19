@@ -46,7 +46,7 @@ test("Privacy describes data use, retention, payment processing, and active supp
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
   const en = renderLegalDocument("/legal/refund-policy", false, String).html;
   const ar = renderLegalDocument("/legal/refund-policy", true, String).html;
-  assert.match(en, /Subscriptions are offered through the monthly plans/i);
+  assert.match(en, /ExportFlow subscriptions are offered on a monthly basis only/i);
   assert.ok(en.includes("support@exportflow.me"));
   assert.match(en, /Refund eligibility is assessed under applicable consumer-protection law/i);
   assert.ok(en.includes('href="https://customers.freemius.com/"'));
