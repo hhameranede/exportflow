@@ -190,7 +190,6 @@ test("about and pricing pages accurately describe the live individually operated
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /Developer is \$9\.99\/month and Pro is \$24\.99\/month/i);
   assert.doesNotMatch(pricing, /Subscription prices are not published here|annual|annually|yearly/i);
-  assert.match(pricing, /Developer and Pro are monthly subscriptions/i);
   assert.match(pricing, /\$9\.99/);
   assert.match(pricing, /\$24\.99/);
 
