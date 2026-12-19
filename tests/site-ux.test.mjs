@@ -144,8 +144,8 @@ test("legal routes expose readable section navigation without changing review-ga
     assert.match(html, /data-legal-document/u, path + " should use the legal reading layout");
     assert.match(html, /data-reading-progress/u, path + " should expose reading progress");
     assert.equal((html.match(/data-legal-toc-link/g) || []).length, (html.match(/id="legal-section-/g) || []).length, path + " should link every document section");
-    assert.match(html, /Review required before publication/u, path + " must retain the legal review notice");
-    assert.match(html, /It is not legal advice/u, path + " must retain the existing legal disclaimer");
+    assert.match(html, /<meta name="robots" content="noindex, nofollow">/u, path + " must remain excluded from indexing pending legal review");
+    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/u, path + " must not expose internal draft warnings");
   }
 });
 
