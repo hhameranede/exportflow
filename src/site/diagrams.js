@@ -1,118 +1,115 @@
 import { BRAND_CAT_MARK_PATHS } from "./icons.js";
 
 export const BRAND_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="#FFFFFF" stroke="rgba(29,29,31,0.16)" stroke-width="2"/>
-  <g transform="translate(8,8) scale(0.75)" color="#1D1D1F">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B1220"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="13.25" stroke="rgba(59,130,246,0.4)" stroke-width="1.5"/>
+  <g transform="translate(8,8) scale(0.75)" style="--accent:#3B82F6;--accent-2:#38BDF8;color:#FFFFFF">
     ${BRAND_CAT_MARK_PATHS}
   </g>
 </svg>`;
 
 export const OG_CARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
   <defs>
-    <linearGradient id="og-accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0071E3"/>
-      <stop offset="100%" stop-color="#005BB5"/>
-    </linearGradient>
+    <radialGradient id="og-cobalt" cx="85%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="#1D4ED8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-sky" cx="18%" cy="90%" r="48%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="1200" height="630" fill="#F8FAFC"/>
-  <g stroke="rgba(15,23,42,0.06)" stroke-width="1">
-    <line x1="0" y1="120" x2="1200" y2="120"/>
-    <line x1="0" y1="510" x2="1200" y2="510"/>
-    <line x1="120" y1="0" x2="120" y2="630"/>
-    <line x1="1080" y1="0" x2="1080" y2="630"/>
-  </g>
-  <rect x="120" y="152" width="58" height="58" rx="15" fill="#FFFFFF" stroke="rgba(29,29,31,0.16)" stroke-width="2"/>
-  <g transform="translate(126,158) scale(0.72)" color="#1D1D1F">
+  <rect width="1200" height="630" fill="#0B1220"/>
+  <rect width="1200" height="630" fill="url(#og-cobalt)"/>
+  <rect width="1200" height="630" fill="url(#og-sky)"/>
+  <rect x="56" y="56" width="1088" height="518" rx="20" fill="#11192A" stroke="rgba(148,163,184,0.22)" stroke-width="1.5"/>
+  <rect x="112" y="128" width="58" height="58" rx="14" fill="#1D4ED8"/>
+  <g transform="translate(119,135) scale(0.69)" style="--accent:#FFFFFF;--accent-2:#7DD3FC;color:#FFFFFF">
     ${BRAND_CAT_MARK_PATHS}
   </g>
-  <text x="196" y="191" fill="#1D1D1F" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="30" font-weight="700" letter-spacing="-0.5">ExportFlow</text>
-  <text x="120" y="290" fill="#0B1220" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="56" font-weight="700" letter-spacing="-1.5">Give AI the Power to Execute.</text>
-  <text x="120" y="348" fill="#475569" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="26" font-weight="400">One execution layer. Multiple engines. Verifiable results.</text>
-  <g transform="translate(120,410)">
-    <rect width="208" height="58" rx="10" fill="#FFFFFF" stroke="rgba(15,23,42,0.14)"/>
-    <text x="20" y="35" fill="#0B1220" font-family="monospace" font-size="18">AI Agent</text>
-    <path d="M222 29H252M246 23L252 29L246 35" stroke="#1D4ED8" stroke-width="2"/>
-    <rect x="266" width="224" height="58" rx="10" fill="#EFF6FF" stroke="url(#og-accent)"/>
-    <text x="286" y="35" fill="#1E3A8A" font-family="monospace" font-size="18">ExportFlow</text>
-    <path d="M504 29H534M528 23L534 29L528 35" stroke="#059669" stroke-width="2"/>
-    <rect x="548" width="218" height="58" rx="10" fill="#ECFDF5" stroke="#059669"/>
-    <text x="568" y="35" fill="#047857" font-family="monospace" font-size="18">HTTP Fetch</text>
-    <path d="M780 29H810M804 23L810 29L804 35" stroke="#059669" stroke-width="2"/>
-    <rect x="824" width="136" height="58" rx="10" fill="#FFFFFF" stroke="rgba(15,23,42,0.16)"/>
-    <text x="844" y="35" fill="#0B1220" font-family="monospace" font-size="18">Evidence</text>
+  <text x="190" y="168" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="32" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
+  <text x="112" y="286" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="56" font-weight="700" letter-spacing="-1.8">Give AI the Power to Execute.</text>
+  <text x="112" y="344" fill="#CBD5E1" font-family="Manrope,system-ui,sans-serif" font-size="24" font-weight="500">One execution layer. Bounded engines. Verifiable results.</text>
+  <g transform="translate(112,414)">
+    <rect width="212" height="58" rx="12" fill="#19243A" stroke="rgba(148,163,184,0.26)"/>
+    <text x="26" y="36" fill="#F8FAFC" font-family="JetBrains Mono,monospace" font-size="16" font-weight="600">AI Agent</text>
+    <path d="M224 29H256M249 22L256 29L249 36" stroke="#64748B" stroke-width="2"/>
+    <rect x="268" width="228" height="58" rx="12" fill="#1D4ED8"/>
+    <text x="302" y="36" fill="#FFFFFF" font-family="JetBrains Mono,monospace" font-size="16" font-weight="600">ExportFlow</text>
+    <path d="M508 29H540M533 22L540 29L533 36" stroke="#38BDF8" stroke-width="2"/>
+    <rect x="552" width="216" height="58" rx="12" fill="#0F172A" stroke="rgba(56,189,248,0.4)" stroke-width="1.5"/>
+    <text x="580" y="36" fill="#E0F2FE" font-family="JetBrains Mono,monospace" font-size="16" font-weight="600">HTTP Fetch</text>
+    <path d="M780 29H812M805 22L812 29L805 36" stroke="#34D399" stroke-width="2"/>
+    <rect x="824" width="152" height="58" rx="12" fill="rgba(5,150,105,0.16)" stroke="rgba(52,211,153,0.45)" stroke-width="1.5"/>
+    <text x="850" y="36" fill="#6EE7B7" font-family="JetBrains Mono,monospace" font-size="16" font-weight="600">Evidence</text>
   </g>
 </svg>`;
 
 export function renderHeroArchitectureGraphic() {
   return `<div class="ef-exec-visual" aria-label="ExportFlow execution pipeline diagram">
   <div class="ef-exec-visual-head">
-    <span class="ef-mono-label">Execution Path Schematic</span>
-    <span class="ef-mono-subtle">Agent -&gt; Layer -&gt; Engine -&gt; Evidence</span>
+    <span class="ef-mono-label">Execution Pipeline</span>
+    <span class="ef-mono-subtle">Agent -&gt; Gateway -&gt; Engine -&gt; Evidence</span>
   </div>
-  <svg class="ef-schematic-svg" viewBox="0 0 640 370" role="img" aria-labelledby="hero-diagram-title">
-    <title id="hero-diagram-title">Five-step execution flow from AI Agent through ExportFlow to verifiable evidence</title>
+  <svg class="ef-schematic-svg" viewBox="0 0 660 390" role="img" aria-labelledby="hero-diagram-title">
+    <title id="hero-diagram-title">Five-stage execution flow from AI Agent through ExportFlow to verifiable evidence</title>
     <defs>
-      <marker id="ef-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-linecap="square"/>
+      <marker id="ef-arrow-cobalt" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#1D4ED8" stroke-width="1.8" stroke-linecap="round"/>
       </marker>
-      <marker id="ef-arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-        <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#64748B" stroke-width="1.5" stroke-linecap="square"/>
+      <marker id="ef-arrow-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#0EA5E9" stroke-width="1.8" stroke-linecap="round"/>
+      </marker>
+      <marker id="ef-arrow-emerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M1 1.5L8.5 5L1 8.5" fill="none" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/>
       </marker>
     </defs>
 
-    <!-- Background precision grid lines -->
-    <g stroke="rgba(15,23,42,0.06)" stroke-width="1">
-      <line x1="20" y1="74" x2="620" y2="74"/>
-      <line x1="20" y1="158" x2="620" y2="158"/>
-      <line x1="20" y1="242" x2="620" y2="242"/>
-      <line x1="20" y1="326" x2="620" y2="326"/>
-    </g>
+    <rect x="6" y="6" width="648" height="378" rx="14" fill="#F1F4F9" stroke="#E1E7F0"/>
 
-    <!-- Step 1: AI Agent -->
-    <rect x="24" y="26" width="268" height="72" rx="8" fill="#FFFFFF" stroke="rgba(15,23,42,0.16)"/>
-    <text x="42" y="49" fill="#64748B" font-family="ui-monospace, monospace" font-size="11">01 · REASONING PLANE</text>
-    <text x="42" y="71" fill="#0B1220" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="15" font-weight="600">AI Agent receives prompt</text>
-    <text x="42" y="88" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11.5">Decides intent, target URL &amp; limits</text>
+    <rect x="28" y="28" width="276" height="82" rx="10" fill="#FFFFFF" stroke="#E1E7F0" stroke-width="1.2"/>
+    <rect x="28" y="28" width="276" height="4" rx="2" fill="#0B1220"/>
+    <text x="46" y="56" fill="#64748B" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">01 · REASONING PLANE</text>
+    <text x="46" y="79" fill="#0B1220" font-family="Sora, system-ui, sans-serif" font-size="15.5" font-weight="700">AI Agent submits intent</text>
+    <text x="46" y="97" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Goal, target URL &amp; declared limits</text>
 
-    <!-- Step 2: ExportFlow Contract & Policy -->
-    <rect x="348" y="26" width="268" height="72" rx="8" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.4"/>
-    <text x="366" y="49" fill="#1D4ED8" font-family="ui-monospace, monospace" font-size="11" font-weight="600">02 · CONTRACT GATEWAY</text>
-    <text x="366" y="71" fill="#0B1220" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="15" font-weight="600">Request reaches ExportFlow</text>
-    <text x="366" y="88" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11.5">Bearer auth · 32 KiB JSON · Rate limit</text>
+    <rect x="356" y="28" width="276" height="82" rx="10" fill="#EFF6FF" stroke="rgba(29,78,216,0.35)" stroke-width="1.4"/>
+    <rect x="356" y="28" width="276" height="4" rx="2" fill="#1D4ED8"/>
+    <text x="374" y="56" fill="#1E40AF" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">02 · CONTRACT GATEWAY</text>
+    <text x="374" y="79" fill="#0B1220" font-family="Sora, system-ui, sans-serif" font-size="15.5" font-weight="700">ExportFlow validates</text>
+    <text x="374" y="97" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Bearer auth · 32 KiB JSON · Quota</text>
 
-    <line x1="292" y1="62" x2="342" y2="62" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#ef-arrow)"/>
+    <line x1="304" y1="69" x2="348" y2="69" stroke="#1D4ED8" stroke-width="2" marker-end="url(#ef-arrow-cobalt)"/>
 
-    <!-- Step 3: Validation & Router -->
-    <rect x="24" y="142" width="592" height="76" rx="8" fill="#FFFFFF" stroke="rgba(15,23,42,0.16)"/>
-    <text x="42" y="165" fill="#1D4ED8" font-family="ui-monospace, monospace" font-size="11" font-weight="600">03 · VALIDATION, EGRESS &amp; ROUTER</text>
-    <text x="42" y="187" fill="#0B1220" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="15" font-weight="600">Policy checks URL safety and routes to lightest path</text>
-    <text x="42" y="205" fill="#475569" font-family="ui-monospace, monospace" font-size="11">egress-guard (no private/IP targets) -&gt; chooseExecutionPath() -&gt; bounded HTTP request</text>
+    <rect x="28" y="144" width="604" height="84" rx="12" fill="#0B1220" stroke="#1E293B"/>
+    <text x="52" y="172" fill="#38BDF8" font-family="JetBrains Mono, monospace" font-size="10.5" font-weight="600">03 · EGRESS GUARD &amp; EXECUTION ROUTER</text>
+    <text x="52" y="196" fill="#F8FAFC" font-family="Sora, system-ui, sans-serif" font-size="16" font-weight="700">Blocks private networks &amp; selects the lightest engine</text>
+    <text x="52" y="216" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="10.5">fail-closed policy -&gt; route selection -&gt; bounded runtime</text>
 
-    <path d="M482 98V120H320V136" fill="none" stroke="#1D4ED8" stroke-width="1.6" marker-end="url(#ef-arrow)"/>
+    <path d="M494 110V128H330V138" fill="none" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#ef-arrow-cobalt)"/>
 
-    <!-- Step 4: Execution Engines -->
-    <rect x="24" y="258" width="184" height="84" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.3"/>
-    <text x="38" y="280" fill="#047857" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600">04 · HTTP REQUEST (ACTIVE)</text>
-    <text x="38" y="302" fill="#0B1220" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="14" font-weight="600">http.fetch.v1</text>
-    <text x="38" y="320" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">Bounded GET · 1 MiB cap</text>
-    <text x="38" y="334" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">3 redirects max · 8s max</text>
+    <rect x="28" y="268" width="194" height="92" rx="10" fill="#FFFFFF" stroke="#059669" stroke-width="1.5"/>
+    <text x="44" y="292" fill="#047857" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">04 · EXECUTION</text>
+    <text x="44" y="315" fill="#0B1220" font-family="Sora, system-ui, sans-serif" font-size="15.5" font-weight="700">HTTP Fetch</text>
+    <text x="44" y="335" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">1 MiB cap · 8s timeout</text>
+    <text x="44" y="350" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">3 redirects max</text>
 
-    <rect x="224" y="258" width="184" height="84" rx="8" fill="#F8FAFC" stroke="rgba(15,23,42,0.18)" stroke-dasharray="4 3"/>
-    <text x="238" y="280" fill="#64748B" font-family="ui-monospace, monospace" font-size="10.5">INTERNAL ADAPTERS</text>
-    <text x="238" y="302" fill="#334155" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="14" font-weight="600">Extract / Crawl / Search</text>
-    <text x="238" y="320" fill="#64748B" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">Internal Core modules</text>
-    <text x="238" y="334" fill="#64748B" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">501 until phase enabled</text>
+    <rect x="236" y="268" width="188" height="92" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="252" y="292" fill="#0284C7" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">WEB &amp; DOCS</text>
+    <text x="252" y="315" fill="#0B1220" font-family="Sora, system-ui, sans-serif" font-size="15.5" font-weight="700">Extract &amp; Search</text>
+    <text x="252" y="335" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Structured parsing</text>
+    <text x="252" y="350" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Same-origin crawl</text>
 
-    <!-- Step 5: Evidence & Return -->
-    <rect x="424" y="258" width="192" height="84" rx="8" fill="#FFFFFF" stroke="rgba(15,23,42,0.2)"/>
-    <text x="438" y="280" fill="#1D4ED8" font-family="ui-monospace, monospace" font-size="10.5" font-weight="600">05 · STRUCTURED RETURN</text>
-    <text x="438" y="302" fill="#0B1220" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="14" font-weight="600">Result &amp; Evidence</text>
-    <text x="438" y="320" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">Normalized JSON envelope</text>
-    <text x="438" y="334" fill="#475569" font-family="Plus Jakarta Sans, system-ui, sans-serif" font-size="11">Final URL, hops, timestamps</text>
+    <rect x="438" y="268" width="194" height="92" rx="10" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.5"/>
+    <text x="454" y="292" fill="#1E40AF" font-family="JetBrains Mono, monospace" font-size="10" font-weight="600">05 · VERIFIED RETURN</text>
+    <text x="454" y="315" fill="#0B1220" font-family="Sora, system-ui, sans-serif" font-size="15.5" font-weight="700">Result &amp; Evidence</text>
+    <text x="454" y="335" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Final URL &amp; HTTP status</text>
+    <text x="454" y="350" fill="#475569" font-family="Manrope, system-ui, sans-serif" font-size="11.5">Redirect hops &amp; UTC stamp</text>
 
-    <line x1="116" y1="218" x2="116" y2="252" stroke="#059669" stroke-width="1.6" marker-end="url(#ef-arrow)"/>
-    <line x1="316" y1="218" x2="316" y2="252" stroke="#64748B" stroke-width="1.3" stroke-dasharray="3 3" marker-end="url(#ef-arrow-muted)"/>
-    <line x1="208" y1="300" x2="418" y2="300" stroke="#1D4ED8" stroke-width="1.5" marker-end="url(#ef-arrow)"/>
+    <line x1="125" y1="228" x2="125" y2="262" stroke="#059669" stroke-width="1.8" marker-end="url(#ef-arrow-emerald)"/>
+    <line x1="330" y1="228" x2="330" y2="262" stroke="#0EA5E9" stroke-width="1.8" marker-end="url(#ef-arrow-sky)"/>
+    <path d="M222 314H232M424 314H432" stroke="#1D4ED8" stroke-width="1.8"/>
+    <path d="M222 280C328 244, 344 244, 434 278" fill="none" stroke="#1D4ED8" stroke-width="1.8" marker-end="url(#ef-arrow-cobalt)"/>
   </svg>
   <ol class="ef-exec-steps-compact">
     <li><span>01</span> AI Agent emits task goal and URL</li>

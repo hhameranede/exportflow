@@ -68,8 +68,8 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
     badgeHtml: `${statusBadgeHtml("available", { available: `${t.available} · Core & REST` })} <span aria-hidden="true">·</span> ${statusBadgeHtml("development", t)}`,
 
     actionsHtml: `
-      <a class="ef-btn ef-btn-primary" href="${hrefFor("/demo", locale)}">
-        <span>Inspect in interactive preview</span>
+      <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+        <span>View plans &amp; pricing</span>
       </a>
       <a class="ef-text-link" href="${hrefFor("/developers", locale)}">
         <span>${escapeHtml(t.exploreDocs)}</span>
@@ -186,8 +186,8 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     description: "How AI agents delegate bounded web discovery, schema extraction, and guarded execution while preserving source provenance and explicit failure states.",
 
     actionsHtml: `
-      <a class="ef-btn ef-btn-primary" href="${hrefFor("/demo", locale)}">
-        <span>Run interactive simulation</span>
+      <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+        <span>View plans &amp; pricing</span>
       </a>
       <a class="ef-text-link" href="${hrefFor("/platform", locale)}">
         <span>${escapeHtml(t.explore)}</span>
@@ -330,8 +330,8 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
     badgeHtml: `${statusBadgeHtml("available", { available: `${t.available} · HTTP Fetch` })} <span aria-hidden="true">·</span> ${statusBadgeHtml("development", t)}`,
 
     actionsHtml: `
-      <a class="ef-btn ef-btn-primary" href="${hrefFor("/demo", locale)}">
-        <span>Open interactive preview</span>
+      <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+        <span>View plans &amp; pricing</span>
       </a>
       <a class="ef-text-link" href="${hrefFor("/platform", locale)}">
         <span>Architecture layers</span>
@@ -711,9 +711,6 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
   if (routePath === "/developers") {
     return renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, statusBadgeHtml });
   }
-  if (routePath === "/demo") {
-    return renderUnifiedDemoPage({ locale, hrefFor, escapeHtml, arrowRightIcon });
-  }
 
   const [url, title, description, type] = route;
 
@@ -731,7 +728,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
       actionsHtml: `
         <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}"><span>Inspect 7-layer architecture</span></a>
-        <a class="ef-text-link" href="${hrefFor("/demo", locale)}"><span>Interactive preview</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
+        <a class="ef-text-link" href="${hrefFor("/pricing", locale)}"><span>View pricing</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
       `,
     })}
     <section class="ef-section">
@@ -802,9 +799,9 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
             <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/developers", locale)}">${escapeHtml(t.exploreDocs)} ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
           </div>
           <div class="ef-info-card">
-            <h3>Interactive Workbench</h3>
-            <p>Test URL egress validation, byte limits, and contract rejection paths in the local preview.</p>
-            <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/demo", locale)}">Launch preview ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
+            <h3>Plans &amp; Quotas</h3>
+            <p>Compare Starter, Developer, and Pro subscriptions, EF Credits packs, and billing options.</p>
+            <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">View pricing ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
           </div>
         </div>
       </article>
@@ -899,7 +896,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       description: escapeHtml(description),
       actionsHtml: `
         <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}"><span>Open Developer Center</span></a>
-        <a class="ef-text-link" href="${hrefFor("/demo", locale)}"><span>Interactive preview</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
+        <a class="ef-text-link" href="${hrefFor("/pricing", locale)}"><span>View pricing</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
       `,
     })}
     <section class="ef-section">

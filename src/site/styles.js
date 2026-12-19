@@ -1,33 +1,34 @@
 export const SITE_CSS = `:root {
   color-scheme: light;
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-surface-raised: #f1f5f9;
-  --bg-code: #f6f8fc;
-  --border-hairline: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --text-primary: #0b1220;
-  --text-secondary: #334155;
-  --text-muted: #475569;
-  --accent: #1d4ed8;
-  --accent-hover: #1e40af;
-  --accent-ink: #ffffff;
+  --bg-canvas: #FAFAFC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-raised: #F1F4F9;
+  --bg-code: #F1F4F9;
+  --border-hairline: #E1E7F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0B1220;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --accent: #1D4ED8;
+  --accent-hover: #1E40AF;
+  --accent-ink: #FFFFFF;
   --accent-tint: rgba(29, 78, 216, 0.08);
   --accent-border: rgba(29, 78, 216, 0.28);
-  --warn-text: #b45309;
-  --warn-bg: rgba(217, 119, 6, 0.08);
-  --warn-border: rgba(217, 119, 6, 0.28);
-  --danger-text: #dc2626;
+  --warn-text: #B45309;
+  --warn-bg: rgba(217, 119, 6, 0.10);
+  --warn-border: rgba(217, 119, 6, 0.30);
+  --danger-text: #DC2626;
   --danger-bg: rgba(220, 38, 38, 0.08);
   --danger-border: rgba(220, 38, 38, 0.28);
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
   --max-width: 1180px;
-  --header-height: 68px;
+  --header-height: 64px;
   --space-section: clamp(48px, 6vw, 84px);
-  --shadow-subtle: 0 1px 3px rgba(15, 23, 42, 0.06), 0 10px 24px -10px rgba(15, 23, 42, 0.08);
-  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --shadow-subtle: 0 1px 2px rgba(11, 18, 32, 0.04), 0 10px 24px -14px rgba(11, 18, 32, 0.10);
+  --font-display: "Sora", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Manrope", "IBM Plex Sans Arabic", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -113,7 +114,7 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 100;
-  background: rgba(248, 250, 252, 0.88);
+  background: rgba(250, 250, 252, 0.88);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-hairline);
 }

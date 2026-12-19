@@ -3,7 +3,6 @@ import { SITE_JS } from "./client.js";
 import { renderRobotsTxt, renderSitemapXml } from "./layout.js";
 import { SEOManager } from "./seo-manager.js";
 import {
-  renderDemoPage,
   renderDevelopersPage,
   renderFaqPage,
   renderHomePage,
@@ -60,7 +59,6 @@ const PAGE_ROUTES = Object.freeze({
   "/platform": renderPlatformPage,
   "/use-cases": renderUseCasesPage,
   "/developers": renderDevelopersPage,
-  "/demo": renderDemoPage,
   "/faq": renderFaqPage,
 });
 
@@ -72,6 +70,21 @@ export function handleWebsiteRequest(request, url, env = {}) {
 
   const localePrefix = /^\/(en|ar|fr|es|de|pt|zh|ja)(\/.*)$/.exec(pathname);
   const unlocalizedPath = localePrefix?.[2] ?? pathname;
+
+  if (unlocalizedPath === "/demo") {
+    const locale = localePrefix?.[1] ?? "en";
+    const targetPath = locale === "en" ? "/pricing" : `/${locale}/pricing`;
+    return new Response(null, {
+      status: 301,
+      headers: {
+        location: `${targetPath}${url.search}`,
+        "cache-control": "public, max-age=3600",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "strict-origin-when-cross-origin",
+      },
+    });
+  }
+
   const canonicalLegalPath = LEGAL_ROUTE_ALIASES[unlocalizedPath];
   if (canonicalLegalPath) {
     const locale = localePrefix?.[1] ?? "en";
@@ -115,7 +128,7 @@ export function handleWebsiteRequest(request, url, env = {}) {
   const marketingRoute = resolveMarketingRoute(pathname === "/index.html" ? "/" : pathname);
   if (marketingRoute) {
     const privateAccountRoute = AUTH_ROUTES.some(([authPath]) => authPath === marketingRoute.path);
-    const checkoutCsp = ["/pricing", "/account"].includes(marketingRoute.path) &&
+    const checkoutCsp = ["/pricing", "/checkout", "/account"].includes(marketingRoute.path) &&
       (isFreemiusSandboxPreviewHost(request.url, env) || isFreemiusProductionHost(request.url, env) || isFreemiusProductionSandboxHost(request.url, env))
       ? {
           "content-security-policy": "default-src 'self'; script-src 'self' https://checkout.freemius.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://checkout.freemius.com https://*.freemius.com; connect-src 'self' https://checkout.freemius.com https://api.freemius.com https://*.freemius.com; frame-src https://checkout.freemius.com https://*.freemius.com; base-uri 'none'; form-action 'self' https://checkout.freemius.com",

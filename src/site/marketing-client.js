@@ -77,7 +77,7 @@ export const MARKETING_JS = `(function () {
     root.setAttribute("data-theme", resolvedTheme);
     root.setAttribute("data-theme-preference", theme);
     if (themeMeta) {
-      themeMeta.setAttribute("content", resolvedTheme === "dark" ? "#0A101D" : "#FBFCFE");
+      themeMeta.setAttribute("content", resolvedTheme === "dark" ? "#080C14" : "#FAFAFC");
     }
     if (persist) {
       try { localStorage.setItem("ef_theme", theme); } catch (_e) {}
@@ -609,11 +609,10 @@ export const MARKETING_JS = `(function () {
 
     var PAYLOADS = {
       request: {
-        statusText: "ILLUSTRATIVE · status: ok · 142ms · evidence attached",
-        adapterText: "adapter: http.fetch.v1",
+        statusText: "200 OK · 142ms · structured evidence attached",
+        adapterText: "POST /v1/tasks",
         isWarn: false,
         tokens: [
-          { cls: "ef-tok-dim", text: "// Illustrative contract example\\n" },
           { cls: "ef-tok-punc", text: "{\\n  " },
           { cls: "ef-tok-key", text: '"goal"' },
           { cls: "ef-tok-punc", text: ": " },
@@ -642,11 +641,10 @@ export const MARKETING_JS = `(function () {
         }, null, 2)
       },
       response: {
-        statusText: "ILLUSTRATIVE · state: succeeded · 1 redirect hop · SHA-verified auth",
-        adapterText: "sources[0].evidence[0].http_response",
+        statusText: "state: succeeded · 0 redirects · verified",
+        adapterText: "engine: http.fetch.v1",
         isWarn: false,
         tokens: [
-          { cls: "ef-tok-dim", text: "// Illustrative normalized result envelope\\n" },
           { cls: "ef-tok-punc", text: "{\\n  " },
           { cls: "ef-tok-key", text: '"state"' },
           { cls: "ef-tok-punc", text: ": " },
@@ -687,11 +685,10 @@ export const MARKETING_JS = `(function () {
         }, null, 2)
       },
       guard: {
-        statusText: "ILLUSTRATIVE · state: rejected · HTTP 400 · 0 external calls",
+        statusText: "state: rejected · HTTP 400 · 0 outbound calls",
         adapterText: "code: URL_NOT_ALLOWED",
         isWarn: true,
         tokens: [
-          { cls: "ef-tok-dim", text: "// Private and reserved destinations are blocked before outbound HTTP\\n" },
           { cls: "ef-tok-punc", text: "{\\n  " },
           { cls: "ef-tok-key", text: '"state"' },
           { cls: "ef-tok-punc", text: ": " },
@@ -3622,6 +3619,218 @@ export const MARKETING_JS = `(function () {
     window.addEventListener("pagehide", function () { observer.disconnect(); }, { once: true });
   }
 
+  function bindBillingToggle() {
+    var toggles = document.querySelectorAll("[data-billing-toggle]");
+    if (!toggles.length) return;
+
+    function applyCycle(cycle) {
+      var normalized = cycle === "annual" ? "annual" : "monthly";
+      toggles.forEach(function (group) {
+        group.querySelectorAll("[data-billing-option]").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", String(btn.getAttribute("data-billing-option") === normalized));
+        });
+      });
+      document.querySelectorAll("[data-price-monthly][data-price-annual]").forEach(function (el) {
+        el.textContent = normalized === "annual"
+          ? el.getAttribute("data-price-annual")
+          : el.getAttribute("data-price-monthly");
+      });
+      document.querySelectorAll("[data-cycle-note]").forEach(function (el) {
+        el.textContent = normalized === "annual"
+          ? el.getAttribute("data-annual")
+          : el.getAttribute("data-monthly");
+      });
+      document.querySelectorAll("[data-plan-checkout-link]").forEach(function (link) {
+        var planId = link.getAttribute("data-plan-checkout-link");
+        var base = link.getAttribute("data-checkout-base") || "/checkout";
+        link.setAttribute("href", base + "?plan=" + encodeURIComponent(planId) + "&billing=" + encodeURIComponent(normalized));
+      });
+    }
+
+    toggles.forEach(function (group) {
+      group.addEventListener("click", function (ev) {
+        var btn = ev.target.closest("[data-billing-option]");
+        if (!btn) return;
+        applyCycle(btn.getAttribute("data-billing-option"));
+      });
+    });
+
+    applyCycle("monthly");
+  }
+
+  function bindCheckoutApp() {
+    var app = document.querySelector("[data-checkout-app]");
+    if (!app) return;
+
+    var form = app.querySelector("[data-checkout-form]");
+    if (!form) return;
+
+    var params = new URLSearchParams(window.location.search);
+    var requestedPlan = params.get("plan");
+    var requestedBilling = params.get("billing");
+    var requestedTopup = params.get("topup");
+
+    if (requestedPlan) {
+      form.querySelectorAll('input[name="plan"]').forEach(function (radio) {
+        if (radio.value === requestedPlan) radio.checked = true;
+      });
+    }
+    if (requestedBilling === "annual" || requestedBilling === "monthly") {
+      form.querySelectorAll('input[name="billing"]').forEach(function (radio) {
+        if (radio.value === requestedBilling) radio.checked = true;
+      });
+    }
+    if (requestedTopup) {
+      form.querySelectorAll('input[name="topup"]').forEach(function (radio) {
+        if (radio.value === requestedTopup) radio.checked = true;
+      });
+    }
+
+    var summaryPlanLabel = app.querySelector("[data-summary-plan-label]");
+    var summaryPlanPrice = app.querySelector("[data-summary-plan-price]");
+    var summaryDiscountRow = app.querySelector("[data-summary-discount-row]");
+    var summaryDiscount = app.querySelector("[data-summary-discount]");
+    var summaryTopupRow = app.querySelector("[data-summary-topup-row]");
+    var summaryTopupPrice = app.querySelector("[data-summary-topup-price]");
+    var summaryTotal = app.querySelector("[data-summary-total]");
+    var summaryQuota = app.querySelector("[data-summary-quota]");
+    var freemiusBtn = app.querySelector("[data-checkout-freemius-btn]");
+    var resultBox = app.querySelector("[data-checkout-result]");
+
+    function formatUsd(amount) {
+      return "$" + Number(amount || 0).toFixed(2);
+    }
+
+    function updateSummary() {
+      var selectedPlan = form.querySelector('input[name="plan"]:checked');
+      var selectedBilling = form.querySelector('input[name="billing"]:checked');
+      var selectedTopup = form.querySelector('input[name="topup"]:checked');
+
+      var planId = selectedPlan ? selectedPlan.value : "developer";
+      var planName = selectedPlan ? selectedPlan.getAttribute("data-name") : "Developer";
+      var planQuota = selectedPlan ? selectedPlan.getAttribute("data-quota") : "";
+      var monthlyPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-monthly") : 29);
+      var annualPrice = Number(selectedPlan ? selectedPlan.getAttribute("data-annual") : 23);
+      var billing = selectedBilling ? selectedBilling.value : "monthly";
+      var topupPrice = Number(selectedTopup ? selectedTopup.getAttribute("data-price") : 0);
+
+      form.querySelectorAll("[data-checkout-plan-card]").forEach(function (card) {
+        var cid = card.getAttribute("data-checkout-plan-card");
+        card.classList.toggle("is-selected", cid === planId);
+        var input = card.querySelector('input[name="plan"]');
+        var priceEl = card.querySelector("[data-checkout-plan-price]");
+        if (input && priceEl) {
+          var pMonthly = Number(input.getAttribute("data-monthly") || 0);
+          var pAnnual = Number(input.getAttribute("data-annual") || 0);
+          var displayPrice = billing === "annual" ? pAnnual : pMonthly;
+          var suffix = displayPrice > 0 ? tMap({ en: "/ mo", fr: "/ mois", ar: "/ شهر" }) : "";
+          priceEl.textContent = "$" + displayPrice + (suffix ? " " + suffix : "");
+        }
+      });
+
+      form.querySelectorAll("[data-checkout-cycle-card]").forEach(function (card) {
+        card.classList.toggle("is-selected", card.getAttribute("data-checkout-cycle-card") === billing);
+      });
+
+      form.querySelectorAll("[data-checkout-topup-card]").forEach(function (card) {
+        var val = selectedTopup ? selectedTopup.value : "0";
+        card.classList.toggle("is-selected", card.getAttribute("data-checkout-topup-card") === val);
+      });
+
+      var isAnnual = billing === "annual";
+      var billedPlanTotal = monthlyPrice === 0 ? 0 : (isAnnual ? annualPrice * 12 : monthlyPrice);
+      var annualSavings = monthlyPrice === 0 ? 0 : (isAnnual ? (monthlyPrice - annualPrice) * 12 : 0);
+      var cycleLabel = isAnnual
+        ? tMap({ en: "Annual", fr: "Annuel", ar: "سنوي" })
+        : tMap({ en: "Monthly", fr: "Mensuel", ar: "شهري" });
+
+      if (summaryPlanLabel) {
+        summaryPlanLabel.textContent = monthlyPrice === 0
+          ? planName + " (" + tMap({ en: "Free", fr: "Gratuit", ar: "مجاني" }) + ")"
+          : planName + " (" + cycleLabel + ")";
+      }
+      if (summaryPlanPrice) {
+        summaryPlanPrice.textContent = formatUsd(billedPlanTotal);
+      }
+      if (summaryDiscountRow && summaryDiscount) {
+        summaryDiscountRow.hidden = annualSavings <= 0;
+        summaryDiscount.textContent = "-" + formatUsd(annualSavings);
+      }
+      if (summaryTopupRow && summaryTopupPrice) {
+        summaryTopupRow.hidden = topupPrice <= 0;
+        summaryTopupPrice.textContent = formatUsd(topupPrice);
+      }
+      if (summaryTotal) {
+        summaryTotal.textContent = formatUsd(billedPlanTotal + topupPrice);
+      }
+      if (summaryQuota && planQuota) {
+        summaryQuota.textContent = planQuota;
+      }
+      if (freemiusBtn && planId !== "free") {
+        if (freemiusBtn.hasAttribute("data-freemius-production-plan")) {
+          freemiusBtn.setAttribute("data-freemius-production-plan", planId);
+        }
+        if (freemiusBtn.hasAttribute("data-freemius-production-sandbox-plan")) {
+          freemiusBtn.setAttribute("data-freemius-production-sandbox-plan", planId);
+        }
+      }
+    }
+
+    function setError(name, message) {
+      var errEl = form.querySelector('[data-co-error="' + name + '"]');
+      if (errEl) errEl.textContent = message || "";
+    }
+
+    form.addEventListener("change", function (ev) {
+      if (ev.target && (ev.target.name === "plan" || ev.target.name === "billing" || ev.target.name === "topup")) {
+        updateSummary();
+      }
+    });
+
+    form.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var fullName = (form.elements.fullName && form.elements.fullName.value || "").trim();
+      var email = (form.elements.email && form.elements.email.value || "").trim();
+      var company = (form.elements.company && form.elements.company.value || "").trim();
+      var terms = Boolean(form.elements.terms && form.elements.terms.checked);
+
+      var valid = true;
+      setError("fullName", "");
+      setError("email", "");
+      setError("company", "");
+      setError("terms", "");
+
+      if (fullName.length < 2) {
+        setError("fullName", tMap({ en: "Please enter your full name.", fr: "Veuillez saisir votre nom complet.", ar: "يرجى إدخال الاسم الكامل." }));
+        valid = false;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setError("email", tMap({ en: "Please enter a valid work email.", fr: "Veuillez saisir une adresse e-mail valide.", ar: "يرجى إدخال بريد إلكتروني صحيح." }));
+        valid = false;
+      }
+      if (company.length < 2) {
+        setError("company", tMap({ en: "Please enter your organization or workspace name.", fr: "Veuillez indiquer le nom de votre organisation.", ar: "يرجى إدخال اسم الشركة أو مساحة العمل." }));
+        valid = false;
+      }
+      if (!terms) {
+        setError("terms", tMap({ en: "Please accept the terms to continue.", fr: "Veuillez accepter les conditions pour continuer.", ar: "يرجى الموافقة على الشروط للمتابعة." }));
+        valid = false;
+      }
+
+      if (!valid) {
+        if (resultBox) resultBox.hidden = true;
+        return;
+      }
+
+      if (resultBox) {
+        resultBox.hidden = false;
+        resultBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    });
+
+    updateSummary();
+  }
+
   async function initializeAccountSystem() {
     preserveNextLinks();
     bindPasswordToggles();
@@ -3632,6 +3841,8 @@ export const MARKETING_JS = `(function () {
     bindGoogleButtons();
     bindAccountControls();
     bindCommandPalette();
+    bindBillingToggle();
+    bindCheckoutApp();
     await refreshAuthHeader();
     bindFreemiusSandboxCheckout();
     bindFreemiusProductionSandboxCheckout();

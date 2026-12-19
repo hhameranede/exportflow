@@ -1,12 +1,12 @@
 import { renderDocument, escapeHtml } from "./layout.js";
 import { SITE_META } from "./data.js";
-import { renderExecutionGraph } from "./execution-graph.js";
 import { AUTH_ROUTES, renderAuthPage, getAuthCopy } from "./auth-pages.js";
 import { renderUnifiedRichRoute } from "./marketing-pages.js";
 import { renderBrandCatSvg, renderFeatureIcon } from "./icons.js";
 import { getLocaleData } from "./i18n.js";
 import { renderLegalDocument } from "./legal-documents.js";
 import { getFreemiusPreviewOrigin } from "../core/freemius-preview-origin.js";
+import { renderPricingPreviewStrip, renderSaasPricingPage, renderSaasCheckoutPage } from "./saas-pages.js";
 
 const LANGUAGES = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
 
@@ -74,7 +74,8 @@ const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
   ["/solutions", "Solutions", "Controlled agent execution for real-world workflows."],
-  ["/pricing", "Pricing", "Pricing is not open yet. Public plans and checkout are not available."],
+  ["/pricing", "Pricing", "Simple, predictable SaaS subscriptions for AI agents. Compare Starter, Developer, and Pro plans."],
+  ["/checkout", "Checkout", "Complete your ExportFlow subscription or add an EF Credits top-up pack."],
   ["/about", "About ExportFlow", "An individually operated project building model-agnostic agent execution infrastructure."],
   ["/contact", "Contact", "Contact the ExportFlow project.", "contact"],
   ["/product/web-intelligence", "Web Intelligence", "Production-verified bounded retrieval, same-origin Map/Crawl, and supported Extract.", "available"],
@@ -101,7 +102,6 @@ const ROUTES = [
 const UNIFIED_NON_SITEMAP_ROUTES = [
   ["/platform", "Platform Architecture", "Seven execution layers from Agent Interface to bounded Evidence & Provenance.", "platform"],
   ["/use-cases", "Use Cases & Workflows", "Five bounded agent workflows showing problem solved, agent role, and ExportFlow boundary.", "use-cases"],
-  ["/demo", "Bounded Execution Preview", "Interactive browser simulation of the ExportFlow task contract, egress guard, and evidence envelope.", "demo"],
 ];
 
 function hrefFor(path, locale) {
@@ -188,19 +188,14 @@ function header(path, locale, t) {
     ["/product", t.product],
     ["/platform", t.platform],
     ["/developers", t.developers],
-    ["/demo", t.demo],
     ["/pricing", t.pricing],
   ];
 
   const drawerNav = [
     ["/product", t.product],
     ["/platform", t.platform],
-    ["/use-cases", t.useCases],
-    ["/solutions", t.solutions],
     ["/developers", t.developers],
-    ["/demo", t.demo],
     ["/pricing", t.pricing],
-    ["/resources", t.resources],
   ];
 
   return `<header class="ef-header ef-header-new" data-site-header>
@@ -215,7 +210,7 @@ function header(path, locale, t) {
         <a class="ef-signin-link ef-workspace-nav-link" href="${hrefFor("/workspace", locale)}" data-auth-workspace-link hidden${path === "/workspace" ? ` aria-current="page"` : ""}>${escapeHtml(at.workspaceNavLabel)}</a>
         <a class="ef-signin-link" href="${hrefFor("/signin", locale)}" data-auth-header-link data-signin-href="${hrefFor("/signin", locale)}" data-account-href="${hrefFor("/account", locale)}" data-signin-label="${escapeHtml(t.signIn)}"${path === "/signin" || path === "/account" ? ` aria-current="page"` : ""}>${escapeHtml(t.signIn)}</a>
         <button type="button" class="ef-code-btn ef-header-signout" data-auth-header-signout hidden>${escapeHtml(at.signOut)}</button>
-        <a class="ef-btn ef-btn-primary ef-btn-sm ef-header-cta" href="${hrefFor("/developers", locale)}">
+        <a class="ef-btn ef-btn-primary ef-btn-sm ef-header-cta" href="${hrefFor("/pricing", locale)}">
           <span>${escapeHtml(t.start)}</span>
           ${arrowUpRightIcon("ef-icon ef-icon-xs ef-btn-arrow ef-dir-arrow")}
         </a>
@@ -251,12 +246,12 @@ function header(path, locale, t) {
       <button type="button" class="ef-btn ef-btn-secondary" data-auth-drawer-signout hidden>
         <span>${escapeHtml(at.signOut)}</span>
       </button>
-      <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">
+      <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
         <span>${escapeHtml(t.start)}</span>
         ${arrowUpRightIcon()}
       </a>
-      <a class="ef-btn ef-btn-secondary" href="${hrefFor("/demo", locale)}">
-        <span>${escapeHtml(t.demo)}</span>
+      <a class="ef-btn ef-btn-secondary" href="${hrefFor("/signin", locale)}">
+        <span>${escapeHtml(t.signIn)}</span>
       </a>
     </div>
   </aside>`;
@@ -266,26 +261,17 @@ function footer(locale, t) {
   const at = getAuthCopy(locale);
   const ld = getLocaleData(locale);
   const groups = [
-    [t.platform, [["/product", t.product], ["/platform", t.platform], ["/use-cases", t.useCases], ["/solutions", t.solutions], ["/pricing", t.pricing]]],
-    [t.developers, [["/developers", t.developers], ["/demo", t.demo], ["/workspace", at.workspaceNavLabel], ["/docs", ld.footerDocs], ["/integrations", ld.footerIntegrations]]],
-    [t.resources, [["/about", t.about], ["/faq", ld.footerFaq], ["/blog", ld.footerBlog], ["/contact", t.contact], ["/signin", t.signIn], ["/account", at.accountNavLabel]]],
+    [t.platform, [["/product", t.product], ["/platform", t.platform], ["/pricing", t.pricing]]],
+    [t.developers, [["/developers", t.developers], ["/workspace", at.workspaceNavLabel], ["/docs", ld.footerDocs], ["/faq", ld.footerFaq]]],
     [t.footerLegal, [["/legal/terms", ld.footerTerms], ["/legal/privacy", ld.footerPrivacy], ["/legal/cookies", ld.footerCookies], ["/legal/security", ld.footerSecurity]]],
   ];
 
   return `<footer class="ef-footer ef-footer-new">
     <div class="ef-container">
       <div class="ef-footer-grid">
-        <div>
+        <div class="ef-footer-brand-col">
           ${logo(locale)}
           <p class="ef-footer-brand-desc">${escapeHtml(t.footer)}<br>${escapeHtml(ld.tagline)}</p>
-          <div class="ef-footer-controls">
-            ${languageSwitcherHtml(locale, t, "footer")}
-            ${themeToggleButton(ld)}
-            <button type="button" class="ef-cmd-trigger" data-cmd-open aria-label="${escapeHtml(ld.quickJumpAria)}">
-              <span>${escapeHtml(ld.quickJump)}</span>
-              <kbd dir="ltr">⌘K</kbd>
-            </button>
-          </div>
         </div>
         ${groups.map(([title, links]) => `<div class="ef-footer-col">
           <h2>${escapeHtml(title)}</h2>
@@ -297,311 +283,142 @@ function footer(locale, t) {
       <div class="ef-footer-bottom">
         <span>© 2026 ExportFlow</span>
         <span>${escapeHtml(t.footerBottomNote)}</span>
-        <span>${escapeHtml(t.footerSocialNote)}</span>
       </div>
     </div>
-  </footer>
-  <div class="ef-cmd-backdrop" data-cmd-backdrop hidden>
-    <div class="ef-cmd-dialog" role="dialog" aria-modal="true" aria-label="${escapeHtml(ld.quickJump)}">
-      <div class="ef-cmd-head">
-        <input type="search" class="ef-cmd-input" data-cmd-input placeholder="${escapeHtml(ld.quickJumpPlaceholder)}">
-        <button type="button" class="ef-code-btn" data-cmd-close>${escapeHtml(ld.closeLabel)}</button>
-      </div>
-      <ul class="ef-cmd-list" data-cmd-list role="listbox">
-        ${[
-          ["/", ld.homeLabel],
-          ["/platform", t.platform],
-          ["/use-cases", t.useCases],
-          ["/developers", t.developers],
-          ["/demo", t.demo],
-          ["/workspace", at.workspaceNavLabel],
-          ["/account", at.accountNavLabel],
-          ["/signin", t.signIn],
-        ].map(([p, lbl], idx) => `<li role="none"><a class="ef-cmd-item${idx === 0 ? " is-selected" : ""}" role="option" href="${hrefFor(p, locale)}" data-cmd-item><span>${escapeHtml(lbl)}</span><code dir="ltr">${escapeHtml(hrefFor(p, locale))}</code></a></li>`).join("")}
-      </ul>
-    </div>
-  </div>`;
+  </footer>`;
 }
 
 function homeBody(t, locale) {
   const ld = getLocaleData(locale);
-  const { cards, featuredSpecs, stepSpecs, trustPoints } = ld;
-  const featuredCard = cards[0];
-  const secondaryCards = cards.slice(1);
+  const { cards, featuredSpecs, stepSpecs } = ld;
 
   return `
-  <!-- HERO: Cupertino Centered Keynote Framing + Hardware Execution Stage -->
-  <section class="ef-hero" data-hero-section>
-    <div class="ef-container ef-hero-editorial">
-      <h1 class="ef-hero-title ef-hero-stagger ef-stagger-2">${escapeHtml(t.hero)}</h1>
-      <p class="ef-hero-lead ef-hero-stagger ef-stagger-3">${escapeHtml(t.lead)}</p>
+  <!-- 1. ASYMMETRIC SPLIT HERO + LIVE API REQUEST/RESPONSE SHEET -->
+  <section class="ef-hero ef-split-hero" data-hero-section>
+    <div class="ef-container ef-split-hero-grid">
+      <div class="ef-hero-copy">
+        <p class="ef-kicker">${escapeHtml(t.eyebrow)}</p>
+        <h1 class="ef-hero-title">${escapeHtml(t.hero)}</h1>
+        <p class="ef-hero-lead">${escapeHtml(t.lead)}</p>
 
-      <div class="ef-hero-actions ef-hero-stagger ef-stagger-4">
-        <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">
-          <span>${escapeHtml(t.start)}</span>
-        </a>
-        <a class="ef-text-link" href="${hrefFor("/platform", locale)}">
-          <span>${escapeHtml(t.explore)}</span>
-          ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-        </a>
+        <div class="ef-hero-actions">
+          <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+            <span>${escapeHtml(t.start)}</span>
+            ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
+          </a>
+          <a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">
+            <span>${escapeHtml(t.exploreDocs)}</span>
+          </a>
+        </div>
       </div>
 
-      <div class="ef-hero-meta ef-hero-stagger ef-stagger-5">
-        <span>${escapeHtml(t.available)} · ${escapeHtml(ld.heroBadgeSuffix)}</span>
-        <span aria-hidden="true">·</span>
-        <button type="button" class="ef-motion-toggle" data-motion-toggle aria-pressed="false">
-          <span data-motion-label>${escapeHtml(ld.pauseMotion)}</span>
-        </button>
+      <div class="ef-hero-terminal" data-parallax-target>
+        <div class="ef-code-card ef-code-card-hero" data-typewriter-card>
+          <div class="ef-code-head">
+            <div class="ef-code-tabs" role="tablist" aria-label="API Request and Response">
+              <button type="button" class="ef-code-tab" role="tab" data-code-tab="request" aria-selected="true">POST /v1/tasks</button>
+              <button type="button" class="ef-code-tab" role="tab" data-code-tab="response" aria-selected="false">200 Response</button>
+            </div>
+            <div class="ef-code-tools">
+              <button type="button" class="ef-code-btn" data-copy-code aria-label="${escapeHtml(ld.copyLabel)}">
+                <svg data-icon-copy class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <svg data-icon-check class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><polyline points="20 6 9 17 4 12"/></svg>
+                <span data-copy-label>${escapeHtml(ld.copyLabel)}</span>
+              </button>
+            </div>
+          </div>
+
+          <pre class="ef-code-pre" dir="ltr"><code><span data-typewriter-target></span><span class="ef-type-cursor" data-type-cursor aria-hidden="true"></span></code></pre>
+
+          <div class="ef-code-result" data-typewriter-result aria-live="polite">
+            <div class="ef-code-result-bar">
+              <span class="ef-code-result-status" data-code-status>
+                <span>200 OK · 142ms · structured evidence attached</span>
+              </span>
+              <span class="ef-code-result-note" data-code-adapter dir="ltr">POST /v1/tasks</span>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="ef-container ef-hero-stage ef-hero-stagger ef-stagger-5">
-      ${renderExecutionGraph({
-        availableLabel: t.available,
-        developmentLabel: t.development,
-        plannedLabel: t.planned,
-        locale,
-      })}
+    <div class="ef-container ef-kpi-strip" aria-label="Execution limits">
+      ${featuredSpecs.map(([num, unit, label]) => `<div class="ef-kpi-cell">
+        <div class="ef-kpi-val"><span class="ef-spec-num">${escapeHtml(num)}</span><span class="ef-spec-unit">${escapeHtml(unit)}</span></div>
+        <span class="ef-kpi-label">${escapeHtml(label)}</span>
+      </div>`).join("")}
     </div>
   </section>
 
-  <!-- 01 PLATFORM CAPABILITIES: Featured Spec Showcase + Hairline Architectural Matrix -->
+  <!-- 2. CORE CAPABILITIES BENTO GRID -->
   <section class="ef-section ef-section-tinted" aria-labelledby="cap-heading">
     <div class="ef-container">
-      <div class="ef-section-head-split ef-reveal" data-reveal>
-        <div class="ef-section-head">
-          <div class="ef-section-title-row">
-            
-            <h2 id="cap-heading" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
-          </div>
-          <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
-        </div>
-
-        <div class="ef-cap-filter-bar" role="group" aria-label="${escapeHtml(t.capabilities)}">
-          <button type="button" class="ef-filter-pill" data-cap-filter="all" aria-pressed="true">${escapeHtml(ld.allFilter)}</button>
-          <button type="button" class="ef-filter-pill" data-cap-filter="available" aria-pressed="false">${escapeHtml(t.available)}</button>
-          <button type="button" class="ef-filter-pill" data-cap-filter="development" aria-pressed="false">${escapeHtml(t.development)}</button>
-          <button type="button" class="ef-filter-pill" data-cap-filter="planned" aria-pressed="false">${escapeHtml(t.planned)}</button>
-        </div>
+      <div class="ef-section-head ef-reveal" data-reveal>
+        <p class="ef-kicker">${escapeHtml(t.platform)}</p>
+        <h2 id="cap-heading" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
+        <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
       </div>
 
-      <div class="ef-cap-showcase" data-cap-grid>
-        <a class="ef-cap-card ef-cap-card-featured ef-reveal" href="${hrefFor(featuredCard[4], locale)}" data-cap-card data-cap-state="${featuredCard[3]}" data-reveal data-glow-card>
-          <div class="ef-cap-featured-copy">
-            <div class="ef-cap-status-row">
-              ${statusBadgeHtml(featuredCard[3], t)}
-            </div>
-            <div class="ef-title-icon-row">
-              ${renderFeatureIcon(featuredCard[6])}
-              <h3>${escapeHtml(featuredCard[1])}</h3>
-            </div>
-            <p>${escapeHtml(featuredCard[2])}</p>
-            <span class="ef-text-link">
+      <div class="ef-bento-grid">
+        ${cards.map(([_num, title, desc, state, href, meta, iconName], i) => `<a class="ef-cap-card${i === 0 ? " ef-bento-wide" : ""} ef-reveal" href="${hrefFor(href, locale)}" data-reveal data-reveal-delay="${i * 45}" data-glow-card>
+          <div class="ef-cap-top">
+            ${renderFeatureIcon(iconName)}
+            ${statusBadgeHtml(state, t)}
+          </div>
+          <h3>${escapeHtml(title)}</h3>
+          <p>${escapeHtml(desc)}</p>
+          <div class="ef-cap-bottom">
+            <span class="ef-cap-meta-inline">${meta.slice(0, 2).map((m) => escapeHtml(m)).join(" · ")}</span>
+            <span class="ef-cap-link">
               <span>${escapeHtml(t.learn)}</span>
               ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
             </span>
           </div>
-          <dl class="ef-spec-strip" aria-label="${escapeHtml(featuredCard[1])}">
-            ${featuredSpecs.map(([num, unit, label]) => `<div><dt>${escapeHtml(label)}</dt><dd class="ef-spec-value"><span class="ef-spec-num">${escapeHtml(num)}</span><span class="ef-spec-unit">${escapeHtml(unit)}</span></dd></div>`).join("")}
-          </dl>
-        </a>
-
-        <div class="ef-cap-grid">
-          ${secondaryCards.map(([_num, title, desc, state, href, meta, iconName], i) => {
-            const isPlanned = state === "planned";
-            const cardClasses = ["ef-cap-card", "ef-reveal", isPlanned ? "ef-cap-card-planned" : ""].filter(Boolean).join(" ");
-            return `<a class="${cardClasses}" href="${hrefFor(href, locale)}" data-cap-card data-cap-state="${state}" data-reveal data-reveal-delay="${i * 50}" data-glow-card>
-              <div class="ef-cap-status-row">
-                ${statusBadgeHtml(state, t)}
-              </div>
-              <div class="ef-title-icon-row">
-                ${renderFeatureIcon(iconName)}
-                <h3>${escapeHtml(title)}</h3>
-              </div>
-              <p>${escapeHtml(desc)}</p>
-              <p class="ef-cap-meta-inline">${meta.map((m) => escapeHtml(m)).join(" · ")}</p>
-              <span class="ef-cap-link">
-                <span>${escapeHtml(t.learn)}</span>
-                ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-              </span>
-            </a>`;
-          }).join("")}
-        </div>
-      </div>
-
-      <div class="ef-status-legend ef-reveal" data-reveal role="note" aria-label="${escapeHtml(t.legendTitle)}">
-        <span class="ef-legend-title">${escapeHtml(t.legendTitle)}</span>
-        <ul class="ef-legend-items">
-          <li>${statusBadgeHtml("available", t)} <span>${escapeHtml(t.legendAvailable)}</span></li>
-          <li>${statusBadgeHtml("development", t)} <span>${escapeHtml(t.legendDev)}</span></li>
-          <li>${statusBadgeHtml("planned", t)} <span>${escapeHtml(t.legendPlanned)}</span></li>
-        </ul>
+        </a>`).join("")}
       </div>
     </div>
   </section>
 
-  <!-- 02 EXECUTION MODEL: Full-Bleed Obsidian Keynote Section -->
-  <section class="ef-section ef-section-obsidian" aria-labelledby="exec-heading">
+  <!-- 3. HORIZONTAL 5-STEP EXECUTION FLOW (MIDNIGHT INK BAND) -->
+  <section class="ef-section ef-section-midnight" aria-labelledby="exec-heading">
     <div class="ef-container">
       <div class="ef-section-head ef-reveal" data-reveal>
-        <div class="ef-section-title-row">
-          
-          <h2 id="exec-heading" class="ef-section-title">${escapeHtml(t.how)}</h2>
-        </div>
+        <p class="ef-kicker ef-kicker-light">REST &amp; MCP</p>
+        <h2 id="exec-heading" class="ef-section-title">${escapeHtml(t.how)}</h2>
       </div>
 
-      <div class="ef-exec-model-grid">
-        <ol class="ef-timeline" data-exec-timeline>
-          <div class="ef-timeline-track" aria-hidden="true">
-            <div class="ef-timeline-fill"></div>
+      <ol class="ef-steps-row">
+        ${t.steps.map((step, i) => `<li class="ef-step-card ef-reveal" data-reveal data-reveal-delay="${i * 40}">
+          <div class="ef-step-card-head">
+            <span class="ef-step-index">0${i + 1}</span>
+            ${renderFeatureIcon(stepSpecs[i].icon)}
           </div>
-          ${t.steps.map((step, i) => `<li class="ef-timeline-step${i === 0 ? " is-active" : ""}" data-timeline-step data-step-index="${i}">
-            <button type="button" class="ef-timeline-trigger" data-step-trigger="${i}" aria-pressed="${i === 0 ? "true" : "false"}">
-              <span class="ef-timeline-dot" aria-hidden="true">0${i + 1}</span>
-              <span class="ef-timeline-card">
-                <span class="ef-timeline-phase">${escapeHtml(stepSpecs[i].phase)}</span>
-                <span class="ef-timeline-text">${escapeHtml(step)}</span>
-              </span>
-            </button>
-          </li>`).join("")}
-        </ol>
-
-        <aside class="ef-step-inspector ef-reveal" data-reveal data-step-inspector aria-live="polite">
-          <div class="ef-step-inspector-head">
-            <div class="ef-step-insp-left">
-              ${stepSpecs.map((s, idx) => `<span data-step-insp-icon="${idx}"${idx === 0 ? "" : " hidden"}>${renderFeatureIcon(s.icon)}</span>`).join("")}
-              <span class="ef-step-insp-idx" data-step-insp-idx>${escapeHtml(`${ld.stepPrefix} 01`)}</span>
-            </div>
-            <span class="ef-step-insp-badge">${escapeHtml(ld.pipelineStage)}</span>
-          </div>
-          <h3 class="ef-step-insp-title" data-step-insp-title>${escapeHtml(stepSpecs[0].phase)}</h3>
-          <p class="ef-step-insp-desc" data-step-insp-desc>${escapeHtml(stepSpecs[0].summary)}</p>
-          <dl class="ef-step-insp-dl">
-            <div>
-              <dt>${escapeHtml(ld.coreModule)}</dt>
-              <dd data-step-insp-module>${escapeHtml(stepSpecs[0].module)}</dd>
-            </div>
-            <div>
-              <dt>${escapeHtml(ld.enforcedGuardrails)}</dt>
-              <dd data-step-insp-guard>${escapeHtml(stepSpecs[0].guard)}</dd>
-            </div>
-          </dl>
-          <div class="ef-step-insp-foot">
-            <a class="ef-cap-link" href="${hrefFor("/demo", locale)}">
-              <span>${escapeHtml(ld.inspectPreview)}</span>
-              ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-            </a>
-          </div>
-          <script type="application/json" data-step-meta>${JSON.stringify(stepSpecs).replaceAll("<", "\\u003c")}</script>
-        </aside>
-      </div>
-    </div>
-  </section>
-
-  <!-- 03 DEVELOPER FIRST: Luminous Xcode Document Sheet -->
-  <section class="ef-section" aria-labelledby="dev-heading">
-    <div class="ef-container ef-dev-grid">
-      <div class="ef-reveal" data-reveal>
-        <div class="ef-section-title-row">
-          
-          <h2 id="dev-heading" class="ef-section-title">${escapeHtml(t.developersTitle)}</h2>
-        </div>
-        <p class="ef-section-lead">${escapeHtml(t.developersLead)}</p>
-        <div class="ef-dev-actions">
-          <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">
-            <span>${escapeHtml(t.exploreDocs)}</span>
-          </a>
-          <a class="ef-text-link" href="${hrefFor("/demo", locale)}">
-            <span>${escapeHtml(ld.browserPreview)}</span>
-            ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-          </a>
-        </div>
-      </div>
-
-      <div class="ef-code-card ef-reveal" data-reveal data-typewriter-card>
-        <div class="ef-code-head">
-          <div class="ef-code-tabs" role="tablist" aria-label="${escapeHtml(t.illustrative)}">
-            <button type="button" class="ef-code-tab" role="tab" data-code-tab="request" aria-selected="true">task.contract.example.json</button>
-            <button type="button" class="ef-code-tab" role="tab" data-code-tab="response" aria-selected="false">result.200.json</button>
-            <button type="button" class="ef-code-tab" role="tab" data-code-tab="guard" aria-selected="false">guard.501.json</button>
-          </div>
-          <div class="ef-code-tools">
-            <button type="button" class="ef-code-btn" data-typewriter-replay aria-label="${escapeHtml(ld.runLabel)}">
-              <span>${escapeHtml(ld.runLabel)}</span>
-            </button>
-            <button type="button" class="ef-code-btn" data-copy-code aria-label="${escapeHtml(ld.copyLabel)}">
-              <svg data-icon-copy class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              <svg data-icon-check class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><polyline points="20 6 9 17 4 12"/></svg>
-              <span data-copy-label>${escapeHtml(ld.copyLabel)}</span>
-            </button>
-          </div>
-        </div>
-
-        <pre class="ef-code-pre"><code><span data-typewriter-target></span><span class="ef-type-cursor" data-type-cursor aria-hidden="true"></span></code></pre>
-
-        <div class="ef-code-result" data-typewriter-result aria-live="polite">
-          <div class="ef-code-result-bar">
-            <span class="ef-code-result-status" data-code-status>
-              <span>${escapeHtml(ld.codeInitialStatus)}</span>
-            </span>
-            <span class="ef-code-result-note" data-code-adapter>${escapeHtml(ld.codeInitialAdapter)}</span>
-          </div>
-        </div>
-
-        <div class="ef-code-foot">
-          <span>${escapeHtml(t.illustrative)}</span>
-          <span>${escapeHtml(ld.jsonLabel)}</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- 04 TRUST BY DESIGN: Pure Apple Editorial Hairline Matrix -->
-  <section class="ef-section ef-section-tinted" aria-labelledby="trust-heading">
-    <div class="ef-container">
-      <div class="ef-section-head ef-reveal" data-reveal>
-        <div class="ef-section-title-row">
-          
-          <h2 id="trust-heading" class="ef-section-title">${escapeHtml(t.trust)}</h2>
-        </div>
-        <p class="ef-section-lead">${escapeHtml(t.trustLead)}</p>
-      </div>
-
-      <ul class="ef-trust-list ef-reveal" data-reveal data-trust-list>
-        ${trustPoints.map(([label, desc, iconName]) => `<li class="ef-trust-item">
-          <div class="ef-trust-item-head">
-            ${renderFeatureIcon(iconName)}
-            <strong>${escapeHtml(label)}</strong>
-          </div>
-          <p>${escapeHtml(desc)}</p>
+          <h3>${escapeHtml(stepSpecs[i].phase)}</h3>
+          <p>${escapeHtml(step)}</p>
         </li>`).join("")}
-      </ul>
+      </ol>
     </div>
   </section>
 
-  <!-- FINAL CTA -->
+  <!-- 4. SAAS PRICING PREVIEW -->
+  ${renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRightIcon })}
+
+  <!-- 5. FINAL CTA -->
   <section class="ef-final-cta" aria-labelledby="final-cta-heading">
-    <div class="ef-container ef-reveal" data-reveal>
+    <div class="ef-container ef-final-cta-box">
       <h2 id="final-cta-heading">${escapeHtml(t.finalTitle)}</h2>
+      <p class="ef-final-cta-sub">${escapeHtml(t.lead)}</p>
       <div class="ef-hero-actions">
-        <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">
+        <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
           <span>${escapeHtml(t.finalCta)}</span>
-        </a>
-        <a class="ef-text-link" href="${hrefFor("/demo", locale)}">
-          <span>${escapeHtml(t.demo)}</span>
           ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
         </a>
+        <a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">
+          <span>${escapeHtml(t.exploreDocs)}</span>
+        </a>
       </div>
     </div>
-  </section>
-
-  <!-- MOBILE THUMB-SAFE CTA BAR -->
-  <div class="ef-mobile-sticky-cta" aria-hidden="true" inert>
-    <span>${escapeHtml(ld.mobileStickyStatus)}</span>
-    <a class="ef-btn ef-btn-primary ef-btn-sm" href="${hrefFor("/developers", locale)}">
-      <span>${escapeHtml(t.start)}</span>
-    </a>
-  </div>`;
+  </section>`;
 }
 
 function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "", runtimeEnv = {}) {
@@ -673,7 +490,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
     return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${escapeHtml(intro)}</p></div></section>
       <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${sections.map(([title, body]) => `<article class="ef-info-card"><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
       <div class="ef-status-banner ef-mt-20"><span class="ef-badge ef-badge-available">${isAr ? "عقد منشور" : "Published contract"}</span><span>${isAr ? "استخدم مرجع المطورين للتحقق من الحقول والأمثلة الدقيقة قبل التكامل." : "Use the Developer Center to verify exact fields and examples before integrating."}</span></div>
-      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/demo", locale)}">${isAr ? "معاينة تفاعلية" : "Interactive preview"}</a></div></div></section>`;
+      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${isAr ? "الأسعار والخطط" : "View pricing"}</a></div></div></section>`;
   }
 
   if (path === "/blog") {
@@ -717,42 +534,26 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   }
 
   if (path === "/pricing") {
-    const productionCheckout = isFreemiusProductionHost(requestUrl, runtimeEnv);
-    const productionSandboxCheckout = isFreemiusProductionSandboxHost(requestUrl, runtimeEnv);
-    const titleText = isAr ? "الأسعار" : "Pricing";
-    const statusText = productionCheckout
-      ? (isAr ? "الخطط المدفوعة — السعر النهائي يظهر في Freemius Checkout" : "Paid plans — final price is shown in Freemius Checkout")
-      : productionSandboxCheckout
-        ? (isAr ? "اختبار Sandbox — الدفع داخل الموقع" : "Sandbox testing — embedded checkout")
-        : (isAr ? "المعاينة فقط — لا توجد خطط مدفوعة متاحة حالياً" : "Preview only — no paid plans are currently available");
-    const lead = productionCheckout
-      ? (isAr ? "اختر Developer أو Pro. سيعرض Freemius السعر ودورة الفوترة قبل تأكيد الدفع. لا تُفعّل الصلاحيات أو EF Credits إلا بعد اعتماد السياسات والتحقق من Webhook." : "Choose Developer or Pro. Freemius displays the price and billing cycle before you confirm payment. Access and EF Credits remain disabled until the webhook is verified.")
-      : productionSandboxCheckout
-        ? (isAr ? "اختبر Developer أو Pro عبر نافذة Freemius المدمجة هنا. يتطلب ذلك حساب ExportFlow موثقاً، وتبقى هذه البيئة Sandbox ولا تنفذ دفعة Live." : "Test Developer or Pro in the embedded Freemius window. A verified ExportFlow account is required; this lane is Sandbox-only and does not process Live payments.")
-        : (isAr ? "لم تُفتح الخطط التجارية أو عمليات الدفع بعد. لن نعرض أسعاراً أو حدود استخدام تخمينية." : "Commercial plans and checkout are not open yet. We will not publish guessed prices or usage limits.");
-    const details = productionCheckout
-      ? (isAr
-        ? [["ما هو متاح الآن؟", "الدفع عبر Freemius متاح للحسابات المؤهلة فقط بعد تهيئة الخطة وسياسة الاستخدام."], ["متى تتفعل الصلاحيات؟", "بعد التحقق من Webhook وربط الاشتراك واعتماد خطة الدفع وسياسة EF Credits بشكل صريح."], ["الدعم والاسترداد", "راجع الشروط وسياسة الاسترداد المنشورة قبل إتمام الدفع."]]
-        : [["What is available now?", "Freemius checkout is available only to eligible accounts after plan and usage policies are configured."], ["When does access activate?", "Only after the webhook is verified, the subscription is matched, and the paid plan plus EF Credits policies are explicitly activated."], ["Support and refunds", "Review the published terms and refund policy before completing payment."]])
-      : productionSandboxCheckout
-        ? (isAr
-          ? [["كيف يعمل الاختبار؟", "تُفتح نافذة Freemius فوق صفحة ExportFlow دون تحويلك إلى رابط خارجي."], ["من يمكنه الاختبار؟", "أي مستخدم لديه حساب ExportFlow وبريد إلكتروني موثق."], ["هل تتفعل الصلاحيات؟", "لا تُفعّل EF Credits إلا بعد تحقق Webhook وتطابق الحساب والاشتراك؛ وتبقى Live billing مغلقة."]]
-          : [["How does testing work?", "Freemius opens over the ExportFlow page; you are not redirected to a hosted checkout link."], ["Who can test?", "Any customer with a verified ExportFlow account."], ["When does access activate?", "Only after the signed webhook and account mapping are verified. Live billing stays disabled."]])
-        : (isAr
-          ? [["ما هو متاح الآن؟", "يمكنك استكشاف المنصة والتوثيق والمعاينة. لا يوجد اشتراك مدفوع أو Checkout عام حالياً."], ["ما الذي سيُنشر قبل الدفع؟", "سيتم توضيح السعر وحدود الاستخدام والحصص والزيادات والإلغاء والاسترداد والدعم قبل إتاحة أي خطة مدفوعة."], ["هل يمكن طلب معلومات؟", "يمكنك التواصل عبر بريد الدعم؛ النموذج يجهّز مسودة في تطبيق البريد ولا يرسلها من الموقع."]]
-          : [["What is available now?", "Explore the platform, documentation, and preview. There is currently no public paid subscription or checkout."], ["What will be published before billing?", "Pricing, usage limits, quotas, overage behavior, cancellation, refunds, and support expectations will be documented before any paid plan opens."], ["Can I ask a question?", "Contact the project through the support address. The form prepares an email draft and does not send it from the website."]]);
-    const productionSection = productionCheckout
-      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختر خطتك" : "Choose your plan"}</h2><p class="ef-section-lead">${isAr ? "الدفع يتم عبر Freemius. لا تشارك بيانات البطاقة مع ExportFlow." : "Checkout is processed by Freemius. ExportFlow does not receive your card details."}</p></div><p class="ef-form-banner ef-mt-20" data-freemius-pricing-state role="status" aria-live="polite" hidden></p><div class="ef-profile-actions"><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-pricing-refresh hidden>${isAr ? "تحديث حالة الاشتراك" : "Refresh subscription status"}</button></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer</h3><p>${isAr ? "للاستخدام الاحترافي الفردي." : "For individual professional use."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-production-plan="developer">${isAr ? "اشترك في Developer" : "Subscribe to Developer"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro</h3><p>${isAr ? "للاستخدام المكثف وسير العمل المتقدم." : "For higher-volume use and advanced workflows."}</p><button type="button" class="ef-btn ef-btn-secondary" data-freemius-production-plan="pro">${isAr ? "اشترك في Pro" : "Subscribe to Pro"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-status aria-live="polite"></p></article></div></div></section>`
-      : "";
-    const productionSandboxSection = productionSandboxCheckout
-      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختبار الاشتراك — Sandbox" : "Subscription testing — Sandbox"}</h2><p class="ef-section-lead">${isAr ? "نافذة الدفع تظهر داخل الموقع. لن يتم تحويلك إلى صفحة Checkout خارجية، ولا توجد دفعة Live." : "Checkout opens in an in-page overlay. No external checkout redirect and no Live payment."}</p></div><p class="ef-form-banner ef-mt-20" data-freemius-pricing-state role="status" aria-live="polite" hidden></p><div class="ef-profile-actions"><button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-freemius-pricing-refresh hidden>${isAr ? "تحديث حالة الاشتراك" : "Refresh subscription status"}</button></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer</h3><p>${isAr ? "5,000 EF شهرياً في بيئة الاختبار." : "5,000 EF/month in the test environment."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-production-sandbox-plan="developer">${isAr ? "اختبر Developer" : "Test Developer"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-sandbox-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro</h3><p>${isAr ? "25,000 EF شهرياً في بيئة الاختبار." : "25,000 EF/month in the test environment."}</p><button type="button" class="ef-btn ef-btn-secondary" data-freemius-production-sandbox-plan="pro">${isAr ? "اختبر Pro" : "Test Pro"}</button><p class="ef-section-lead ef-mt-20" data-freemius-production-sandbox-status aria-live="polite"></p></article></div></div></section>`
-      : "";
-    const sandboxSection = isFreemiusSandboxPreviewHost(requestUrl, runtimeEnv)
-      ? `<section class="ef-section"><div class="ef-container"><div class="ef-section-head"><h2 class="ef-section-title">${isAr ? "اختبار الدفع — Sandbox فقط" : "Checkout testing — Sandbox only"}</h2><p class="ef-section-lead">${isAr ? "معاينة اختبار على بيئة Preview فقط. لا تُجرى دفعة حقيقية ولا تُفعّل أي صلاحية أو EF Credits." : "Preview-environment testing only. No real payment is processed and no plan entitlement or EF Credits are activated."}</p></div><div class="ef-sub-grid"><article class="ef-info-card"><h3>Developer Sandbox</h3><p>${isAr ? "اختبر Overlay Checkout لخطة Developer باستعمال بيانات Freemius التجريبية." : "Open the Developer Overlay Checkout using Freemius Sandbox test data."}</p><button type="button" class="ef-btn ef-btn-primary" data-freemius-sandbox-plan="developer">${isAr ? "اختبار Developer Checkout" : "Test Developer Checkout"}</button><p class="ef-section-lead ef-mt-20" data-freemius-status aria-live="polite"></p></article><article class="ef-info-card"><h3>Pro Sandbox</h3><p>${isAr ? "يتطلب Plan ID منفصلاً عن Developer قبل تفعيل الاختبار." : "A distinct Pro Plan ID is required before Pro Sandbox testing can be enabled."}</p><button type="button" class="ef-btn ef-btn-secondary" disabled>${isAr ? "غير مهيأ بعد" : "Not configured yet"}</button></article></div></div></section>`
-      : "";
-    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(titleText)}</h1><p class="ef-page-lead">${escapeHtml(lead)}</p><div class="ef-hero-meta ef-mt-20"><span class="ef-badge ef-badge-planned">${escapeHtml(statusText)}</span></div></div></section>
-      <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${details.map(([heading, body]) => `<article class="ef-info-card"><h2>${escapeHtml(heading)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
-      <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "استكشف موارد المطورين" : "Explore developer resources"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">${isAr ? "تواصل معنا" : "Contact"}</a></div></div></section>${productionSection}${productionSandboxSection}${sandboxSection}`;
+    return renderSaasPricingPage({
+      locale,
+      hrefFor,
+      escapeHtml,
+      arrowRightIcon,
+      productionCheckout: isFreemiusProductionHost(requestUrl, runtimeEnv),
+      productionSandboxCheckout: isFreemiusProductionSandboxHost(requestUrl, runtimeEnv),
+      previewSandboxCheckout: isFreemiusSandboxPreviewHost(requestUrl, runtimeEnv),
+    });
+  }
+
+  if (path === "/checkout") {
+    return renderSaasCheckoutPage({
+      locale,
+      hrefFor,
+      escapeHtml,
+      arrowRightIcon,
+      productionCheckout: isFreemiusProductionHost(requestUrl, runtimeEnv),
+      productionSandboxCheckout: isFreemiusProductionSandboxHost(requestUrl, runtimeEnv),
+    });
   }
 
   if (type === "contact") {
@@ -889,7 +690,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
          <div class="ef-info-card">
            <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(ld.browserPreview)}</h3></div>
            <p>${isAr ? "اختبر قواعد التحقق وحواجز الأمان ومخرجات JSON في المعاينة المحلية." : "Inspect request validation, egress guards, and normalized JSON envelopes without sending external requests."}</p>
-           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/demo", locale)}">${escapeHtml(t.demo)} ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
+           <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">${escapeHtml(t.pricing)} ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
          </div>
          <div class="ef-info-card">
            <div class="ef-title-icon-row">${renderFeatureIcon("developer-platform")}<h3>${escapeHtml(t.developers)}</h3></div>

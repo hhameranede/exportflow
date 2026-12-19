@@ -350,44 +350,43 @@ export class SEOManager {
 
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
   <defs>
-    <linearGradient id="og-accent" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1D4ED8"/>
-      <stop offset="100%" stop-color="#0284C7"/>
-    </linearGradient>
-    <radialGradient id="og-glow" cx="82%" cy="18%" r="58%">
-      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.10"/>
-      <stop offset="100%" stop-color="#F8FAFC" stop-opacity="0"/>
+    <radialGradient id="og-cobalt" cx="84%" cy="16%" r="58%">
+      <stop offset="0%" stop-color="#1D4ED8" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-sky" cx="15%" cy="88%" r="48%">
+      <stop offset="0%" stop-color="#0EA5E9" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect width="1200" height="630" fill="#F8FAFC"/>
-  <rect width="1200" height="630" fill="url(#og-glow)"/>
-  <g stroke="rgba(15,23,42,0.06)" stroke-width="1">
-    <line x1="0" y1="100" x2="1200" y2="100"/>
-    <line x1="0" y1="530" x2="1200" y2="530"/>
-    <line x1="96" y1="0" x2="96" y2="630"/>
-    <line x1="1104" y1="0" x2="1104" y2="630"/>
-  </g>
-  <rect x="96" y="128" width="44" height="44" rx="10" fill="#FFFFFF" stroke="url(#og-accent)" stroke-width="2"/>
-  <path d="M108 150h10M122 142h8M122 158h8M118 150l4-8m-4 8 4 8" stroke="#1D4ED8" stroke-width="2.2" stroke-linecap="round"/>
-  <text x="156" y="159" fill="#0B1220" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="28" font-weight="700" letter-spacing="-0.6">ExportFlow</text>
-  <text x="1104" y="158" text-anchor="end" fill="#475569" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18">${escapeXml(pathText)}</text>
+  <rect width="1200" height="630" fill="#0B1220"/>
+  <rect width="1200" height="630" fill="url(#og-cobalt)"/>
+  <rect width="1200" height="630" fill="url(#og-sky)"/>
+  <rect x="56" y="56" width="1088" height="518" rx="20" fill="#11192A" stroke="rgba(148,163,184,0.22)" stroke-width="1.5"/>
+  <rect x="96" y="122" width="48" height="48" rx="12" fill="#1D4ED8"/>
+  <path d="M107 137L117 131L127 137L117 143L107 137Z" fill="#FFFFFF" opacity="0.5"/>
+  <path d="M107 137V147L117 153V143L107 137Z" fill="#FFFFFF"/>
+  <path d="M115 147L125 141L135 147L125 153L115 147Z" fill="#FFFFFF"/>
+  <path d="M115 147V157L125 163V153L115 147Z" fill="#7DD3FC"/>
+  <text x="160" y="156" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="29" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
+  <text x="1104" y="155" text-anchor="end" fill="#94A3B8" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16">${escapeXml(pathText)}</text>
 
-  <text x="96" y="232" fill="#1D4ED8" font-family="JetBrains Mono,ui-monospace,monospace" font-size="17" font-weight="600" letter-spacing="1.4">${escapeXml(eyebrowText)}</text>
-  <text x="96" y="308" fill="#0B1220" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.6">${escapeXml(titleText)}</text>
-  <text x="96" y="362" fill="#475569" font-family="Plus Jakarta Sans,system-ui,-apple-system,sans-serif" font-size="23" font-weight="400">${escapeXml(descText)}</text>
+  <text x="96" y="232" fill="#38BDF8" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600" letter-spacing="1.2">${escapeXml(eyebrowText)}</text>
+  <text x="96" y="308" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.6">${escapeXml(titleText)}</text>
+  <text x="96" y="362" fill="#CBD5E1" font-family="Manrope,system-ui,sans-serif" font-size="23" font-weight="500">${escapeXml(descText)}</text>
 
   <g transform="translate(96,434)">
-    <rect width="210" height="58" rx="10" fill="#FFFFFF" stroke="rgba(15,23,42,0.14)"/>
-    <text x="22" y="36" fill="#0B1220" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18">AI agent</text>
-    <path d="M224 29h44M260 22l8 7-8 7" stroke="#1D4ED8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="282" width="236" height="58" rx="10" fill="#EFF6FF" stroke="url(#og-accent)" stroke-width="1.8"/>
-    <text x="304" y="36" fill="#1E3A8A" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" font-weight="600">ExportFlow</text>
-    <path d="M532 29h44M568 22l8 7-8 7" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="590" width="204" height="58" rx="10" fill="#ECFDF5" stroke="#059669" stroke-width="1.6"/>
-    <text x="612" y="36" fill="#047857" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18" font-weight="600">HTTP Fetch</text>
-    <path d="M808 29h44M844 22l8 7-8 7" stroke="#059669" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <rect x="866" width="142" height="58" rx="10" fill="#FFFFFF" stroke="rgba(15,23,42,0.16)"/>
-    <text x="888" y="36" fill="#0B1220" font-family="JetBrains Mono,ui-monospace,monospace" font-size="18">Evidence</text>
+    <rect width="210" height="58" rx="12" fill="#19243A" stroke="rgba(148,163,184,0.26)"/>
+    <text x="24" y="36" fill="#F8FAFC" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600">AI agent</text>
+    <path d="M224 29h44M260 22l8 7-8 7" stroke="#64748B" stroke-width="2" stroke-linecap="round"/>
+    <rect x="282" width="236" height="58" rx="12" fill="#1D4ED8"/>
+    <text x="310" y="36" fill="#FFFFFF" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600">ExportFlow</text>
+    <path d="M532 29h44M568 22l8 7-8 7" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+    <rect x="590" width="204" height="58" rx="12" fill="#0F172A" stroke="rgba(56,189,248,0.4)" stroke-width="1.5"/>
+    <text x="614" y="36" fill="#E0F2FE" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600">HTTP Fetch</text>
+    <path d="M808 29h44M844 22l8 7-8 7" stroke="#34D399" stroke-width="2" stroke-linecap="round"/>
+    <rect x="866" width="142" height="58" rx="12" fill="rgba(5,150,105,0.16)" stroke="rgba(52,211,153,0.45)" stroke-width="1.5"/>
+    <text x="890" y="36" fill="#6EE7B7" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600">Evidence</text>
   </g>
 </svg>`;
   }
