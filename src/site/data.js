@@ -329,7 +329,7 @@ export const USE_CASES = Object.freeze([
         status: "partial",
         data: { discoveredPublicEndpoints: [], scriptExecution: false },
         sources: [{ url: "https://example.org/app", evidence: [{ type: "http_response", status: 200 }] }],
-        warnings: ["Illustrative only: no browser session or page JavaScript execution is available."],
+        warnings: ["This HTTP-only execution path does not create browser sessions or run page JavaScript."],
       },
     },
   },
