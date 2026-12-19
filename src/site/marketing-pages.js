@@ -257,19 +257,17 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
     "# Run full automated test suite (Node test runner)",
     "npm test",
     "",
-    "# Start local Node.js site & auth preview server (port 3000)",
+    "# Start the local development server (port 3000)",
     "npm run dev",
     "",
     "# Query live health and platform discovery endpoints locally",
     "curl -s http://127.0.0.1:3000/api/v1/platform",
-    "curl -s http://127.0.0.1:3000/api/v1/router-preview",
   ].join("\n");
 
   return `${pageHero({
 
     title: "Contract-First Execution Reference",
     description: "Reference for six bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
-    badgeHtml: `${statusBadgeHtml("available", { available: `${t.available} · HTTP Fetch` })} <span aria-hidden="true">·</span> ${statusBadgeHtml("development", t)}`,
 
     actionsHtml: `
       <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -300,10 +298,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <div class="ef-status-banner">
-          ${statusBadgeHtml("available", t)}
-          <span>REST and MCP expose bounded web execution tools plus web_search discovers grounded public-web sources through ExportFlow Search. URL execution tools require caller-supplied public URLs; Research requires 1–3 URLs and does not discover websites.</span>
-        </div>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. ExportFlow Search discovers grounded public-web sources; URL execution tools operate on caller-supplied public URLs, and Research accepts 1–3 URLs.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, Tenant Quotas &amp; Burst Limits</h2>
