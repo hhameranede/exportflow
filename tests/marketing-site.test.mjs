@@ -79,7 +79,7 @@ test("Freemius Sandbox checkout UI is visible only on its explicitly configured 
   assert.ok(preview);
   const previewHtml = await preview.text();
   assert.match(previewHtml, /data-freemius-sandbox-plan="developer"/);
-  assert.match(previewHtml, /Pro Sandbox/);
+  assert.match(previewHtml, /Test Pro \(Sandbox\)/);
   assert.match(preview.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
   const defaultPage = getWebsiteResponse("/pricing");
@@ -125,7 +125,7 @@ test("Production-hosted Freemius Sandbox plans use embedded checkout without ena
   const html = await response.text();
   assert.match(html, /data-freemius-production-sandbox-plan="developer"/);
   assert.match(html, /data-freemius-production-sandbox-plan="pro"/);
-  assert.match(html, /in-page overlay|نافذة الدفع تظهر داخل الموقع/);
+  assert.match(html, /Sandbox lane active: test embedded checkout|بيئة Sandbox مفعلة/);
   assert.doesNotMatch(html, /data-freemius-production-plan=/);
   assert.match(response.headers.get("content-security-policy") || "", /checkout\.freemius\.com/);
 
