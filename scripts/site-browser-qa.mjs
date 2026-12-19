@@ -404,7 +404,7 @@ async function checkHomeInteractions(browser) {
   assert.equal(await menuButton.getAttribute("aria-expanded"), "false", "Escape did not close mobile navigation");
 
   const capabilityCards = page.locator(".ef-bento-grid .ef-cap-card");
-  assert.equal(await capabilityCards.count(), 5, "Homepage should show five canonical capability cards");
+  assert.equal(await capabilityCards.count(), 4, "Homepage should show four canonical capability cards");
   for (const card of await capabilityCards.all()) {
     assert.equal(await card.locator(".ef-feature-icon svg").count(), 1, "Each capability card should include its feature icon");
     assert.equal(await card.locator("h3").count(), 1, "Each capability card should include one semantic heading");
