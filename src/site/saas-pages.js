@@ -9,18 +9,21 @@ export const SAAS_PLANS = Object.freeze({
     id: "free",
     requestsPerMonth: "1,000",
     creditsPerMonth: "1,000",
+    monthlyPrice: "$0",
     badge: null,
   },
   developer: {
     id: "developer",
     requestsPerMonth: "5,000",
     creditsPerMonth: "5,000",
+    monthlyPrice: "$9.99",
     badge: "popular",
   },
   pro: {
     id: "pro",
     requestsPerMonth: "25,000",
     creditsPerMonth: "25,000",
+    monthlyPrice: "$24.99",
     badge: null,
   },
 });
@@ -41,7 +44,7 @@ function getSaasCopy(locale) {
       pricingLead: "Choisissez le forfait adapté à vos agents IA. Passez de la découverte à la production avec des quotas prévisibles, une sécurité SSRF intégrée et la facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
-      priceOnCheckout: "Prix confirmé dans Freemius avant paiement",
+      priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 24,99 $ / mois",
 
       perMonth: "/ mois",
       freeLabel: "Gratuit à vie",
@@ -91,7 +94,7 @@ function getSaasCopy(locale) {
         },
       },
       previewNote: "Les prix des abonnements ne sont pas publiés ici. Freemius confirme le montant final et les taxes avant le paiement.",
-      liveNote: "Facturation sécurisée par Freemius. Le prix final et les taxes applicables sont confirmés dans la fenêtre Freemius avant validation.",
+      liveNote: "Prix mensuels publiés : Developer 9,99 $ et Pro 24,99 $. Freemius affiche les taxes applicables avant validation.",
       sandboxNote: "Environnement Sandbox actif : testez le parcours d’abonnement intégré sans aucun débit bancaire réel.",
 
 
@@ -162,7 +165,7 @@ function getSaasCopy(locale) {
       pricingLead: "اختر الخطة المناسبة لوكلاء الذكاء الاصطناعي لديك. شغّل مهام الذكاء الاصطناعي في الإنتاج بحدود استخدام واضحة وحماية SSRF مدمجة ودفع آمن عبر Freemius.",
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
-      priceOnCheckout: "السعر النهائي يؤكده Freemius قبل الدفع",
+      priceOnCheckout: "Developer: ‏9.99$ شهرياً · Pro: ‏24.99$ شهرياً",
 
       perMonth: "/ شهر",
       freeLabel: "مجاني دائماً",
@@ -211,8 +214,8 @@ function getSaasCopy(locale) {
           ],
         },
       },
-      previewNote: "اشتراكا Developer وPro شهريان. يعرض Freemius السعر النهائي والضرائب قبل تأكيد الدفع.",
-      liveNote: "الدفع يتم عبر Freemius. يُعرض السعر النهائي قبل تأكيد عملية الدفع.",
+      previewNote: "سعر Developer هو 9.99$ شهرياً وPro هو 24.99$ شهرياً. يعرض Freemius الضرائب قبل تأكيد الدفع.",
+      liveNote: "الأسعار الشهرية: Developer بـ 9.99$ وPro بـ 24.99$. يعرض Freemius الضرائب قبل تأكيد الدفع.",
       sandboxNote: "بيئة Sandbox مفعلة: اختبر الدفع المدمج دون أي رسوم حقيقية.",
 
 
@@ -282,7 +285,7 @@ function getSaasCopy(locale) {
     pricingLead: "Run production AI workflows with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
-    priceOnCheckout: "Final price confirmed in Freemius before payment",
+    priceOnCheckout: "Developer: $9.99 / month · Pro: $24.99 / month",
 
     perMonth: "/ mo",
     freeLabel: "Free forever",
@@ -331,8 +334,8 @@ function getSaasCopy(locale) {
         ],
       },
     },
-    previewNote: "Developer and Pro are monthly subscriptions. Freemius displays the exact price and applicable taxes before you confirm payment.",
-    liveNote: "Checkout is processed by Freemius. Final price and applicable taxes are confirmed inside Freemius before payment.",
+    previewNote: "Developer is $9.99/month and Pro is $24.99/month. Freemius displays applicable taxes before you confirm payment.",
+    liveNote: "Published monthly prices: Developer $9.99 and Pro $24.99. Freemius displays applicable taxes before payment confirmation.",
     sandboxNote: "Sandbox lane active: test embedded checkout without processing any live charge.",
 
 
@@ -436,7 +439,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -524,7 +527,7 @@ export function renderSaasPricingPage({
               <p class="ef-plan-tagline">${escapeHtml(copy.tagline)}</p>
             </div>
             <div class="ef-plan-price">
-              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(c.priceOnCheckout)}</span>
+              <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
               <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
@@ -649,6 +652,7 @@ export function renderSaasCheckoutPage({
         <article class="ef-checkout-summary">
           <h2>${escapeHtml(selected.name)}</h2>
           <p class="ef-plan-tagline">${escapeHtml(selected.tagline)}</p>
+          <p class="ef-plan-price"><strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)} ${escapeHtml(c.perMonth)}</strong></p>
           <p class="ef-plan-quota"><strong>${escapeHtml(quota)}</strong> ${escapeHtml(c.requestsUnit)}</p>
           <p class="ef-pricing-disclaimer">${escapeHtml(c.liveNote)}</p>
           <div class="ef-hero-actions">
