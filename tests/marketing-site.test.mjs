@@ -174,7 +174,7 @@ test("Account billing UI exposes verified plan and EF Credit status before purch
   assert.match(account, /لا تمثل رصيد Live|isolated Sandbox account, not your Live balance/);
 });
 
-test("about and pricing pages accurately describe the individually operated preview project", async () => {
+test("about and pricing pages accurately describe the live individually operated project", async () => {
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /individually operated project/i);
   assert.match(about, /model-agnostic agent execution infrastructure/i);
@@ -199,12 +199,20 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /Final price confirmed in Freemius before payment/);
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
+  assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
+  assert.match(pricing, /href="\/signup"/);
+  assert.match(pricing, /data-freemius-production-plan="developer"/);
+  assert.match(pricing, /data-freemius-production-plan="pro"/);
+  assert.doesNotMatch(pricing, /data-billing-toggle|data-billing-option="annual"/);
 
-  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=annual&topup=1500");
+
+  const checkoutResponse = getWebsiteResponse("/checkout?plan=developer&billing=monthly");
   assert.equal(checkoutResponse.status, 200);
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
-  assert.match(checkout, /Final price confirmed in Freemius before payment/);
+  assert.match(checkout, /data-freemius-production-plan="developer"/);
+  assert.match(checkout, /Monthly subscription/);
+  assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.doesNotMatch(checkout, /\$\s?\d|€\s?\d|£\s?\d/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
 
