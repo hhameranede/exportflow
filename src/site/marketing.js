@@ -524,17 +524,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   }
 
   if (type === "contact") {
-    const channels = isAr
-      ? [
-          ["الاستفسارات العامة", "أسئلة عامة حول مشروع ExportFlow."],
-          ["استفسارات المطورين", "التوثيق وواجهات API ومفاهيم التكامل."],
-          ["استفسارات الشراكات", "مناقشات حول فرص التعاون والشراكة."],
-        ]
-      : [
-          ["General inquiries", "General questions about the ExportFlow project."],
-          ["Developer inquiries", "Documentation, APIs, and integration concepts."],
-          ["Partnership inquiries", "Discussions about potential collaboration and partnerships."],
-        ];
     return `<section class="ef-page-hero">
       <div class="ef-container">
         <div class="ef-section-title-row">
@@ -550,22 +539,20 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           <h2 class="ef-section-title">${isAr ? "اختر قناة التواصل" : "Choose a channel"}</h2>
           <article class="ef-channel-item">
             <div>
-              <h3>${isAr ? "البريد الرسمي للتواصل" : "Official contact email"}</h3>
-              <p><a href="mailto:contact@exportflow.me">contact@exportflow.me</a></p>
-              <p>${isAr ? "تُوجَّه الرسائل الواردة عبر Cloudflare Email Routing إلى صندوق بريد موثّق." : "Incoming messages are routed through Cloudflare Email Routing to a verified destination inbox."}</p>
+              <h3>${isAr ? "الدعم الفني وخدمة العملاء" : "Customer support"}</h3>
+              <p><a href="mailto:support@exportflow.me">support@exportflow.me</a></p>
+              <p>${isAr ? "راسل فريق الدعم للمساعدة التقنية ومشاكل الحساب والاشتراكات. سيصلك رد عبر البريد." : "Email our support team for technical help, account questions, and subscription issues. You will receive a reply by email."}</p>
             </div>
             <span class="ef-badge ef-badge-available">${isAr ? "متاح" : "Available"}</span>
           </article>
-          <div class="ef-channel-list">
-            ${channels.map(([a, b]) => `<article class="ef-channel-item">
-              <div>
-                <h3>${escapeHtml(a)}</h3>
-                <p>${escapeHtml(b)}</p>
-              </div>
-              <span class="ef-badge ef-badge-planned">${isAr ? "قريباً" : "Pending"}</span>
-            </article>`).join("")}
-          </div>
-          <p class="ef-section-lead ef-mt-20 ef-text-sm">${isAr ? "بريد الأعمال والروابط الاجتماعية الرسمية ستُنشر بعد التحقق منها." : "Business email and official social links will be published after verification."}</p>
+          <article class="ef-channel-item">
+            <div>
+              <h3>${isAr ? "التواصل العام" : "General contact"}</h3>
+              <p><a href="mailto:contact@exportflow.me">contact@exportflow.me</a></p>
+              <p>${isAr ? "للاستفسارات العامة والتعاون والملاحظات حول ExportFlow." : "For general inquiries, collaboration, and feedback about ExportFlow."}</p>
+            </div>
+            <span class="ef-badge ef-badge-available">${isAr ? "متاح" : "Available"}</span>
+          </article>
         </div>
 
         <form class="ef-contact-form" data-contact-form novalidate>
@@ -606,7 +593,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
             <span>${escapeHtml(t.send)}</span>
             ${arrowRightIcon()}
           </button>
-          <p class="ef-form-banner" role="status" data-form-status>${isAr ? "يجهّز مسودة بريد مملوءة في تطبيق البريد الخاص بك." : "Prepares a pre-filled draft in your email client."}</p>
+          <p class="ef-form-banner" role="status" data-form-status>${isAr ? "بعد التحقق من الحقول، سيفتح تطبيق البريد لديك برسالة جاهزة للإرسال إلى فريق التواصل." : "After validation, your email app opens with the message ready to send to our team."}</p>
         </form>
       </div>
     </section>`;
