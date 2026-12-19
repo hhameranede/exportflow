@@ -1,0 +1,151 @@
+name: Enable Live Freemius Webhook Intake Only
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_sha:
+        description: Exact reviewed main commit SHA to deploy
+        type: string
+        required: true
+      confirmation:
+        description: Type ENABLE LIVE WEBHOOK RECEIVER ONLY
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exportflow-live-freemius-webhook-intake
+  cancel-in-progress: false
+
+jobs:
+  enable-live-webhook-intake:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+    steps:
+      - name: Checkout exact reviewed main commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify dispatch is pinned to the exact reviewed main commit
+        env:
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          DISPATCH_SHA: ${{ github.sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == "refs/heads/main" ]]
+          [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RELEASE_SHA" == "$DISPATCH_SHA" ]]
+          [[ "$CONFIRMATION" == "ENABLE LIVE WEBHOOK RECEIVER ONLY" ]]
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+            exit 1
+          }
+
+      - name: Install locked dependencies and run full checks
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run check
+
+      - name: Verify Production flags before deployment
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-platform/settings";
+          const response = await fetch(url, {
+            headers: {
+              authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+              accept: "application/json",
+            },
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true, "Could not read Production Worker settings.");
+          const bindings = payload.result?.bindings ?? [];
+          const values = Object.fromEntries(bindings
+            .filter((binding) => [
+              "FREEMIUS_PRODUCTION_ENABLED",
+              "FREEMIUS_PRODUCTION_CHECKOUT_ENABLED",
+              "EF_CREDITS_BILLING_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
+            ].includes(binding.name))
+            .map((binding) => [binding.name, binding.text]));
+          assert.equal(values.FREEMIUS_PRODUCTION_ENABLED, "false",
+            "Live webhook receiver must be false before this one-time enable workflow.");
+          assert.equal(values.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, "false",
+            "Live checkout must remain disabled.");
+          assert.equal(values.EF_CREDITS_BILLING_ENABLED, "false",
+            "EF Credits billing must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_ENABLED, "false",
+            "Production-hosted Sandbox webhook lane must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false",
+            "Sandbox execution must remain disabled.");
+          console.log("Preflight passed: only the Live webhook receiver will be enabled.");
+          NODE
+
+      - name: Enable Live webhook intake while keeping checkout and all credits grants disabled
+        run: |
+          npx --yes wrangler@4.171.1 deploy --config wrangler.toml \
+            --var FREEMIUS_PRODUCTION_ENABLED:true \
+            --var EF_CREDITS_BILLING_ENABLED:false
+
+      - name: Verify Production flags and Worker health after deployment
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const base = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID + "/workers/scripts/exportflow-platform";
+          const response = await fetch(base + "/settings", {
+            headers: {
+              authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+              accept: "application/json",
+            },
+            signal: AbortSignal.timeout(15000),
+          });
+          const payload = await response.json();
+          assert.equal(response.ok && payload.success === true, true, "Could not read deployed Production Worker settings.");
+          const bindings = payload.result?.bindings ?? [];
+          const values = Object.fromEntries(bindings
+            .filter((binding) => [
+              "FREEMIUS_PRODUCTION_ENABLED",
+              "FREEMIUS_PRODUCTION_CHECKOUT_ENABLED",
+              "EF_CREDITS_BILLING_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_ENABLED",
+              "FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED",
+            ].includes(binding.name))
+            .map((binding) => [binding.name, binding.text]));
+          assert.equal(values.FREEMIUS_PRODUCTION_ENABLED, "true", "Live webhook receiver did not become enabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, "false", "Live checkout must remain disabled.");
+          assert.equal(values.EF_CREDITS_BILLING_ENABLED, "false", "EF Credits billing must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_ENABLED, "false", "Sandbox webhook lane must remain disabled.");
+          assert.equal(values.FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED, "false", "Sandbox execution must remain disabled.");
+          const health = await fetch("https://exportflow.me/health", { signal: AbortSignal.timeout(15000) });
+          const healthBody = await health.json();
+          assert.equal(health.ok && healthBody.status === "ok", true, "Production health check failed.");
+          console.log("Verified: Live webhook intake enabled; checkout, Credits billing, and Sandbox remain disabled.");
+          NODE
+
+      - name: Record exact scope
+        if: always()
+        run: |
+          {
+            echo "## Live Freemius webhook intake only"
+            echo "Commit: $GITHUB_SHA"
+            echo "Enabled: FREEMIUS_PRODUCTION_ENABLED=true"
+            echo "Kept false: FREEMIUS_PRODUCTION_CHECKOUT_ENABLED, EF_CREDITS_BILLING_ENABLED, Sandbox webhook, Sandbox execution."
+            echo "No D1 migrations, DNS, secrets, or permissions are changed."
+          } >> "$GITHUB_STEP_SUMMARY"

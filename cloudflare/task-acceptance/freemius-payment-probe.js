@@ -203,6 +203,7 @@ export async function runFreemiusPaymentAcceptance({ db, runId } = {}) {
     };
     const env = {
       FREEMIUS_PRODUCTION_ENABLED: "true",
+      EF_CREDITS_BILLING_ENABLED: "true",
       FREEMIUS_PRODUCT_ID: PRODUCT_ID,
       FREEMIUS_PLAN_DEVELOPER_ID: PLAN_ID,
       FREEMIUS_PLAN_PRO_ID: "85902",
