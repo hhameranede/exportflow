@@ -215,7 +215,7 @@ export class SEOManager {
       ? "ContactPage"
       : basePath === "/about"
         ? "AboutPage"
-        : basePath.startsWith("/docs") || basePath === "/developers" || basePath === "/api-reference"
+        : basePath === "/developers" || basePath === "/api-reference"
           ? "TechArticle"
           : "WebPage";
 
