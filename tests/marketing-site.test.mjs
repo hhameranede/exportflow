@@ -206,7 +206,7 @@ test("pricing and checkout never publish unverified subscription or top-up amoun
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const pricing = await getWebsiteResponse("/pricing", liveEnv, "https://exportflow.me").text();
-  assert.match(pricing, /Final price confirmed in Freemius before payment/);
+  assert.match(pricing, /Checkout is processed by Freemius/);
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
   assert.doesNotMatch(pricing, /annual|annually|yearly|topups-heading|EF Credits Top-Up Packs/i);
   assert.match(pricing, /href="\/signup"/);
