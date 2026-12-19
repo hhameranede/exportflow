@@ -250,7 +250,8 @@ test("Platform and workflow pages reflect current Production maturity and remain
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
   const useCases = await getWebsiteResponse("/use-cases").text();
-  assert.match(useCases, /Production Verified/);
+  assert.equal((useCases.match(/class="ef-uc-card"/g) || []).length, 4);
+  assert.doesNotMatch(useCases, /Request-first Dynamic Content Discovery|Planned · HTTP-only|ef-badge-plan/);
   assert.match(useCases, /Durable Task Tracking/);
   assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
 });
