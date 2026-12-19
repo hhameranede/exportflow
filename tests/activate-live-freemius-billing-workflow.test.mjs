@@ -7,9 +7,10 @@ const workflow = await readFile(workflowPath, "utf8");
 
 test("Live Freemius billing activation is manual, exact-SHA gated, and fail-closed", () => {
   assert.match(workflow, /workflow_dispatch:/);
-  assert.match(workflow, /inputs\.release_sha == github\.sha/);
+  assert.match(workflow, /RELEASE_SHA == "\$DISPATCH_SHA"/);
   assert.match(workflow, /ENABLE APPROVED LIVE FREMIUS BILLING AND CHECKOUT/);
   assert.match(workflow, /refs\/heads\/main/);
+  assert.match(workflow, /CONFIRM_TIME_TRAVEL.*true/);
   assert.match(workflow, /npm test/);
   assert.match(workflow, /npm run check/);
 });
