@@ -655,6 +655,18 @@ test("canonical EF Credits v2 deducts the correct amount for all six billable un
         }
       }
 
+      const receiptTable = item.pdf
+        ? "task_extract_output_receipts"
+        : item.operation === "search"
+          ? "task_search_output_receipts"
+          : "task_output_receipts";
+      const persistedReceipts = fixture.sqlite.prepare(
+        "SELECT * FROM " + receiptTable + " WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+      ).all(TENANT, taskId);
+      usageCandidate.receiptSetSha256 = await createTaskReceiptSetDigest(persistedReceipts);
+      fixture.sqlite.prepare("UPDATE tasks SET usage_json=?1 WHERE tenant_id=?2 AND task_id=?3")
+        .run(JSON.stringify({ billableOutput: usageCandidate }), TENANT, taskId);
+
       const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
       assert.equal(settled.settled, true, item.taskId + " must settle");
       assert.equal(settled.settledAmount, item.expected, item.taskId + " must deduct the canonical amount");
