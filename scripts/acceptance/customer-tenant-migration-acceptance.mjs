@@ -280,6 +280,16 @@ async function verifyMigrationSchema(databaseId) {
   assert.equal(draftRate.length, 1);
   assert.equal(draftRate[0].status, "draft");
   assert.equal(draftRate[0].effective_at, null);
+  const canonicalRate = await d1Query(databaseId,
+    "SELECT policy_version, status, effective_at FROM credit_rate_policies " +
+    "WHERE policy_version='candidate-2026-12-15-v2'");
+  assert.equal(canonicalRate.length, 1);
+  assert.equal(canonicalRate[0].status, "draft");
+  assert.equal(canonicalRate[0].effective_at, null);
+  const canonicalRules = await d1Query(databaseId,
+    "SELECT operation, unit_code, credits_per_unit, max_units FROM credit_rate_rules " +
+    "WHERE policy_version='candidate-2026-12-15-v2'");
+  assert.equal(canonicalRules.length, 6);
 
   const activePolicies = await d1Query(databaseId,
     "SELECT policy_version FROM credit_rate_policies WHERE status='active'");
@@ -626,6 +636,7 @@ async function main() {
       "tenant-migrations/0008_customer_pdf_page_receipts.sql",
       "tenant-migrations/0009_website_monitoring_api_contracts.sql",
       "tenant-migrations/0010_monthly_request_plan_policies.sql",
+      "tenant-migrations/0011_canonical_ef_credit_rate_policy_v2.sql",
     ];
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
