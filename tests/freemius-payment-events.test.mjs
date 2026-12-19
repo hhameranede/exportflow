@@ -57,6 +57,7 @@ function seedMonthlyCreditPolicy(fixture, planCode = "developer", allowance = 50
 function envFor(fixture) {
   return {
     FREEMIUS_PRODUCTION_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
     FREEMIUS_PRODUCT_ID: "48408",
     FREEMIUS_PLAN_DEVELOPER_ID: "85616",
     FREEMIUS_PLAN_PRO_ID: "85902",
