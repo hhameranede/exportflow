@@ -23,6 +23,7 @@ const CUSTOMER_MIGRATIONS = [
   "0003_customer_credit_grant_lots.sql",
   "0004_customer_credit_grant_reversals.sql",
   "0006_customer_live_freemius_billing.sql",
+  "0011_canonical_ef_credit_rate_policy_v2.sql",
 ];
 
 function createCustomerTenantDb({ beforeLiveMigration = false } = {}) {
@@ -31,7 +32,7 @@ function createCustomerTenantDb({ beforeLiveMigration = false } = {}) {
   for (const filename of BASE_MIGRATIONS) {
     sqlite.exec(readFileSync(resolve(ROOT, "migrations", filename), "utf8"));
   }
-  const customerMigrations = beforeLiveMigration ? CUSTOMER_MIGRATIONS.slice(0, -1) : CUSTOMER_MIGRATIONS;
+  const customerMigrations = beforeLiveMigration ? CUSTOMER_MIGRATIONS.slice(0, 4) : CUSTOMER_MIGRATIONS;
   for (const filename of customerMigrations) {
     sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
   }
@@ -147,6 +148,26 @@ test("customer Live Freemius migration is idempotent and keeps billing policy no
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE plan_code IN ('developer','pro')",
     ).get().count, 0);
+    const canonicalPolicy = fixture.sqlite.prepare(
+      "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2'",
+    ).get();
+    assert.deepEqual({ ...canonicalPolicy }, { status: "draft", effective_at: null });
+    const canonicalRules = fixture.sqlite.prepare(
+      "SELECT operation,unit_code,credits_per_unit,max_units FROM credit_rate_rules " +
+      "WHERE policy_version='candidate-2026-12-15-v2' ORDER BY operation,unit_code",
+    ).all();
+    assert.equal(canonicalRules.length, 6);
+    assert.deepEqual(
+      canonicalRules.map((row) => [row.operation, row.unit_code, row.credits_per_unit, row.max_units]),
+      [
+        ["crawl", "successful_crawl_page", 1, 10000],
+        ["extract", "successful_document", 1, 10000],
+        ["extract", "successful_pdf_page", 1, 10],
+        ["fetch", "successful_resource", 1, 10000],
+        ["map", "successful_map", 1, 1],
+        ["search", "successful_search_request", 2, 1],
+      ],
+    );
 
     const foreignKeys = fixture.sqlite.prepare(
       "PRAGMA foreign_key_list(freemius_credit_grant_receipts)",
@@ -162,6 +183,29 @@ test("customer Live Freemius migration is idempotent and keeps billing policy no
     assert.equal(fixture.sqlite.prepare(
       "SELECT status FROM credit_rate_policies WHERE policy_version='live-target-2026-12-16-v1'",
     ).get().status, "draft");
+  } finally {
+    fixture.close();
+  }
+});
+
+test("canonical v2 customer rate migration is idempotent and leaves the policy draft", () => {
+  const fixture = createCustomerTenantDb();
+  try {
+    const migration = readFileSync(
+      resolve(ROOT, "tenant-migrations", "0011_canonical_ef_credit_rate_policy_v2.sql"),
+      "utf8",
+    );
+    fixture.sqlite.exec(migration);
+    fixture.sqlite.exec(migration);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='candidate-2026-12-15-v2'",
+    ).get().count, 6);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT status FROM credit_rate_policies WHERE policy_version='candidate-2026-12-15-v2'",
+    ).get().status, "draft");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE policy_version='candidate-2026-12-15-v2'",
+    ).get().count, 0);
   } finally {
     fixture.close();
   }
