@@ -284,16 +284,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
 
   <section class="ef-section" aria-labelledby="dev-spec-heading">
     <div class="ef-container">
-      ${authGateWrap({
-        locale,
-        hrefFor,
-        escapeHtml,
-        nextPath: "/developers",
-        titleEn: "Sign in to access developer specifications",
-        titleAr: "سجّل الدخول للوصول إلى مرجع المطورين",
-        descEn: "Sign in to read the full Task Contract tables, copy JSON payloads, and view error codes.",
-        descAr: "سجّل الدخول لقراءة مواصفات العقود الكاملة ونسخ نماذج JSON وأكواد الأخطاء.",
-        innerHtml: `<div class="ef-dev-doc-layout">
+<div class="ef-dev-doc-layout">
       <aside class="ef-doc-toc" aria-label="Documentation sections">
         <h2>On this page</h2>
         <nav>
@@ -481,8 +472,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
         </section>
       </div>
     </div>
-      `,
-      })}
+      
     </div>
   </section>`;
 }
@@ -580,39 +570,40 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     </section>`;
   }
 
-  if (routePath === "/api-reference" || routePath === "/changelog" || routePath === "/about") {
-    const milestones = [
-      ["Phase 1 Core Foundation", "available", "Bounded http.fetch.v1 adapter, 32 KiB task contract, SSRF egress policy, redirect revalidation, and normalized source evidence."],
-      ["Multi-Tenant D1 Auth & Quotas", "available", "Per-tenant ef_live_* API keys, atomic UTC plan quota windows, and shared TenantBurstRateLimiter Durable Object."],
-      ["Better Auth, TOTP 2FA & MCP Preview", "development", "Account portal (/signin, /account), owner MFA step-up, OAuth tenant consent UI, and MCP preview worker."],
-      ["Internal Web Intelligence Adapters", "development", "Unit-tested web.map.v1, web.crawl.v1, web.extract.v1, web.search.v1, and web.research.v1 factories."],
-      ["Production Durable Tasks", "available", "D1-backed task persistence, idempotency, quota enforcement, and task-status reads passed Production REST/MCP smoke acceptance."],
-    ];
-
+  if (routePath === "/about") {
     return `${pageHero({
-
-      title: escapeHtml(title),
-      description: escapeHtml(description),
+      title: "About ExportFlow",
+      description: "ExportFlow is an independently operated project building model-agnostic agent execution infrastructure — the execution layer that helps AI systems act within clear, verifiable boundaries.",
       actionsHtml: `
-        <a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}"><span>Open Developer Center</span></a>
-        <a class="ef-text-link" href="${hrefFor("/pricing", locale)}"><span>View pricing</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
+        <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}"><span>Explore the platform</span></a>
+        <a class="ef-text-link" href="${hrefFor("/developers", locale)}"><span>${escapeHtml(t.exploreDocs)}</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
       `,
     })}
     <section class="ef-section">
       <div class="ef-container">
         <div class="ef-sub-grid">
-          ${milestones.map(([name, state, summary]) => `<article class="ef-info-card">
-            
-            <h3>${escapeHtml(name)}</h3>
-            <p>${escapeHtml(summary)}</p>
-          </article>`).join("")}
+          <article class="ef-info-card">
+            <h2>Our focus</h2>
+            <p>Give AI the Power to Execute. ExportFlow coordinates bounded public-web intelligence, request-first execution, policy enforcement, and structured results with source evidence.</p>
+          </article>
+          <article class="ef-info-card">
+            <h2>Designed for integration</h2>
+            <p>A model-agnostic REST and MCP interface lets agents connect without coupling their workflows to one model provider or execution engine.</p>
+          </article>
+          <article class="ef-info-card">
+            <h2>Clear execution boundaries</h2>
+            <p>Tasks operate on eligible public HTTP(S) resources under explicit limits, tenant authorization, outbound security checks, and documented operation scopes.</p>
+          </article>
         </div>
-        <div class="ef-sub-grid ef-mt-20">
-          ${CAPABILITIES.slice(0, 2).map((cap) => `<article class="ef-info-card">
-            <code class="ef-adapter-id">${escapeHtml(cap.adapterId)}</code>
-            <h3>${escapeHtml(cap.name)} — ${escapeHtml(cap.maturity)}</h3>
-            <p>${escapeHtml(cap.details)}</p>
-          </article>`).join("")}
+        <div class="ef-final-cta ef-mt-28">
+          <div class="ef-final-cta-box">
+            <h2>Built around verifiable execution.</h2>
+            <p class="ef-final-cta-sub">Explore the platform architecture or review the developer contract.</p>
+            <div class="ef-hero-actions">
+              <a class="ef-btn ef-btn-primary" href="${hrefFor("/platform", locale)}">Explore the platform</a>
+              <a class="ef-btn ef-btn-secondary" href="${hrefFor("/contact", locale)}">Contact ExportFlow</a>
+            </div>
+          </div>
         </div>
       </div>
     </section>`;
