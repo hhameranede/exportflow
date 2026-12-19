@@ -924,7 +924,7 @@ export const MARKETING_JS = `(function () {
         "&body=" + encodeURIComponent(mailtoBody);
 
       statusBanner.dataset.state = "info";
-      statusBanner.textContent = tMap({ en: "Review and send the email draft in your email app.", ar: "راجع مسودة البريد وأرسلها عبر تطبيق البريد لديك.", fr: "Vérifiez et envoyez le brouillon dans votre client e-mail.", es: "Revisa y envía el borrador en tu aplicación de correo.", de: "Prüfe und sende den Entwurf in deiner E-Mail-App.", pt: "Revise e envie o rascunho no seu app de e-mail.", zh: "请在您的邮件应用中检查并发送草稿。", ja: "メールアプリで下書きを確認して送信してください。" });
+      statusBanner.textContent = tMap({ en: "Your email app is opening with the message ready to send.", ar: "سيُفتح تطبيق البريد لديك والرسالة جاهزة للإرسال.", fr: "Votre application e-mail s’ouvre avec le message prêt à être envoyé.", es: "Se abrirá tu aplicación de correo con el mensaje listo para enviar.", de: "Deine E-Mail-App öffnet sich mit der Nachricht zum Senden.", pt: "Seu aplicativo de e-mail será aberto com a mensagem pronta para envio.", zh: "邮件应用将打开，消息已准备好发送。", ja: "メールアプリが開き、送信できる状態のメッセージが表示されます。" });
       window.location.href = mailtoUrl;
     });
   }
