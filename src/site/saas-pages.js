@@ -451,7 +451,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
         </div>
         <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
           <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></button>
+          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
         </div>
       </div>
 
@@ -537,7 +537,7 @@ export function renderSaasPricingPage({
       <div class="ef-pricing-hero-controls">
         <div class="ef-billing-toggle" role="group" aria-label="${escapeHtml(c.step2)}" data-billing-toggle>
           <button type="button" class="ef-billing-btn" data-billing-option="monthly" aria-pressed="true">${escapeHtml(c.monthly)}</button>
-          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></button>
+          <button type="button" class="ef-billing-btn" data-billing-option="annual" aria-pressed="false">${escapeHtml(c.annual)}</button>
         </div>
       </div>
     </div>
@@ -716,7 +716,7 @@ export function renderSaasCheckoutPage({
             <label class="ef-checkout-cycle-opt" data-checkout-cycle-card="annual">
               <input type="radio" name="billing" value="annual">
               <div>
-                <strong>${escapeHtml(c.annual)} <span class="ef-save-tag">${escapeHtml(c.saveBadge)}</span></strong>
+                <strong>${escapeHtml(c.annual)}</strong>
                 <span>${escapeHtml(c.billedAnnually)}</span>
               </div>
             </label>
