@@ -488,16 +488,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
       <div class="ef-hero-actions ef-mt-28"><a class="ef-btn ef-btn-primary" href="${hrefFor("/developers", locale)}">${isAr ? "افتح Developer Center" : "Open Developer Center"}</a><a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${isAr ? "الأسعار والخطط" : "View pricing"}</a></div></div></section>`;
   }
 
-  if (path === "/changelog") {
-    const heading = isAr ? "سجل التغييرات" : "Changelog";
-    const items = isAr
-      ? [["6 ديسمبر 2026", "تحسين خصوصية User-Agent", "إزالة البريد الشخصي من User-Agent الصادر وإضافة Regression Test لمنع عودته."], ["5 ديسمبر 2026", "قبول Production للقدرات", "التحقق من REST وMCP للعمليات الست، Durable Task status، واختبارات Extract وBrowser Screenshot ضمن نطاق القبول المحدد."], ["25 نوفمبر 2026", "Durable Task lifecycle", "تفعيل سجل مهام tenant-scoped مع idempotency وquota reservation وقراءة الحالة واحتفاظ منطقي بالنتائج لمدة 24 ساعة."]]
-      : [["6 December 2026", "User-Agent privacy hardening", "Removed personal email from the outbound User-Agent and added a regression test to prevent its return."], ["5 December 2026", "Production capability acceptance", "Verified the six REST/MCP operations, Durable Task status, and bounded Extract and Browser Screenshot acceptance paths."], ["25 November 2026", "Durable Task lifecycle", "Released tenant-scoped task records with idempotency, quota reservation, status reads, and 24-hour logical result availability."]];
-    return `<section class="ef-page-hero"><div class="ef-container"><h1>${escapeHtml(heading)}</h1><p class="ef-page-lead">${isAr ? "إصدارات وتغييرات موثقة فقط؛ لا يتضمن هذا السجل عناصر مستقبلية غير منفذة." : "Verified releases and changes only; future, unshipped roadmap items are not presented as completed."}</p></div></section>
-      <section class="ef-section"><div class="ef-container"><div class="ef-sub-grid">${items.map(([date, title, body]) => `<article class="ef-info-card"><p class="ef-code-caption">${escapeHtml(date)}</p><h2>${escapeHtml(title)}</h2><p>${escapeHtml(body)}</p></article>`).join("")}</div>
-      <p class="ef-section-lead ef-mt-20">${isAr ? "راجع GitHub للمصدر الكامل وتفاصيل كل إصدار." : "See GitHub for source changes and full release details."}</p></div></section>`;
-  }
-
   if (path === "/pricing") {
     return renderSaasPricingPage({
       locale,
