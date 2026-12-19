@@ -8,6 +8,7 @@ const paths = {
   workers: new URL("../.github/workflows/production-workers-deploy.yml", import.meta.url),
   acceptance: new URL("../.github/workflows/production-readonly-acceptance.yml", import.meta.url),
   ci: new URL("../.github/workflows/ci.yml", import.meta.url),
+  mcpProbe: new URL("../scripts/acceptance/production-mcp-health.mjs", import.meta.url),
 };
 const workflows = Object.fromEntries(
   await Promise.all(Object.entries(paths).map(async ([name, path]) => [name, await readFile(path, "utf8")]))
