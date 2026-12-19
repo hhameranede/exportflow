@@ -142,8 +142,11 @@ export function renderLegalDocument(path, isArabic, escapeHtml) {
   if (!document) return null;
   const selected = document[isArabic ? "ar" : "en"];
   const sectionIds = selected.sections.map((_, index) => `legal-section-${index + 1}`);
+  const renderParagraph = (paragraph) => escapeHtml(paragraph)
+    .replaceAll("support@exportflow.me", '<a href="mailto:support@exportflow.me">support@exportflow.me</a>')
+    .replaceAll("contact@exportflow.me", '<a href="mailto:contact@exportflow.me">contact@exportflow.me</a>');
   const html = selected.sections.map(([heading, paragraphs], index) =>
-    `<section aria-labelledby="${sectionIds[index]}"><h2 id="${sectionIds[index]}">${escapeHtml(heading)}</h2>${paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join("")}</section>`
+    `<section aria-labelledby="${sectionIds[index]}"><h2 id="${sectionIds[index]}">${escapeHtml(heading)}</h2>${paragraphs.map((paragraph) => `<p>${renderParagraph(paragraph)}</p>`).join("")}</section>`
   ).join("");
   return { labels: selected.labels, sectionIds, html };
 }
