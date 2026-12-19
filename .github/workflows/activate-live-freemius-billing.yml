@@ -122,6 +122,69 @@ jobs:
           console.log("Live product/plan IDs, secret names, D1 bindings and closed gates verified.");
           NODE
 
+      - name: Preflight exact Live EF Credits D1 activation state before migration
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = "https://api.cloudflare.com/client/v4/accounts/" +
+            process.env.CLOUDFLARE_ACCOUNT_ID +
+            "/d1/database/535fce81-b961-4097-b83f-c87e56c390bb/query";
+          async function query(sql) {
+            const response = await fetch(url, {
+              method: "POST",
+              headers: {
+                authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN,
+                "content-type": "application/json",
+                accept: "application/json",
+              },
+              body: JSON.stringify({ sql }),
+              signal: AbortSignal.timeout(15000),
+            });
+            const payload = await response.json();
+            assert.equal(response.ok && payload.success === true, true, "Tenant D1 preflight query failed.");
+            const statement = payload.result?.[0];
+            assert.equal(statement?.success, true, "Tenant D1 preflight statement failed: " + sql);
+            return statement.results ?? [];
+          }
+          const ledger = await query(
+            "SELECT name FROM d1_migrations WHERE name='0013_activate_live_ef_credit_billing.sql' LIMIT 1",
+          );
+          assert.equal(ledger.length, 0, "Live EF Credits migration is already recorded; refusing a duplicate activation.");
+          const policies = await query(
+            "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-19-v3' LIMIT 1",
+          );
+          assert.deepEqual(policies, [{ status: "draft", effective_at: null }],
+            "Expected the exact v3 rate policy to remain DRAFT/non-effective before activation.");
+          const rules = await query(
+            "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY operation,unit_code",
+          );
+          const expectedRules = [
+            ["crawl", "successful_crawl_page", 1, 10000, "active"],
+            ["extract", "successful_document", 1, 10000, "active"],
+            ["extract", "successful_pdf_page", 1, 10, "active"],
+            ["fetch", "successful_resource", 1, 10000, "active"],
+            ["map", "successful_map", 1, 1, "active"],
+            ["search", "successful_search_request", 2, 1, "active"],
+          ];
+          assert.deepEqual(rules.map((r) => [r.operation, r.unit_code, r.credits_per_unit, r.max_units, r.status]),
+            expectedRules, "The exact six-rule v3 rate card is not present.");
+          const plans = await query(
+            "SELECT plan_code,quota_period,request_limit,status FROM plan_policies " +
+            "WHERE plan_code IN ('developer','pro') ORDER BY plan_code",
+          );
+          assert.deepEqual(plans.map((p) => [p.plan_code, p.quota_period, p.request_limit, p.status]), [
+            ["developer", "monthly", 5000, "active"],
+            ["pro", "monthly", 25000, "active"],
+          ], "Developer/Pro monthly request policies do not match the approved allowances.");
+          const grants = await query(
+            "SELECT plan_code,monthly_allowance,status FROM credit_plan_grants " +
+            "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY plan_code",
+          );
+          assert.deepEqual(grants, [], "Unexpected existing v3 grants; refusing a potentially partial or duplicate activation.");
+          console.log("Live EF Credits D1 preflight passed: v3 DRAFT, six exact rules, monthly plans correct, no grants, migration not recorded.");
+          NODE
+
       - name: Apply only the approved Tenant D1 migration
         run: |
           set -euo pipefail
