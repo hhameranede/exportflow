@@ -25,11 +25,6 @@ export const SAAS_PLANS = Object.freeze({
   },
 });
 
-  { credits: 1500, label: "1,500" },
-  { credits: 2000, label: "2,000" },
-  { credits: 3000, label: "3,000" },
-  { credits: 4000, label: "4,000" },
-]);
 
 function checkIcon() {
   return `<svg class="ef-check-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="18" height="18" fill="var(--status-available-bg)" stroke="currentColor" stroke-width="1.6"/><polyline points="7.5 12.2 10.6 15.2 16.5 9.2" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/></svg>`;
