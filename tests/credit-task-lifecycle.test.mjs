@@ -33,7 +33,7 @@ function seedTask(sqlite, { taskId, operation = "fetch", state = "succeeded", us
     "quota_window_id,plan_code,policy_version,quota_limit,quota_used,quota_remaining,quota_reset_at," +
     "created_at,updated_at,started_at,completed_at,expires_at,usage_json) " +
     "VALUES (?1,?2,?3,?4,?5,?6,'daily','2026-12-10','developer','test-v1',100,1,99,?7,?7,?7,?7,?7,?8,?9)",
-  ).run(taskId, TENANT, "a".repeat(64), "b".repeat(64), operation, state, NOW, EXPIRY, usage ? JSON.stringify(usage) : null);
+  ).run(taskId, TENANT, createHash("sha256").update(taskId).digest("hex"), createHash("sha256").update(taskId + ":request").digest("hex"), operation, state, NOW, EXPIRY, usage ? JSON.stringify(usage) : null);
 }
 
 function candidate(operation, unitCode, ids, options = {}) {
