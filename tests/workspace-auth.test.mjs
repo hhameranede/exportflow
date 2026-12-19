@@ -31,8 +31,7 @@ test("unauthenticated workspace endpoints fail closed with 401 and public market
     const page = await worker.fetch(new Request(`http://127.0.0.1:3000${route}`), env);
     assert.equal(page.status, 200, `${route} should return 200`);
     const html = await page.text();
-    assert.match(html, /data-requires-auth="true"/);
-    assert.match(html, /data-auth-gate/);
+    assert.doesNotMatch(html, /data-requires-auth="true"|data-auth-gate/);
   }
 
   for (const [route, destination] of [["/demo", "/pricing"], ["/ar/demo", "/ar/pricing"]]) {
