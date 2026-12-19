@@ -23,6 +23,11 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
         result: { protocolVersion: "2025-11-25", serverInfo: { name: "ExportFlow", version: "1.0.0" }, capabilities: { tools: {} } },
       }, { headers: { "mcp-session-id": "test-session-123" } });
     }
+    if (request.method === "notifications/initialized") {
+      assert.equal(request.id, undefined);
+      assert.equal(init.headers["mcp-session-id"], "test-session-123");
+      return new Response(null, { status: 202 });
+    }
     assert.equal(request.method, "tools/list");
     assert.equal(init.headers["mcp-session-id"], "test-session-123");
     const payload = { jsonrpc: "2.0", id: request.id, result: { tools: EXPECTED_TOOLS.map((name) => ({ name })) } };
