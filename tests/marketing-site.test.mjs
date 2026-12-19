@@ -37,6 +37,8 @@ test("public branding names the platform ExportFlow and keeps search under Expor
   const faqAr = await getWebsiteResponse("/ar/faq").text();
   assert.match(faqAr, /ما هي منصة ExportFlow؟/);
   assert.match(faqAr, /ExportFlow Search/);
+  assert.match(faqAr, /مرجع API/);
+  assert.doesNotMatch(faqAr, /لوحة التجربة التفاعلية/);
 
   const about = await getWebsiteResponse("/about").text();
   assert.match(about, /About ExportFlow/);
@@ -177,9 +179,11 @@ test("about and pricing pages accurately describe the individually operated prev
   assert.match(about, /individually operated project/i);
   assert.match(about, /model-agnostic agent execution infrastructure/i);
   assert.doesNotMatch(about, /incorporated company|our team|company team/i);
+  assert.doesNotMatch(about, /Interactive Product Preview|Inspect request validation|browser preview/i, "the public About page must not promote the retired local simulator");
 
   const aboutAr = await getWebsiteResponse("/ar/about").text();
   assert.match(aboutAr, /مشروع يُدار بشكل فردي/);
+  assert.doesNotMatch(aboutAr, /المعاينة المحلية|لوحة التجربة التفاعلية/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /Subscription prices are not published here/i);
