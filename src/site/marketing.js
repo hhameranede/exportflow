@@ -80,7 +80,6 @@ const ROUTES = [
   ["/product/web-intelligence", "Web Intelligence", "Production-verified bounded retrieval, same-origin Map/Crawl, and supported Extract.", "available"],
   ["/product/execution-orchestration", "Execution Orchestration", "Tenant authorization, quotas, idempotency, and durable task status/results.", "available"],
   ["/product/persistent-intelligence", "Durable Task Lifecycle", "Production-verified tenant-scoped task records and 24-hour logical result availability; broader agent memory remains planned.", "available"],
-  ["/product/developer-platform", "Developer Platform", "Explore the developer entry points and current execution contract.", "development"],
   ["/developers", "Developer Center", "Build on a contract-first execution foundation.", "developers"],
   ["/api-reference", "API Reference", "Current REST task operations, tenant scopes, and execution limits."],
   ["/changelog", "Changelog", "A transparent record of product changes."],
