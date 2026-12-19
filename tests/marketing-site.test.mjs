@@ -45,7 +45,7 @@ test("public branding names the platform ExportFlow and keeps search under Expor
   assert.match(about, /ExportFlow is an individually operated project/i);
 });
 
-test("contact form creates a safely encoded draft addressed to the official contact address", () => {
+test("contact form opens a safely encoded email addressed to the official contact address", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
   assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
   assert.ok(MARKETING_JS.includes('encodeURIComponent("[ExportFlow] " + subjectVal)'));
@@ -188,7 +188,8 @@ test("about and pricing pages accurately describe the live individually operated
   assert.doesNotMatch(aboutAr, /المعاينة المحلية|لوحة التجربة التفاعلية/);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /Subscription prices are not published here/i);
+  assert.match(pricing, /Developer and Pro are monthly subscriptions/i);
+  assert.doesNotMatch(pricing, /Subscription prices are not published here|annual|annually|yearly/i);
   assert.match(pricing, /Final price confirmed in Freemius before payment/i);
   assert.doesNotMatch(pricing, /\$\s?\d|€\s?\d|£\s?\d|20%/);
 
