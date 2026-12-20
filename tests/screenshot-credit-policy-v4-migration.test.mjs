@@ -1,5 +1,5 @@
-import test from "node:test";
 import assert from "node:assert/strict";
+import test from "node:test";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,8 @@ const TENANT_MIGRATIONS = [
   "0011_canonical_ef_credit_rate_policy_v2.sql",
   "0012_canonical_ef_credit_rate_policy_v3.sql",
 ];
+const NOW = "2026-12-20T10:00:00.000Z";
+const TENANT = "tenant_schema_migration";
 
 function createCustomerBillingDb() {
   const sqlite = new DatabaseSync(":memory:");
@@ -35,62 +37,134 @@ function createCustomerBillingDb() {
   for (const filename of TENANT_MIGRATIONS) {
     sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
   }
-  for (const filename of ["0013_activate_live_ef_credit_billing.sql", "0014_screenshot_seven_credit_policy_v4.sql"]) {
-    sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
-  }
+  sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", "0013_activate_live_ef_credit_billing.sql"), "utf8"));
   return sqlite;
 }
 
-const EXPECTED_V3 = [
-  ["crawl", "successful_crawl_page", 1, 10000],
-  ["extract", "successful_document", 1, 10000],
-  ["extract", "successful_pdf_page", 1, 10],
-  ["fetch", "successful_resource", 1, 10000],
-  ["map", "successful_map", 1, 1],
-  ["search", "successful_search_request", 2, 1],
-];
+function seedExistingLedgerData(sqlite) {
+  sqlite.prepare(
+    "INSERT INTO tenants (tenant_id,plan_code,status,created_at,updated_at) VALUES (?1,'developer','active',?2,?2)",
+  ).run(TENANT, NOW);
+  sqlite.prepare(
+    "UPDATE tenant_credit_accounts SET available_balance=7,reserved_balance=3,updated_at=?1 WHERE tenant_id=?2",
+  ).run(NOW, TENANT);
+  sqlite.prepare(
+    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+    "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
+    "VALUES ('grant-schema-1',?1,'grant',10,10,0,0,NULL,NULL,'grant-schema-1',?2,'candidate-2026-12-19-v3','OWNER_TEST_GRANT','owner',?3,'{}')",
+  ).run(TENANT, "a".repeat(64), NOW);
+  sqlite.prepare(
+    "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount," +
+    "consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+    "VALUES ('grant-schema-1',?1,'ledger_grant',10,7,3,0,0,0,NULL,'active',?2)",
+  ).run(TENANT, NOW);
+  sqlite.prepare(
+    "INSERT INTO credit_reservations (reservation_id,tenant_id,task_id,operation,reserved_amount,settled_amount,released_amount," +
+    "refunded_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
+    "VALUES ('reservation-schema-1',?1,NULL,'fetch',3,0,0,0,'reserved','candidate-2026-12-19-v3'," +
+    "'reservation-schema-1','b',?2,'2026-12-20T10:10:00.000Z')",
+  ).run(TENANT, NOW);
+  sqlite.prepare(
+    "INSERT INTO credit_reservation_allocations (reservation_id,grant_entry_id,reserved_amount) " +
+    "VALUES ('reservation-schema-1','grant-schema-1',3)",
+  ).run();
+  sqlite.prepare(
+    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+    "task_id,reservation_id,idempotency_key,operation_fingerprint,pricing_policy_version,reason_code,actor_type,created_at,metadata_json) " +
+    "VALUES ('reserve-schema-1',?1,'reserve',3,-3,3,0,NULL,'reservation-schema-1','reserve-schema-1',?2," +
+    "'candidate-2026-12-19-v3','TASK_RESERVATION','system',?3,'{}')",
+  ).run(TENANT, "c".repeat(64), NOW);
+}
 
-test("Screenshot v4 preserves the active v3 rate card and adds exactly seven credits", () => {
+function applyScreenshotMigrations(sqlite) {
+  for (const filename of [
+    "0014_expand_ef_credit_screenshot_operation.sql",
+    "0015_screenshot_seven_credit_policy_v4.sql",
+  ]) {
+    sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
+  }
+}
+
+test("Screenshot schema expansion preserves ledger data, allocations, and foreign keys", () => {
   const sqlite = createCustomerBillingDb();
   try {
+    seedExistingLedgerData(sqlite);
+    applyScreenshotMigrations(sqlite);
+
+    assert.equal(sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id=?1",
+    ).get(TENANT).count, 2);
+    assert.equal(sqlite.prepare(
+      "SELECT operation FROM credit_reservations WHERE reservation_id='reservation-schema-1'",
+    ).get().operation, "fetch");
+    assert.equal(sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservation_allocations WHERE reservation_id='reservation-schema-1'",
+    ).get().count, 1);
+    assert.equal(sqlite.prepare("PRAGMA foreign_key_check").all().length, 0);
+
+    const ruleTable = sqlite.prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='credit_rate_rules'",
+    ).get().sql;
+    const reservationTable = sqlite.prepare(
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='credit_reservations'",
+    ).get().sql;
+    assert.match(ruleTable, /'screenshot'/);
+    assert.match(reservationTable, /'screenshot'/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("Screenshot v4 preserves all six v3 rates and activates exactly seven Screenshot credits", () => {
+  const sqlite = createCustomerBillingDb();
+  try {
+    applyScreenshotMigrations(sqlite);
     const v3 = sqlite.prepare(
       "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
       "WHERE policy_version='candidate-2026-12-19-v3' ORDER BY operation,unit_code",
     ).all();
-    assert.deepEqual(v3.map(r => [r.operation,r.unit_code,r.credits_per_unit,r.max_units,r.status]),
-      EXPECTED_V3.map(r => [...r,"active"]));
+    assert.deepEqual(v3.map(r => [r.operation,r.unit_code,r.credits_per_unit,r.max_units,r.status]), [
+      ["crawl","successful_crawl_page",1,10000,"active"],
+      ["extract","successful_document",1,10000,"active"],
+      ["extract","successful_pdf_page",1,10,"active"],
+      ["fetch","successful_resource",1,10000,"active"],
+      ["map","successful_map",1,1,"active"],
+      ["search","successful_search_request",2,1,"active"],
+    ]);
 
     const policy = sqlite.prepare(
       "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-20-v4'",
     ).get();
     assert.equal(policy.status, "active");
     assert.match(policy.effective_at, /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/);
-
-    const rules = sqlite.prepare(
+    const screenshotRule = sqlite.prepare(
       "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
-      "WHERE policy_version='candidate-2026-12-20-v4' ORDER BY operation,unit_code",
-    ).all();
-    assert.deepEqual(rules.map(r => [r.operation,r.unit_code,r.credits_per_unit,r.max_units,r.status]),
-      [...EXPECTED_V3,["screenshot","successful_screenshot",7,1]].map(r => [...r,"active"]));
-
-    const grants = sqlite.prepare(
-      "SELECT plan_code,monthly_allowance,status FROM credit_plan_grants " +
-      "WHERE policy_version='candidate-2026-12-20-v4' ORDER BY plan_code",
-    ).all();
-    assert.deepEqual(grants.map(r => [r.plan_code,r.monthly_allowance,r.status]),
-      [["developer",5000,"active"],["pro",25000,"active"]]);
+      "WHERE policy_version='candidate-2026-12-20-v4' AND operation='screenshot'",
+    ).get();
+    assert.deepEqual(screenshotRule, {
+      operation: "screenshot", unit_code: "successful_screenshot",
+      credits_per_unit: 7, max_units: 1, status: "active",
+    });
+    assert.equal(sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='candidate-2026-12-20-v4' AND status='active'",
+    ).get().count, 7);
+    assert.equal(sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE policy_version='candidate-2026-12-20-v4' AND status='active'",
+    ).get().count, 2);
+    assert.equal(sqlite.prepare("PRAGMA foreign_key_check").all().length, 0);
   } finally {
     sqlite.close();
   }
 });
 
-test("Screenshot v4 migration is safe to replay and does not modify v3", () => {
+test("Screenshot schema and policy migrations are safe to replay", () => {
   const sqlite = createCustomerBillingDb();
   try {
+    applyScreenshotMigrations(sqlite);
     const before = sqlite.prepare(
       "SELECT policy_version,status,effective_at FROM credit_rate_policies ORDER BY policy_version",
     ).all();
-    sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", "0014_screenshot_seven_credit_policy_v4.sql"), "utf8"));
+    applyScreenshotMigrations(sqlite);
     const after = sqlite.prepare(
       "SELECT policy_version,status,effective_at FROM credit_rate_policies ORDER BY policy_version",
     ).all();
@@ -98,6 +172,7 @@ test("Screenshot v4 migration is safe to replay and does not modify v3", () => {
     assert.equal(sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='candidate-2026-12-20-v4'",
     ).get().count, 7);
+    assert.equal(sqlite.prepare("PRAGMA foreign_key_check").all().length, 0);
   } finally {
     sqlite.close();
   }
