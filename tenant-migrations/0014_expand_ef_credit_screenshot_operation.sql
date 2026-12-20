@@ -4,7 +4,7 @@
 
 CREATE TABLE credit_rate_rules_next (
   policy_version TEXT NOT NULL,
-  operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search', 'screenshot', 'research')),
+  operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search', 'screenshot')),
   unit_code TEXT NOT NULL CHECK (length(unit_code) BETWEEN 1 AND 48),
   credits_per_unit INTEGER NOT NULL CHECK (typeof(credits_per_unit) = 'integer' AND credits_per_unit > 0),
   rounding_mode TEXT NOT NULL CHECK (rounding_mode IN ('ceil', 'exact')),
@@ -23,7 +23,7 @@ CREATE TABLE credit_reservations_next (
   reservation_id TEXT PRIMARY KEY,
   tenant_id TEXT NOT NULL,
   task_id TEXT,
-  operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search', 'screenshot', 'research')),
+  operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search', 'screenshot')),
   reserved_amount INTEGER NOT NULL CHECK (typeof(reserved_amount) = 'integer' AND reserved_amount > 0),
   settled_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(settled_amount) = 'integer' AND settled_amount >= 0),
   released_amount INTEGER NOT NULL DEFAULT 0 CHECK (typeof(released_amount) = 'integer' AND released_amount >= 0),
