@@ -175,6 +175,73 @@ class Gemini4IdleSearchWebSocket extends FakeGeminiWebSocket {
   }
 }
 
+class GeminiSetupErrorWebSocket extends FakeGeminiWebSocket {
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        error: { code: 403, status: "PERMISSION_DENIED", message: "PERMISSION_DENIED token=diagnostic-secret" },
+      }) }));
+    }
+  }
+}
+
+class GeminiCloseBeforeSetupWebSocket extends FakeGeminiWebSocket {
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("close", {
+        code: 1011,
+        wasClean: false,
+        reason: "PERMISSION_DENIED token=diagnostic-secret",
+      }));
+    }
+  }
+}
+
+test("Gemini Live setup errors expose only allowlisted diagnostic fields", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const diagnostics = [];
+  const result = await createSearchAdapter().execute(
+    { query: "diagnostic setup error test", limit: 1 },
+    {
+      geminiApiKey: "gemini-diagnostic-secret",
+      geminiMaxAttempts: 1,
+      WebSocketImpl: GeminiSetupErrorWebSocket,
+      onDiagnostic: event => diagnostics.push(event),
+    },
+  );
+  const event = diagnostics.find(item => item.reason === "provider_setup_error");
+  assert.equal(event?.providerErrorCode, 403);
+  assert.equal(event?.providerErrorStatus, "PERMISSION_DENIED");
+  assert.equal(event?.providerErrorClass, "PERMISSION_DENIED");
+  assert.equal(event?.setupCompleteReceived, false);
+  assert.equal(event?.searchRequestSent, false);
+  assert.equal(JSON.stringify({ result, diagnostics }).includes("diagnostic-secret"), false);
+  assert.equal(JSON.stringify({ result, diagnostics }).includes("PERMISSION_DENIED token"), false);
+});
+
+test("Gemini Live close diagnostics classify but never retain raw close reason", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const diagnostics = [];
+  await createSearchAdapter().execute(
+    { query: "diagnostic socket close test", limit: 1 },
+    {
+      geminiApiKey: "gemini-diagnostic-secret",
+      geminiMaxAttempts: 1,
+      WebSocketImpl: GeminiCloseBeforeSetupWebSocket,
+      onDiagnostic: event => diagnostics.push(event),
+    },
+  );
+  const event = diagnostics.find(item => item.reason === "socket_closed");
+  assert.equal(event?.closeCode, 1011);
+  assert.equal(event?.closeReasonClass, "PERMISSION_DENIED");
+  assert.equal(event?.setupCompleteReceived, false);
+  assert.equal(event?.searchRequestSent, false);
+  assert.equal(JSON.stringify(diagnostics).includes("diagnostic-secret"), false);
+  assert.equal(JSON.stringify(diagnostics).includes("PERMISSION_DENIED token"), false);
+});
+
 test("Gemini 4 Live completes a grounded Search turn on IDLE when turnComplete is absent", async () => {
   FakeGeminiWebSocket.instances = [];
   const receipts = [];
