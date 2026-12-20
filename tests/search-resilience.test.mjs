@@ -112,8 +112,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
   assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
   assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
-  assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
-  assert.deepEqual(setup?.outputAudioTranscription, {});
+  assert.deepEqual(setup?.generationConfig?.responseModalities, ["TEXT"]);
+  assert.equal(Object.hasOwn(setup || {}, "outputAudioTranscription"), false);
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
   const promptMessage = socket.sentMessages.find((message) => message.clientContent);
   assert.equal(promptMessage?.clientContent?.turnComplete, true);
@@ -128,10 +128,9 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.match(result.data.coverage, /ExportFlow Search/);
   assert.equal(Object.hasOwn(result.data, "provider"), false);
   assert.equal(Object.hasOwn(result.data, "searchEndpoint"), false);
-  assert.equal(result.data.answer, "A current grounded answer.");
-  assert.equal(result.data.results[0].url, "https://example.com/source");
-  assert.equal(result.data.results[0].description, "A supporting passage.");
-  assert.equal(result.data.results[0].source, "web");
+  assert.equal(Object.hasOwn(result.data, "answer"), false);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
+  assert.deepEqual(result.data.results, [{ url: "https://example.com/source" }]);
   assert.equal(receipts.length, 1);
   assert.ok(receipts[0].responseBodyBytesRead > 0);
   assert.equal(receipts[0].providerTokenUsage.promptTokenCount, 120);
@@ -269,7 +268,7 @@ test("Search metering counts all bounded grounding queries even when the public 
     },
   );
 
-  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
   assert.equal(receipts[0].searchQueryCount, 14);
   assert.equal(receipts[0].searchQueryCountKnown, true);
   assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
@@ -344,7 +343,7 @@ test("Search grounding query counts are marked unknown when the 100-query metada
     },
   );
 
-  assert.equal(result.data.searchQueries.length, 10);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
   assert.equal(receipts[0].searchQueryCount, 100);
   assert.equal(receipts[0].searchQueryCountKnown, false);
   assert.equal(JSON.stringify(receipts[0]).includes("query-0"), false);
@@ -377,7 +376,7 @@ test("Gemini Live Search finds grounding metadata outside serverContent", async 
   );
   assert.equal(result.status, "succeeded");
   assert.equal(result.data.results[0].url, "https://example.org/grounded");
-  assert.deepEqual(result.data.searchQueries, ["wrapped metadata query"]);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
 });
 
 test("Gemini Live Search requires grounding source metadata and never invents a source", async () => {
@@ -443,11 +442,11 @@ test("Gemini Live Search accumulates grounding chunks across metadata events", a
     "https://example.net/first",
     "https://example.net/second",
   ]);
-  assert.deepEqual(result.data.results.map((item) => item.description), [
-    "First supporting passage.",
-    "Second supporting passage.",
+  assert.deepEqual(result.data.results, [
+    { url: "https://example.net/first" },
+    { url: "https://example.net/second" },
   ]);
-  assert.deepEqual(result.data.searchQueries, ["first query", "second query", "final metadata-only query"]);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
 });
 
 test("task contract keeps ExportFlow Search provider-neutral and rejects source selectors", () => {
@@ -509,11 +508,10 @@ test("Search canonicalizes tracking variants and merges duplicate grounded sourc
 
   assert.equal(result.data.results.length, 2);
   assert.equal(result.data.results[0].url, "https://example.org/article?utm_source=one");
-  assert.equal(result.data.results[0].description,
-    "First supporting passage. Additional supporting evidence.");
-  assert.equal(result.data.results[0].rank, 1);
-  assert.equal(result.data.results[1].rank, 2);
-  assert.equal(result.data.results[0].sourceId, "https://example.org/article");
+  assert.deepEqual(result.data.results, [
+    { url: "https://example.org/article?utm_source=one" },
+    { url: "https://example.org/another" },
+  ]);
 });
 
 test("Search prompt keeps the exact query as a relevance boundary", async () => {
@@ -587,8 +585,7 @@ test("Search rejects unsupported bare-domain grounding titles but keeps evidence
 
   assert.equal(result.data.results.length, 1);
   assert.equal(result.data.results[0].url, "https://developers.cloudflare.com/durable-objects/");
-  assert.match(result.data.results[0].title, /Durable Objects/);
-  assert.match(result.data.results[0].description, /globally distributed coordination/);
+  assert.deepEqual(result.data.results, [{ url: "https://developers.cloudflare.com/durable-objects/" }]);
 });
 
 
@@ -720,7 +717,6 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
     "https://example.net/article",
     "https://example.org/nested",
   ].sort());
-  assert.equal(result.data.results[0].sourceId, "https://example.org/official/docs");
 });
 
 test("Gemini grounding URI registry rejects malformed known wrappers without network resolution", async () => {
