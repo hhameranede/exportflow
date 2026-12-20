@@ -23,7 +23,7 @@ The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in 
 - Each Search task opens one outbound WebSocket session and consumes a Cloudflare Worker request. No Docker, VM, container, paid cache, or R2 is required.
 - Google Gemini API free-tier quotas and model availability apply independently. Google's current pricing page lists 500 Google Search grounding requests per day on the Free tier (shared across Flash and Flash-Lite); a single customer Search request may trigger multiple underlying Google queries. Monitor Google AI Studio usage and quotas; this is not unlimited.
 - Do not assume an unlimited daily quota. Google can change per-project model and grounding limits.
-- The API key is never returned in task results. Search succeeds only when the Live API returns answer text and verifiable grounding source metadata.
+- The API key is never returned in task results. Search runs in text-only response mode (no audio generation or transcription channel); generated text is discarded and never exposed. Search succeeds only when verifiable grounding source metadata yields at least one validated HTTP(S) URL. The public result contains URLs only.
 
 ## Validation before production
 
