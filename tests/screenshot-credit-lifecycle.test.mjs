@@ -55,6 +55,32 @@ test("Screenshot charges exactly seven EF Credits after a valid PNG, including a
   } finally { fixture.close(); }
 });
 
+test("Screenshot idempotency key prevents a repeated request from charging twice", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite);
+    const ledger = await seedAccount(fixture);
+    let called = 0;
+    const input = {
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, requestId: "screenshot-idempotency-001",
+      now: () => NOW,
+      capture: async () => { called += 1; return { bytes: PNG }; },
+    };
+    const first = await executeScreenshotWithCredits(input);
+    assert.equal(first.billing.credits, 7);
+    await assert.rejects(executeScreenshotWithCredits(input), /SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED/);
+    assert.equal(called, 1);
+    const account = await ledger.getAccount(TENANT);
+    assert.equal(account.available_balance, 93);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 7);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id=?1 AND entry_type='settle'",
+    ).get(TENANT).count, 1);
+  } finally { fixture.close(); }
+});
+
 test("Screenshot capture failure releases the reservation without consuming credits", async () => {
   const fixture = createDurableTaskD1();
   try {
