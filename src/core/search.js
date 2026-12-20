@@ -28,12 +28,12 @@ const LIVE_PROVIDER_ERROR_STATUSES = new Set([
 function classifyLiveProviderDiagnosticText(value) {
   if (typeof value !== "string") return null;
   const text = value.toUpperCase().slice(0, 512);
-  if (/\\b(API[_ ]KEY).{0,32}(INVALID|NOT VALID|UNAUTHENTICATED)\\b|\\bINVALID.{0,24}API[_ ]KEY\\b/.test(text)) return "API_KEY_INVALID";
+  if (/\b(API[_ ]KEY).{0,32}(INVALID|NOT VALID|UNAUTHENTICATED)\b|\bINVALID.{0,24}API[_ ]KEY\b/.test(text)) return "API_KEY_INVALID";
   for (const status of LIVE_PROVIDER_ERROR_STATUSES) {
     if (text.includes(status)) return status;
   }
-  if (/\\bPERMISSION DENIED\\b/.test(text)) return "PERMISSION_DENIED";
-  if (/\\bRATE LIMIT|QUOTA EXCEEDED\\b/.test(text)) return "RESOURCE_EXHAUSTED";
+  if (/\bPERMISSION DENIED\b/.test(text)) return "PERMISSION_DENIED";
+  if (/\bRATE LIMIT|QUOTA EXCEEDED\b/.test(text)) return "RESOURCE_EXHAUSTED";
   return null;
 }
 
