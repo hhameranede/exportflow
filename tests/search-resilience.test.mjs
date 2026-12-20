@@ -240,6 +240,39 @@ test("Search retries transient WebSocket transport failures once before surfacin
   }
 });
 
+test("Search preserves the Production output-token default when no benchmark override is supplied", async () => {
+  FakeGeminiWebSocket.instances = [];
+  await createSearchAdapter().execute(
+    { query: "preserve Production output budget", limit: 1 },
+    { geminiApiKey: "gemini-default-budget-test", WebSocketImpl: FakeGeminiWebSocket },
+  );
+  const setup = FakeGeminiWebSocket.instances[0].sentMessages.find((message) => message.setup)?.setup;
+  assert.equal(setup?.generationConfig?.maxOutputTokens, 16);
+});
+
+test("Search benchmark can cap each compared model to one provider attempt", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const receipts = [];
+  const diagnostics = [];
+  class FailingSocket extends TransportFailureSearchWebSocket {
+    constructor(url) { super(url, "close"); }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "one attempt benchmark guard", limit: 1 },
+    {
+      geminiApiKey: "gemini-one-attempt-test",
+      geminiMaxAttempts: 1,
+      WebSocketImpl: FailingSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+      onDiagnostic: (event) => diagnostics.push(event),
+    },
+  );
+  assert.equal(result.status, "partial");
+  assert.equal(FailingSocket.instances.length, 1);
+  assert.equal(receipts.length, 1);
+  assert.ok(diagnostics.some((event) => event.reason === "retry_exhausted" && event.maxAttempts === 1));
+});
+
 test("Search retries one transient failure internally and returns grounded URLs without exposing the failed attempt", async () => {
   let constructions = 0;
   class RetryOnceWebSocket extends FakeGeminiWebSocket {
