@@ -12,7 +12,7 @@ test("Research v5 policy preserves Search and Screenshot pricing and adds 2 cred
     const policy = fixture.sqlite.prepare(
       "SELECT status FROM credit_rate_policies WHERE policy_version='candidate-2026-12-20-v5'",
     ).get();
-    assert.deepEqual(policy, { status: "active" });
+    assert.equal(policy?.status, "active");
 
     const rules = fixture.sqlite.prepare(
       "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
