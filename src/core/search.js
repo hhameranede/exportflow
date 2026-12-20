@@ -2,7 +2,7 @@ import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
-export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
+export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576, maxRedirectResolutionRequests: 2 });
 
 export class SearchAdapterError extends Error {
   constructor(code, message, httpStatus = 502) {
@@ -131,24 +131,31 @@ async function resolveGroundingRows(rows, query, options = {}) {
     redirectResolutionFailedCount: 0,
     redirectResolutionSkippedCount: 0,
   };
-  let redirectBudget = 2;
+  let requestBudget = SEARCH_LIMITS.maxRedirectResolutionRequests;
+  const upstreamFetch = typeof options.fetchImpl === "function" ? options.fetchImpl : globalThis.fetch;
 
   for (const candidate of rows) {
     let url = candidate.url;
     if (candidate._groundingRedirect) {
-      if (redirectBudget <= 0) {
+      if (requestBudget <= 0) {
         counts.redirectResolutionSkippedCount += 1;
         continue;
       }
-      redirectBudget -= 1;
       counts.redirectResolutionAttemptedCount += 1;
+      const boundedFetch = async (...args) => {
+        if (requestBudget <= 0) {
+          throw new SearchAdapterError("SEARCH_REDIRECT_BUDGET_EXHAUSTED", "Search redirect resolution request budget was exhausted.");
+        }
+        requestBudget -= 1;
+        return upstreamFetch(...args);
+      };
       try {
         const resolved = await fetchPublicResource(url, {
           responseMode: "headers",
           maxBytes: 1,
           timeoutMs: 4_000,
           maxRedirects: 2,
-          ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
+          fetchImpl: boundedFetch,
           ...(options.signal ? { signal: options.signal } : {}),
           ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
           userAgent: "ExportFlowSearchResolver/1.0",
