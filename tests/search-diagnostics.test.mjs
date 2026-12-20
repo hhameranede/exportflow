@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSearchDiagnosticCallback } from "../src/core/search-diagnostics.js";
-import { createSearchAdapter, SearchAdapterError } from "../src/core/search.js";
+import { createSearchAdapter } from "../src/core/search.js";
 
 test("Search diagnostics are disabled unless explicitly opted in", () => {
   const records = [];
@@ -69,17 +69,16 @@ test("Search message-processing failures are classified without retaining raw ex
   }
 
   const diagnostics = [];
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "diagnostic test query" },
-      {
-        geminiApiKey: "test-key",
-        WebSocketImpl: InvalidJsonWebSocket,
-        onDiagnostic: (event) => diagnostics.push(event),
-      },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "diagnostic test query" },
+    {
+      geminiApiKey: "test-key",
+      WebSocketImpl: InvalidJsonWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event),
+    },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
   assert.ok(diagnostics.some((event) => event.reason === "message_processing_failed" && event.errorName === "SyntaxError"));
   assert.ok(diagnostics.every((event) => !("prompt" in event) && !("responseBody" in event) && !("url" in event) && !("apiKey" in event)));
   assert.equal(JSON.stringify(diagnostics).includes("not-json"), false);
@@ -126,17 +125,16 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
     { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
     { info: (line) => records.push(JSON.parse(line)) },
   );
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "grounding rejection test" },
-      {
-        geminiApiKey: "test-key",
-        WebSocketImpl: InvalidGroundingWebSocket,
-        onDiagnostic: callback,
-      },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "grounding rejection test" },
+    {
+      geminiApiKey: "test-key",
+      WebSocketImpl: InvalidGroundingWebSocket,
+      onDiagnostic: callback,
+    },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
 
   const record = records.find((item) => item.reason === "grounded_sources_missing");
   assert.ok(record);
