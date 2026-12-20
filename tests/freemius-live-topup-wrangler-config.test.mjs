@@ -6,7 +6,7 @@ const config = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"
 
 test("Live top-up runtime variables use the names consumed by the Platform code", () => {
   const expected = {
-    FREEMIUS_TOPUPS_ENABLED: "false",
+    FREEMIUS_TOPUPS_ENABLED: "true",
     FREEMIUS_TOPUP_PLAN_ID: "86546",
     FREEMIUS_TOPUP_PRICING_1500_ID: "135913",
     FREEMIUS_TOPUP_PRICING_2000_ID: "135910",
