@@ -13,6 +13,7 @@ import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
 import { handleWorkspaceRequest } from "./core/workspace-api.js";
 import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "./core/browser-screenshot.js";
+import { executeScreenshotWithCredits } from "./core/screenshot-credit-lifecycle.js";
 
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
