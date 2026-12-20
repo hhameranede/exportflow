@@ -624,12 +624,12 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     warnings: [],
   };
   const usage = {
-    schemaVersion: 2, requestsAttempted: 1, responseBytes: 384,
+    schemaVersion: 2, requestsAttempted: 2, responseBytes: 480,
     receipts: { byAdapter: { "web.search.v1": {
-      receiptCount: 1, requestsAttempted: 1, responseBytes: 384,
+      receiptCount: 2, requestsAttempted: 2, responseBytes: 480,
       bytesSource: "websocket_message_utf8", groundedResultCount: 2,
-      searchQueryCount: 2, searchQueryCountKnown: true,
-      byTransport: { websocket: 1 }, byOutcome: { response: 1 },
+      searchQueryCount: 3, searchQueryCountKnown: true,
+      byTransport: { websocket: 2 }, byOutcome: { upstream_error: 1, response: 1 },
     } } },
     resourceMetrics: { providerTokenUsage: { "web.search.v1": { promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42 } } },
     billableOutput: {
@@ -669,10 +669,10 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     assert.equal(receipt.successful_units, 1);
     assert.match(receipt.output_digest, /^[a-f0-9]{64}$/);
     assert.equal(receipt.transport, "websocket");
-    assert.equal(receipt.response_bytes, 384);
+    assert.equal(receipt.response_bytes, 480);
     assert.equal(receipt.bytes_source, "websocket_message_utf8");
     assert.equal(receipt.grounded_result_count, 2);
-    assert.equal(receipt.search_query_count, 2);
+    assert.equal(receipt.search_query_count, 3);
     assert.equal(receipt.search_query_count_known, 1);
     assert.deepEqual(JSON.parse(receipt.provider_token_usage_json), {
       promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42,
