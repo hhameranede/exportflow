@@ -16,6 +16,18 @@ function clean(value, max = 500) {
     : "";
 }
 
+function canonicalGroundingUrl(uri) {
+  const url = new URL(uri);
+  url.hash = "";
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid|igshid|ref_src)$/i.test(key)) {
+      url.searchParams.delete(key);
+    }
+  }
+  url.searchParams.sort();
+  return url.href;
+}
+
 function groundingRows(metadata, limit) {
   const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
   const supports = Array.isArray(metadata?.groundingSupports) ? metadata.groundingSupports : [];
@@ -23,32 +35,52 @@ function groundingRows(metadata, limit) {
     missingOrNonHttpUriCount: 0,
     publicUrlValidationRejectedCount: 0,
   };
-  const rows = chunks.map((chunk, index) => {
+  const unique = new Map();
+
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
-      return null;
+      continue;
     }
+
+    let canonicalUrl;
     try {
       validatePublicHttpUrl(uri);
+      canonicalUrl = canonicalGroundingUrl(uri);
     } catch {
       rejectionCounts.publicUrlValidationRejectedCount += 1;
-      return null;
+      continue;
     }
+
     const snippets = supports
       .filter((item) => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
       .map((item) => clean(item?.segment?.text, 700))
       .filter(Boolean);
-    return {
-      rank: index + 1,
+    const key = canonicalUrl;
+    const existing = unique.get(key);
+    if (existing) {
+      existing.description = [...new Set([
+        ...(existing.description ? [existing.description] : []),
+        ...snippets,
+      ])].join(" ").slice(0, 900);
+      if ((!existing.title || existing.title === existing.url) && title) existing.title = title;
+      continue;
+    }
+
+    unique.set(key, {
       title: title || uri,
       url: uri,
       description: [...new Set(snippets)].join(" ").slice(0, 900),
       source: "web",
-      sourceId: uri,
-    };
-  }).filter(Boolean).slice(0, limit);
+      sourceId: canonicalUrl,
+    });
+  }
+
+  const rows = [...unique.values()].slice(0, limit)
+    .map((row, index) => ({ ...row, rank: index + 1 }));
   return { rows, rejectionCounts };
 }
 
@@ -249,9 +281,11 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
     "Search online for this request before answering. Do not answer from memory or skip the search.",
-    "Use only information found in the search results as the factual basis for your answer.",
-    "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
-    "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
+    "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
+    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results.",
+    "Answer the actual question directly with concrete facts supported by the retrieved sources. If evidence is missing or conflicting, say so rather than guessing.",
+    "Return ONLY the final answer in at most 100 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
 
