@@ -41,7 +41,7 @@ function groundingRows(metadata, limit) {
     const chunk = chunks[index];
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       continue;
     }
