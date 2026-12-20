@@ -6,24 +6,16 @@ import { fetchPublicResource } from "../../src/core/http-fetch.js";
 const apiKey = typeof process.env.GEMINI_ACCEPTANCE_API_KEY === "string"
   ? process.env.GEMINI_ACCEPTANCE_API_KEY.trim()
   : "";
-assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the bounded fair Live Search benchmark.");
+assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the one-shot Gemini 4 Live Search smoke test.");
 
 const models = [
   {
-    label: "production-preview-baseline",
-    model: "gemini-2.5-flash-native-audio-preview-12-2025",
-  },
-  {
-    label: "current-ga-baseline",
-    model: "gemini-live-2.5-flash-native-audio",
-  },
-  {
-    label: "candidate",
-    model: "gemini-3.8-live",
+    label: "free-tier-gemini-4-live",
+    model: "gemini-4-live",
   },
 ];
 const query = "Find the official Cloudflare Workers Versions and Deployments documentation. Return grounded source URLs only.";
-const outputBudget = 1024;
+const outputBudget = 256;
 const adapter = createSearchAdapter();
 const report = [];
 
@@ -39,6 +31,8 @@ for (const target of models) {
       geminiModel: target.model,
       geminiMaxOutputTokens: outputBudget,
       geminiMaxAttempts: 1,
+      geminiThinkingLevel: "MINIMAL",
+      geminiTimeoutMs: 45_000,
       signal: AbortSignal.timeout(100_000),
       onUsageReceipt: (receipt) => usageReceipts.push(receipt),
       onDiagnostic: (event) => diagnostics.push(event),
@@ -80,6 +74,7 @@ for (const target of models) {
     model: target.model,
     outputBudget,
     responseModalities: ["AUDIO"],
+    thinkingLevel: "MINIMAL",
     maxProviderAttempts: 1,
     status: error ? "error" : (result?.status || "no_result"),
     requestSent: diagnostics.some((event) => event.reason === "finish_entered" && event.requestSent === true),
@@ -96,6 +91,7 @@ for (const target of models) {
       closeCode: event.closeCode,
       hasSetupComplete: event.hasSetupComplete,
       turnComplete: event.turnComplete,
+      interactionStatus: event.interactionStatus,
       attempt: event.attempt,
       maxAttempts: event.maxAttempts,
     })),
@@ -103,11 +99,11 @@ for (const target of models) {
 }
 
 const summary = [
-  "# Fair Gemini Live Search comparison",
+  "# One-shot Gemini 4 Live Search smoke test",
   "",
-  "- Identical query, Search adapter, Google Search tool, AUDIO response modality, temperature, output-token budget, and one provider attempt per model.",
-  "- Models: current Production preview alias, current GA 2.5 Live baseline, and Gemini 3.8 Live candidate.",
-  "- This is a bounded diagnostic comparison, not a statistically conclusive benchmark; no Production configuration is changed.",
+  "- One Gemini 4 Live request on the existing Developer API BidiGenerateContent v1beta transport; Google Search grounding only; AUDIO response; MINIMAL thinking; one provider attempt; 256 output tokens.",
+  "- No Production model, Worker, key, billing, DNS, D1, or deployment settings are changed.",
+  "- This is a one-shot smoke test, not a multi-model benchmark. The only provider request uses GEMINI_ACCEPTANCE_API_KEY.",
   "",
   "| Model | Status | Request sent | Grounded URLs | Provider receipts | Elapsed ms |",
   "|---|---|---:|---:|---:|---:|",
@@ -121,3 +117,15 @@ const summary = [
 ].join("\n");
 console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
+
+assert.equal(report.length, 1, "Exactly one candidate model must be tested.");
+assert.equal(report[0].model, "gemini-4-live");
+assert.equal(report[0].requestSent, true, "The one provider request must be sent.");
+assert.equal(report[0].providerReceiptCount, 1, "Exactly one provider usage receipt is required.");
+assert.equal(report[0].status, "succeeded", "Gemini 4 Live Search must succeed.");
+assert.ok(report[0].groundedResultCount > 0, "Grounded source URLs are required.");
+assert.ok(report[0].fetchChecks.some(check =>
+  Number.isInteger(check.status) && check.status >= 200 && check.status < 400 &&
+  typeof check.finalHost === "string" &&
+  (check.finalHost === "cloudflare.com" || check.finalHost.endsWith(".cloudflare.com"))
+), "At least one grounded source must resolve through ExportFlow Fetch to Cloudflare's official domain.");
