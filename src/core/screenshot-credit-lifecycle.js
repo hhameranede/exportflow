@@ -72,6 +72,7 @@ export async function executeScreenshotWithCredits({
     expiresAt,
     metadata: {},
   });
+  if (reservation.replayed) throw creditError("SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
   const reservationId = reservation.reservationId || reservation.entry?.reservation_id;
   if (typeof reservationId !== "string" || !reservationId) {
     throw creditError("SCREENSHOT_CREDIT_RESERVATION_READBACK_FAILED");
