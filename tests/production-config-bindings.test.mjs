@@ -155,11 +155,8 @@ test("Production acceptance-only guard requires exact runtime Worker version inp
   }
   assert.ok(productionAcceptanceWorkflow.includes("active[0].version_id, expectedVersion"));
   assert.ok(productionAcceptanceWorkflow.includes("active[0].percentage, 100"));
-  assert.doesNotMatch(
-    productionAcceptanceWorkflow,
-    /EXPECTED_PLATFORM_VERSION:\\s*7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62|EXPECTED_MCP_VERSION:\\s*72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b/,
-    "Production acceptance must not pin stale Worker versions.",
-  );
+  assert.ok(!productionAcceptanceWorkflow.includes("7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62"));
+  assert.ok(!productionAcceptanceWorkflow.includes("72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b"));
 });
 test("CrawlCoordinator is bound across Platform, MCP and isolated Task Acceptance", () => {
   assert.match(platformConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
