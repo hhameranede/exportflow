@@ -102,7 +102,7 @@ export async function resolveGroundingRows(metadata, limit, options = {}) {
   const candidates = await mapWithConcurrency(boundedChunks, 3, async (chunk, index) => {
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       return null;
     }
