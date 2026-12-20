@@ -435,6 +435,20 @@ export function buildDegradedSearchUsageReceipt({
   });
 }
 
+function discardGeneratedAudio(message) {
+  const parts = message?.serverContent?.modelTurn?.parts;
+  if (!Array.isArray(parts)) return;
+  for (const part of parts) {
+    const mimeType = part?.inlineData?.mimeType;
+    if (typeof mimeType === "string" && mimeType.toLowerCase().startsWith("audio/")) {
+      // The Live model's audio is consumed only inside this Worker. Drop the
+      // payload immediately after parsing; it is never retained in results,
+      // task receipts, diagnostics, or MCP output.
+      delete part.inlineData;
+    }
+  }
+}
+
 function decodeWebSocketMessage(data) {
   if (typeof data === "string") return Promise.resolve(data);
   if (data instanceof ArrayBuffer) return Promise.resolve(new TextDecoder().decode(data));
@@ -484,6 +498,32 @@ function sanitizeLiveUsageMetadata(value) {
       .map(([modality, tokenCount]) => ({ modality, tokenCount }));
   }
   return Object.keys(sanitized).length ? sanitized : null;
+}
+
+const SEARCH_MAX_ATTEMPTS = 3;
+const SEARCH_RETRY_BASE_DELAY_MS = 250;
+
+function isRetryableSearchError(error) {
+  return [ "SEARCH_UPSTREAM_FAILED", "SEARCH_UPSTREAM_INVALID_RESPONSE", "SEARCH_RATE_LIMITED" ]
+    .includes(error?.code);
+}
+
+function waitForSearchRetry(signal, delayMs) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
+      return;
+    }
+    const finish = (error) => {
+      clearTimeout(timer);
+      try { signal?.removeEventListener("abort", onAbort); } catch {}
+      if (error) reject(error);
+      else resolve();
+    };
+    const timer = setTimeout(() => finish(null), delayMs);
+    const onAbort = () => finish(new SearchAdapterError("TASK_CANCELLED", "Task was cancelled.", 499));
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 async function runGeminiLiveSearch(query, limit, options = {}) {
@@ -666,9 +706,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 128, temperature: 0.2 },
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 128, temperature: 0.2 },
           systemInstruction: {
-            parts: [{ text: "You are a public-web source discovery engine. Always use Google Search grounding. Do not produce an answer, summary, explanation, or audio. The application consumes grounded source metadata and returns validated URLs only." }],
+            parts: [{ text: "You are a public-web source discovery engine. Always use Google Search grounding. Do not produce a user-facing answer, summary, explanation, or narration. The application discards generated audio inside its Worker and consumes grounded source metadata only; return source URLs only through grounding metadata." }],
           },
           tools: [{ googleSearch: {} }],
         };
@@ -694,6 +734,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           return;
         }
         const message = JSON.parse(rawMessage);
+        discardGeneratedAudio(message);
         try {
           options.onDiagnostic?.({
             reason: "message_parsed",
@@ -832,17 +873,30 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
       let live;
-      try {
-        live = await runGeminiLiveSearch(query, limit, options);
-      } catch (error) {
-        if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
-          try { options.onUsageReceipt(error.usageReceipt); } catch {}
+      let lastError = null;
+      for (let attempt = 1; attempt <= SEARCH_MAX_ATTEMPTS; attempt += 1) {
+        try {
+          live = await runGeminiLiveSearch(query, limit, options);
+          if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
+            try { options.onUsageReceipt(live.usageReceipt); } catch {}
+          }
+          lastError = null;
+          break;
+        } catch (error) {
+          lastError = error;
+          if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
+            try { options.onUsageReceipt(error.usageReceipt); } catch {}
+          }
+          if (error?.code === "TASK_CANCELLED" || !isRetryableSearchError(error) ||
+              attempt >= SEARCH_MAX_ATTEMPTS) {
+            throw error;
+          }
+          const delayMs = SEARCH_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1));
+          try { options.onDiagnostic?.({ reason: "retry_scheduled", attempt, maxAttempts: SEARCH_MAX_ATTEMPTS, delayMs }); } catch {}
+          await waitForSearchRetry(signal, delayMs);
         }
-        throw error;
       }
-      if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
-        try { options.onUsageReceipt(live.usageReceipt); } catch {}
-      }
+      if (!live) throw lastError || new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search could not produce verified sources.");
       return normalizeResult({
         status: "succeeded",
         data: {
