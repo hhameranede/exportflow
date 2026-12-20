@@ -32,6 +32,9 @@ class FakeGeminiWebSocket {
           setupComplete: Boolean(parsed.setupComplete),
           serverContentKeys: Object.keys(parsed.serverContent || {}),
           turnComplete: parsed.serverContent?.turnComplete === true,
+          audioPartCount: Array.isArray(parsed.serverContent?.modelTurn?.parts)
+            ? parsed.serverContent.modelTurn.parts.filter(part => part?.inlineData?.mimeType?.startsWith("audio/")).length
+            : 0,
           hasTranscript: typeof parsed.serverContent?.outputTranscription?.text === "string",
           groundingChunks: Array.isArray(parsed.serverContent?.groundingMetadata?.groundingChunks)
             ? parsed.serverContent.groundingMetadata.groundingChunks.length
@@ -78,6 +81,7 @@ class FakeGeminiWebSocket {
           debugPayload: "must-not-be-retained",
         },
         serverContent: {
+          modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "discard-this-audio-payload" } }] },
           outputTranscription: { text: "A current grounded answer." },
           groundingMetadata: {
             webSearchQueries: ["current grounded query"],
@@ -171,7 +175,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
   assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
   assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
-  assert.deepEqual(setup?.generationConfig?.responseModalities, ["TEXT"]);
+  assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.equal(Object.hasOwn(setup || {}, "outputAudioTranscription"), false);
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
   const promptMessage = socket.sentMessages.find((message) => message.clientContent);
@@ -202,9 +206,12 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+  assert.equal(JSON.stringify(result).includes("discard-this-audio-payload"), false);
+  assert.equal(socket.messageSummaries.some(message => message.audioPartCount > 0), false,
+    "Generated audio must be dropped before downstream processing.");
 });
 
-test("Search fails closed and emits exactly one receipt on WebSocket transport failure", async () => {
+test("Search retries transient WebSocket transport failures three times before surfacing exhaustion", async () => {
   for (const failure of ["error", "close"]) {
     const receipts = [];
     class FailingSocket extends TransportFailureSearchWebSocket {
@@ -221,11 +228,48 @@ test("Search fails closed and emits exactly one receipt on WebSocket transport f
       ),
       (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
     );
-    assert.equal(receipts.length, 1, failure + " must emit one usage receipt.");
-    assert.equal(receipts[0].requestCount, 1);
-    assert.equal(receipts[0].outcome, "upstream_error");
+    assert.equal(receipts.length, 3, failure + " must meter each bounded attempt.");
+    assert.ok(receipts.every(receipt => receipt.requestCount === 1));
+    assert.ok(receipts.every(receipt => receipt.outcome === "upstream_error"));
+    assert.equal(FailingSocket.instances.length, 3, "Search must stop after the bounded retry limit.");
     assert.equal(FailingSocket.instances.at(-1).readyState, 3);
   }
+});
+
+test("Search retries one transient failure internally and returns grounded URLs without exposing the failed attempt", async () => {
+  let constructions = 0;
+  class RetryOnceWebSocket extends FakeGeminiWebSocket {
+    constructor(url) {
+      super(url);
+      constructions += 1;
+      this.failThisAttempt = constructions === 1;
+    }
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent && this.failThisAttempt) {
+        queueMicrotask(() => this.emit("error", {}));
+      } else {
+        super.send(payload);
+      }
+    }
+  }
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "retry transient provider failure", limit: 2 },
+    {
+      geminiApiKey: "gemini-retry-test",
+      WebSocketImpl: RetryOnceWebSocket,
+      onUsageReceipt: receipt => receipts.push(receipt),
+    },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results, [{ url: "https://example.com/source" }]);
+  assert.equal(constructions, 2);
+  assert.equal(receipts.length, 2, "Both the failed and successful provider attempts must be metered.");
+  assert.deepEqual(receipts.map(receipt => receipt.outcome), ["upstream_error", "response"]);
+  assert.equal(JSON.stringify(result).includes("SEARCH_UPSTREAM_FAILED"), false);
 });
 
 test("Search rejects an upstream WebSocket response that exceeds the byte budget", async () => {
