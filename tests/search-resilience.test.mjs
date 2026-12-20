@@ -152,6 +152,60 @@ class TransportFailureSearchWebSocket extends FakeGeminiWebSocket {
   }
 }
 
+class Gemini4IdleSearchWebSocket extends FakeGeminiWebSocket {
+  send(payload) {
+    const message = JSON.parse(payload);
+    this.sentMessages.push(message);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+    } else if (message.realtimeInput) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        usageMetadata: { promptTokenCount: 120, responseTokenCount: 32, totalTokenCount: 152 },
+        serverContent: {
+          modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: "discard-this-audio-payload" } }] },
+          groundingMetadata: {
+            webSearchQueries: ["Gemini 4 Live grounded query"],
+            groundingChunks: [{ web: { uri: "https://developers.cloudflare.com/workers/configuration/versions-and-deployments/", title: "Versions and Deployments" } }],
+            groundingSupports: [{ segment: { text: "Cloudflare Workers version documentation." }, groundingChunkIndices: [0] }],
+          },
+          interactionStatus: "IDLE",
+        },
+      }) }));
+    }
+  }
+}
+
+test("Gemini 4 Live completes a grounded Search turn on IDLE when turnComplete is absent", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Find official Cloudflare Workers Versions and Deployments documentation", limit: 1 },
+    {
+      geminiApiKey: "gemini-4-live-test-secret",
+      geminiModel: "gemini-4-live",
+      geminiMaxOutputTokens: 256,
+      geminiMaxAttempts: 1,
+      geminiThinkingLevel: "MINIMAL",
+      geminiTimeoutMs: 45_000,
+      WebSocketImpl: Gemini4IdleSearchWebSocket,
+      onUsageReceipt: receipt => receipts.push(receipt),
+    },
+  );
+  const socket = FakeGeminiWebSocket.instances[0];
+  const setup = socket.sentMessages.find(message => message.setup)?.setup;
+  assert.equal(setup?.model, "models/gemini-4-live");
+  assert.equal(setup?.generationConfig?.maxOutputTokens, 256);
+  assert.deepEqual(setup?.generationConfig?.thinkingConfig, { thinkingLevel: "MINIMAL" });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results, [{
+    url: "https://developers.cloudflare.com/workers/configuration/versions-and-deployments/",
+  }]);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].providerTokenUsage.totalTokenCount, 152);
+  assert.equal(JSON.stringify(result).includes("gemini-4-live-test-secret"), false);
+  assert.equal(JSON.stringify(result).includes("discard-this-audio-payload"), false);
+});
+
 test("web_search exposes ExportFlow Search while keeping its runtime engine internal", async () => {
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
