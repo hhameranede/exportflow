@@ -247,7 +247,7 @@ async function getRobotsPolicy(origin, fetchResource) {
 function canonicalCrawlUrl(url) {
   url.hash = "";
   url.hostname = url.hostname.toLowerCase();
-  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, "");
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid|igshid|ref_src)$/i.test(key)) {
       url.searchParams.delete(key);
