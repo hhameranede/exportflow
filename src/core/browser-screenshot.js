@@ -35,8 +35,12 @@ function isPlainObject(value) {
 }
 
 export function validateScreenshotRequest(input) {
-  if (!isPlainObject(input) || Object.keys(input).some((key) => !["url", "viewport"].includes(key))) {
-    throw new ScreenshotError("INVALID_SCREENSHOT_REQUEST", "Provide only a public URL and an optional bounded viewport.", 400);
+  if (!isPlainObject(input) || Object.keys(input).some((key) => !["url", "viewport", "idempotencyKey"].includes(key))) {
+    throw new ScreenshotError("INVALID_SCREENSHOT_REQUEST", "Provide only a public URL, an optional bounded viewport, and an optional idempotency key.", 400);
+  }
+  if (input.idempotencyKey !== undefined &&
+      (typeof input.idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{8,100}$/.test(input.idempotencyKey))) {
+    throw new ScreenshotError("INVALID_IDEMPOTENCY_KEY", "idempotencyKey must contain 8 to 100 permitted characters.", 400);
   }
 
   let target;
