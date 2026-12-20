@@ -6,6 +6,7 @@ test("Research v5 policy preserves Search and Screenshot pricing and adds 2 cred
   const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
     customerPdfPageMigrations: true,
+    customerResearchBillingMigrations: true,
   });
   try {
     const policy = fixture.sqlite.prepare(
