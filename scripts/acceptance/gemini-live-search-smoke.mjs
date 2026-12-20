@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { createSearchAdapter, GEMINI_LIVE_DEFAULT_MODEL } from "../../src/core/search.js";
 import { fetchPublicResource } from "../../src/core/http-fetch.js";
 
-const apiKey = typeof process.env.GEMINI_API_KEY === "string"
-  ? process.env.GEMINI_API_KEY.trim()
+const apiKey = typeof process.env.GEMINI_ACCEPTANCE_API_KEY === "string"
+  ? process.env.GEMINI_ACCEPTANCE_API_KEY.trim()
   : "";
-assert.ok(apiKey, "GEMINI_API_KEY is required for the bounded live Search acceptance.");
+assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the bounded live Search acceptance.");
 assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025", "Live acceptance must use the existing Production Search model.");
 
 const receipts = [];
@@ -60,7 +60,7 @@ for (const row of result.data.results) {
   const url = new URL(row.url);
   assert.ok(url.protocol === "https:" || url.protocol === "http:", "Every result must be a public HTTP(S) URL.");
 }
-assert.ok(receipts.length >= 1 && receipts.length <= 3, "Every bounded provider attempt must emit one usage receipt.");
+assert.ok(receipts.length >= 1 && receipts.length <= 2, "Every bounded provider attempt (maximum two attempts) must emit one usage receipt.");
 assert.ok(receipts.every((receipt) => receipt.responseBodyBytesRead > 0), "Every emitted usage receipt must include received response bytes.");
 
 const fetchReceiptRows = [];
