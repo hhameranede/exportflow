@@ -853,6 +853,28 @@ test("mapWebsite discovers sitemap URLs and allowed same-origin links", async ()
   assert.equal(calls.length, 3);
 });
 
+test("mapWebsite reports a missing sitemap as non-fatal and continues with page links", async () => {
+  const result = await mapWebsite({ url: "https://example.com/start" }, {
+    fetchResource: async (url) => {
+      if (url.endsWith("/robots.txt")) return {
+        status: 200, body: "User-agent: *", bytes: 14,
+        contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/sitemap.xml")) return {
+        status: 404, body: "", bytes: 0,
+        contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/start")) return {
+        status: 200, body: '<a href="/about">About</a>', bytes: 27,
+        contentType: "text/html", finalUrl: url,
+      };
+      throw new Error("Unexpected URL " + url);
+    },
+  });
+  assert.deepEqual(result.urls.map((item) => item.url), ["https://example.com/about"]);
+  assert.ok(result.warnings.some((warning) => warning.includes("Sitemap unavailable (HTTP 404)")));
+});
+
 test("mapWebsite propagates cancellation to every fetch and does not continue to the homepage", async () => {
   const controller = new AbortController();
   const calls = [];
