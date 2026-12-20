@@ -255,20 +255,32 @@ function sameOriginUrl(value, baseUrl, expectedOrigin) {
 }
 
 async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
-  const sitemapUrls = parseRobotsSitemaps(policy, origin);
-  if (!sitemapUrls.length) sitemapUrls.push(new URL("/sitemap.xml", origin).href);
+  const declaredSitemaps = parseRobotsSitemaps(policy, origin);
+  const fallbackSitemap = new URL("/sitemap.xml", origin).href;
+  const sitemapUrls = declaredSitemaps.length
+    ? declaredSitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps)
+    : [fallbackSitemap];
+  const canTryFallback = declaredSitemaps.length > 0 &&
+    declaredSitemaps.length < MAP_CRAWL_LIMITS.maxSitemaps &&
+    !declaredSitemaps.includes(fallbackSitemap);
+  const candidates = canTryFallback
+    ? [...sitemapUrls, fallbackSitemap]
+    : sitemapUrls;
 
   const urls = [];
   const fetched = [];
-  for (const sitemapUrl of sitemapUrls.slice(0, MAP_CRAWL_LIMITS.maxSitemaps)) {
+  for (const sitemapUrl of candidates.slice(0, MAP_CRAWL_LIMITS.maxSitemaps)) {
     if (urls.length >= maxUrls) break;
+    // A root sitemap is only a fallback when every robots-declared sitemap
+    // returned no usable locations; do not spend the extra request needlessly.
+    if (sitemapUrl === fallbackSitemap && declaredSitemaps.length && urls.length > 0) break;
     try {
       const response = await fetchResource(sitemapUrl, {
         maxBytes: MAP_CRAWL_LIMITS.maxSitemapBytes,
         timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
         maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
         userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
-      allowedOrigin: origin,
+        allowedOrigin: origin,
       });
       if (response.status === 404) {
         warnings.push("Sitemap unavailable (HTTP 404); continuing with robots.txt and page links.");
@@ -516,8 +528,10 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
   };
 
   if (maxPages > 1 && maxDepth >= 1) {
-    for (const url of context.sitemap.urls) add(url, 1, "sitemap");
+    // Follow the seed page's navigation first; sitemap entries can be stale,
+    // generated from legacy routes, or less useful than live in-site links.
     for (const url of context.links.slice(0, CRAWL_COORDINATOR_LIMITS.maxLinksPerPage)) add(url, 1, homepageUrl);
+    for (const url of context.sitemap.urls) add(url, 1, "sitemap");
   }
 
   const warnings = [...context.warnings];
@@ -690,8 +704,14 @@ export async function crawlWebsite(input, options = {}) {
   const warnings = [...context.warnings];
   const visited = new Set();
   const queue = [{ url: context.requestedUrl, depth: 0, discoveredFrom: null }];
+  for (const link of context.links) {
+    if (maxDepth >= 1 && link !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      queue.push({ url: link, depth: 1, discoveredFrom: context.homepage.finalUrl || context.requestedUrl });
+    }
+  }
   for (const sitemapUrl of context.sitemap.urls) {
-    if (maxDepth >= 1 && sitemapUrl !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+    if (maxDepth >= 1 && sitemapUrl !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls &&
+        !queue.some((item) => item.url === sitemapUrl)) {
       queue.push({ url: sitemapUrl, depth: 1, discoveredFrom: "sitemap" });
     }
   }

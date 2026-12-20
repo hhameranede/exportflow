@@ -470,3 +470,80 @@ test("task contract keeps ExportFlow Search provider-neutral and rejects source 
     );
   }
 });
+
+
+test("Search canonicalizes tracking variants and merges duplicate grounded source evidence", async () => {
+  class DuplicateGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "A concise answer supported by distinct sources." },
+            groundingMetadata: {
+              webSearchQueries: ["deduplication test"],
+              groundingChunks: [
+                { web: { uri: "https://example.org/article?utm_source=one", title: "Example article" } },
+                { web: { uri: "https://example.org/article?gclid=tracking#section", title: "Example article duplicate" } },
+                { web: { uri: "https://example.org/another", title: "Another article" } },
+              ],
+              groundingSupports: [
+                { segment: { text: "First supporting passage." }, groundingChunkIndices: [0] },
+                { segment: { text: "Additional supporting evidence." }, groundingChunkIndices: [1] },
+                { segment: { text: "A separate source passage." }, groundingChunkIndices: [2] },
+              ],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+
+  const result = await createSearchAdapter().execute(
+    { query: "Find distinct public evidence", limit: 5 },
+    { geminiApiKey: "gemini-dedup-test-secret", WebSocketImpl: DuplicateGroundingWebSocket },
+  );
+
+  assert.equal(result.data.results.length, 2);
+  assert.equal(result.data.results[0].url, "https://example.org/article?utm_source=one");
+  assert.equal(result.data.results[0].description,
+    "First supporting passage. Additional supporting evidence.");
+  assert.equal(result.data.results[0].rank, 1);
+  assert.equal(result.data.results[1].rank, 2);
+  assert.equal(result.data.results[0].sourceId, "https://example.org/article");
+});
+
+test("Search prompt keeps the exact query as a relevance boundary", async () => {
+  class PromptCaptureWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        this.searchPrompt = message.clientContent.turns[0].parts[0].text;
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "A grounded answer." },
+            groundingMetadata: {
+              webSearchQueries: ["query"],
+              groundingChunks: [{ web: { uri: "https://example.org/source", title: "Source" } }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "specific named topic and date", limit: 1 },
+    { geminiApiKey: "gemini-prompt-test-secret", WebSocketImpl: PromptCaptureWebSocket },
+  );
+  assert.equal(result.status, "succeeded");
+  const socket = PromptCaptureWebSocket.instances.at(-1);
+  assert.match(socket.searchPrompt, /exact query as the relevance boundary/);
+  assert.match(socket.searchPrompt, /primary and authoritative sources/);
+  assert.match(socket.searchPrompt, /syndicated copies/);
+});
