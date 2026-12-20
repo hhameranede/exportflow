@@ -664,3 +664,98 @@ test("Search resolves opaque grounding redirects within the two-request budget",
   assert.equal(receipts.filter(receipt => receipt.transport === "websocket").length, 1);
   assert.ok(receipts.every(receipt => receipt.requestCount === 1));
 });
+
+
+test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP requests", async () => {
+  class WrapperGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        const googleWrapped = "https://www.google.com/url?sa=t&url=" +
+          encodeURIComponent("https://example.org/official/docs?utm_source=gemini#overview");
+        const facebookWrapped = "https://l.facebook.com/l.php?u=" +
+          encodeURIComponent("https://example.net/article");
+        const nestedFacebookWrapped = "https://l.facebook.com/l.php?u=" +
+          encodeURIComponent("https://example.org/nested");
+        const nestedWrapped = "https://www.google.com/url?url=" +
+          encodeURIComponent(nestedFacebookWrapped);
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "Two grounded sources were found." },
+            groundingMetadata: {
+              webSearchQueries: ["CPU grounding URI normalization"],
+              groundingChunks: [
+                { web: { uri: googleWrapped, title: "Official documentation" } },
+                { web: { uri: facebookWrapped, title: "Article" } },
+                { web: { uri: nestedWrapped, title: "Nested article" } },
+              ],
+              groundingSupports: [
+                { segment: { text: "Official documentation evidence." }, groundingChunkIndices: [0] },
+                { segment: { text: "Article evidence." }, groundingChunkIndices: [1] },
+                { segment: { text: "Nested wrapper evidence." }, groundingChunkIndices: [2] },
+              ],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "CPU grounding URI normalization", limit: 5 },
+    {
+      geminiApiKey: "gemini-cpu-uri-test",
+      WebSocketImpl: WrapperGroundingWebSocket,
+      fetchImpl: async () => { throw new Error("CPU-unwrapped URI must not issue HTTP"); },
+    },
+  );
+  assert.deepEqual(result.data.results.map(row => row.url).sort(), [
+    "https://example.org/official/docs?utm_source=gemini#overview",
+    "https://example.net/article",
+    "https://example.org/nested",
+  ].sort());
+  assert.equal(result.data.results[0].sourceId, "https://example.org/official/docs");
+});
+
+test("Gemini grounding URI registry rejects malformed known wrappers without network resolution", async () => {
+  class MalformedWrapperWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "A valid grounded source remains." },
+            groundingMetadata: {
+              webSearchQueries: ["malformed wrapper test"],
+              groundingChunks: [
+                { web: { uri: "https://www.google.com/url?sa=t&url=javascript%3Aalert(1)", title: "Invalid wrapper" } },
+                { web: { uri: "https://l.facebook.com/l.php?u=not-a-url", title: "Invalid redirect" } },
+                { web: { uri: "https://example.com/valid", title: "Valid source" } },
+              ],
+              groundingSupports: [
+                { segment: { text: "Invalid wrapper evidence." }, groundingChunkIndices: [0] },
+                { segment: { text: "Invalid redirect evidence." }, groundingChunkIndices: [1] },
+                { segment: { text: "Valid source evidence." }, groundingChunkIndices: [2] },
+              ],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "malformed wrapper test", limit: 5 },
+    {
+      geminiApiKey: "gemini-cpu-uri-invalid-test",
+      WebSocketImpl: MalformedWrapperWebSocket,
+      fetchImpl: async () => { throw new Error("Malformed wrappers must not issue HTTP"); },
+    },
+  );
+  assert.equal(result.data.results.length, 1);
+  assert.equal(result.data.results[0].url, "https://example.com/valid");
+});
