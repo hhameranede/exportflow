@@ -677,8 +677,10 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
           encodeURIComponent("https://example.org/official/docs?utm_source=gemini#overview");
         const facebookWrapped = "https://l.facebook.com/l.php?u=" +
           encodeURIComponent("https://example.net/article");
+        const nestedFacebookWrapped = "https://l.facebook.com/l.php?u=" +
+          encodeURIComponent("https://example.org/nested");
         const nestedWrapped = "https://www.google.com/url?url=" +
-          encodeURIComponent(facebookWrapped.replace("https://example.net/article", "https://example.org/nested"));
+          encodeURIComponent(nestedFacebookWrapped);
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({
           serverContent: {
             outputTranscription: { text: "Two grounded sources were found." },
