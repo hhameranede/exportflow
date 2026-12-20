@@ -689,7 +689,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
   } finally { fixture.close(); }
 });
 
-test("Search without complete grounded WebSocket evidence creates no durable receipt", async () => {
+test("Search without matching grounded URL source creates no durable receipt", async () => {
   const fixture = createDurableTaskD1();
   const input = { goal: "Search with invalid evidence", operation: "search", query: "test query", limit: 1 };
   const usage = {
@@ -709,8 +709,8 @@ test("Search without complete grounded WebSocket evidence creates no durable rec
     usage, events: [], errors: [],
     result: {
       status: "succeeded",
-      data: { query: "test query", answer: "Answer.", searchQueries: [], resultCount: 1, results: [{ url: "https://example.com/one", title: "One", rank: 1 }] },
-      sources: [{ url: "https://example.com/one", evidence: [{ type: "web_search_result", query: "different query", rank: 1 }] }],
+      data: { query: "test query", resultCount: 1, results: [{ url: "https://example.com/one" }] },
+      sources: [{ url: "https://example.com/two" }],
       warnings: [],
     },
   });
