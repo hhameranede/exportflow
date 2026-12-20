@@ -66,6 +66,7 @@ function groundingRows(metadata, limit, query) {
   const rejectionCounts = {
     missingOrNonHttpUriCount: 0,
     publicUrlValidationRejectedCount: 0,
+    genericHostTitleWithoutEvidenceCount: 0,
   };
   const unique = new Map();
 
@@ -91,6 +92,13 @@ function groundingRows(metadata, limit, query) {
       .filter(item => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
       .map(item => clean(item?.segment?.text, 700))
       .filter(Boolean);
+    let host = "";
+    try { host = new URL(canonicalUrl).hostname.replace(/^www\\./i, "").toLowerCase(); } catch {}
+    const normalizedTitle = title.replace(/^www\\./i, "").toLowerCase().replace(/\\/$/, "");
+    if (host && normalizedTitle === host && snippets.length === 0) {
+      rejectionCounts.genericHostTitleWithoutEvidenceCount += 1;
+      continue;
+    }
     const existing = unique.get(canonicalUrl);
     if (existing) {
       existing.description = [...new Set([
@@ -400,7 +408,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "Search online for this request before answering. Do not answer from memory or skip the search.",
     "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
-    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results.",
+    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
     "Answer the actual question directly with concrete facts supported by the retrieved sources. If evidence is missing or conflicting, say so rather than guessing.",
     "Return ONLY the final answer in at most 100 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
     "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
