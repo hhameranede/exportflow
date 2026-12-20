@@ -642,10 +642,10 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(result.content[0].mimeType, "image/png");
   assert.equal(result.content[0].data, "iVBORw0KGgo=");
   assert.equal(result.structuredContent.browserSessionReused, true);
-  assert.equal(result.structuredContent.browserSessionAgeMs, 250);
+  assert.equal(result.structuredContent.browserSessionAgeMs, undefined);
   assert.equal(result.structuredContent.screenshotCacheHit, false);
   assert.equal(result.structuredContent.screenshotCacheTtlSec, 600);
-  assert.equal(result.structuredContent.browserSessionBudgetRemainingMs, 569750);
+  assert.equal(result.structuredContent.browserSessionBudgetRemainingMs, undefined);
   assert.equal(captureInput.ownerId, "tenant_test_001");
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
@@ -1320,7 +1320,9 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
   assert.equal(policy.perRequestIsolatedContext, true);
-  assert.equal(policy.idleCloseMs, 20_000);
+  assert.equal(policy.idleCloseMs, undefined);
+  assert.equal(policy.accountBrowserTimeBudgetMs, undefined);
+  assert.equal(policy.usageMeter, undefined);
 });
 
 
