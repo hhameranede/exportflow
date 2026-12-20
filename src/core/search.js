@@ -653,16 +653,12 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
               reason: "usage_receipt_fallback_created",
               phase: receiptPhase,
               errorName: typeof receiptError?.name === "string" ? receiptError.name.slice(0, 40) : "Error",
-              ...(receiptError?.name === "ReferenceError" && typeof receiptError?.message === "string" && /^[A-Za-z_$][A-Za-z0-9_$]* is not defined$/.test(receiptError.message)
-                ? { errorMessage: receiptError.message }
-                : {}),
             });
           } catch (fallbackError) {
             notifyDiagnostic({
               reason: "usage_receipt_fallback_failed",
               phase: receiptPhase,
               errorName: typeof fallbackError?.name === "string" ? fallbackError.name.slice(0, 40) : "Error",
-              errorMessage: typeof fallbackError?.message === "string" ? fallbackError.message.slice(0, 120) : "unknown",
             });
           }
         }
