@@ -283,7 +283,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
         allowedOrigin: origin,
       });
       if (response.status === 404) {
-        warnings.push("A sitemap returned HTTP 404; checking the remaining sitemap candidates and page links.");
+        warnings.push("Sitemap unavailable (HTTP 404); continuing with robots.txt and page links.");
         continue;
       }
       if (response.status < 200 || response.status >= 300) {
