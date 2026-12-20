@@ -42,8 +42,8 @@ function isGroundingRedirect(uri) {
 
 function searchTokens(value) {
   return [...new Set(String(value || "").normalize("NFKD").toLowerCase()
-    .replace(/[\\u0300-\\u036f]/g, "")
-    .match(/[\\p{L}\\p{N}]{3,}/gu) || [])];
+    .replace(/[\u0300-\u036f]/g, "")
+    .match(/[\p{L}\p{N}]{3,}/gu) || [])];
 }
 
 function scoreGroundingRow(row, query) {
@@ -73,7 +73,7 @@ function groundingRows(metadata, limit, query) {
     const chunk = chunks[index];
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       continue;
     }
