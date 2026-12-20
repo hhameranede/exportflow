@@ -20,16 +20,16 @@ The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in 
 ## Free-tier constraints
 
 - Cloudflare Workers Free hosts the gateway; Google hosts inference and Search grounding.
-- Each Search task opens one outbound WebSocket session and consumes a Cloudflare Worker request. No Docker, VM, container, paid cache, or R2 is required.
+- Each provider attempt opens one outbound WebSocket session and consumes a Cloudflare Worker request; one Search task is capped at 3 attempts. No Docker, VM, container, paid cache, or R2 is required.
 - Google Gemini API free-tier quotas and model availability apply independently. Google's current pricing page lists 500 Google Search grounding requests per day on the Free tier (shared across Flash and Flash-Lite); a single customer Search request may trigger multiple underlying Google queries. Monitor Google AI Studio usage and quotas; this is not unlimited.
 - Do not assume an unlimited daily quota. Google can change per-project model and grounding limits.
-- The API key is never returned in task results. Search requests `AUDIO` because this Native Audio Live model rejects `TEXT` response modality. The Worker parses each Live message, immediately deletes generated `audio/*` inline payloads in CPU-side processing, and never forwards audio or generated prose to the MCP agent. No output-audio transcription channel is requested. Search retries transient transport, rate-limit, and invalid-grounding failures up to 3 total attempts with short exponential backoff; every provider attempt emits its own usage receipt. After retries, Search succeeds only when verifiable grounding metadata yields at least one validated public HTTP(S) URL. Public results contain URLs only.
+- The API key is never returned in task results. Search requests `AUDIO` because this Native Audio Live model rejects `TEXT` response modality. The Worker parses each Live message, immediately deletes generated `audio/*` inline payloads in CPU-side processing, and never forwards audio or generated prose to the MCP agent. No output-audio transcription channel is requested. Search retries transient transport, rate-limit, and invalid-grounding failures up to 3 total attempts with 1-second then 2-second backoff. Each Live attempt has a 30-second timeout and the overall Search task timeout is 105 seconds. Every provider attempt emits its own usage receipt. If all retries fail or no verifiable URL is available, the adapter returns a transparent `partial` result with zero URLs and a warning; it does not surface a transient MCP tool error or invent fallback sources. Successful public results contain URLs only.
 
 ## Validation before production
 
 1. Configure the `GEMINI_API_KEY` secret on both Workers.
 2. Run a REST Search task with `operation: "search"` and a `query`; omit `source`.
-3. Verify answer text, validated `groundingMetadata` source URLs, and `webSearchQueries`.
+3. Verify that the MCP/REST result contains only validated `groundingMetadata` source URLs; no generated answer, transcript, provider search query strings, or audio should be exposed.
 4. Repeat through MCP `web_search` using only `query` (and optional `limit`).
 5. Verify missing-key, quota, timeout, cancellation, and missing-grounding failures.
 6. Confirm both REST and MCP route to the same Gemini-backed `web.search.v1` adapter.
