@@ -586,3 +586,65 @@ test("Search rejects unsupported bare-domain grounding titles but keeps evidence
   assert.match(result.data.results[0].title, /Durable Objects/);
   assert.match(result.data.results[0].description, /globally distributed coordination/);
 });
+
+
+test("Search resolves opaque grounding redirects within the two-request budget", async () => {
+  class RedirectGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "The official documentation describes Durable Objects." },
+            groundingMetadata: {
+              webSearchQueries: ["Cloudflare Durable Objects"],
+              groundingChunks: [{
+                web: {
+                  uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/example",
+                  title: "Durable Objects documentation",
+                },
+              }],
+              groundingSupports: [{
+                segment: { text: "Durable Objects provide coordination across distributed applications." },
+                groundingChunkIndices: [0],
+              }],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+
+  const calls = [];
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Cloudflare Durable Objects documentation", limit: 5 },
+    {
+      geminiApiKey: "gemini-redirect-test",
+      WebSocketImpl: RedirectGroundingWebSocket,
+      fetchImpl: async url => {
+        calls.push(url);
+        if (calls.length === 1) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://developers.cloudflare.com/durable-objects/" },
+          });
+        }
+        return new Response("destination body is not needed", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+      onUsageReceipt: receipt => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(result.data.results.length, 1);
+  assert.equal(result.data.results[0].url, "https://developers.cloudflare.com/durable-objects/");
+  assert.equal(calls.length, 2);
+  assert.equal(receipts.length, 2);
+  assert.ok(receipts.every(receipt => receipt.transport === "http" && receipt.requestCount === 1));
+});
