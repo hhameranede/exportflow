@@ -57,7 +57,7 @@ export async function executeScreenshotWithCredits({
   const gate = await resolveCreditBillingGate({
     env, db, operation: "screenshot", unitCode: UNIT_CODE, now: timestamp,
   });
-  if (!gate.eligible || gate.rule.creditsPerUnit !== PRICE || gate.rule.maxUnits < 1) {
+  if (!gate.eligible || gate.rule.creditsPerUnit !== PRICE || gate.rule.roundingMode !== "exact" || gate.rule.minCharge !== 0 || gate.rule.maxUnits !== 1) {
     throw creditError("SCREENSHOT_CREDIT_PRICING_INVALID");
   }
 
@@ -82,7 +82,9 @@ export async function executeScreenshotWithCredits({
     result = await capture();
     if (!result || !(result.bytes instanceof Uint8Array) || result.bytes.byteLength < 8 ||
         result.bytes[0] !== 0x89 || result.bytes[1] !== 0x50 ||
-        result.bytes[2] !== 0x4e || result.bytes[3] !== 0x47) {
+        result.bytes[2] !== 0x4e || result.bytes[3] !== 0x47 ||
+        result.bytes[4] !== 0x0d || result.bytes[5] !== 0x0a ||
+        result.bytes[6] !== 0x1a || result.bytes[7] !== 0x0a) {
       throw creditError("INVALID_SCREENSHOT_RESPONSE");
     }
   } catch (error) {
