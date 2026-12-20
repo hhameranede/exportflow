@@ -57,6 +57,8 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0009_website_monitoring_api_contracts.sql",
         "0010_monthly_request_plan_policies.sql",
         "0011_canonical_ef_credit_rate_policy_v2.sql",
+        "0012_canonical_ef_credit_rate_policy_v3.sql",
+        "0013_activate_live_ef_credit_billing.sql",
         "0014_expand_ef_credit_screenshot_operation.sql",
         "0015_screenshot_seven_credit_policy_v4.sql",
         "0016_research_source_billing_v5.sql",
