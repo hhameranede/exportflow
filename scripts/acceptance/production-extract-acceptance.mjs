@@ -618,8 +618,11 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     assert.equal(data.resultCount, data.results.length);
     assert.ok(data.results.every((item) => typeof item.url === "string" && /^https?:\/\//.test(item.url)),
       transport + " Search must return only HTTP(S) source URLs.");
-    assert.ok(sources.every((item) => typeof item.url === "string"),
-      transport + " Search source records must contain URLs only.");
+    assert.equal(sources.length, data.results.length,
+      transport + " Search must return one source record per result.");
+    assert.ok(sources.every((item, index) =>
+      typeof item.url === "string" && item.url === data.results[index].url),
+      transport + " Search source records must exactly match the returned grounded URLs.");
   } else if (operation === "research") {
     assert.equal(data.rendering, "static-http-only");
     assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
