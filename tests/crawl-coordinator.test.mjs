@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { CrawlCoordinator } from "../src/core/crawl-coordinator.js";
+import { CrawlCoordinator, determineCrawlTerminalState } from "../src/core/crawl-coordinator.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
@@ -580,16 +580,25 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
   }
 });
 
-test("Crawl requested page cap succeeds without treating unvisited frontier as partial", () => {
-  const reachedCap = 3 >= 3;
-  const queuedAfterCap = 4;
-  const failedCount = 0;
-  const frontierTruncated = false;
-  const seedIncomplete = false;
-  const finalState = reachedCap
-    ? (failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded")
-    : (queuedAfterCap > 0 ? "partial" : "succeeded");
-  assert.equal(finalState, "succeeded");
+test("Crawl requested page cap succeeds with unvisited URLs remaining", () => {
+  assert.equal(determineCrawlTerminalState({
+    pageCount: 3, maxPages: 3, totalBytes: 30, maxTotalBytes: 1000,
+    queuedCount: 4, failedCount: 0,
+  }), "succeeded");
+});
+
+test("Crawl reports partial when a page failed before the requested cap", () => {
+  assert.equal(determineCrawlTerminalState({
+    pageCount: 2, maxPages: 3, totalBytes: 20, maxTotalBytes: 1000,
+    queuedCount: 0, failedCount: 1,
+  }), "partial");
+});
+
+test("Crawl reports success when byte ceiling ends a bounded run without failures", () => {
+  assert.equal(determineCrawlTerminalState({
+    pageCount: 2, maxPages: 5, totalBytes: 1000, maxTotalBytes: 1000,
+    queuedCount: 3, failedCount: 0,
+  }), "succeeded");
 });
 
 test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
