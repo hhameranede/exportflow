@@ -8,6 +8,7 @@ import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/t
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
 import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "../core/browser-screenshot.js";
+import { executeScreenshotWithCredits } from "../core/screenshot-credit-lifecycle.js";
 import { getOAuthRuntimeConfig } from "../core/oauth-config.js";
 import { listWebsiteMonitors, getWebsiteMonitor, createWebsiteMonitor, updateWebsiteMonitor, deleteWebsiteMonitor, getWebsiteMonitorHistory } from "../core/website-monitoring-control-plane.js";
 
@@ -573,13 +574,20 @@ export function createExportFlowPreviewWorker({
 
       try {
         const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
-        const capture = await getScreenshot({
-          sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
-          ownerId,
-          url: args.url,
-          viewport: validateScreenshotRequest(args).viewport,
-          cache: env?.SCREENSHOT_CACHE,
+        const charged = await executeScreenshotWithCredits({
+          env,
+          db: taskDb,
+          tenantId: taskIdentity.tenantId,
+          requestId: crypto.randomUUID(),
+          capture: () => getScreenshot({
+            sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+            ownerId,
+            url: args.url,
+            viewport: validateScreenshotRequest(args).viewport,
+            cache: env?.SCREENSHOT_CACHE,
+          }),
         });
+        const capture = charged.capture;
         const result = {
           status: "succeeded",
           contentType: "image/png",
@@ -603,6 +611,17 @@ export function createExportFlowPreviewWorker({
           structuredContent: result,
         };
       } catch (error) {
+        const creditCode = typeof error?.code === "string" &&
+          (error.code.startsWith("CREDIT_") || error.code.startsWith("SCREENSHOT_CREDIT_"));
+        if (creditCode) {
+          const insufficient = error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE";
+          return toolContent({
+            error: error.code,
+            message: insufficient
+              ? "Unable to reserve the seven EF Credits required for this Screenshot."
+              : "Screenshot billing is temporarily unavailable.",
+          }, true);
+        }
         const failure = error instanceof ScreenshotError
           ? error
           : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);

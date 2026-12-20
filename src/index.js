@@ -13,6 +13,7 @@ import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
 import { handleWorkspaceRequest } from "./core/workspace-api.js";
 import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "./core/browser-screenshot.js";
+import { executeScreenshotWithCredits } from "./core/screenshot-credit-lifecycle.js";
 
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
@@ -884,14 +885,21 @@ export function createWorker(options = {}) {
 
           try {
             const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
-            const capture = await (options.getScreenshot || getOrCapturePublicScreenshot)({
-              sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
-              ownerId,
-              url: screenshotInput.url,
-              viewport: screenshotInput.viewport,
-              cache: env?.SCREENSHOT_CACHE,
-              ...(options.captureScreenshot ? { capture: options.captureScreenshot } : {}),
+            const charged = await executeScreenshotWithCredits({
+              env,
+              db: env?.EXPORTFLOW_AUTH_DB,
+              tenantId: auth.identity.tenantId,
+              requestId: crypto.randomUUID(),
+              capture: () => (options.getScreenshot || getOrCapturePublicScreenshot)({
+                sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+                ownerId,
+                url: screenshotInput.url,
+                viewport: screenshotInput.viewport,
+                cache: env?.SCREENSHOT_CACHE,
+                ...(options.captureScreenshot ? { capture: options.captureScreenshot } : {}),
+              }),
             });
+            const capture = charged.capture;
             const planQuota = quota.quota || {};
             return new Response(capture.bytes, {
               status: 200,
@@ -909,6 +917,19 @@ export function createWorker(options = {}) {
               },
             });
           } catch (error) {
+            const creditCode = typeof error?.code === "string" &&
+              (error.code.startsWith("CREDIT_") || error.code.startsWith("SCREENSHOT_CREDIT_"));
+            if (creditCode) {
+              const insufficient = error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE";
+              return json({
+                error: {
+                  code: error.code,
+                  message: insufficient
+                    ? "Unable to reserve the seven EF Credits required for this Screenshot."
+                    : "Screenshot billing is temporarily unavailable.",
+                },
+              }, insufficient ? 402 : 503);
+            }
             const failure = error instanceof ScreenshotError
               ? error
               : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);

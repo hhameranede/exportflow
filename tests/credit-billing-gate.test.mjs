@@ -112,6 +112,7 @@ test("enabled gate accepts only the operation-specific durable receipt unit", as
     { operation: "map", unitCode: "successful_map" },
     { operation: "search", unitCode: "successful_search_request" },
     { operation: "crawl", unitCode: "successful_crawl_page" },
+    { operation: "screenshot", unitCode: "successful_screenshot" },
   ];
   for (const item of cases) {
     const result = await resolveCreditBillingGate({
