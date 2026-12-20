@@ -415,7 +415,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "Search online for this request before answering. Do not answer from memory or skip the search.",
     "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
-    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
+    "Prefer primary and authoritative sources, then independent reputable coverage. For queries about a named organization, standards body, government agency, product, or official documentation, actively seek and prioritize its first-party domain. Do not substitute document mirrors, scraped copies, forums, social posts, or file-sharing sites when a relevant primary source is available. If no primary source is grounded, say so instead of implying a secondary copy is official. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
     "Answer the actual question directly with concrete facts supported by the retrieved sources. If evidence is missing or conflicting, say so rather than guessing.",
     "Return ONLY the final answer in at most 100 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
     "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
