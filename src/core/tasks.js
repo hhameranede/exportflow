@@ -283,7 +283,7 @@ export async function executeWebTask(input, options = {}) {
   const isGeminiLiveSearch = input?.operation === "search";
   const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
     ? options.taskTimeoutMs
-    : isGeminiLiveSearch ? 45_000 : DEFAULT_TASK_TIMEOUT_MS;
+    : isGeminiLiveSearch ? 105_000 : DEFAULT_TASK_TIMEOUT_MS;
   const taskTimeoutMs = Math.min(MAX_TASK_TIMEOUT_MS, Math.max(1, requestedTimeout));
   const controls = createTaskExecutionControls(options.signal, taskTimeoutMs);
   const id = idFactory();
