@@ -38,6 +38,16 @@ on:
     type: boolean
     required: true
     default: false
+   expected_platform_version:
+    description: "Exact active Production Platform Worker version ID to verify before acceptance"
+    type: string
+    required: true
+    default: ""
+   expected_mcp_version:
+    description: "Exact active Production MCP Worker version ID to verify before acceptance"
+    type: string
+    required: true
+    default: ""
    run_gemini_live_acceptance:
     description: "Run exactly one live Gemini Search request on the selected isolated feature branch"
     type: boolean
@@ -1602,8 +1612,8 @@ jobs:
   env:
    CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
    CLOUDFLARE_ACCOUNT_ID: 435030befbb9df09ab76f69209c05347
-   EXPECTED_PLATFORM_VERSION: 7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62
-   EXPECTED_MCP_VERSION: 72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b
+   EXPECTED_PLATFORM_VERSION: ${{ inputs.expected_platform_version }}
+   EXPECTED_MCP_VERSION: ${{ inputs.expected_mcp_version }}
   steps:
    - uses: actions/checkout@v4
      with:
@@ -1616,12 +1626,16 @@ jobs:
       EVENT_NAME: ${{ github.event_name }}
       REF: ${{ github.ref }}
       ACCEPTANCE_ONLY: ${{ inputs.production_acceptance_only }}
+      EXPECTED_PLATFORM_VERSION: ${{ inputs.expected_platform_version }}
+      EXPECTED_MCP_VERSION: ${{ inputs.expected_mcp_version }}
      run: |
       set -euo pipefail
       [[ "$EVENT_NAME" == "workflow_dispatch" ]]
       [[ "$REF" == "refs/heads/main" ]]
       [[ "$ACCEPTANCE_ONLY" == "true" ]]
       [[ -n "$CLOUDFLARE_API_TOKEN" ]]
+      [[ "$EXPECTED_PLATFORM_VERSION" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
+      [[ "$EXPECTED_MCP_VERSION" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
       echo "Production acceptance-only gate passed; no deployment command is part of this job."
    - name: Verify official Production Workers are still on the audited versions
      run: |
