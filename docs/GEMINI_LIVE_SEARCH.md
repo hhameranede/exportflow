@@ -1,6 +1,6 @@
 # Gemini Live Search setup
 
-ExportFlow's `web.search.v1` adapter can use Gemini 2.5 Flash Native Audio Live API with Google's built-in Search grounding. The Worker opens one short-lived Live API WebSocket session per Search task and returns only answer text and URLs present in Google's grounding metadata. It does not scrape search-result pages automatically.
+ExportFlow's `web.search.v1` adapter uses Gemini 2.5 Flash Native Audio Live API with Google's built-in Search grounding. The Worker opens short-lived Live API WebSocket sessions and returns only validated source URLs present in Google's grounding metadata. It does not scrape search-result pages automatically.
 
 ## Runtime configuration
 
@@ -23,7 +23,7 @@ The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in 
 - Each Search task opens one outbound WebSocket session and consumes a Cloudflare Worker request. No Docker, VM, container, paid cache, or R2 is required.
 - Google Gemini API free-tier quotas and model availability apply independently. Google's current pricing page lists 500 Google Search grounding requests per day on the Free tier (shared across Flash and Flash-Lite); a single customer Search request may trigger multiple underlying Google queries. Monitor Google AI Studio usage and quotas; this is not unlimited.
 - Do not assume an unlimited daily quota. Google can change per-project model and grounding limits.
-- The API key is never returned in task results. Search runs in text-only response mode (no audio generation or transcription channel); generated text is discarded and never exposed. Search succeeds only when verifiable grounding source metadata yields at least one validated HTTP(S) URL. The public result contains URLs only.
+- The API key is never returned in task results. Search requests `AUDIO` because this Native Audio Live model rejects `TEXT` response modality. The Worker parses each Live message, immediately deletes generated `audio/*` inline payloads in CPU-side processing, and never forwards audio or generated prose to the MCP agent. No output-audio transcription channel is requested. Search retries transient transport, rate-limit, and invalid-grounding failures up to 3 total attempts with short exponential backoff; every provider attempt emits its own usage receipt. After retries, Search succeeds only when verifiable grounding metadata yields at least one validated public HTTP(S) URL. Public results contain URLs only.
 
 ## Validation before production
 
