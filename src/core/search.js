@@ -621,7 +621,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             transport: "websocket",
             requestCount: !error || searchRequestSent ? 1 : 0,
             outcome,
-            responseBodyBytesRead,
+            responseBodyBytesRead: responseBytesRead,
             bytesSource: "websocket_message_utf8",
             elapsedMs: Math.max(0, monotonicNow() - startedAtMs),
             elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
@@ -776,10 +776,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           // failure/close is still counted as an attempted Search operation.
           searchRequestSent = true;
           socket.send(JSON.stringify({
-            clientContent: {
-              turns: [{ role: "user", parts: [{ text: prompt }] }],
-              turnComplete: true,
-            },
+            // Live API's realtimeInput text path returns full groundingChunks;
+            // clientContent currently returns only Search Suggestions/query metadata.
+            realtimeInput: { text: prompt },
           }));
         }
         const serverContent = message.serverContent;
