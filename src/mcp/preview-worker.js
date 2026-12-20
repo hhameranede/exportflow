@@ -612,6 +612,12 @@ export function createExportFlowPreviewWorker({
           structuredContent: result,
         };
       } catch (error) {
+        if (error?.code === "SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED") {
+          return toolContent({
+            error: error.code,
+            message: "This Screenshot idempotency key has already been used. Use a new key for a new capture.",
+          }, true);
+        }
         const creditCode = typeof error?.code === "string" &&
           (error.code.startsWith("CREDIT_") || error.code.startsWith("SCREENSHOT_CREDIT_"));
         if (creditCode) {
