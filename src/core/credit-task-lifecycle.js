@@ -187,6 +187,12 @@ export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, opera
   if (!(await hasCreditLedgerSchema(db))) {
     throw lifecycleError("CREDIT_BILLING_SCHEMA_UNAVAILABLE");
   }
+  if (operation === "research") {
+    const table = await db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='task_research_output_receipts' LIMIT 1",
+    ).first();
+    if (!table) throw lifecycleError("CREDIT_RESEARCH_RECEIPT_SCHEMA_UNAVAILABLE");
+  }
   const pdfPageMeteringEnabled = operation === "extract" && env.EF_CREDITS_PDF_PAGE_METERING_ENABLED === "true";
   if (pdfPageMeteringEnabled) {
     const table = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_extract_output_receipts' LIMIT 1").first();
