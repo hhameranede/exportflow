@@ -72,7 +72,7 @@ test("redirect resolver stops loops and redirects beyond its three-hop bound", a
   }, 5, {
     fetchImpl: async url => {
       fetchCount += 1;
-      const next = "https://redirect.example/step-" + fetchCount;
+      const next = "https://example.com/step-" + fetchCount;
       return new Response(null, { status: 302, headers: { location: next } });
     },
   });
