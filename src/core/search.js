@@ -491,11 +491,11 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   }
   const endpoint = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + encodeURIComponent(apiKey);
   const prompt = [
-    "Search online for this request before answering. Do not answer from memory or skip the search.",
+    "Search online for this request. Do not answer from memory or skip the search.",
     "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
     "Prefer primary and authoritative sources, then independent reputable coverage. For queries about a named organization, standards body, government agency, product, or official documentation, actively seek and prioritize its first-party domain. Do not substitute document mirrors, scraped copies, forums, social posts, or file-sharing sites when a relevant primary source is available. If no primary source is grounded, say so instead of implying a secondary copy is official. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
-    "Answer the actual question directly with concrete facts supported by the retrieved sources. If evidence is missing or conflicting, say so rather than guessing.",
-    "Return ONLY the final answer in at most 100 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
+    "Do not write an answer, summary, explanation, or narration. Use Google Search grounding and return source URLs only. If evidence is missing or conflicting, do not invent or broaden sources.",
+    "Do not produce user-facing prose or audio. The application returns validated source URLs only; grounded metadata is the sole source of truth.",
     "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
     "User search query: " + query,
   ].join("\n");
@@ -508,8 +508,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let searchRequestSent = false;
     let usageReceiptEmitted = false;
     let responseBytesRead = 0;
-    let answer = "";
-    let groundingMetadata = null;
+        let groundingMetadata = null;
     let groundingMetadataCount = 0;
     let observedGroundingChunkCount = 0;
     let observedSearchQueryCount = 0;
@@ -654,8 +653,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512, temperature: 1.0 },
-          outputAudioTranscription: {},
+          generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 128, temperature: 0.2 },
           systemInstruction: {
             parts: [{ text: "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources." }],
           },
@@ -717,11 +715,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           }));
         }
         const serverContent = message.serverContent;
-        const transcript = serverContent?.outputTranscription?.text;
-        if (typeof transcript === "string" && transcript.trim()) answer += transcript;
-        const partText = serverContent?.modelTurn?.parts?.map((part) => part?.text || "").filter(Boolean).join(" ");
-        if (partText) answer += partText;
-        const observedGrounding = findGroundingMetadata(message);
+         const observedGrounding = findGroundingMetadata(message);
         if (observedGrounding) {
           const previousQueries = Array.isArray(groundingMetadata?.webSearchQueries)
             ? groundingMetadata.webSearchQueries
@@ -749,8 +743,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           });
           const results = resolved.rows.slice(0, limit);
           Object.assign(rejectionCounts, resolved.counts);
-          if (!answer.trim() || !results.length) {
-            try { options.onDiagnostic?.({ reason: !answer.trim() ? "answer_missing" : "grounded_sources_missing", answerLength: answer.trim().length,
+          if (!results.length) {
+            try { options.onDiagnostic?.({ reason: "grounded_sources_missing",
               groundingMetadataCount, observedGroundingChunkCount, observedSearchQueryCount,
               finalGroundingChunkCount: Array.isArray(groundingMetadata?.groundingChunks) ? groundingMetadata.groundingChunks.length : 0,
               finalSearchQueryCount: Array.isArray(groundingMetadata?.webSearchQueries) ? groundingMetadata.webSearchQueries.length : 0,
@@ -761,14 +755,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             ));
             return;
           }
-          const searchQueries = Array.isArray(groundingMetadata?.webSearchQueries)
-            ? groundingMetadata.webSearchQueries.filter((item) => typeof item === "string" && item.trim()).slice(0, 10)
-            : [];
-          finish(null, {
-            answer: clean(answer, 12_000),
-            results,
-            searchQueries,
-          });
+          finish(null, { results });
         }
       } catch (error) {
         try {
@@ -830,21 +817,9 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         status: "succeeded",
         data: {
           query,
-          source: "web",
-          engine: "exportflow-search",
-          coverage: "ExportFlow Search provides general public-web discovery with validated, source-backed results.",
-          answer: live.answer,
-          searchQueries: live.searchQueries,
-          resultCount: live.results.length,
-          results: live.results,
-          cacheStatus: null,
+          results: live.results.map((result) => ({ url: result.url })),
         },
-        sources: live.results.map((result) => ({
-          url: result.url,
-          retrievedAt: now(),
-          title: result.title,
-          evidence: [{ type: "web_search_result", query, rank: result.rank }],
-        })),
+        sources: live.results.map((result) => ({ url: result.url, retrievedAt: now() })),
         warnings: [],
       });
     },
