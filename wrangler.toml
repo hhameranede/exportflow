@@ -19,7 +19,7 @@ FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"
 
 # Live one-off EF Credit Top-Ups. Keep disabled until the Production Tenant D1
 # migration is applied and the reviewed Worker release is deployed.
-FREEMIUS_TOPUPS_ENABLED = "false"
+FREEMIUS_TOPUPS_ENABLED = "true"
 FREEMIUS_TOPUP_PLAN_ID = "86546"
 FREEMIUS_TOPUP_PRICING_1500_ID = "135913"
 FREEMIUS_TOPUP_PRICING_2000_ID = "135910"
