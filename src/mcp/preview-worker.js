@@ -205,6 +205,7 @@ const TOOL_DEFINITIONS = Object.freeze([
       properties: {
         url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH },
         viewport: { type: "object", properties: { width: { type: "integer", minimum: 320, maximum: 1920 }, height: { type: "integer", minimum: 240, maximum: 1080 } }, additionalProperties: false },
+        idempotencyKey: { type: "string", minLength: 8, maxLength: 100, pattern: "^[A-Za-z0-9._:-]+$" },
       },
       required: ["url"],
       additionalProperties: false,
@@ -352,7 +353,7 @@ function validateToolArguments(name, args) {
     web_crawl: ["url", "maxPages", "maxDepth", "cacheMode", "idempotencyKey"],
     web_extract: ["url", "schema", "includeArticle", "cacheMode", "idempotencyKey"], web_search: ["query", "limit", "cacheMode", "idempotencyKey"],
     web_research: ["urls", "schema", "cacheMode", "idempotencyKey"],
-    web_screenshot: ["url", "viewport"],
+    web_screenshot: ["url", "viewport", "idempotencyKey"],
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
@@ -578,7 +579,7 @@ export function createExportFlowPreviewWorker({
           env,
           db: taskDb,
           tenantId: taskIdentity.tenantId,
-          requestId: crypto.randomUUID(),
+          requestId: args.idempotencyKey || crypto.randomUUID(),
           capture: () => getScreenshot({
             sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
             ownerId,
