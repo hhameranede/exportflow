@@ -58,7 +58,10 @@ function requestedUnits(operation, input = {}) {
     if (!Number.isSafeInteger(value) || value < 1 || value > 3) {
       throw lifecycleError("CREDIT_TASK_MAX_UNITS_INVALID");
     }
-    return value;
+    // URL-first Research currently returns one selected source per Task.
+    // Reserve only that current maximum; the policy supports up to three once
+    // the Research output contract is expanded to return multiple sources.
+    return 1;
   }
   if (operation !== "crawl") return 1;
   const value = input.maxPages === undefined ? 100 : input.maxPages;
