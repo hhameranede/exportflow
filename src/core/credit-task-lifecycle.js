@@ -8,6 +8,7 @@ const UNIT_BY_OPERATION = Object.freeze({
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
+  research: "successful_research_source",
 });
 const DIGEST = /^[a-f0-9]{64}$/;
 const BILLABLE_OPERATIONS = new Set(Object.keys(UNIT_BY_OPERATION));
@@ -52,6 +53,13 @@ function parseUsage(value) {
 
 function requestedUnits(operation, input = {}) {
   if (operation === "extract") return 10;
+  if (operation === "research") {
+    const value = Array.isArray(input.urls) ? input.urls.length : 0;
+    if (!Number.isSafeInteger(value) || value < 1 || value > 3) {
+      throw lifecycleError("CREDIT_TASK_MAX_UNITS_INVALID");
+    }
+    return value;
+  }
   if (operation !== "crawl") return 1;
   const value = input.maxPages === undefined ? 100 : input.maxPages;
   if (!Number.isSafeInteger(value) || value < 1 || value > 10_000) {
@@ -78,6 +86,13 @@ async function receiptRows(db, { tenantId, taskId, operation, unitCode }) {
     ).bind(tenantId, taskId).all();
     return result?.results || [];
   }
+  if (operation === "research") {
+    const result = await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+      "FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+    ).bind(tenantId, taskId).all();
+    return result?.results || [];
+  }
   if (operation === "search") {
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
@@ -101,6 +116,12 @@ function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
     return row.extraction_format === "pdf" && Number.isSafeInteger(Number(row.page_count)) &&
       Number(row.page_count) >= 1 && Number(row.page_count) <= 10 && DIGEST.test(row.source_digest || "") &&
       Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 && Number(row.source_status) < 300 &&
+      Number.isSafeInteger(Number(row.response_bytes)) && Number(row.response_bytes) >= 0;
+  }
+  if (operation === "research") {
+    return DIGEST.test(row.source_digest || "") &&
+      Number.isInteger(Number(row.source_status)) && Number(row.source_status) >= 200 &&
+      Number(row.source_status) < 300 &&
       Number.isSafeInteger(Number(row.response_bytes)) && Number(row.response_bytes) >= 0;
   }
   if (operation === "search") {
