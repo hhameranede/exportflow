@@ -93,7 +93,11 @@ test("Freemius Screenshot migration rebuilds ledger safely and preserves all rec
     ]);
 
     const receiptTriggers = fixture.sqlite.prepare(
-      "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='trigger' AND name LIKE 'guard_freemius_%receipt_%'",
+      "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='trigger' AND name IN (" +
+      "'guard_freemius_credit_grant_receipt_delete','guard_freemius_credit_grant_receipt_update'," +
+      "'guard_freemius_topup_receipt_delete','guard_freemius_topup_receipt_update'," +
+      "'guard_freemius_sandbox_monthly_receipt_delete','guard_freemius_sandbox_monthly_receipt_update'," +
+      "'guard_freemius_sandbox_topup_receipt_delete','guard_freemius_sandbox_topup_receipt_update')",
     ).get().count;
     assert.equal(receiptTriggers, 8);
     assert.throws(() => fixture.sqlite.prepare(
