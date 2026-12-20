@@ -611,17 +611,15 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     status: "succeeded",
     data: {
       query: "public metering test query",
-      answer: "A grounded answer supported by two sources.",
-      searchQueries: ["public metering test query", "metering source"],
       resultCount: 2,
       results: [
-        { url: "https://example.com/one", title: "Source One", description: "First source.", source: "web", rank: 1 },
-        { url: "https://example.com/two", title: "Source Two", description: "Second source.", source: "web", rank: 2 },
+        { url: "https://example.com/one" },
+        { url: "https://example.com/two" },
       ],
     },
     sources: [
-      { url: "https://example.com/one", title: "Source One", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 1 }] },
-      { url: "https://example.com/two", title: "Source Two", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 2 }] },
+      { url: "https://example.com/one" },
+      { url: "https://example.com/two" },
     ],
     warnings: [],
   };
