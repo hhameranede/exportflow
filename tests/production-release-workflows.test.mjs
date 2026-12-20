@@ -119,6 +119,23 @@ test("legacy combined Production release job is disabled", () => {
   const block = source.slice(start, next < 0 ? undefined : next);
   assert.match(block, /if: \$\{\{ false \}\}/);
 });
+test("Production Extract acceptance-only requires exact caller-supplied active Worker versions and never deploys", () => {
+  const source = workflows.ci;
+  for (const input of ["expected_platform_version", "expected_mcp_version"]) {
+    assert.match(source, new RegExp(input + ":[\\s\\S]{0,240}required: true"));
+  }
+  const start = source.indexOf("\\n production-extract-acceptance-only:");
+  assert.ok(start >= 0, "Dedicated Production acceptance-only job must exist.");
+  const block = source.slice(start);
+  assert.match(block, /inputs\\.production_acceptance_only == true/);
+  assert.match(block, /EXPECTED_PLATFORM_VERSION: \\$\\{\\{ inputs\\.expected_platform_version \\}\\}/);
+  assert.match(block, /EXPECTED_MCP_VERSION: \\$\\{\\{ inputs\\.expected_mcp_version \\}\\}/);
+  assert.match(block, /version_id, expectedVersion/);
+  assert.match(block, /must have exactly one active version/);
+  assert.match(block, /must route 100% to one version/);
+  assert.match(block, /Run one unified synthetic REST and MCP acceptance/);
+  assert.doesNotMatch(block, /wrangler.*deploy|deploy --config|d1 migrations apply/i);
+});
 test("no workflow automatically activates billing or feature flags", () => {
   for (const source of Object.values(workflows)) {
     assert.doesNotMatch(source, /FREEMIUS_PRODUCTION_ENABLED\s*=\s*true/);
