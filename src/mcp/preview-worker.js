@@ -584,7 +584,7 @@ export function createExportFlowPreviewWorker({
             sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
             ownerId,
             url: args.url,
-            viewport: validateScreenshotRequest(args).viewport,
+            viewport: validateScreenshotRequest({ url: args.url, viewport: args.viewport }).viewport,
             cache: env?.SCREENSHOT_CACHE,
           }),
         });
