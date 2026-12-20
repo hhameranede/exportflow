@@ -745,7 +745,7 @@ test("Research reserves up to three source units and settles only verified retur
       idFactory: () => "research-billing-task-01",
     });
 
-    assert.equal(result.ok, true);
+    assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.task.state, "succeeded");
     assert.equal(result.task.usage.billableOutput.successfulUnits, 2);
     assert.equal(result.task.usage.billableOutput.receiptCount, 2);
