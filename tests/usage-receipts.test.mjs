@@ -42,6 +42,52 @@ test("provider token usage aggregates only bounded documented counters and modal
   assert.equal(JSON.stringify(snapshot).includes("must-not-be-retained"), false);
 });
 
+test("Search retries retain one logical billable output and meter resolver HTTP separately", async () => {
+  const searchAdapter = {
+    id: "web.search.v1",
+    async execute(input, options) {
+      options.onUsageReceipt({
+        requestCount: 1, transport: "websocket", outcome: "upstream_error",
+        responseBodyBytesRead: 64, bytesSource: "websocket_message_utf8",
+        groundedResultCount: 0, searchQueryCount: 0, searchQueryCountKnown: true,
+      });
+      options.onUsageReceipt({
+        requestCount: 1, transport: "websocket", outcome: "response",
+        responseBodyBytesRead: 128, bytesSource: "websocket_message_utf8",
+        groundedResultCount: 1, searchQueryCount: 1, searchQueryCountKnown: true,
+      });
+      options.onResolverUsageReceipt({
+        requestCount: 1, transport: "http", outcome: "response",
+        responseBodyBytesRead: 24, bytesSource: "stream_reader_observed",
+      });
+      const url = "https://example.com/grounded-source";
+      return {
+        status: "succeeded",
+        data: { query: input.query, resultCount: 1, results: [{ url }] },
+        sources: [{ url }],
+        warnings: [],
+      };
+    },
+  };
+
+  const task = await executeWebTask(
+    { goal: "Search after one transient retry", operation: "search", query: "bounded retry metering" },
+    { idFactory: () => "search-retry-meter-01", searchAdapter },
+  );
+
+  assert.equal(task.state, "succeeded");
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].receiptCount, 2);
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 2);
+  assert.deepEqual(task.usage.receipts.byAdapter["web.search.v1"].byTransport, { websocket: 2 });
+  assert.deepEqual(task.usage.receipts.byAdapter["web.search.v1"].byOutcome, {
+    upstream_error: 1, response: 1,
+  });
+  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].responseBytes, 192);
+  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].receiptCount, 1);
+  assert.equal(task.usage.billableOutput.unitCode, "successful_search_request");
+  assert.equal(task.usage.billableOutput.successfulUnits, 1);
+});
+
 test("rejected redirects retain their dedicated observational outcome", () => {
   const meter = createUsageMeter();
   recordUsageReceipt(meter, {
