@@ -19,7 +19,6 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   );
   callback({
     reason: "grounded_sources_missing",
-    answerLength: 22,
     groundingMetadataCount: 2,
     observedGroundingChunkCount: 4,
     observedSearchQueryCount: 3,
@@ -36,7 +35,6 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   assert.deepEqual(records[0], {
     type: "exportflow.search.diagnostic",
     reason: "grounded_sources_missing",
-    answerLength: 22,
     groundingMetadataCount: 2,
     observedGroundingChunkCount: 4,
     observedSearchQueryCount: 3,
