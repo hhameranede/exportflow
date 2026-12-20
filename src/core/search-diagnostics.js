@@ -4,7 +4,9 @@ const ALLOWED_REASONS = new Set([
   "usage_receipt_fallback_created",
   "usage_receipt_fallback_failed",
   "message_parsed",
+  "audio_payloads_discarded",
   "retry_scheduled",
+  "retry_exhausted",
   "grounded_sources_missing",
   "message_processing_failed",
 ]);
@@ -45,6 +47,7 @@ export function createSearchDiagnosticCallback(env, logger = console) {
         "attempt",
         "maxAttempts",
         "delayMs",
+        "count",
       ].reduce((out, key) => {
         const value = boundedCount(event[key]);
         if (value !== undefined) out[key] = value;
