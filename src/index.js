@@ -862,6 +862,10 @@ export function createWorker(options = {}) {
             ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
           });
 
+          const screenshotIdempotencyKey = request.headers.get("idempotency-key") || undefined;
+          if (screenshotIdempotencyKey !== undefined && !/^[A-Za-z0-9._:-]{8,100}$/.test(screenshotIdempotencyKey)) {
+            return json({ error: { code: "INVALID_IDEMPOTENCY_KEY", message: "Idempotency-Key must contain 8 to 100 letters, numbers, dots, underscores, colons, or hyphens." } }, 400);
+          }
           let screenshotInput;
           try {
             screenshotInput = validateScreenshotRequest(await readBoundedJsonBody(request, 8_192));
@@ -889,7 +893,7 @@ export function createWorker(options = {}) {
               env,
               db: env?.EXPORTFLOW_AUTH_DB,
               tenantId: auth.identity.tenantId,
-              requestId: crypto.randomUUID(),
+              requestId: screenshotIdempotencyKey || crypto.randomUUID(),
               capture: () => (options.getScreenshot || getOrCapturePublicScreenshot)({
                 sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
                 ownerId,
@@ -917,6 +921,9 @@ export function createWorker(options = {}) {
               },
             });
           } catch (error) {
+            if (error?.code === "SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED") {
+              return json({ error: { code: error.code, message: "This Screenshot idempotency key has already been used. Use a new key for a new capture." } }, 409);
+            }
             const creditCode = typeof error?.code === "string" &&
               (error.code.startsWith("CREDIT_") || error.code.startsWith("SCREENSHOT_CREDIT_"));
             if (creditCode) {
