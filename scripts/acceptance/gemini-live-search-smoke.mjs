@@ -20,20 +20,22 @@ const searchOptions = {
   onUsageReceipt: (receipt) => receipts.push(receipt),
 };
 let result;
-let attempts = 0;
-for (let attempt = 1; attempt <= 2; attempt++) {
-  attempts = attempt;
-  try {
-    result = await adapter.execute(searchInput, searchOptions);
-    break;
-  } catch (error) {
-    if (attempt === 1 && error?.code === "SEARCH_UPSTREAM_INVALID_RESPONSE") {
-      continue;
-    }
-    throw error;
-  }
+const diagnostics = [];
+try {
+  result = await adapter.execute(searchInput, {
+    ...searchOptions,
+    onDiagnostic: (event) => diagnostics.push(event),
+  });
+} catch (error) {
+  console.error(JSON.stringify({
+    acceptance: "failed",
+    errorCode: error?.code || "UNKNOWN",
+    httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
+    usageReceipt: error?.usageReceipt || null,
+    diagnostics,
+  }));
+  throw error;
 }
-assert.ok(result, "Gemini Search must succeed within two bounded attempts.");
 
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.ok(Array.isArray(result.data.results) && result.data.results.length > 0, "Grounded source URLs are required.");
