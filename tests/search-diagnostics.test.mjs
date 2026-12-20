@@ -44,6 +44,24 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   assert.equal(JSON.stringify(records).includes("secret"), false);
 });
 
+test("ReferenceError diagnostics expose only a safe missing-identifier hint", () => {
+  const records = [];
+  const callback = createSearchDiagnosticCallback(
+    { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
+    { info: (line) => records.push(JSON.parse(line)) },
+  );
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "missingField is not defined" });
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "apiKey is not defined" });
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "provider returned secret material" });
+  assert.equal(records.length, 1);
+  assert.deepEqual(records[0], {
+    type: "exportflow.search.diagnostic",
+    reason: "usage_receipt_fallback_created",
+    errorName: "ReferenceError",
+    errorMessage: "missingField is not defined",
+  });
+});
+
 test("Search message-processing failures are classified without retaining raw exceptions", async () => {
   class InvalidJsonWebSocket {
     constructor() {
