@@ -547,3 +547,42 @@ test("Search prompt keeps the exact query as a relevance boundary", async () => 
   assert.match(socket.searchPrompt, /primary and authoritative sources/);
   assert.match(socket.searchPrompt, /syndicated copies/);
 });
+
+
+test("Search rejects unsupported bare-domain grounding titles but keeps evidence-backed sources", async () => {
+  class GenericDomainTitleWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.clientContent) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: "Cloudflare Durable Objects are documented in the official Workers documentation." },
+            groundingMetadata: {
+              webSearchQueries: ["Cloudflare Workers Durable Objects"],
+              groundingChunks: [
+                { web: { uri: "https://developers.cloudflare.com/", title: "developers.cloudflare.com" } },
+                { web: { uri: "https://developers.cloudflare.com/durable-objects/", title: "Durable Objects · Cloudflare Workers docs" } },
+              ],
+              groundingSupports: [
+                { segment: { text: "Durable Objects provide globally distributed coordination for applications." }, groundingChunkIndices: [1] },
+              ],
+            },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+
+  const result = await createSearchAdapter().execute(
+    { query: "Cloudflare Workers Durable Objects", limit: 5 },
+    { geminiApiKey: "gemini-domain-quality-test", WebSocketImpl: GenericDomainTitleWebSocket },
+  );
+
+  assert.equal(result.data.results.length, 1);
+  assert.equal(result.data.results[0].url, "https://developers.cloudflare.com/durable-objects/");
+  assert.match(result.data.results[0].title, /Durable Objects/);
+  assert.match(result.data.results[0].description, /globally distributed coordination/);
+});
