@@ -780,3 +780,62 @@ test("Research reserves up to three source units and settles only verified retur
     fixture.close();
   }
 });
+
+
+test("partial Research releases its full reservation and creates no billable source receipts", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research_source",
+      creditsPerUnit: 2, maxUnits: 3,
+    });
+    await seedAccount(fixture);
+    const urls = ["https://example.com/research-partial"];
+    const result = await executeDurableTask({
+      db: fixture.db,
+      identity: {
+        tenantId: TENANT, planCode: "developer", policyVersion: "test-v1",
+        quotaPeriod: "daily", requestLimit: 100, scopes: ["tasks:research", "tasks:read"],
+      },
+      input: {
+        goal: "Research a supplied source with missing required evidence",
+        operation: "research", urls,
+        schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      },
+      idempotencyKey: "research-partial-idem-01",
+      executeTask: executeWebTask,
+      executeOptions: {
+        researchAdapter: {
+          id: "web.research.v1",
+          execute: async () => ({
+            status: "partial",
+            data: { fields: {}, fieldEvidence: [] },
+            sources: [],
+            warnings: ["Required evidence was not found."],
+          }),
+        },
+      },
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+      now: () => NOW,
+      idFactory: () => "research-partial-task-01",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.task.state, "partial");
+    assert.equal(result.task.usage.billableOutput, undefined);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-partial-task-01").n, 0);
+    const reservation = fixture.sqlite.prepare(
+      "SELECT reserved_amount,settled_amount,status FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-partial-task-01");
+    assert.equal(reservation.reserved_amount, 2);
+    assert.equal(reservation.settled_amount, 0);
+    assert.equal(reservation.status, "released");
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+  } finally {
+    fixture.close();
+  }
+});
