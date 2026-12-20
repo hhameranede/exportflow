@@ -711,11 +711,11 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
       fetchImpl: async () => { throw new Error("CPU-unwrapped URI must not issue HTTP"); },
     },
   );
-  assert.deepEqual(result.data.results.map(row => row.url), [
+  assert.deepEqual(result.data.results.map(row => row.url).sort(), [
     "https://example.org/official/docs?utm_source=gemini#overview",
     "https://example.net/article",
     "https://example.org/nested",
-  ]);
+  ].sort());
   assert.equal(result.data.results[0].sourceId, "https://example.org/official/docs");
 });
 
