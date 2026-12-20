@@ -611,6 +611,17 @@ export function createExportFlowPreviewWorker({
           structuredContent: result,
         };
       } catch (error) {
+        const creditCode = typeof error?.code === "string" &&
+          (error.code.startsWith("CREDIT_") || error.code.startsWith("SCREENSHOT_CREDIT_"));
+        if (creditCode) {
+          const insufficient = error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE";
+          return toolContent({
+            error: error.code,
+            message: insufficient
+              ? "Unable to reserve the seven EF Credits required for this Screenshot."
+              : "Screenshot billing is temporarily unavailable.",
+          }, true);
+        }
         const failure = error instanceof ScreenshotError
           ? error
           : new ScreenshotError("BROWSER_RUN_FAILED", "Cloudflare Browser Session could not capture this page.", 502);
