@@ -136,7 +136,7 @@ test("Screenshot v4 preserves all six v3 rates and activates exactly seven Scree
       "SELECT status,effective_at FROM credit_rate_policies WHERE policy_version='candidate-2026-12-20-v4'",
     ).get();
     assert.equal(policy.status, "active");
-    assert.match(policy.effective_at, /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/);
+    assert.match(policy.effective_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     const screenshotRule = sqlite.prepare(
       "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
       "WHERE policy_version='candidate-2026-12-20-v4' AND operation='screenshot'",
