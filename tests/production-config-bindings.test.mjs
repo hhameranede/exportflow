@@ -140,12 +140,12 @@ const productionAcceptanceWorkflow = readFileSync(new URL("../.github/workflows/
 test("Production acceptance-only guard pins the current audited Worker versions", () => {
   assert.match(
     productionAcceptanceWorkflow,
-    /^\s+EXPECTED_PLATFORM_VERSION:\s*7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62\s*$/m,
+    /^\s+EXPECTED_PLATFORM_VERSION:\s*4b7a9c40-a9ce-4a44-ad2d-208c319f4d8d\s*$/m,
     "Production Platform acceptance pin must match the currently audited 100% active Worker version.",
   );
   assert.match(
     productionAcceptanceWorkflow,
-    /^\s+EXPECTED_MCP_VERSION:\s*72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b\s*$/m,
+    /^\s+EXPECTED_MCP_VERSION:\s*f3aaeeab-ab13-4bd8-a1c2-31c1f3b05579\s*$/m,
     "Production MCP acceptance pin must match the currently audited 100% active Worker version.",
   );
   assert.doesNotMatch(
