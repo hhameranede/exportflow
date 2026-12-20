@@ -594,11 +594,25 @@ test("Crawl reports partial when a page failed before the requested cap", () => 
   }), "partial");
 });
 
-test("Crawl reports success when byte ceiling ends a bounded run without failures", () => {
+test("Crawl reports partial when the byte ceiling truncates a bounded run", () => {
   assert.equal(determineCrawlTerminalState({
     pageCount: 2, maxPages: 5, totalBytes: 1000, maxTotalBytes: 1000,
-    queuedCount: 3, failedCount: 0,
-  }), "succeeded");
+    queuedCount: 3, failedCount: 0, frontierTruncated: true,
+  }), "partial");
+});
+
+test("Crawl preserves partial when the page cap is reached after frontier truncation", () => {
+  assert.equal(determineCrawlTerminalState({
+    pageCount: 3, maxPages: 3, totalBytes: 30, maxTotalBytes: 1000,
+    queuedCount: 4, failedCount: 0, frontierTruncated: true,
+  }), "partial");
+});
+
+test("Crawl preserves partial when the starting page is incomplete", () => {
+  assert.equal(determineCrawlTerminalState({
+    pageCount: 1, maxPages: 3, totalBytes: 10, maxTotalBytes: 1000,
+    queuedCount: 0, failedCount: 0, seedIncomplete: true,
+  }), "partial");
 });
 
 test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
