@@ -750,7 +750,7 @@ test("Search prompt keeps the exact query as a relevance boundary", async () => 
   assert.match(socket.searchPrompt, /document mirrors/);
   assert.match(socket.searchPrompt, /return only the best relevant verified URLs/);
   assert.match(socket.searchPrompt, /syndicated copies/);
-  assert.match(socket.searchPrompt, /Answer the request concisely using Google Search grounding/);
+  assert.match(socket.searchPrompt, /Use a concise text response/);
   assert.match(socket.searchPrompt, /ignores all generated prose/);
   assert.match(socket.searchPrompt, /validated source URLs/);
 });
