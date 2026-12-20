@@ -7,6 +7,7 @@ const ALLOWED_REASONS = new Set([
   "answer_missing",
   "grounded_sources_missing",
   "message_processing_failed",
+  "retrying_without_grounding",
 ]);
 
 const SAFE_ERROR_NAMES = new Set(["Error", "TypeError", "SyntaxError", "RangeError"]);
@@ -29,6 +30,7 @@ export function createSearchDiagnosticCallback(env, logger = console) {
       type: "exportflow.search.diagnostic",
       reason,
       ...(SAFE_ERROR_NAMES.has(event.errorName) ? { errorName: event.errorName } : {}),
+      ...(Number.isSafeInteger(event.attempt) && event.attempt >= 1 && event.attempt <= 2 ? { attempt: event.attempt } : {}),
       ...(["hasSetupComplete", "hasServerContent", "turnComplete"].reduce((out, key) => {
         if (typeof event[key] === "boolean") out[key] = event[key];
         return out;

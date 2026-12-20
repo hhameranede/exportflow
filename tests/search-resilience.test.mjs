@@ -306,11 +306,11 @@ test("failed Search receipts still count grounding queries when metadata is pres
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0].outcome, "upstream_error");
-  assert.equal(receipts[0].searchQueryCount, 2);
-  assert.equal(receipts[0].searchQueryCountKnown, true);
-  assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
+  assert.equal(receipts.length, 2);
+  assert.ok(receipts.every((receipt) => receipt.outcome === "upstream_error"));
+  assert.ok(receipts.every((receipt) => receipt.searchQueryCount === 2));
+  assert.ok(receipts.every((receipt) => receipt.searchQueryCountKnown === true));
+  assert.equal(JSON.stringify(receipts).includes("failed-query-1"), false);
 });
 
 test("Search grounding query counts are marked unknown when the 100-query metadata cap is exceeded", async () => {
@@ -469,4 +469,55 @@ test("task contract keeps ExportFlow Search provider-neutral and rejects source 
       (error) => error?.code === "INVALID_SEARCH_SOURCE",
     );
   }
+});
+
+
+test("Search retries once on missing grounded sources without changing the configured Gemini model", async () => {
+  class FlakyGroundingWebSocket extends FakeGeminiWebSocket {
+    static requests = 0;
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+        return;
+      }
+      if (message.clientContent) {
+        FlakyGroundingWebSocket.requests += 1;
+        const first = FlakyGroundingWebSocket.requests === 1;
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          serverContent: {
+            outputTranscription: { text: first ? "I will search." : "The official documentation explains the feature." },
+            ...(first ? {} : {
+              groundingMetadata: {
+                webSearchQueries: ["official documentation"],
+                groundingChunks: [{ web: { uri: "https://example.com/official", title: "Official documentation" } }],
+              },
+            }),
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  FlakyGroundingWebSocket.requests = 0;
+  const receipts = [];
+  const diagnostics = [];
+  const result = await createSearchAdapter().execute(
+    { query: "Find official documentation", limit: 2 },
+    {
+      geminiApiKey: "gemini-retry-test-secret",
+      WebSocketImpl: FlakyGroundingWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+      onDiagnostic: (event) => diagnostics.push(event),
+    },
+  );
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(FlakyGroundingWebSocket.requests, 2);
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.results[0].url, "https://example.com/official");
+  assert.equal(receipts.length, 2);
+  assert.equal(receipts[0].outcome, "upstream_error");
+  assert.equal(receipts[1].outcome, "response");
+  assert.ok(diagnostics.some((event) => event.reason === "retrying_without_grounding" && event.attempt === 2));
+  assert.equal(JSON.stringify(result).includes("gemini-retry-test-secret"), false);
 });
