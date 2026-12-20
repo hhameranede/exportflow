@@ -596,26 +596,6 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         usageReceiptEmitted = true;
         let receiptPhase = "start";
         try {
-          receiptPhase = "error_code";
-          const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
-            ? error.code
-            : null;
-          receiptPhase = "outcome";
-          const outcome = !error
-            ? "response"
-            : errorCode === "TASK_CANCELLED"
-              ? "cancelled"
-              : error?.httpStatus === 504
-                ? "timeout"
-                : "upstream_error";
-          receiptPhase = "grounding_counts";
-          const groundedResultCount = Array.isArray(value?.results) ? value.results.length : 0;
-          const hasSearchQueryCount = Array.isArray(groundingMetadata?.webSearchQueries);
-          const searchQueryCountKnown = hasSearchQueryCount && !searchQueryCountOverflow &&
-            groundingMetadata.webSearchQueries.length < 100;
-          const searchQueryCount = hasSearchQueryCount
-            ? Math.min(100, groundingMetadata.webSearchQueries.length)
-            : 0;
           receiptPhase = "receipt_object";
           const usageReceipt = buildDegradedSearchUsageReceipt({
             error,
