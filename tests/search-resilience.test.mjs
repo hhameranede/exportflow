@@ -677,6 +677,8 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
           encodeURIComponent("https://example.org/official/docs?utm_source=gemini#overview");
         const facebookWrapped = "https://l.facebook.com/l.php?u=" +
           encodeURIComponent("https://example.net/article");
+        const nestedWrapped = "https://www.google.com/url?url=" +
+          encodeURIComponent(facebookWrapped.replace("https://example.net/article", "https://example.org/nested"));
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({
           serverContent: {
             outputTranscription: { text: "Two grounded sources were found." },
@@ -685,10 +687,12 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
               groundingChunks: [
                 { web: { uri: googleWrapped, title: "Official documentation" } },
                 { web: { uri: facebookWrapped, title: "Article" } },
+                { web: { uri: nestedWrapped, title: "Nested article" } },
               ],
               groundingSupports: [
                 { segment: { text: "Official documentation evidence." }, groundingChunkIndices: [0] },
                 { segment: { text: "Article evidence." }, groundingChunkIndices: [1] },
+                { segment: { text: "Nested wrapper evidence." }, groundingChunkIndices: [2] },
               ],
             },
             turnComplete: true,
@@ -708,6 +712,7 @@ test("Gemini grounding URL rules unwrap known query wrappers on CPU without HTTP
   assert.deepEqual(result.data.results.map(row => row.url), [
     "https://example.org/official/docs?utm_source=gemini#overview",
     "https://example.net/article",
+    "https://example.org/nested",
   ]);
   assert.equal(result.data.results[0].sourceId, "https://example.org/official/docs");
 });
