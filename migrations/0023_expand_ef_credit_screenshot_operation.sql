@@ -193,6 +193,51 @@ DROP TABLE freemius_sandbox_topup_grant_receipts_0023_backup;
 CREATE INDEX idx_freemius_sandbox_topup_receipts_tenant
   ON freemius_sandbox_topup_grant_receipts(tenant_id, granted_at DESC);
 
+-- Restore append-only guards removed when the receipt tables were rebuilt.
+CREATE TRIGGER guard_freemius_credit_grant_receipt_delete
+BEFORE DELETE ON freemius_credit_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_CREDIT_GRANT_RECEIPT_APPEND_ONLY');
+END;
+CREATE TRIGGER guard_freemius_credit_grant_receipt_update
+BEFORE UPDATE ON freemius_credit_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_CREDIT_GRANT_RECEIPT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER guard_freemius_topup_receipt_delete
+BEFORE DELETE ON freemius_topup_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_TOPUP_RECEIPT_APPEND_ONLY');
+END;
+CREATE TRIGGER guard_freemius_topup_receipt_update
+BEFORE UPDATE ON freemius_topup_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_TOPUP_RECEIPT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER guard_freemius_sandbox_monthly_receipt_delete
+BEFORE DELETE ON freemius_sandbox_monthly_credit_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_MONTHLY_RECEIPT_APPEND_ONLY');
+END;
+CREATE TRIGGER guard_freemius_sandbox_monthly_receipt_update
+BEFORE UPDATE ON freemius_sandbox_monthly_credit_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_MONTHLY_RECEIPT_APPEND_ONLY');
+END;
+
+CREATE TRIGGER guard_freemius_sandbox_topup_receipt_delete
+BEFORE DELETE ON freemius_sandbox_topup_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_TOPUP_RECEIPT_APPEND_ONLY');
+END;
+CREATE TRIGGER guard_freemius_sandbox_topup_receipt_update
+BEFORE UPDATE ON freemius_sandbox_topup_grant_receipts
+BEGIN
+  SELECT RAISE(ABORT, 'FREEMIUS_SANDBOX_TOPUP_RECEIPT_APPEND_ONLY');
+END;
+
 CREATE INDEX idx_credit_reservations_tenant_status ON credit_reservations(tenant_id,status,expires_at);
 CREATE INDEX idx_credit_reservations_task ON credit_reservations(tenant_id,task_id,operation);
 CREATE INDEX idx_credit_ledger_tenant_time ON credit_ledger_entries(tenant_id,created_at DESC);
