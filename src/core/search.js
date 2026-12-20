@@ -620,7 +620,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             value.usageReceipt = usageReceipt;
           }
           receiptPhase = "diagnostic_notify";
-          notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
+          notifyDiagnostic({ reason: "usage_receipt_created", searchQueryCountKnown: usageReceipt.searchQueryCountKnown, hasProviderTokens: Boolean(liveUsageMetadata) });
         } catch (receiptError) {
           // A bookkeeping bug must never erase an upstream request that already
           // happened. Emit a deliberately degraded receipt with only evidence
