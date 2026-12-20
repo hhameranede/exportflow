@@ -165,6 +165,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
     { query: "latest Cloudflare Workers", limit: 3 },
     {
       geminiApiKey: "gemini-test-secret-do-not-leak",
+      geminiMaxOutputTokens: 1024,
       WebSocketImpl: FakeGeminiWebSocket,
       onUsageReceipt: (receipt) => receipts.push(receipt),
       onDiagnostic: (event) => diagnostics.push(event),
@@ -175,7 +176,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
   assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
-  assert.equal(setup?.generationConfig?.maxOutputTokens, 128);
+  assert.equal(setup?.generationConfig?.maxOutputTokens, 1024);
   assert.equal(Object.hasOwn(setup || {}, "outputAudioTranscription"), false);
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
   const promptMessage = socket.sentMessages.find((message) => message.realtimeInput);
