@@ -39,7 +39,7 @@ on:
     required: true
     default: false
    run_gemini_live_acceptance:
-    description: "Run one logical live Gemini Search acceptance (up to 3 metered provider attempts) on the selected isolated feature branch"
+    description: "Run one Gemini 4 Live Search smoke test with exactly one metered provider request on the exact isolated branch"
     type: boolean
     required: true
     default: false
