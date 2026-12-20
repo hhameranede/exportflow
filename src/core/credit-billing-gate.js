@@ -15,7 +15,7 @@ function billingError(code) {
 }
 
 function validateBillingUnit(operation, unitCode) {
-  if (!["fetch", "map", "crawl", "extract", "search"].includes(operation) ||
+  if (!["fetch", "map", "crawl", "extract", "search", "screenshot"].includes(operation) ||
       typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
     throw billingError("CREDIT_BILLING_REQUEST_INVALID");
   }
