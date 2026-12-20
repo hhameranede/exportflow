@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { crawlWebsite, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
+import { crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
 import { ExtractionError, extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
@@ -2030,4 +2030,101 @@ test("PDF task usage accounts for actual fetched bytes on success and parser fai
   assert.equal(failed.state, "failed");
   assert.equal(failed.errors[0].code, "PDF_PARSE_FAILED");
   assert.equal(failed.usage.responseBytes, malformedPdf.byteLength);
+});
+
+
+test("mapWebsite falls back to the root sitemap when a robots-declared sitemap is broken", async () => {
+  const calls = [];
+  const result = await mapWebsite({ url: "https://example.com/start" }, {
+    fetchResource: async (url) => {
+      calls.push(url);
+      if (url.endsWith("/robots.txt")) return {
+        status: 200, body: "User-agent: *\\nSitemap: https://example.com/missing-sitemap.xml",
+        bytes: 68, contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/missing-sitemap.xml")) return {
+        status: 404, body: "", bytes: 0, contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/sitemap.xml")) return {
+        status: 200,
+        body: "<urlset><url><loc>https://example.com/from-root-sitemap</loc></url></urlset>",
+        bytes: 76, contentType: "application/xml", finalUrl: url,
+      };
+      if (url.endsWith("/start")) return {
+        status: 200, body: '<a href="/from-link">Link</a>', bytes: 27,
+        contentType: "text/html", finalUrl: url,
+      };
+      throw new Error("Unexpected URL " + url);
+    },
+  });
+
+  assert.deepEqual(result.urls.map((item) => item.url), [
+    "https://example.com/from-root-sitemap",
+    "https://example.com/from-link",
+  ]);
+  assert.equal(result.sitemaps[0].url, "https://example.com/sitemap.xml");
+  assert.ok(result.warnings.some((warning) => warning.includes("HTTP 404")));
+  assert.ok(calls.includes("https://example.com/sitemap.xml"));
+});
+
+test("CrawlCoordinator seed prioritizes live seed-page links before sitemap URLs", async () => {
+  const seed = await createCrawlCoordinatorSeed(
+    { url: "https://example.com/start", maxPages: 3, maxDepth: 1 },
+    {
+      fetchResource: async (url) => {
+        if (url.endsWith("/robots.txt")) return {
+          status: 200,
+          body: "User-agent: *\\nSitemap: https://example.com/sitemap.xml",
+          bytes: 60, contentType: "text/plain", finalUrl: url,
+        };
+        if (url.endsWith("/sitemap.xml")) return {
+          status: 200,
+          body: "<urlset><url><loc>https://example.com/stale-sitemap-page</loc></url></urlset>",
+          bytes: 80, contentType: "application/xml", finalUrl: url,
+        };
+        if (url.endsWith("/start")) return {
+          status: 200, body: '<a href="/live-navigation-page">Live</a>', bytes: 38,
+          contentType: "text/html", finalUrl: url,
+        };
+        throw new Error("Unexpected URL " + url);
+      },
+    },
+  );
+
+  assert.equal(seed.queue[0].url, "https://example.com/live-navigation-page");
+  assert.equal(seed.queue[0].discoveredFrom, "https://example.com/start");
+  assert.equal(seed.queue[1].url, "https://example.com/stale-sitemap-page");
+  assert.equal(seed.queue[1].discoveredFrom, "sitemap");
+});
+
+test("direct Crawl follows same-origin links when the sitemap is unavailable", async () => {
+  const fetched = [];
+  const result = await crawlWebsite({ url: "https://example.com/start", maxPages: 3, maxDepth: 1 }, {
+    fetchResource: async (url) => {
+      fetched.push(url);
+      if (url.endsWith("/robots.txt")) return {
+        status: 200, body: "User-agent: *", bytes: 14,
+        contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/sitemap.xml")) return {
+        status: 404, body: "", bytes: 0, contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/start")) return {
+        status: 200, body: '<a href="/article">Article</a>', bytes: 28,
+        contentType: "text/html", finalUrl: url,
+      };
+      if (url.endsWith("/article")) return {
+        status: 200, body: "Article content", bytes: 15,
+        contentType: "text/plain", finalUrl: url,
+      };
+      throw new Error("Unexpected URL " + url);
+    },
+  });
+
+  assert.equal(result.pageCount, 2);
+  assert.deepEqual(result.pages.map((page) => page.url), [
+    "https://example.com/start",
+    "https://example.com/article",
+  ]);
+  assert.ok(fetched.includes("https://example.com/article"));
 });
