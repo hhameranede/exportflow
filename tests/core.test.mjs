@@ -2039,7 +2039,7 @@ test("mapWebsite falls back to the root sitemap when a robots-declared sitemap i
     fetchResource: async (url) => {
       calls.push(url);
       if (url.endsWith("/robots.txt")) return {
-        status: 200, body: "User-agent: *\\nSitemap: https://example.com/missing-sitemap.xml",
+        status: 200, body: "User-agent: *\nSitemap: https://example.com/missing-sitemap.xml",
         bytes: 68, contentType: "text/plain", finalUrl: url,
       };
       if (url.endsWith("/missing-sitemap.xml")) return {
@@ -2074,7 +2074,7 @@ test("CrawlCoordinator seed prioritizes live seed-page links before sitemap URLs
       fetchResource: async (url) => {
         if (url.endsWith("/robots.txt")) return {
           status: 200,
-          body: "User-agent: *\\nSitemap: https://example.com/sitemap.xml",
+          body: "User-agent: *\nSitemap: https://example.com/sitemap.xml",
           bytes: 60, contentType: "text/plain", finalUrl: url,
         };
         if (url.endsWith("/sitemap.xml")) return {
