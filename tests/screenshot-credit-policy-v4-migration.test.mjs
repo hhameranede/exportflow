@@ -141,7 +141,7 @@ test("Screenshot v4 preserves all six v3 rates and activates exactly seven Scree
       "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
       "WHERE policy_version='candidate-2026-12-20-v4' AND operation='screenshot'",
     ).get();
-    assert.deepEqual(screenshotRule, {
+    assert.deepEqual({ ...screenshotRule }, {
       operation: "screenshot", unit_code: "successful_screenshot",
       credits_per_unit: 7, max_units: 1, status: "active",
     });
