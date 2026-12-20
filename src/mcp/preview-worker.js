@@ -148,7 +148,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Returns the live adapter catalog and execution policy. web_search exposes ExportFlow Search for general public-web discovery. URL execution tools require caller-supplied public URLs.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "web_credit_quote", title: "Preview EF Credits for a completed Task",
-    description: "Returns a read-only EF Credits estimate for a successful Task using persisted output receipts and the active pricing rule. It never reserves, charges, or changes balances. Requires tasks:read.",
+    description: "Returns a read-only EF Credits cost estimate for a successful Task and the authenticated tenant’s current remaining EF Credits balance. Includes the projected balance after the quoted cost when sufficient. It never reserves, charges, or changes balances. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_task_status", title: "Read a task status and retained result",
     description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
