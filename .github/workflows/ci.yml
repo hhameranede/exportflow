@@ -102,6 +102,7 @@ jobs:
    - run: npm test
    - name: Syntax-check the one-shot Gemini 4 Live Search smoke test
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
+# The unique commit subject below is the one-shot push trigger for this isolated provider smoke.
    - name: Run one-shot Gemini 4 Live Search smoke test (dedicated Acceptance key; exact isolated branch only)
      if: ${{ (github.event_name == 'workflow_dispatch' &&
        inputs.run_gemini_live_acceptance == true &&
