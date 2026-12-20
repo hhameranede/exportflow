@@ -182,3 +182,44 @@ test("quotes PDF Extract by verified page count from one immutable receipt", asy
   } finally { fixture.close(); }
 });
 
+
+
+test("quotes Research at two EF Credits per persisted successful source, capped at three", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research_source",
+      creditsPerUnit: 2, maxUnits: 3,
+    });
+    const taskId = "task_quote_research_01";
+    const ids = [1, 2, 3].map((index) => taskId + ":research:source:" + index);
+    seedTask(fixture.sqlite, {
+      taskId, operation: "research",
+      usage: { billableOutput: candidate({
+        taskId, operation: "research", unitCode: "successful_research_source", ids,
+      }) },
+    });
+    for (let index = 0; index < ids.length; index += 1) {
+      fixture.sqlite.prepare(
+        "INSERT INTO task_research_output_receipts " +
+        "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+        "VALUES (?1,?2,?3,'research','successful_research_source',1,?4,200,120,'candidate_not_billable',?5)",
+      ).run(ids[index], TENANT, taskId, String(index + 1).repeat(64), NOW);
+    }
+    await createCreditLedger({ db: fixture.db, now: () => NOW }).grant({
+      tenantId: TENANT, amount: 20, idempotencyKey: "quote-research-grant-01",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const before = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId, now: NOW });
+    const after = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(quote.operation, "research");
+    assert.equal(quote.unitCode, "successful_research_source");
+    assert.equal(quote.successfulUnits, 3);
+    assert.equal(quote.receiptCount, 3);
+    assert.equal(quote.credits, 6);
+    assert.deepEqual(after, before);
+  } finally {
+    fixture.close();
+  }
+});
