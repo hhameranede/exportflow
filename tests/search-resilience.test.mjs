@@ -306,11 +306,11 @@ test("failed Search receipts still count grounding queries when metadata is pres
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0].outcome, "upstream_error");
-  assert.equal(receipts[0].searchQueryCount, 2);
-  assert.equal(receipts[0].searchQueryCountKnown, true);
-  assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
+  assert.equal(receipts.length, 2);
+  assert.ok(receipts.every((receipt) => receipt.outcome === "upstream_error"));
+  assert.ok(receipts.every((receipt) => receipt.searchQueryCount === 2));
+  assert.ok(receipts.every((receipt) => receipt.searchQueryCountKnown === true));
+  assert.equal(JSON.stringify(receipts).includes("failed-query-1"), false);
 });
 
 test("Search grounding query counts are marked unknown when the 100-query metadata cap is exceeded", async () => {
