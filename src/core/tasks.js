@@ -480,6 +480,7 @@ export async function executeWebTask(input, options = {}) {
       execution.adapterId = searchAdapter.id || "web.search.v1";
       let result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }, {
         onUsageReceipt: usageObserverFor("web.search.v1"),
+        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
       }), controls);
       const requestedResultLimit = Math.min(input.limit ?? 5, SEARCH_LIMITS.maxResults);
       const returnedResultCount = Array.isArray(result?.data?.results) ? result.data.results.length : 0;
