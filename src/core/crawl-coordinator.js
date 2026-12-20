@@ -8,6 +8,17 @@ import {
 import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
+export function determineCrawlTerminalState({
+  pageCount, maxPages, totalBytes, maxTotalBytes, queuedCount, failedCount,
+  frontierTruncated = false, seedIncomplete = false,
+}) {
+  if (pageCount <= 0) return "failed";
+  const reachedPageCap = pageCount >= maxPages;
+  const reachedByteCap = totalBytes >= maxTotalBytes;
+  if (!reachedPageCap && !reachedByteCap && queuedCount > 0) return "partial";
+  return failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded";
+}
+
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -738,10 +749,15 @@ export class CrawlCoordinator {
       totalBytes >= Number(state.max_total_bytes);
     const frontierTruncated = warnings.some(warning => /frontier|total response byte limit/i.test(warning));
     const seedIncomplete = warnings.some(warning => /^Starting page returned HTTP /i.test(warning));
+    // Remaining URLs are intentionally out of scope once the requested
+    // page/byte ceiling is reached; only actual failures or truncation degrade
+    // a bounded completion to partial.
     const finalState = terminal
-      ? (pageCount === 0
-        ? "failed"
-        : (queuedCount > 0 || failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded"))
+      ? determineCrawlTerminalState({
+          pageCount, maxPages: Number(state.max_pages),
+          totalBytes, maxTotalBytes: Number(state.max_total_bytes),
+          queuedCount, failedCount, frontierTruncated, seedIncomplete,
+        })
       : "running";
     const updatedAt = new Date().toISOString();
     this.sql.exec(
