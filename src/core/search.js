@@ -590,7 +590,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let lastServerContentKeys = [];
     const metadataEvents = [];
     const signal = options.signal;
-    const timeoutMs = 30_000;
+    const timeoutMs = Number.isSafeInteger(options.geminiTimeoutMs) &&
+      options.geminiTimeoutMs >= 5_000 && options.geminiTimeoutMs <= 60_000
+      ? options.geminiTimeoutMs : 30_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
       "SEARCH_UPSTREAM_FAILED", "ExportFlow Search timed out before completing.", 504,
     )), timeoutMs);
@@ -702,11 +704,17 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           options.geminiMaxOutputTokens >= 16 && options.geminiMaxOutputTokens <= 4096
           ? options.geminiMaxOutputTokens
           : 16;
+        const thinkingLevel = options.geminiThinkingLevel === "MINIMAL" ? "MINIMAL" : null;
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          // Preserve the current Production default. Isolated benchmark runs may
-          // pass one identical, bounded output budget to every compared model.
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens, temperature: 0.2 },
+          // Preserve the current Production defaults. Isolated Live 4 diagnostics
+          // may explicitly select the documented fast/default thinking mode.
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            maxOutputTokens,
+            temperature: 0.2,
+            ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+          },
           systemInstruction: {
             parts: [{ text: "You are a public-web research assistant. Always use Google Search grounding and produce a concise, grounded response to the request. Do not invent facts or URLs. The application discards generated audio inside its Worker and never forwards it, ignores generated prose, and consumes only validated source URLs from grounding metadata." }],
           },
@@ -744,6 +752,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
             hasSetupComplete: Boolean(message.setupComplete),
             hasServerContent: Boolean(message.serverContent),
             turnComplete: message.serverContent?.turnComplete === true,
+            interactionStatus: typeof message.serverContent?.interactionStatus === "string"
+              ? message.serverContent.interactionStatus : null,
           });
         } catch {}
         // Live API usageMetadata is a top-level server-message field. Keep the
@@ -799,7 +809,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           observedSearchQueryCount += queryCount;
           if (metadataEvents.length < 8) metadataEvents.push({ keys: Object.keys(observedGrounding).slice(0, 12), groundingChunkCount: chunkCount, searchQueryCount: queryCount });
         }
-        if (serverContent?.turnComplete) {
+        const gemini4Idle = model === "gemini-4-live" && serverContent?.interactionStatus === "IDLE";
+        if (serverContent?.turnComplete || gemini4Idle) {
           const { rows: candidates, rejectionCounts } = groundingRows(groundingMetadata, limit, query);
           const resolved = await resolveGroundingRows(candidates, query, {
             fetchImpl: options.fetchImpl,
