@@ -304,26 +304,37 @@ async function resolveGroundingRows(rows, query, options = {}) {
   };
 }
 
-function findGroundingMetadata(value, depth = 0) {
-  if (!value || typeof value !== "object" || depth > 12) return null;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = findGroundingMetadata(item, depth + 1);
-      if (found) return found;
+function findGroundingMetadata(value) {
+  const visited = new WeakSet();
+  let combined = null;
+  let visitedNodes = 0;
+  let metadataNodes = 0;
+
+  function visit(node, depth) {
+    if (!node || typeof node !== "object" || depth > 12 || visitedNodes >= 512 || metadataNodes >= 64 || visited.has(node)) return;
+    visited.add(node);
+    visitedNodes += 1;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
     }
-    return null;
+
+    if (node.groundingMetadata && typeof node.groundingMetadata === "object") {
+      visit(node.groundingMetadata, depth + 1);
+    }
+    if (Array.isArray(node.groundingChunks) ||
+        Array.isArray(node.groundingSupports) ||
+        Array.isArray(node.webSearchQueries)) {
+      combined = mergeGroundingMetadata(combined, node);
+      metadataNodes += 1;
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (key !== "groundingMetadata") visit(child, depth + 1);
+    }
   }
-  if (value.groundingMetadata && typeof value.groundingMetadata === "object") {
-    return value.groundingMetadata;
-  }
-  if (Array.isArray(value.groundingChunks) || Array.isArray(value.webSearchQueries)) {
-    return value;
-  }
-  for (const child of Object.values(value)) {
-    const found = findGroundingMetadata(child, depth + 1);
-    if (found) return found;
-  }
-  return null;
+
+  visit(value, 0);
+  return combined;
 }
 
 function mergeGroundingMetadata(current, incoming) {
