@@ -19,6 +19,35 @@ export class SearchAdapterError extends Error {
   }
 }
 
+const LIVE_PROVIDER_ERROR_STATUSES = new Set([
+  "API_KEY_INVALID", "FAILED_PRECONDITION", "INTERNAL", "INVALID_ARGUMENT",
+  "NOT_FOUND", "PERMISSION_DENIED", "RESOURCE_EXHAUSTED", "UNAUTHENTICATED",
+  "UNAVAILABLE",
+]);
+
+function classifyLiveProviderDiagnosticText(value) {
+  if (typeof value !== "string") return null;
+  const text = value.toUpperCase().slice(0, 512);
+  if (/\\b(API[_ ]KEY).{0,32}(INVALID|NOT VALID|UNAUTHENTICATED)\\b|\\bINVALID.{0,24}API[_ ]KEY\\b/.test(text)) return "API_KEY_INVALID";
+  for (const status of LIVE_PROVIDER_ERROR_STATUSES) {
+    if (text.includes(status)) return status;
+  }
+  if (/\\bPERMISSION DENIED\\b/.test(text)) return "PERMISSION_DENIED";
+  if (/\\bRATE LIMIT|QUOTA EXCEEDED\\b/.test(text)) return "RESOURCE_EXHAUSTED";
+  return null;
+}
+
+function sanitizeLiveProviderErrorStatus(value) {
+  if (typeof value !== "string") return null;
+  const status = value.trim().toUpperCase();
+  return LIVE_PROVIDER_ERROR_STATUSES.has(status) ? status : null;
+}
+
+function sanitizeLiveProviderErrorCode(value) {
+  const code = Number(value);
+  return Number.isSafeInteger(code) && code >= 0 && code <= 999_999 ? code : null;
+}
+
 function clean(value, max = 500) {
   return typeof value === "string"
     ? value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim().slice(0, max)
@@ -577,6 +606,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let socket;
     let settled = false;
     let setupSent = false;
+    let setupCompleteReceived = false;
     let searchRequestSent = false;
     let usageReceiptEmitted = false;
     let responseBytesRead = 0;
@@ -766,8 +796,19 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           lastServerContentKeys = Object.keys(message.serverContent).slice(0, 16);
         }
         if (message.error) {
-          const status = String(message.error.status || "").toUpperCase();
-          const code = Number(message.error.code);
+          const status = sanitizeLiveProviderErrorStatus(message.error.status);
+          const code = sanitizeLiveProviderErrorCode(message.error.code);
+          const providerErrorClass = status || classifyLiveProviderDiagnosticText(message.error.message);
+          try {
+            options.onDiagnostic?.({
+              reason: setupCompleteReceived ? "provider_error_after_setup" : "provider_setup_error",
+              providerErrorCode: code,
+              providerErrorStatus: status,
+              providerErrorClass,
+              setupCompleteReceived,
+              searchRequestSent,
+            });
+          } catch {}
           const rateLimited = code === 429 || status === "RESOURCE_EXHAUSTED";
           finish(new SearchAdapterError(
             rateLimited ? "SEARCH_RATE_LIMITED" : "SEARCH_UPSTREAM_FAILED",
@@ -779,6 +820,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           return;
         }
         if (message.setupComplete && !setupSent) {
+          setupCompleteReceived = true;
           setupSent = true;
           // Mark the outbound request before send so a synchronous transport
           // failure/close is still counted as an attempted Search operation.
@@ -854,6 +896,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           reason: "socket_closed",
           closeCode: Number.isInteger(event?.code) ? event.code : null,
           wasClean: event?.wasClean === true,
+          setupCompleteReceived,
+          searchRequestSent,
+          closeReasonClass: classifyLiveProviderDiagnosticText(event?.reason),
         });
       } catch {}
       if (!settled) {
