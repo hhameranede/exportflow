@@ -753,8 +753,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           // failure/close is still counted as an attempted Search operation.
           searchRequestSent = true;
           socket.send(JSON.stringify({
-            // Live API's realtimeInput text path returns full groundingChunks;
-            // clientContent currently returns only Search Suggestions/query metadata.
+            // Use the Live API text-input path for the existing Native Audio model.
+            // Grounded URLs are accepted only if this model actually emits groundingChunks.
             realtimeInput: { text: prompt },
           }));
         }
