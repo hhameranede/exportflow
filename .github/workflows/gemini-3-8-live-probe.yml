@@ -1,0 +1,63 @@
+name: Gemini 3.8 Live Isolated Probe
+
+on:
+  push:
+    branches:
+      - test/gemini-3-8-live-20261220
+    paths:
+      - .github/workflows/gemini-3-8-live-probe.yml
+      - scripts/acceptance/gemini-3-8-live-probe.mjs
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN GEMINI 3.8 LIVE PROBE to authorize one bounded probe
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini-3-8-live-isolated-probe
+  cancel-in-progress: false
+
+jobs:
+  live-probe:
+    if: github.ref == 'refs/heads/test/gemini-3-8-live-20261220'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout this isolated test branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Require explicit confirmation for manual reruns
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "RUN GEMINI 3.8 LIVE PROBE" ]; then
+            echo "::error::Manual probe confirmation did not match."
+            exit 1
+          fi
+
+      - name: Verify Gemini API key is available without exposing it
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "::error::GEMINI_API_KEY is missing or unavailable to this branch workflow."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is present (value hidden)."
+
+      - name: Run one-session Gemini 3.8 Live grounding probe
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini-3-8-live-probe.mjs
