@@ -885,14 +885,21 @@ export function createWorker(options = {}) {
 
           try {
             const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
-            const capture = await (options.getScreenshot || getOrCapturePublicScreenshot)({
-              sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
-              ownerId,
-              url: screenshotInput.url,
-              viewport: screenshotInput.viewport,
-              cache: env?.SCREENSHOT_CACHE,
-              ...(options.captureScreenshot ? { capture: options.captureScreenshot } : {}),
+            const charged = await executeScreenshotWithCredits({
+              env,
+              db: env?.EXPORTFLOW_AUTH_DB,
+              tenantId: auth.identity.tenantId,
+              requestId: crypto.randomUUID(),
+              capture: () => (options.getScreenshot || getOrCapturePublicScreenshot)({
+                sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+                ownerId,
+                url: screenshotInput.url,
+                viewport: screenshotInput.viewport,
+                cache: env?.SCREENSHOT_CACHE,
+                ...(options.captureScreenshot ? { capture: options.captureScreenshot } : {}),
+              }),
             });
+            const capture = charged.capture;
             const planQuota = quota.quota || {};
             return new Response(capture.bytes, {
               status: 200,
