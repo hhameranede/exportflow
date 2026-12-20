@@ -698,12 +698,15 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
 
     socket.addEventListener("open", () => {
       try {
+        const maxOutputTokens = Number.isSafeInteger(options.geminiMaxOutputTokens) &&
+          options.geminiMaxOutputTokens >= 16 && options.geminiMaxOutputTokens <= 4096
+          ? options.geminiMaxOutputTokens
+          : 16;
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          // Keep the previously accepted Native Audio output budget. The 16-token
-          // experiment completed without grounding metadata; generated audio is still
-          // discarded before task/MCP output and this is not a billing ceiling.
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 128, temperature: 0.2 },
+          // Preserve the current Production default. Isolated benchmark runs may
+          // pass one identical, bounded output budget to every compared model.
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens, temperature: 0.2 },
           systemInstruction: {
             parts: [{ text: "You are a public-web research assistant. Always use Google Search grounding and produce a concise, grounded response to the request. Do not invent facts or URLs. The application discards generated audio inside its Worker and never forwards it, ignores generated prose, and consumes only validated source URLs from grounding metadata." }],
           },
@@ -871,9 +874,13 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
       if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMITS.maxResults) {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
+      const maxAttempts = Number.isSafeInteger(options.geminiMaxAttempts) &&
+        options.geminiMaxAttempts >= 1 && options.geminiMaxAttempts <= SEARCH_MAX_ATTEMPTS
+        ? options.geminiMaxAttempts
+        : SEARCH_MAX_ATTEMPTS;
       let live;
       let lastError = null;
-      for (let attempt = 1; attempt <= SEARCH_MAX_ATTEMPTS; attempt += 1) {
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
         try {
           live = await runGeminiLiveSearch(query, limit, options);
           if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
@@ -900,9 +907,9 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
           if (error?.code === "TASK_CANCELLED" || !isRetryableSearchError(error)) {
             throw error;
           }
-          if (attempt >= SEARCH_MAX_ATTEMPTS) {
+          if (attempt >= maxAttempts) {
             try {
-              options.onDiagnostic?.({ reason: "retry_exhausted", attempt, maxAttempts: SEARCH_MAX_ATTEMPTS });
+              options.onDiagnostic?.({ reason: "retry_exhausted", attempt, maxAttempts });
             } catch {}
             // Fail soft for the MCP Agent: never invent URLs or expose an
             // upstream transport error after bounded automatic retries.
@@ -914,7 +921,7 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
             });
           }
           const delayMs = SEARCH_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1));
-          try { options.onDiagnostic?.({ reason: "retry_scheduled", attempt, maxAttempts: SEARCH_MAX_ATTEMPTS, delayMs }); } catch {}
+          try { options.onDiagnostic?.({ reason: "retry_scheduled", attempt, maxAttempts, delayMs }); } catch {}
           await waitForSearchRetry(signal, delayMs);
         }
       }
