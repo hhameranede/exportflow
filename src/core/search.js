@@ -16,23 +16,114 @@ function clean(value, max = 500) {
     : "";
 }
 
-function groundingRows(metadata, limit) {
+function isGoogleGroundingRedirect(url) {
+  return url.hostname === "vertexaisearch.cloud.google.com" &&
+    url.pathname.startsWith("/grounding-api-redirect/");
+}
+
+function unwrapGoogleUrlParameter(input) {
+  let url;
+  try { url = new URL(input); } catch { return null; }
+  if (!["google.com", "www.google.com"].includes(url.hostname) || url.pathname !== "/url") return null;
+  for (const key of ["url", "q", "adurl"]) {
+    const value = url.searchParams.get(key);
+    if (!value) continue;
+    try { return validatePublicHttpUrl(value).href; } catch {}
+  }
+  return null;
+}
+
+async function resolveGoogleGroundingRedirect(input, options = {}) {
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  if (typeof fetchImpl !== "function") return null;
+  let current;
+  try { current = validatePublicHttpUrl(input); } catch { return null; }
+  const visited = new Set();
+  const controller = new AbortController();
+  const timeoutMs = Math.min(5_000, Math.max(250, options.timeoutMs ?? 3_000));
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    for (let hop = 0; hop <= 3; hop += 1) {
+      if (visited.has(current.href)) return null;
+      visited.add(current.href);
+      let response;
+      try {
+        response = await fetchImpl(current.href, {
+          method: "GET",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: { accept: "*/*" },
+        });
+      } catch {
+        return null;
+      }
+      if ([301, 302, 303, 307, 308].includes(response?.status)) {
+        const location = response.headers?.get?.("location");
+        try { await response.body?.cancel(); } catch {}
+        if (!location || hop === 3) return null;
+        let next;
+        try { next = validatePublicHttpUrl(new URL(location, current).href); } catch { return null; }
+        if (current.protocol === "https:" && next.protocol !== "https:") return null;
+        current = next;
+        continue;
+      }
+      try { await response?.body?.cancel(); } catch {}
+      return response?.status >= 200 && response.status < 300 ? current.href : null;
+    }
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function mapWithConcurrency(items, concurrency, mapper) {
+  const output = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      output[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return output;
+}
+
+export async function resolveGroundingRows(metadata, limit, options = {}) {
   const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
   const supports = Array.isArray(metadata?.groundingSupports) ? metadata.groundingSupports : [];
   const rejectionCounts = {
     missingOrNonHttpUriCount: 0,
     publicUrlValidationRejectedCount: 0,
+    redirectResolutionFailedCount: 0,
+    duplicateCanonicalUrlCount: 0,
   };
-  const rows = chunks.map((chunk, index) => {
+  const boundedChunks = chunks.slice(0, Math.min(chunks.length, limit * 2, 20));
+  const candidates = await mapWithConcurrency(boundedChunks, 3, async (chunk, index) => {
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       return null;
     }
-    try {
-      validatePublicHttpUrl(uri);
-    } catch {
+    let original;
+    try { original = validatePublicHttpUrl(uri); } catch {
+      rejectionCounts.publicUrlValidationRejectedCount += 1;
+      return null;
+    }
+    let canonicalUrl = original.href;
+    const unwrapped = unwrapGoogleUrlParameter(canonicalUrl);
+    if (unwrapped) {
+      canonicalUrl = unwrapped;
+    } else if (isGoogleGroundingRedirect(original)) {
+      const resolved = await resolveGoogleGroundingRedirect(canonicalUrl, options);
+      if (!resolved) {
+        rejectionCounts.redirectResolutionFailedCount += 1;
+        return null;
+      }
+      canonicalUrl = resolved;
+    }
+    try { canonicalUrl = validatePublicHttpUrl(canonicalUrl).href; } catch {
       rejectionCounts.publicUrlValidationRejectedCount += 1;
       return null;
     }
@@ -42,16 +133,27 @@ function groundingRows(metadata, limit) {
       .filter(Boolean);
     return {
       rank: index + 1,
-      title: title || uri,
-      url: uri,
+      title: title || canonicalUrl,
+      url: canonicalUrl,
       description: [...new Set(snippets)].join(" ").slice(0, 900),
       source: "web",
-      sourceId: uri,
+      sourceId: canonicalUrl,
     };
-  }).filter(Boolean).slice(0, limit);
+  });
+  const rows = [];
+  const seen = new Set();
+  for (const row of candidates) {
+    if (!row) continue;
+    if (seen.has(row.url)) {
+      rejectionCounts.duplicateCanonicalUrlCount += 1;
+      continue;
+    }
+    seen.add(row.url);
+    rows.push(row);
+    if (rows.length >= limit) break;
+  }
   return { rows, rejectionCounts };
 }
-
 function findGroundingMetadata(value, depth = 0) {
   if (!value || typeof value !== "object" || depth > 12) return null;
   if (Array.isArray(value)) {
@@ -422,6 +524,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       }
     });
 
+    let groundingFinalizing = false;
     socket.addEventListener("message", async (event) => {
       try {
         const rawMessage = await decodeWebSocketMessage(event.data);
@@ -495,8 +598,9 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           observedSearchQueryCount += queryCount;
           if (metadataEvents.length < 8) metadataEvents.push({ keys: Object.keys(observedGrounding).slice(0, 12), groundingChunkCount: chunkCount, searchQueryCount: queryCount });
         }
-        if (serverContent?.turnComplete) {
-          const { rows: results, rejectionCounts } = groundingRows(groundingMetadata, limit);
+        if (serverContent?.turnComplete && !groundingFinalizing) {
+          groundingFinalizing = true;
+          const { rows: results, rejectionCounts } = await resolveGroundingRows(groundingMetadata, limit, { fetchImpl: options.fetchImpl });
           if (!answer.trim() || !results.length) {
             try { options.onDiagnostic?.({ reason: !answer.trim() ? "answer_missing" : "grounded_sources_missing", answerLength: answer.trim().length,
               groundingMetadataCount, observedGroundingChunkCount, observedSearchQueryCount,
