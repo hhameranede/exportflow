@@ -270,6 +270,10 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
         userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
       allowedOrigin: origin,
       });
+      if (response.status === 404) {
+        warnings.push("Sitemap unavailable (HTTP 404); continuing with robots.txt and page links.");
+        continue;
+      }
       if (response.status < 200 || response.status >= 300) {
         warnings.push("Sitemap returned HTTP " + response.status + ".");
         continue;
