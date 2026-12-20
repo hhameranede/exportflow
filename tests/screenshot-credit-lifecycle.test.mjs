@@ -61,14 +61,16 @@ test("Screenshot idempotency key prevents a repeated request from charging twice
     seedPricing(fixture.sqlite);
     const ledger = await seedAccount(fixture);
     let called = 0;
+    let currentNow = NOW;
     const input = {
       env: { EF_CREDITS_BILLING_ENABLED: "true" },
       db: fixture.db, tenantId: TENANT, requestId: "screenshot-idempotency-001",
-      now: () => NOW,
+      now: () => currentNow,
       capture: async () => { called += 1; return { bytes: PNG }; },
     };
     const first = await executeScreenshotWithCredits(input);
     assert.equal(first.billing.credits, 7);
+    currentNow = "2026-12-20T10:00:01.000Z";
     await assert.rejects(executeScreenshotWithCredits(input), /SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED/);
     assert.equal(called, 1);
     const account = await ledger.getAccount(TENANT);
