@@ -6,6 +6,7 @@ import { hashApiKey } from "../src/core/tenant-auth.js";
 import { extractAdapter } from "../src/core/extract.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeWebTask as executeSharedWebTask } from "../src/core/tasks.js";
 import { UNTRUSTED_CONTENT } from "../src/core/content-trust.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
@@ -653,6 +654,60 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(calls.reservations.length, 1);
   assert.equal(calls.tasks.length, 0);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
+});
+
+test("web_screenshot returns a replay error for a reused idempotencyKey without a second capture or charge", async () => {
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_test_001"], planCode: "test" });
+  try {
+    const effectiveAt = "2000-01-01T00:00:00.000Z";
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('mcp-screenshot-v1','draft',?1,?1)",
+    ).run(effectiveAt);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('mcp-screenshot-v1','screenshot','successful_screenshot',7,'exact',0,1,'active')",
+    ).run();
+    fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='mcp-screenshot-v1'").run();
+    const ledger = createCreditLedger({ db: fixture.db });
+    await ledger.grant({
+      tenantId: "tenant_test_001", amount: 100, idempotencyKey: "mcp-screenshot-grant-001",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    let captureCalls = 0;
+    const env = {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      WEBSITE_MONITORING_ENABLED: "true",
+      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+    };
+    const { worker } = makeWorker({
+      env,
+      captureScreenshot: async (input) => {
+        captureCalls += 1;
+        return {
+          bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          viewport: input.viewport,
+        };
+      },
+    });
+    const call = () => makeRequest(jsonRpc("tools/call", {
+      name: "web_screenshot",
+      arguments: { url: "https://example.com/", idempotencyKey: "mcp-screenshot-idempotency-001" },
+    }), { headers: { "cf-connecting-ip": "203.0.113.44", authorization: "Bearer " + TENANT_TOKEN } });
+    const first = await worker.fetch(call(), env);
+    assert.equal(first.status, 200);
+    const replay = await worker.fetch(call(), env);
+    const body = await replay.json();
+    assert.equal(body.result.isError, true);
+    assert.equal(body.result.structuredContent.error, "SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
+    assert.equal(captureCalls, 1);
+    const account = await ledger.getAccount("tenant_test_001");
+    assert.equal(account.available_balance, 93);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 7);
+  } finally {
+    fixture.close();
+  }
 });
 
 test("web_screenshot denies invalid destinations before Browser Run rate limiting", async () => {

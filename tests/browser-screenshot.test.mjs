@@ -16,6 +16,12 @@ test("Screenshot accepts bounded public URLs and rejects unsupported options", (
     url: "https://example.com/", viewport: { width: 1280, height: 720 },
   });
   assert.throws(() => validateScreenshotRequest({ url: "http://127.0.0.1/" }), ScreenshotError);
+  assert.deepEqual(validateScreenshotRequest({
+    url: "https://example.com/", idempotencyKey: "screenshot-key-001",
+  }), {
+    url: "https://example.com/", viewport: { width: 1280, height: 720 },
+  });
+  assert.throws(() => validateScreenshotRequest({ url: "https://example.com/", idempotencyKey: "bad key" }), ScreenshotError);
   assert.throws(() => validateScreenshotRequest({ url: "https://example.com/", fullPage: true }), ScreenshotError);
   assert.throws(() => validateScreenshotRequest({ url: "https://example.com/", viewport: { width: 300, height: 720 } }), ScreenshotError);
 });

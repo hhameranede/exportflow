@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createWorker } from "../src/index.js";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 
 const identityA = Object.freeze({
@@ -33,12 +34,37 @@ function makeGateway() {
   };
 }
 
-function postScreenshot(url = "https://example.com/") {
+function postScreenshot(url = "https://example.com/", idempotencyKey) {
   return new Request("https://exportflow.me/api/v1/screenshots", {
     method: "POST",
-    headers: { authorization: "Bearer alpha", "content-type": "application/json" },
+    headers: {
+      authorization: "Bearer alpha",
+      "content-type": "application/json",
+      ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+    },
     body: JSON.stringify({ url }),
   });
+}
+
+async function seedScreenshotBilling(fixture) {
+  const effectiveAt = "2000-01-01T00:00:00.000Z";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('screenshot-api-v1','draft',?1,?1)",
+  ).run(effectiveAt);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('screenshot-api-v1','screenshot','successful_screenshot',7,'exact',0,1,'active')",
+  ).run();
+  fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='screenshot-api-v1'").run();
+  const ledger = createCreditLedger({ db: fixture.db });
+  await ledger.grant({
+    tenantId: "tenant_alpha",
+    amount: 100,
+    idempotencyKey: "screenshot-api-grant-001",
+    reasonCode: "OWNER_TEST_GRANT",
+    actorType: "owner",
+  });
+  return ledger;
 }
 
 function postSearchTask(idempotencyKey, limit = 10) {
@@ -179,6 +205,41 @@ test("REST Screenshot returns bounded PNG bytes through its dedicated scope and 
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
   assert.ok(captureInput.cache);
+});
+
+test("REST Screenshot maps a reused idempotency key to HTTP 409 without a second capture or charge", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const ledger = await seedScreenshotBilling(fixture);
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    let screenshotCalls = 0;
+    const worker = createWorker({
+      tenantTaskGateway: makeGateway(),
+      getScreenshot: async (input) => {
+        screenshotCalls += 1;
+        return { bytes: png, viewport: input.viewport, cached: false };
+      },
+    });
+    const env = {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      SCREENSHOT_CACHE: {},
+    };
+    const key = "rest-screenshot-idempotency-001";
+    const first = await worker.fetch(postScreenshot("https://example.com/", key), env);
+    assert.equal(first.status, 200);
+    const replay = await worker.fetch(postScreenshot("https://example.com/", key), env);
+    const body = await replay.json();
+    assert.equal(replay.status, 409);
+    assert.equal(body.error.code, "SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
+    assert.equal(screenshotCalls, 1);
+    const account = await ledger.getAccount("tenant_alpha");
+    assert.equal(account.available_balance, 93);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 7);
+  } finally {
+    fixture.close();
+  }
 });
 
 test("REST Screenshot rejects non-public URLs before cache, Browser Run budget, or capture", async () => {

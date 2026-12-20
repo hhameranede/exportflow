@@ -62,16 +62,27 @@ export async function executeScreenshotWithCredits({
   }
 
   const ledger = createCreditLedger({ db, now: () => timestamp });
-  const reservation = await ledger.reserve({
-    tenantId,
-    operation: "screenshot",
-    units: 1,
-    unitCode: UNIT_CODE,
-    policyVersion: gate.policyVersion,
-    idempotencyKey: "screenshot-reserve-" + key,
-    expiresAt,
-    metadata: {},
-  });
+  let reservation;
+  try {
+    reservation = await ledger.reserve({
+      tenantId,
+      operation: "screenshot",
+      units: 1,
+      unitCode: UNIT_CODE,
+      policyVersion: gate.policyVersion,
+      idempotencyKey: "screenshot-reserve-" + key,
+      expiresAt,
+      metadata: {},
+    });
+  } catch (error) {
+    // The ledger fingerprint also includes the reservation expiry. A legitimate
+    // retry at a later instant therefore surfaces as KEY_REUSED rather than replayed.
+    if (error?.message === "CREDIT_IDEMPOTENCY_KEY_REUSED") {
+      throw creditError("SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
+    }
+    throw error;
+  }
+  if (reservation.replayed) throw creditError("SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
   const reservationId = reservation.reservationId || reservation.entry?.reservation_id;
   if (typeof reservationId !== "string" || !reservationId) {
     throw creditError("SCREENSHOT_CREDIT_RESERVATION_READBACK_FAILED");
