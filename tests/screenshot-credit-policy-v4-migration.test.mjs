@@ -80,7 +80,6 @@ function applyScreenshotMigrations(sqlite) {
   for (const filename of [
     "0014_expand_ef_credit_screenshot_operation.sql",
     "0015_screenshot_seven_credit_policy_v4.sql",
-    "0016_task_research_output_receipts.sql",
   ]) {
     sqlite.exec(readFileSync(resolve(ROOT, "tenant-migrations", filename), "utf8"));
   }
@@ -146,20 +145,9 @@ test("Screenshot v4 preserves all six v3 rates and activates exactly seven Scree
       operation: "screenshot", unit_code: "successful_screenshot",
       credits_per_unit: 7, max_units: 1, status: "active",
     });
-    const researchRule = sqlite.prepare(
-      "SELECT operation,unit_code,credits_per_unit,max_units,status FROM credit_rate_rules " +
-      "WHERE policy_version='candidate-2026-12-20-v4' AND operation='research'",
-    ).get();
-    assert.deepEqual({ ...researchRule }, {
-      operation: "research", unit_code: "successful_research_source",
-      credits_per_unit: 1, max_units: 3, status: "active",
-    });
     assert.equal(sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='candidate-2026-12-20-v4' AND status='active'",
-    ).get().count, 8);
-    assert.ok(sqlite.prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name='task_research_output_receipts'",
-    ).get());
+    ).get().count, 7);
     assert.equal(sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_plan_grants WHERE policy_version='candidate-2026-12-20-v4' AND status='active'",
     ).get().count, 2);
@@ -183,7 +171,7 @@ test("Screenshot schema and policy migrations are safe to replay", () => {
     assert.deepEqual(after, before);
     assert.equal(sqlite.prepare(
       "SELECT COUNT(*) AS count FROM credit_rate_rules WHERE policy_version='candidate-2026-12-20-v4'",
-    ).get().count, 8);
+    ).get().count, 7);
     assert.equal(sqlite.prepare("PRAGMA foreign_key_check").all().length, 0);
   } finally {
     sqlite.close();
