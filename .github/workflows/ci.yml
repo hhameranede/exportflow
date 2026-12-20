@@ -102,13 +102,19 @@ jobs:
    - run: npm test
    - name: Syntax-check the bounded live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run one bounded live Gemini Search acceptance (manual, isolated branch only)
-     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 278) ||
-       (github.event_name == 'workflow_dispatch' &&
-        inputs.run_gemini_live_acceptance == true &&
-        github.ref == 'refs/heads/fix/search-links-only-text-mode-20261220') }}
+   - name: Run one bounded live Gemini Search acceptance (dedicated Acceptance key; exact isolated branch only)
+     if: ${{ github.event_name == 'workflow_dispatch' &&
+       inputs.run_gemini_live_acceptance == true &&
+       inputs.acceptance_target_sha == github.sha &&
+       inputs.run_acceptance == false &&
+       inputs.run_crawl_acceptance == false &&
+       inputs.run_freemius_payment_acceptance == false &&
+       inputs.release_production == false &&
+       inputs.production_acceptance_only == false &&
+       inputs.verify_gemini_model_access == false &&
+       github.ref == 'refs/heads/test/gemini-search-acceptance-dedicated-key-20261220' }}
      env:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Run Website Monitoring in local Workerd with disposable local D1
