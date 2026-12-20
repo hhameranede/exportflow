@@ -747,13 +747,14 @@ test("Search prompt accepts close relevant variants while preserving the query i
   );
   assert.equal(result.status, "succeeded");
   const socket = PromptCaptureWebSocket.instances.at(-1);
-  assert.match(socket.searchPrompt, /Preserve the user's main topic, named entities, geography, and timeframe/);
-  assert.match(socket.searchPrompt, /Include close terminology, aliases, and adjacent sources/);
-  assert.match(socket.searchPrompt, /Prefer official and primary sources when available/);
-  assert.match(socket.searchPrompt, /reputable independent coverage for context/);
-  assert.match(socket.searchPrompt, /Do not discard a relevant grounded result merely because Google provides a short title or no supporting snippet/);
-  assert.match(socket.searchPrompt, /say only the single word 'Done.'/);
-  assert.match(socket.searchPrompt, /ignores generated audio/);
+  assert.match(socket.searchPrompt, /exact query as the relevance boundary/);
+  assert.match(socket.searchPrompt, /primary and authoritative sources/);
+  assert.match(socket.searchPrompt, /first-party domain/);
+  assert.match(socket.searchPrompt, /document mirrors/);
+  assert.match(socket.searchPrompt, /return only the best relevant verified URLs/);
+  assert.match(socket.searchPrompt, /syndicated copies/);
+  assert.match(socket.searchPrompt, /Answer the request concisely using Google Search grounding/);
+  assert.match(socket.searchPrompt, /ignores all generated prose/);
   assert.match(socket.searchPrompt, /validated source URLs/);
 });
 
