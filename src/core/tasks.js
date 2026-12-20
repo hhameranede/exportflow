@@ -4,7 +4,7 @@ import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
 import { SEARCH_LIMITS } from "./search.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter, isValidSearchUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
@@ -212,13 +212,7 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
     const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
     if (!Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
         results.length !== result.data.resultCount || sources.length !== results.length ||
-        !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
-        !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
-        meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
-        meter.bytesSource !== "websocket_message_utf8" ||
-        meter.groundedResultCount !== results.length ||
-        typeof meter.searchQueryCountKnown !== "boolean" ||
-        (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+        !isValidSearchUsageMeter(meter, results.length, SEARCH_LIMITS.maxAttempts)) return null;
     for (let index = 0; index < results.length; index += 1) {
       const resultItem = results[index];
       const source = sources[index];
@@ -399,6 +393,7 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
         ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
         onUsageReceipt: usageObserverFor("web.search.v1"),
+        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
       }),
     };
     const researchAdapterDefault = createResearchPipeline({
