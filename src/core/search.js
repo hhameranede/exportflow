@@ -817,6 +817,7 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         status: "succeeded",
         data: {
           query,
+          resultCount: live.results.length,
           results: live.results.map((result) => ({ url: result.url })),
         },
         sources: live.results.map((result) => ({ url: result.url, retrievedAt: now() })),
