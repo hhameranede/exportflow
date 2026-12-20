@@ -6,12 +6,12 @@ const apiKey = typeof process.env.GEMINI_API_KEY === "string"
   ? process.env.GEMINI_API_KEY.trim()
   : "";
 assert.ok(apiKey, "GEMINI_API_KEY is required for the one-request live acceptance.");
-assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025", "Live acceptance must use the approved Native Audio model.");
+assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025", "Live acceptance must use the existing Production Search model.");
 
 const receipts = [];
 const adapter = createSearchAdapter();
 const searchInput = {
-  query: "Find the official Cloudflare Workers Versions and Deployments documentation. In at most 60 words, explain what a Worker version is and how deployment works. Cite the official documentation URL.",
+  query: "Find the official Cloudflare Workers Versions and Deployments documentation. Return grounded source URLs only.",
   limit: 3,
 };
 const searchOptions = {
@@ -46,7 +46,7 @@ for (const row of result.data.results) {
   const url = new URL(row.url);
   assert.ok(url.protocol === "https:" || url.protocol === "http:", "Every result must be a public HTTP(S) URL.");
 }
-assert.ok(receipts.length >= 1 && receipts.length <= attempts, "At least the successful Search attempt must emit a usage receipt.");
+assert.equal(receipts.length, 1, "The one Search request must emit exactly one usage receipt.");
 assert.ok(receipts.every((receipt) => receipt.responseBodyBytesRead > 0), "Every emitted usage receipt must include received response bytes.");
 
 const fetchReceiptRows = [];
@@ -75,7 +75,7 @@ assert.ok(fetchReceiptRows.length >= 1, "Fetch must emit a usage receipt for an 
 
 console.log(JSON.stringify({
   acceptance: "passed",
-  attempts,
+  searchRequests: 1,
   groundedResults: result.data.results.length,
   usageReceipts: receipts.length,
   responseBytesRead: receipts.reduce((sum, receipt) => sum + receipt.responseBodyBytesRead, 0),
