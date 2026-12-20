@@ -94,7 +94,7 @@ function groundingRows(metadata, limit, query) {
       .filter(Boolean);
     let host = "";
     try { host = new URL(canonicalUrl).hostname.replace(/^www\\./i, "").toLowerCase(); } catch {}
-    const normalizedTitle = title.replace(/^www\\./i, "").toLowerCase().replace(/\\/$/, "");
+    const normalizedTitle = title.replace(/^www\./i, "").toLowerCase().replace(/\/$/, "");
     if (host && normalizedTitle === host && snippets.length === 0) {
       rejectionCounts.genericHostTitleWithoutEvidenceCount += 1;
       continue;
