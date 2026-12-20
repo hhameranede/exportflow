@@ -544,6 +544,44 @@ test("Gemini Live Search finds grounding metadata outside serverContent", async 
   assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
 });
 
+test("Gemini Live Search merges grounding metadata split across the message and serverContent", async () => {
+  class SplitGroundingWebSocket extends FakeGeminiWebSocket {
+    send(payload) {
+      const message = JSON.parse(payload);
+      if (message.setup) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+      } else if (message.realtimeInput) {
+        queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+          groundingMetadata: {
+            webSearchQueries: ["outer metadata query"],
+            groundingChunks: [{ web: { uri: "https://example.org/outer", title: "Outer source" } }],
+            groundingSupports: [{ segment: { text: "Outer evidence." }, groundingChunkIndices: [0] }],
+          },
+          serverContent: {
+            groundingMetadata: {
+              webSearchQueries: ["nested metadata query"],
+              groundingChunks: [{ web: { uri: "https://example.org/nested", title: "Nested source" } }],
+              groundingSupports: [{ segment: { text: "Nested evidence." }, groundingChunkIndices: [0] }],
+            },
+            outputTranscription: { text: "A grounded answer with split metadata." },
+            turnComplete: true,
+          },
+        }) }));
+      }
+    }
+  }
+  const result = await createSearchAdapter().execute(
+    { query: "Find two official sources", limit: 3 },
+    { geminiApiKey: "gemini-test-secret", WebSocketImpl: SplitGroundingWebSocket },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results.map((item) => item.url), [
+    "https://example.org/outer",
+    "https://example.org/nested",
+  ]);
+  assert.equal(Object.hasOwn(result.data, "searchQueries"), false);
+});
+
 test("Gemini Live Search requires grounding source metadata and never invents a source", async () => {
   class NoGroundingWebSocket extends FakeGeminiWebSocket {
     send(payload) {
