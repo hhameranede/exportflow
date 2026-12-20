@@ -616,7 +616,7 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
       data.results.length <= (args.limit || 3), transport + " Search must return bounded URLs.");
     assert.equal(data.resultCount, data.results.length);
-    assert.ok(data.results.every((item) => typeof item.url === "string" && /^https?:\\/\\//.test(item.url)),
+    assert.ok(data.results.every((item) => typeof item.url === "string" && /^https?:\/\//.test(item.url)),
       transport + " Search must return only HTTP(S) source URLs.");
     assert.ok(sources.every((item) => typeof item.url === "string"),
       transport + " Search source records must contain URLs only.");
