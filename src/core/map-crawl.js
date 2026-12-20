@@ -261,7 +261,7 @@ function sameOriginUrl(value, baseUrl, expectedOrigin) {
   try {
     const url = validatePublicHttpUrl(new URL(value, baseUrl).href);
     if (url.origin !== expectedOrigin) return null;
-    return url.href;
+    return canonicalCrawlUrl(url);
   } catch {
     return null;
   }
