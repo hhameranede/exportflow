@@ -1,0 +1,48 @@
+name: Gemini 3.8 Live Search A-B Acceptance
+
+on:
+  push:
+    branches:
+      - test/gemini-38-live-ab-20261220
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: >-
+      ${{ github.ref == 'refs/heads/test/gemini-38-live-ab-20261220' &&
+          startsWith(github.event.head_commit.message, 'run-once: Gemini 3.8 Live A/B') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify dedicated Gemini test key is present
+        env:
+          GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_ACCEPTANCE_API_KEY" ]; then
+            echo "::error::GEMINI_ACCEPTANCE_API_KEY is missing; its value will not be displayed."
+            exit 1
+          fi
+          echo "Dedicated Gemini acceptance key is present (value hidden)."
+      - name: Compare current model and Gemini 3.8 Live on identical queries
+        env:
+          GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+        run: node scripts/acceptance/gemini-3-8-live-ab.mjs
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-3-8-live-ab-report
+          path: gemini-3-8-live-ab-report.json
+          if-no-files-found: warn
+          retention-days: 14
