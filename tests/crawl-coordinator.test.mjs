@@ -624,12 +624,49 @@ test("Crawl runtime ceilings remain separate from the unchanged Map contract", (
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 10_000);
   assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 3);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 65_536);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 262_144);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 67_108_864);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
 });
 
+
+test("Crawl seed accepts a public HTML start page above 64 KiB within its 256 KiB per-page bound", async () => {
+  const fetcher = makeFetcher();
+  const largeBody = "<html><body>" + "x".repeat(140_000) +
+    "<a href='/large-page-child'>child</a></body></html>";
+  const bodyBytes = new TextEncoder().encode(largeBody);
+  let observedSeedMaxBytes = null;
+  const fetchResource = async (url, options = {}) => {
+    if (new URL(url).pathname === "/") {
+      observedSeedMaxBytes = options.maxBytes;
+      options.onUsageReceipt?.({ responseBodyBytesRead: bodyBytes.byteLength });
+      return {
+        status: 200,
+        finalUrl: url,
+        contentType: "text/html; charset=utf-8",
+        bytes: bodyBytes.byteLength,
+        responseSha256: createHash("sha256").update(bodyBytes).digest("hex"),
+        body: largeBody,
+        cacheStatus: "miss",
+        retrievedAt: new Date().toISOString(),
+      };
+    }
+    return fetcher.fetch(url, options);
+  };
+  const seed = await createCrawlCoordinatorSeed({
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 2,
+    maxDepth: 0,
+    cacheMode: "default",
+  }, { fetchResource });
+
+  assert.equal(observedSeedMaxBytes, 262_144);
+  assert.ok(seed.initialPage.bytes > 65_536);
+  assert.equal(seed.initialPage.bytes, bodyBytes.byteLength);
+  assert.equal(seed.maxPageBytes, 262_144);
+});
 
 test("Crawl seed discovers a bounded same-origin frontier from the supplied URL", async () => {
   const fetcher = makeFetcher();
