@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSearchAdapter, SearchAdapterError, GEMINI_LIVE_DEFAULT_MODEL } from "../src/core/search.js";
+import { createSearchAdapter, SearchAdapterError, GEMINI_LIVE_DEFAULT_MODEL, SEARCH_LIMITS } from "../src/core/search.js";
 import { fetchPublicResource } from "../src/core/http-fetch.js";
 import { validateTaskRequest } from "../src/core/task-contract.js";
 import { executeWebTask } from "../src/core/tasks.js";
@@ -92,6 +92,47 @@ class FakeGeminiWebSocket {
   close() { this.readyState = 3; }
 }
 
+class OversizedSearchFrameWebSocket extends FakeGeminiWebSocket {
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+    } else if (message.clientContent) {
+      queueMicrotask(() => this.emit("message", {
+        data: JSON.stringify({ serverContent: { padding: "x".repeat(SEARCH_LIMITS.maxResponseBytes) } }),
+      }));
+    }
+  }
+}
+
+class ExcessiveGroundingMetadataWebSocket extends FakeGeminiWebSocket {
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+    } else if (message.clientContent) {
+      const groundingChunks = Array.from(
+        { length: SEARCH_LIMITS.maxGroundingChunks + 20 },
+        (_, index) => ({ web: { uri: `https://example.com/source-${index}`, title: `Grounded source ${index}` } }),
+      );
+      const groundingSupports = Array.from(
+        { length: SEARCH_LIMITS.maxGroundingSupports + 20 },
+        (_, index) => ({ segment: { text: `Grounded evidence passage number ${index}.` }, groundingChunkIndices: [index % groundingChunks.length] }),
+      );
+      const webSearchQueries = Array.from(
+        { length: SEARCH_LIMITS.maxSearchQueries + 1 },
+        (_, index) => `bounded grounding query ${index}`,
+      );
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({
+        serverContent: {
+          groundingMetadata: { groundingChunks, groundingSupports, webSearchQueries },
+          turnComplete: true,
+        },
+      }) }));
+    }
+  }
+}
+
 test("web_search exposes ExportFlow Search while keeping its runtime engine internal", async () => {
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
@@ -140,6 +181,42 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+test("Search rejects an upstream WebSocket response that exceeds the byte budget", async () => {
+  FakeGeminiWebSocket.instances = [];
+  await assert.rejects(
+    createSearchAdapter().execute(
+      { query: "bounded response test", limit: 3 },
+      { geminiApiKey: "gemini-size-limit-test", WebSocketImpl: OversizedSearchFrameWebSocket },
+    ),
+    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_RESPONSE_TOO_LARGE",
+  );
+  assert.equal(FakeGeminiWebSocket.instances[0].readyState, 3);
+});
+
+test("Search caps accumulated grounding chunks, supports, and provider query metadata", async () => {
+  FakeGeminiWebSocket.instances = [];
+  const diagnostics = [];
+  const receipts = [];
+  const result = await createSearchAdapter().execute(
+    { query: "bounded grounding metadata test", limit: 5 },
+    {
+      geminiApiKey: "gemini-grounding-cap-test",
+      WebSocketImpl: ExcessiveGroundingMetadataWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event),
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
+  );
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.results.length, 5);
+  const missing = diagnostics.find((event) => event.reason === "grounded_sources_missing");
+  assert.equal(missing, undefined);
+  const parsed = diagnostics.filter((event) => event.reason === "message_parsed");
+  assert.equal(parsed.length, 2);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].searchQueryCountKnown, false);
+  assert.equal(receipts[0].searchQueryCount, SEARCH_LIMITS.maxSearchQueries);
 });
 
 test("degraded Search fallback receipt is attached and delivered once when primary receipt construction fails", async () => {
