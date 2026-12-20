@@ -32,9 +32,6 @@ class FakeGeminiWebSocket {
           setupComplete: Boolean(parsed.setupComplete),
           serverContentKeys: Object.keys(parsed.serverContent || {}),
           turnComplete: parsed.serverContent?.turnComplete === true,
-          audioPartCount: Array.isArray(parsed.serverContent?.modelTurn?.parts)
-            ? parsed.serverContent.modelTurn.parts.filter(part => part?.inlineData?.mimeType?.startsWith("audio/")).length
-            : 0,
           hasTranscript: typeof parsed.serverContent?.outputTranscription?.text === "string",
           groundingChunks: Array.isArray(parsed.serverContent?.groundingMetadata?.groundingChunks)
             ? parsed.serverContent.groundingMetadata.groundingChunks.length
@@ -163,12 +160,14 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UNAVAILABLE",
   );
   const receipts = [];
+  const diagnostics = [];
   const result = await adapter.execute(
     { query: "latest Cloudflare Workers", limit: 3 },
     {
       geminiApiKey: "gemini-test-secret-do-not-leak",
       WebSocketImpl: FakeGeminiWebSocket,
       onUsageReceipt: (receipt) => receipts.push(receipt),
+      onDiagnostic: (event) => diagnostics.push(event),
     },
   );
   const socket = FakeGeminiWebSocket.instances[0];
@@ -207,27 +206,30 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
   assert.equal(JSON.stringify(result).includes("discard-this-audio-payload"), false);
-  assert.equal(socket.messageSummaries.some(message => message.audioPartCount > 0), false,
-    "Generated audio must be dropped before downstream processing.");
+  assert.deepEqual(
+    diagnostics.filter(event => event.reason === "audio_payloads_discarded").map(event => event.count),
+    [1],
+    "Generated audio must be deleted in the Worker before downstream processing.",
+  );
 });
 
 test("Search retries transient WebSocket transport failures three times before surfacing exhaustion", async () => {
   for (const failure of ["error", "close"]) {
+    FakeGeminiWebSocket.instances = [];
     const receipts = [];
     class FailingSocket extends TransportFailureSearchWebSocket {
       constructor(url) { super(url, failure); }
     }
-    await assert.rejects(
-      createSearchAdapter().execute(
-        { query: "transport failure regression", limit: 2 },
-        {
-          geminiApiKey: "gemini-transport-failure-test",
-          WebSocketImpl: FailingSocket,
-          onUsageReceipt: (receipt) => receipts.push(receipt),
-        },
-      ),
-      (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
+    const result = await createSearchAdapter().execute(
+      { query: "transport failure regression", limit: 2 },
+      {
+        geminiApiKey: "gemini-transport-failure-test",
+        WebSocketImpl: FailingSocket,
+        onUsageReceipt: (receipt) => receipts.push(receipt),
+      },
     );
+    assert.equal(result.status, "partial", failure + " exhaustion must remain a non-error MCP result.");
+    assert.deepEqual(result.data.results, []);
     assert.equal(receipts.length, 3, failure + " must meter each bounded attempt.");
     assert.ok(receipts.every(receipt => receipt.requestCount === 1));
     assert.ok(receipts.every(receipt => receipt.outcome === "upstream_error"));
@@ -469,9 +471,9 @@ test("failed Search receipts still count grounding queries when metadata is pres
     ),
     (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
   );
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0].outcome, "upstream_error");
-  assert.equal(receipts[0].searchQueryCount, 2);
+  assert.equal(receipts.length, 3, "Each failed grounding attempt must be metered.");
+  assert.ok(receipts.every(receipt => receipt.outcome === "upstream_error"));
+  assert.ok(receipts.every(receipt => receipt.searchQueryCount === 2));
   assert.equal(receipts[0].searchQueryCountKnown, true);
   assert.equal(JSON.stringify(receipts[0]).includes("failed-query-1"), false);
 });
