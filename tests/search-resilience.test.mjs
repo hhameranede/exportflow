@@ -645,6 +645,8 @@ test("Search resolves opaque grounding redirects within the two-request budget",
   assert.equal(result.data.results.length, 1);
   assert.equal(result.data.results[0].url, "https://developers.cloudflare.com/durable-objects/");
   assert.equal(calls.length, 2);
-  assert.equal(receipts.length, 2);
-  assert.ok(receipts.every(receipt => receipt.transport === "http" && receipt.requestCount === 1));
+  assert.equal(receipts.length, 3, "one Search WebSocket receipt plus two HTTP redirect-resolution receipts");
+  assert.equal(receipts.filter(receipt => receipt.transport === "http").length, 2);
+  assert.equal(receipts.filter(receipt => receipt.transport === "websocket").length, 1);
+  assert.ok(receipts.every(receipt => receipt.requestCount === 1));
 });
