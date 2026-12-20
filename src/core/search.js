@@ -437,16 +437,18 @@ export function buildDegradedSearchUsageReceipt({
 
 function discardGeneratedAudio(message) {
   const parts = message?.serverContent?.modelTurn?.parts;
-  if (!Array.isArray(parts)) return;
+  if (!Array.isArray(parts)) return 0;
+  let discarded = 0;
   for (const part of parts) {
     const mimeType = part?.inlineData?.mimeType;
     if (typeof mimeType === "string" && mimeType.toLowerCase().startsWith("audio/")) {
-      // The Live model's audio is consumed only inside this Worker. Drop the
-      // payload immediately after parsing; it is never retained in results,
-      // task receipts, diagnostics, or MCP output.
+      // Drop generated audio immediately after JSON decoding, before any
+      // downstream task/MCP serialization. Never copy or log the payload.
       delete part.inlineData;
+      discarded += 1;
     }
   }
+  return discarded;
 }
 
 function decodeWebSocketMessage(data) {
@@ -501,7 +503,7 @@ function sanitizeLiveUsageMetadata(value) {
 }
 
 const SEARCH_MAX_ATTEMPTS = 3;
-const SEARCH_RETRY_BASE_DELAY_MS = 250;
+const SEARCH_RETRY_BASE_DELAY_MS = 1_000;
 
 function isRetryableSearchError(error) {
   return [ "SEARCH_UPSTREAM_FAILED", "SEARCH_UPSTREAM_INVALID_RESPONSE", "SEARCH_RATE_LIMITED" ]
@@ -571,7 +573,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let lastServerContentKeys = [];
     const metadataEvents = [];
     const signal = options.signal;
-    const timeoutMs = 90_000;
+    const timeoutMs = 30_000;
     const timer = setTimeout(() => finish(new SearchAdapterError(
       "SEARCH_UPSTREAM_FAILED", "ExportFlow Search timed out before completing.", 504,
     )), timeoutMs);
@@ -734,7 +736,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           return;
         }
         const message = JSON.parse(rawMessage);
-        discardGeneratedAudio(message);
+        const discardedAudioParts = discardGeneratedAudio(message);
+        if (discardedAudioParts > 0) {
+          try { options.onDiagnostic?.({ reason: "audio_payloads_discarded", count: discardedAudioParts }); } catch {}
+        }
         try {
           options.onDiagnostic?.({
             reason: "message_parsed",
@@ -887,9 +892,21 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
           if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
             try { options.onUsageReceipt(error.usageReceipt); } catch {}
           }
-          if (error?.code === "TASK_CANCELLED" || !isRetryableSearchError(error) ||
-              attempt >= SEARCH_MAX_ATTEMPTS) {
+          if (error?.code === "TASK_CANCELLED" || !isRetryableSearchError(error)) {
             throw error;
+          }
+          if (attempt >= SEARCH_MAX_ATTEMPTS) {
+            try {
+              options.onDiagnostic?.({ reason: "retry_exhausted", attempt, maxAttempts: SEARCH_MAX_ATTEMPTS });
+            } catch {}
+            // Fail soft for the MCP Agent: never invent URLs or expose an
+            // upstream transport error after bounded automatic retries.
+            return normalizeResult({
+              status: "partial",
+              data: { query, resultCount: 0, results: [] },
+              sources: [],
+              warnings: ["No verifiable source URLs were returned after automatic retries."],
+            });
           }
           const delayMs = SEARCH_RETRY_BASE_DELAY_MS * (2 ** (attempt - 1));
           try { options.onDiagnostic?.({ reason: "retry_scheduled", attempt, maxAttempts: SEARCH_MAX_ATTEMPTS, delayMs }); } catch {}
