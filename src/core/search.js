@@ -886,6 +886,17 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
           if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
             try { options.onUsageReceipt(error.usageReceipt); } catch {}
           }
+          if (error?.code === "SEARCH_UPSTREAM_INVALID_RESPONSE") {
+            // A malformed/completed provider frame is not improved by sending
+            // the same query again. Keep the MCP contract fail-soft and avoid
+            // duplicate potentially billable audio generations.
+            return normalizeResult({
+              status: "partial",
+              data: { query, resultCount: 0, results: [] },
+              sources: [],
+              warnings: ["Google Search returned an unreadable provider response."],
+            });
+          }
           if (error?.code === "TASK_CANCELLED" || !isRetryableSearchError(error)) {
             throw error;
           }
