@@ -8,6 +8,7 @@ import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/t
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
 import { getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest } from "../core/browser-screenshot.js";
+import { executeScreenshotWithCredits } from "../core/screenshot-credit-lifecycle.js";
 import { getOAuthRuntimeConfig } from "../core/oauth-config.js";
 import { listWebsiteMonitors, getWebsiteMonitor, createWebsiteMonitor, updateWebsiteMonitor, deleteWebsiteMonitor, getWebsiteMonitorHistory } from "../core/website-monitoring-control-plane.js";
 
