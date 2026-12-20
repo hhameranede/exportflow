@@ -5,6 +5,7 @@ import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { executeWebTask } from "../src/core/tasks.js";
+import { quoteCreditTask } from "../src/core/credit-quote.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 import { createTaskReceiptSetDigest, reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
 
@@ -247,7 +248,7 @@ test("durable Task execution reserves before adapter work and settles after rece
       creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     };
     const result = await executeDurableTask(options);
-    assert.equal(result.ok, true);
+    assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.task.state, "succeeded");
     assert.equal(result.task.usage.billableOutput.receiptCount, 1);
     assert.match(result.task.usage.billableOutput.receiptSetSha256, /^[a-f0-9]{64}$/);
@@ -686,6 +687,154 @@ test("canonical EF Credits v2 deducts the correct amount for all six billable un
       "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id=?1 AND entry_type='settle'",
     ).get(TENANT).count, 6);
     assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).reconcile(TENANT)).ok, true);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("Research reserves the current single selected source and settles only verified output", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research_source",
+      creditsPerUnit: 2, maxUnits: 3,
+    });
+    await seedAccount(fixture);
+    const urls = [
+      "https://example.com/research-one",
+      "https://example.com/research-two",
+      "https://example.com/research-three",
+    ];
+    const researchAdapter = {
+      id: "web.research.v1",
+      execute: async () => ({
+        status: "succeeded",
+        data: {
+          selectedUrl: urls[0],
+          fields: { title: "Verified title" },
+          fieldEvidence: [{ field: "title", sourceType: "html", path: "title" }],
+        },
+        sources: [{
+          url: urls[0],
+          retrievedAt: NOW,
+          evidence: [
+            { type: "http_response", status: 200, bytes: 120, responseSha256: "1".repeat(64) },
+            { type: "extracted_field", field: "title", sourceType: "html" },
+          ],
+        }],
+        warnings: [],
+      }),
+    };
+    const result = await executeDurableTask({
+      db: fixture.db,
+      identity: {
+        tenantId: TENANT, planCode: "developer", policyVersion: "test-v1",
+        quotaPeriod: "daily", requestLimit: 100, scopes: ["tasks:research", "tasks:read"],
+      },
+      input: {
+        goal: "Research the supplied public sources",
+        operation: "research", urls,
+        schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      },
+      idempotencyKey: "research-billing-idem-01",
+      executeTask: executeWebTask,
+      executeOptions: { researchAdapter },
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+      now: () => NOW,
+      idFactory: () => "research-billing-task-01",
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.task.state, "succeeded");
+    assert.equal(result.task.usage.billableOutput.successfulUnits, 1);
+    assert.equal(result.task.usage.billableOutput.receiptCount, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-billing-task-01").n, 1);
+
+    const reservation = fixture.sqlite.prepare(
+      "SELECT reserved_amount,settled_amount,status FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-billing-task-01");
+    assert.equal(reservation.reserved_amount, 2);
+    assert.equal(reservation.settled_amount, 2);
+    assert.equal(reservation.status, "settled");
+
+    const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
+    const account = await ledger.getAccount(TENANT);
+    assert.equal(account.available_balance, 998);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 2);
+
+    const beforeQuote = await ledger.getAccount(TENANT);
+    const quote = await quoteCreditTask({
+      db: fixture.db, tenantId: TENANT, taskId: "research-billing-task-01", now: NOW,
+    });
+    const afterQuote = await ledger.getAccount(TENANT);
+    assert.equal(quote.operation, "research");
+    assert.equal(quote.unitCode, "successful_research_source");
+    assert.equal(quote.successfulUnits, 1);
+    assert.equal(quote.credits, 2);
+    assert.deepEqual(afterQuote, beforeQuote);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("partial Research releases its full reservation and creates no billable source receipts", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research_source",
+      creditsPerUnit: 2, maxUnits: 3,
+    });
+    await seedAccount(fixture);
+    const urls = ["https://example.com/research-partial"];
+    const result = await executeDurableTask({
+      db: fixture.db,
+      identity: {
+        tenantId: TENANT, planCode: "developer", policyVersion: "test-v1",
+        quotaPeriod: "daily", requestLimit: 100, scopes: ["tasks:research", "tasks:read"],
+      },
+      input: {
+        goal: "Research a supplied source with missing required evidence",
+        operation: "research", urls,
+        schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+      },
+      idempotencyKey: "research-partial-idem-01",
+      executeTask: executeWebTask,
+      executeOptions: {
+        researchAdapter: {
+          id: "web.research.v1",
+          execute: async () => ({
+            status: "partial",
+            data: { fields: {}, fieldEvidence: [] },
+            sources: [],
+            warnings: ["Required evidence was not found."],
+          }),
+        },
+      },
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+      now: () => NOW,
+      idFactory: () => "research-partial-task-01",
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.task.state, "partial");
+    assert.equal(result.task.usage.billableOutput, undefined);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS n FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-partial-task-01").n, 0);
+    const reservation = fixture.sqlite.prepare(
+      "SELECT reserved_amount,settled_amount,status FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "research-partial-task-01");
+    assert.equal(reservation.reserved_amount, 2);
+    assert.equal(reservation.settled_amount, 0);
+    assert.equal(reservation.status, "released");
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
   } finally {
     fixture.close();
   }

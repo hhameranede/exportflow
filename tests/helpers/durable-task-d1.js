@@ -27,9 +27,11 @@ const MIGRATIONS = [
   "0021_extract_pdf_page_receipts.sql",
   "0022_canonical_ef_credit_rate_policy_v2.sql",
   "0023_expand_ef_credit_screenshot_operation.sql",
+  "0024_research_output_receipts.sql",
+  "0025_expand_ef_credit_research_operation.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, customerResearchBillingMigrations = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
@@ -57,6 +59,20 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0010_monthly_request_plan_policies.sql",
         "0011_canonical_ef_credit_rate_policy_v2.sql",
         "0014_expand_ef_credit_screenshot_operation.sql",
+      ]) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      }
+    }
+    if (customerResearchBillingMigrations) {
+      if (!customerPdfPageMigrations) {
+        throw new Error("customerResearchBillingMigrations requires customerPdfPageMigrations");
+      }
+      for (const filename of [
+        "0012_canonical_ef_credit_rate_policy_v3.sql",
+        "0013_activate_live_ef_credit_billing.sql",
+        "0015_screenshot_seven_credit_policy_v4.sql",
+        "0016_research_source_billing_v5.sql",
+        "0017_research_source_billing_v5.sql",
       ]) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
       }
