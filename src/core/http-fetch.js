@@ -411,7 +411,9 @@ export async function fetchPublicResource(input, options = {}) {
           headers: {
             accept: responseMode === "extract"
               ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf;q=0.8,application/octet-stream;q=0.8,*/*;q=0.7"
-              : responseMode === "headers"\n                ? "*/*"\n                : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
+              : responseMode === "headers"
+                ? "*/*"
+                : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             "user-agent": typeof options.userAgent === "string" &&
               options.userAgent.trim().length > 0 &&
               options.userAgent.length <= 200 &&
