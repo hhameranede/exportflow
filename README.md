@@ -42,7 +42,7 @@ The calling Agent or user can use ExportFlow Search through web_search to discov
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
 - For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow fetches candidates in order, stops once the required fields are satisfied, and returns the strongest candidate with per-source attempts and evidence. It does not merge fields across separate URLs; use independent `web_extract` calls when every source must be retained.
-- ExportFlow Search is exposed through the stable web_search tool. It needs only a query; there is no provider selector. It returns validated source URLs and an answer.
+- ExportFlow Search is exposed through the stable web_search tool. It needs only a query; there is no provider selector. Gemini Live audio is discarded inside the Worker; the agent receives only validated, grounded source URLs. Transient failures are retried up to three attempts.
 - web_research remains URL-only: it requires 1–3 URLs supplied by the Agent/user plus an extraction schema. Use web_search first when the Agent needs to discover sources.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.

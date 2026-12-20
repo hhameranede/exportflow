@@ -1,5 +1,6 @@
 import { getQuotaWindow } from "./plan-quota.js";
 import { SEARCH_LIMITS } from "./search.js";
+import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
@@ -333,35 +334,24 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
   if (operation !== "search" || state !== "succeeded" || result?.status !== "succeeded" ||
       !result.data || typeof result.data !== "object" ||
       typeof result.data.query !== "string" || !result.data.query.trim() ||
-      typeof result.data.answer !== "string" || !result.data.answer.trim() ||
-      !Array.isArray(result.data.searchQueries) ||
       !Array.isArray(result.data.results) || result.data.results.length < 1 ||
       result.data.results.length > SEARCH_LIMITS.maxResults ||
       result.data.resultCount !== result.data.results.length ||
       !Array.isArray(result.sources) || result.sources.length !== result.data.results.length ||
       result.sources.length > SEARCH_LIMITS.maxResults) return null;
   const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-  if (!meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
-      !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
-      meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
-      meter.bytesSource !== "websocket_message_utf8" ||
-      meter.groundedResultCount !== result.data.results.length ||
-      typeof meter.searchQueryCountKnown !== "boolean" ||
-      (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+  if (!isValidSearchUsageMeter(meter, result.data.results.length, SEARCH_LIMITS.maxAttempts)) return null;
   for (let index = 0; index < result.data.results.length; index += 1) {
     const resultItem = result.data.results[index];
     const source = result.sources[index];
-    if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
-        !Array.isArray(source.evidence) ||
-        !source.evidence.some((item) => item?.type === "web_search_result" &&
-          item.query === result.data.query && item.rank === resultItem.rank)) return null;
+    if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url) return null;
   }
   let outputDigest;
   try {
-    outputDigest = await sha256("exportflow-search-output-v1:" + JSON.stringify(stableValue({
-      query: result.data.query, answer: result.data.answer,
-      searchQueries: result.data.searchQueries, results: result.data.results,
-      sources: result.sources.map((source) => ({ url: source.url, title: source.title || null, evidence: source.evidence })),
+    outputDigest = await sha256("exportflow-search-output-v2:" + JSON.stringify(stableValue({
+      query: result.data.query,
+      results: result.data.results.map((item) => ({ url: item.url })),
+      sources: result.sources.map((source) => ({ url: source.url })),
     })));
   } catch { return null; }
   const providerTokenUsage = usage?.resourceMetrics?.providerTokenUsage?.["web.search.v1"];

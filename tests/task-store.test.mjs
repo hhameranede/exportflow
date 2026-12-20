@@ -611,27 +611,25 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     status: "succeeded",
     data: {
       query: "public metering test query",
-      answer: "A grounded answer supported by two sources.",
-      searchQueries: ["public metering test query", "metering source"],
       resultCount: 2,
       results: [
-        { url: "https://example.com/one", title: "Source One", description: "First source.", source: "web", rank: 1 },
-        { url: "https://example.com/two", title: "Source Two", description: "Second source.", source: "web", rank: 2 },
+        { url: "https://example.com/one" },
+        { url: "https://example.com/two" },
       ],
     },
     sources: [
-      { url: "https://example.com/one", title: "Source One", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 1 }] },
-      { url: "https://example.com/two", title: "Source Two", evidence: [{ type: "web_search_result", query: "public metering test query", rank: 2 }] },
+      { url: "https://example.com/one" },
+      { url: "https://example.com/two" },
     ],
     warnings: [],
   };
   const usage = {
-    schemaVersion: 2, requestsAttempted: 1, responseBytes: 384,
+    schemaVersion: 2, requestsAttempted: 2, responseBytes: 480,
     receipts: { byAdapter: { "web.search.v1": {
-      receiptCount: 1, requestsAttempted: 1, responseBytes: 384,
+      receiptCount: 2, requestsAttempted: 2, responseBytes: 480,
       bytesSource: "websocket_message_utf8", groundedResultCount: 2,
-      searchQueryCount: 2, searchQueryCountKnown: true,
-      byTransport: { websocket: 1 }, byOutcome: { response: 1 },
+      searchQueryCount: 3, searchQueryCountKnown: true,
+      byTransport: { websocket: 2 }, byOutcome: { upstream_error: 1, response: 1 },
     } } },
     resourceMetrics: { providerTokenUsage: { "web.search.v1": { promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42 } } },
     billableOutput: {
@@ -671,10 +669,10 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     assert.equal(receipt.successful_units, 1);
     assert.match(receipt.output_digest, /^[a-f0-9]{64}$/);
     assert.equal(receipt.transport, "websocket");
-    assert.equal(receipt.response_bytes, 384);
+    assert.equal(receipt.response_bytes, 480);
     assert.equal(receipt.bytes_source, "websocket_message_utf8");
     assert.equal(receipt.grounded_result_count, 2);
-    assert.equal(receipt.search_query_count, 2);
+    assert.equal(receipt.search_query_count, 3);
     assert.equal(receipt.search_query_count_known, 1);
     assert.deepEqual(JSON.parse(receipt.provider_token_usage_json), {
       promptTokenCount: 30, responseTokenCount: 12, totalTokenCount: 42,
@@ -691,7 +689,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
   } finally { fixture.close(); }
 });
 
-test("Search without complete grounded WebSocket evidence creates no durable receipt", async () => {
+test("Search without matching grounded URL source creates no durable receipt", async () => {
   const fixture = createDurableTaskD1();
   const input = { goal: "Search with invalid evidence", operation: "search", query: "test query", limit: 1 };
   const usage = {
@@ -711,8 +709,8 @@ test("Search without complete grounded WebSocket evidence creates no durable rec
     usage, events: [], errors: [],
     result: {
       status: "succeeded",
-      data: { query: "test query", answer: "Answer.", searchQueries: [], resultCount: 1, results: [{ url: "https://example.com/one", title: "One", rank: 1 }] },
-      sources: [{ url: "https://example.com/one", evidence: [{ type: "web_search_result", query: "different query", rank: 1 }] }],
+      data: { query: "test query", resultCount: 1, results: [{ url: "https://example.com/one" }] },
+      sources: [{ url: "https://example.com/two" }],
       warnings: [],
     },
   });

@@ -39,7 +39,7 @@ on:
     required: true
     default: false
    run_gemini_live_acceptance:
-    description: "Run exactly one live Gemini Search request on the selected isolated feature branch"
+    description: "Run one logical live Gemini Search acceptance (up to 3 metered provider attempts) on the selected isolated feature branch"
     type: boolean
     required: true
     default: false
@@ -100,10 +100,13 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
-   - name: Syntax-check the one-request live Gemini Search acceptance
+   - name: Syntax-check the bounded live Gemini Search acceptance
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run bounded live Gemini general-web Search acceptance (up to two attempts)
-     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.number == 278 }}
+   - name: Run one bounded live Gemini Search acceptance (manual, isolated branch only)
+     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 278) ||
+       (github.event_name == 'workflow_dispatch' &&
+        inputs.run_gemini_live_acceptance == true &&
+        github.ref == 'refs/heads/fix/search-links-only-text-mode-20261220') }}
      env:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs

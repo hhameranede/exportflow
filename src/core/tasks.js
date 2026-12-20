@@ -4,7 +4,7 @@ import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
 import { SEARCH_LIMITS } from "./search.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter, isValidSearchUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
@@ -210,24 +210,13 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
     const results = Array.isArray(result.data?.results) ? result.data.results : [];
     const sources = Array.isArray(result.sources) ? result.sources : [];
     const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-    if (typeof result.data?.answer !== "string" || !result.data.answer.trim() ||
-        !Array.isArray(result.data?.searchQueries) ||
-        !Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
+    if (!Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
         results.length !== result.data.resultCount || sources.length !== results.length ||
-        !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
-        !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
-        meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
-        meter.bytesSource !== "websocket_message_utf8" ||
-        meter.groundedResultCount !== results.length ||
-        typeof meter.searchQueryCountKnown !== "boolean" ||
-        (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+        !isValidSearchUsageMeter(meter, results.length, SEARCH_LIMITS.maxAttempts)) return null;
     for (let index = 0; index < results.length; index += 1) {
       const resultItem = results[index];
       const source = sources[index];
-      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
-          !Array.isArray(source.evidence) ||
-          !source.evidence.some((item) => item?.type === "web_search_result" &&
-            item.query === result.data.query && item.rank === resultItem.rank)) return null;
+      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url) return null;
     }
     unitCode = "successful_search_request";
   } else {
@@ -288,7 +277,7 @@ export async function executeWebTask(input, options = {}) {
   const isGeminiLiveSearch = input?.operation === "search";
   const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
     ? options.taskTimeoutMs
-    : isGeminiLiveSearch ? 45_000 : DEFAULT_TASK_TIMEOUT_MS;
+    : isGeminiLiveSearch ? 105_000 : DEFAULT_TASK_TIMEOUT_MS;
   const taskTimeoutMs = Math.min(MAX_TASK_TIMEOUT_MS, Math.max(1, requestedTimeout));
   const controls = createTaskExecutionControls(options.signal, taskTimeoutMs);
   const id = idFactory();
@@ -404,6 +393,7 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
         ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
         onUsageReceipt: usageObserverFor("web.search.v1"),
+        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
       }),
     };
     const researchAdapterDefault = createResearchPipeline({
@@ -490,6 +480,7 @@ export async function executeWebTask(input, options = {}) {
       execution.adapterId = searchAdapter.id || "web.search.v1";
       let result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }, {
         onUsageReceipt: usageObserverFor("web.search.v1"),
+        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
       }), controls);
       const requestedResultLimit = Math.min(input.limit ?? 5, SEARCH_LIMITS.maxResults);
       const returnedResultCount = Array.isArray(result?.data?.results) ? result.data.results.length : 0;

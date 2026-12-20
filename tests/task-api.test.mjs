@@ -108,19 +108,10 @@ function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
         status: "succeeded",
         data: {
           query: input.query,
-          source: "web",
-          engine: "exportflow-search",
-          answer: "Deterministic grounded Search answer.",
-          searchQueries: [input.query],
           resultCount: results.length,
-          results,
-          cacheStatus: null,
+          results: results.map((result) => ({ url: result.url })),
         },
-        sources: results.map((result) => ({
-          url: result.url,
-          title: result.title,
-          evidence: [{ type: "web_search_result", query: input.query, rank: result.rank }],
-        })),
+        sources: results.map((result) => ({ url: result.url })),
         warnings: [],
       };
     },

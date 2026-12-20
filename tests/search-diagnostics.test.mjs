@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSearchDiagnosticCallback } from "../src/core/search-diagnostics.js";
-import { createSearchAdapter, SearchAdapterError } from "../src/core/search.js";
+import { createSearchAdapter } from "../src/core/search.js";
 
 test("Search diagnostics are disabled unless explicitly opted in", () => {
   const records = [];
@@ -19,7 +19,6 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   );
   callback({
     reason: "grounded_sources_missing",
-    answerLength: 22,
     groundingMetadataCount: 2,
     observedGroundingChunkCount: 4,
     observedSearchQueryCount: 3,
@@ -36,7 +35,6 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   assert.deepEqual(records[0], {
     type: "exportflow.search.diagnostic",
     reason: "grounded_sources_missing",
-    answerLength: 22,
     groundingMetadataCount: 2,
     observedGroundingChunkCount: 4,
     observedSearchQueryCount: 3,
@@ -44,6 +42,26 @@ test("opt-in Search diagnostics emit only allowlisted metadata", () => {
   });
   assert.equal(JSON.stringify(records).includes("private"), false);
   assert.equal(JSON.stringify(records).includes("secret"), false);
+});
+
+test("ReferenceError diagnostics expose only a safe missing-identifier hint", () => {
+  const records = [];
+  const callback = createSearchDiagnosticCallback(
+    { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
+    { info: (line) => records.push(JSON.parse(line)) },
+  );
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "missingField is not defined" });
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "apiKey is not defined" });
+  callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "provider returned secret material" });
+  assert.equal(records.length, 3);
+  assert.deepEqual(records[0], {
+    type: "exportflow.search.diagnostic",
+    reason: "usage_receipt_fallback_created",
+    errorName: "ReferenceError",
+    errorMessage: "missingField is not defined",
+  });
+  assert.equal(records[1].errorMessage, undefined);
+  assert.equal(records[2].errorMessage, undefined);
 });
 
 test("Search message-processing failures are classified without retaining raw exceptions", async () => {
@@ -64,24 +82,23 @@ test("Search message-processing failures are classified without retaining raw ex
       const message = JSON.parse(payload);
       if (message.setup) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
-      } else if (message.clientContent) {
+      } else if (message.realtimeInput) {
         queueMicrotask(() => this.emit("message", { data: "{not-json" }));
       }
     }
   }
 
   const diagnostics = [];
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "diagnostic test query" },
-      {
-        geminiApiKey: "test-key",
-        WebSocketImpl: InvalidJsonWebSocket,
-        onDiagnostic: (event) => diagnostics.push(event),
-      },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "diagnostic test query" },
+    {
+      geminiApiKey: "test-key",
+      WebSocketImpl: InvalidJsonWebSocket,
+      onDiagnostic: (event) => diagnostics.push(event),
+    },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
   assert.ok(diagnostics.some((event) => event.reason === "message_processing_failed" && event.errorName === "SyntaxError"));
   assert.ok(diagnostics.every((event) => !("prompt" in event) && !("responseBody" in event) && !("url" in event) && !("apiKey" in event)));
   assert.equal(JSON.stringify(diagnostics).includes("not-json"), false);
@@ -105,7 +122,7 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
       const message = JSON.parse(payload);
       if (message.setup) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
-      } else if (message.clientContent) {
+      } else if (message.realtimeInput) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({
           serverContent: {
             modelTurn: { parts: [{ text: "A grounded answer." }] },
@@ -128,17 +145,16 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
     { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
     { info: (line) => records.push(JSON.parse(line)) },
   );
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "grounding rejection test" },
-      {
-        geminiApiKey: "test-key",
-        WebSocketImpl: InvalidGroundingWebSocket,
-        onDiagnostic: callback,
-      },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "grounding rejection test" },
+    {
+      geminiApiKey: "test-key",
+      WebSocketImpl: InvalidGroundingWebSocket,
+      onDiagnostic: callback,
+    },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
 
   const record = records.find((item) => item.reason === "grounded_sources_missing");
   assert.ok(record);
