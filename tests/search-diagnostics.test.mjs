@@ -53,13 +53,15 @@ test("ReferenceError diagnostics expose only a safe missing-identifier hint", ()
   callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "missingField is not defined" });
   callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "apiKey is not defined" });
   callback({ reason: "usage_receipt_fallback_created", errorName: "ReferenceError", errorMessage: "provider returned secret material" });
-  assert.equal(records.length, 1);
+  assert.equal(records.length, 3);
   assert.deepEqual(records[0], {
     type: "exportflow.search.diagnostic",
     reason: "usage_receipt_fallback_created",
     errorName: "ReferenceError",
     errorMessage: "missingField is not defined",
   });
+  assert.equal(records[1].errorMessage, undefined);
+  assert.equal(records[2].errorMessage, undefined);
 });
 
 test("Search message-processing failures are classified without retaining raw exceptions", async () => {
