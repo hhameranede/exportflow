@@ -545,7 +545,11 @@ test("Search prompt keeps the exact query as a relevance boundary", async () => 
   const socket = PromptCaptureWebSocket.instances.at(-1);
   assert.match(socket.searchPrompt, /exact query as the relevance boundary/);
   assert.match(socket.searchPrompt, /primary and authoritative sources/);
+  assert.match(socket.searchPrompt, /first-party domain/);
+  assert.match(socket.searchPrompt, /document mirrors/);
+  assert.match(socket.searchPrompt, /instead of implying a secondary copy is official/);
   assert.match(socket.searchPrompt, /syndicated copies/);
+  assert.match(socket.searchPrompt, /Do not narrate your search strategy/);
 });
 
 
