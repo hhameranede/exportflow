@@ -62,7 +62,7 @@ test("Search message-processing failures are classified without retaining raw ex
       const message = JSON.parse(payload);
       if (message.setup) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
-      } else if (message.clientContent) {
+      } else if (message.realtimeInput) {
         queueMicrotask(() => this.emit("message", { data: "{not-json" }));
       }
     }
@@ -102,7 +102,7 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
       const message = JSON.parse(payload);
       if (message.setup) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
-      } else if (message.clientContent) {
+      } else if (message.realtimeInput) {
         queueMicrotask(() => this.emit("message", { data: JSON.stringify({
           serverContent: {
             modelTurn: { parts: [{ text: "A grounded answer." }] },
