@@ -613,13 +613,13 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
   } else if (operation === "crawl") {
     verifyCrawlTaskSummary(task, transport, args);
   } else if (operation === "search") {
-    assert.equal(data.source, "web", transport + " Search must use the single web source.");
-    assert.equal(data.engine, "exportflow-search", transport + " Search engine mismatch.");
     assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
-      data.results.length <= (args.limit || 3), transport + " Search must return bounded results.");
-    assert.ok(sources.some((item) => item.evidence?.some((evidence) =>
-      evidence.type === "web_search_result" && evidence.query === args.query)),
-      transport + " ExportFlow Search provenance missing.");
+      data.results.length <= (args.limit || 3), transport + " Search must return bounded URLs.");
+    assert.equal(data.resultCount, data.results.length);
+    assert.ok(data.results.every((item) => typeof item.url === "string" && /^https?:\\/\\//.test(item.url)),
+      transport + " Search must return only HTTP(S) source URLs.");
+    assert.ok(sources.every((item) => typeof item.url === "string"),
+      transport + " Search source records must contain URLs only.");
   } else if (operation === "research") {
     assert.equal(data.rendering, "static-http-only");
     assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
@@ -644,7 +644,7 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     operation, transport, taskId: task.id, state: task.state,
     resultStatus: task.result.status, sourceCount: sources.length,
     responseBytes: task.usage.responseBytes,
-    ...(operation === "search" ? { engine: data.engine, resultCount: data.results.length } : {}),
+    ...(operation === "search" ? { resultCount: data.results.length } : {}),
     ...(operation === "extract" && args.includeArticle ? { readability: data.article.status, articleCharacters: data.article.textContent.length } : {}),
   };
 }
