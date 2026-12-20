@@ -133,6 +133,24 @@ class ExcessiveGroundingMetadataWebSocket extends FakeGeminiWebSocket {
   }
 }
 
+class TransportFailureSearchWebSocket extends FakeGeminiWebSocket {
+  constructor(url, failure = "error") {
+    super(url);
+    this.failure = failure;
+  }
+  send(payload) {
+    const message = JSON.parse(payload);
+    if (message.setup) {
+      queueMicrotask(() => this.emit("message", { data: JSON.stringify({ setupComplete: {} }) }));
+    } else if (message.clientContent) {
+      queueMicrotask(() => this.emit(
+        this.failure === "close" ? "close" : "error",
+        this.failure === "close" ? { code: 1006 } : {},
+      ));
+    }
+  }
+}
+
 test("web_search exposes ExportFlow Search while keeping its runtime engine internal", async () => {
   FakeGeminiWebSocket.instances = [];
   const adapter = createSearchAdapter();
@@ -184,6 +202,30 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(JSON.stringify(receipts[0]).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(receipts[0]).includes("must-not-be-retained"), false);
   assert.equal(JSON.stringify(result).includes("gemini-test-secret-do-not-leak"), false);
+});
+
+test("Search fails closed and emits exactly one receipt on WebSocket transport failure", async () => {
+  for (const failure of ["error", "close"]) {
+    const receipts = [];
+    class FailingSocket extends TransportFailureSearchWebSocket {
+      constructor(url) { super(url, failure); }
+    }
+    await assert.rejects(
+      createSearchAdapter().execute(
+        { query: "transport failure regression", limit: 2 },
+        {
+          geminiApiKey: "gemini-transport-failure-test",
+          WebSocketImpl: FailingSocket,
+          onUsageReceipt: (receipt) => receipts.push(receipt),
+        },
+      ),
+      (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_FAILED",
+    );
+    assert.equal(receipts.length, 1, failure + " must emit one usage receipt.");
+    assert.equal(receipts[0].requestCount, 1);
+    assert.equal(receipts[0].outcome, "upstream_error");
+    assert.equal(FailingSocket.instances.at(-1).readyState, 3);
+  }
 });
 
 test("Search rejects an upstream WebSocket response that exceeds the byte budget", async () => {
