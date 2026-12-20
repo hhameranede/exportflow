@@ -1,5 +1,6 @@
 import { getQuotaWindow } from "./plan-quota.js";
 import { SEARCH_LIMITS } from "./search.js";
+import { validatePublicHttpUrl } from "./http-fetch.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
@@ -380,6 +381,39 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
   });
 }
 
+async function buildTaskResearchOutputReceipts({ taskId, tenantId, operation, state, result, completedAt }) {
+  if (operation !== "research" || state !== "succeeded" || result?.status !== "succeeded" ||
+      !result.data?.fields || typeof result.data.fields !== "object" ||
+      Array.isArray(result.data.fields) || Object.keys(result.data.fields).length < 1 ||
+      !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+      !Array.isArray(result.sources) || result.sources.length < 1 || result.sources.length > 3) return [];
+  const seen = new Set();
+  const receipts = [];
+  for (let index = 0; index < result.sources.length; index += 1) {
+    const source = result.sources[index];
+    let canonicalUrl;
+    try { canonicalUrl = validatePublicHttpUrl(source?.url).href; } catch { return []; }
+    if (seen.has(canonicalUrl)) return [];
+    seen.add(canonicalUrl);
+    const evidence = Array.isArray(source?.evidence) ? source.evidence : [];
+    const response = evidence.find((item) => item?.type === "http_response");
+    if (!response || !Number.isInteger(response.status) || response.status < 200 || response.status >= 300 ||
+        !Number.isSafeInteger(response.bytes) || response.bytes < 0 ||
+        typeof response.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(response.responseSha256) ||
+        !evidence.some((item) => item?.type === "extracted_field")) return [];
+    receipts.push(Object.freeze({
+      receiptId: taskId + ":research:source:" + (index + 1),
+      tenantId, taskId, operation: "research",
+      unitCode: "successful_research_source", successfulUnits: 1,
+      sourceDigest: response.responseSha256, sourceStatus: response.status,
+      responseBytes: response.bytes, billingStatus: "candidate_not_billable",
+      createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
+        ? new Date(source.retrievedAt).toISOString() : completedAt,
+    }));
+  }
+  return receipts;
+}
+
 function taskOutputReceiptInsert(db, receipt) {
   if (receipt.unitCode === "successful_pdf_page") {
     return db.prepare(
@@ -434,6 +468,29 @@ async function verifyTaskOutputReceipt(db, receipt) {
       (stored.extraction_format === receipt.extractionFormat && Number(stored.page_count) === receipt.pageCount)) &&
     stored.billing_status === receipt.billingStatus &&
     stored.created_at === receipt.createdAt);
+}
+
+function taskResearchOutputReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_research_output_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,'research','successful_research_source',1,?4,?5,?6,'candidate_not_billable',?7)",
+  ).bind(receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.sourceDigest,
+    receipt.sourceStatus, receipt.responseBytes, receipt.createdAt);
+}
+
+async function verifyTaskResearchOutputReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+    "FROM task_research_output_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored && stored.receipt_id === receipt.receiptId &&
+    stored.tenant_id === receipt.tenantId && stored.task_id === receipt.taskId &&
+    stored.operation === receipt.operation && stored.unit_code === receipt.unitCode &&
+    Number(stored.successful_units) === receipt.successfulUnits &&
+    stored.source_digest === receipt.sourceDigest && Number(stored.source_status) === receipt.sourceStatus &&
+    Number(stored.response_bytes) === receipt.responseBytes &&
+    stored.billing_status === receipt.billingStatus && stored.created_at === receipt.createdAt);
 }
 
 async function verifyTaskSearchOutputReceipt(db, receipt) {
@@ -788,6 +845,10 @@ export async function executeDurableTask({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, usage: executed?.usage, completedAt,
   });
+  const researchOutputReceipts = await buildTaskResearchOutputReceipts({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, completedAt,
+  });
   let responseTask = {
     ...executed,
     id: row.task_id,
@@ -800,16 +861,18 @@ export async function executeDurableTask({
     },
   };
   if (responseTask.usage?.billableOutput) {
-    const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
-    if (persistedOutputReceipt) {
-      const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
+    const persistedOutputReceipts = outputReceipt
+      ? [outputReceipt]
+      : searchOutputReceipt ? [searchOutputReceipt] : researchOutputReceipts;
+    if (persistedOutputReceipts.length > 0) {
+      const receiptSetSha256 = await createTaskReceiptSetDigest(persistedOutputReceipts);
       responseTask.usage = {
         ...responseTask.usage,
         billableOutput: {
           ...responseTask.usage.billableOutput,
           billingStatus: "candidate_not_billable",
-          sourceReceiptIds: [persistedOutputReceipt.receiptId],
-          receiptCount: 1,
+          sourceReceiptIds: persistedOutputReceipts.map((receipt) => receipt.receiptId),
+          receiptCount: persistedOutputReceipts.length,
           receiptSetSha256,
         },
       };
@@ -840,6 +903,7 @@ export async function executeDurableTask({
     const statements = [];
     if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
     if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
+    for (const receipt of researchOutputReceipts) statements.push(taskResearchOutputReceiptInsert(db, receipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
@@ -866,6 +930,11 @@ export async function executeDurableTask({
     }
     if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
       throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
+    }
+    for (const receipt of researchOutputReceipts) {
+      if (!(await verifyTaskResearchOutputReceipt(db, receipt))) {
+        throw new Error("Task Research receipt readback did not match the immutable source evidence.");
+      }
     }
   } catch {
     return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Task ran but its terminal result or output provenance could not be persisted. Check the task status before retrying." };
