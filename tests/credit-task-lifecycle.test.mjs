@@ -693,7 +693,7 @@ test("canonical EF Credits v2 deducts the correct amount for all six billable un
 });
 
 
-test("Research reserves up to three source units and settles only verified returned sources", async () => {
+test("Research reserves the current single selected source and settles only verified output", async () => {
   const fixture = createDurableTaskD1();
   try {
     seedPricing(fixture.sqlite, {
@@ -715,14 +715,14 @@ test("Research reserves up to three source units and settles only verified retur
           fields: { title: "Verified title" },
           fieldEvidence: [{ field: "title", sourceType: "html", path: "title" }],
         },
-        sources: urls.slice(0, 2).map((url, index) => ({
-          url,
+        sources: [{
+          url: urls[0],
           retrievedAt: NOW,
           evidence: [
-            { type: "http_response", status: 200, bytes: 120 + index, responseSha256: String(index + 1).repeat(64) },
+            { type: "http_response", status: 200, bytes: 120, responseSha256: "1".repeat(64) },
             { type: "extracted_field", field: "title", sourceType: "html" },
           ],
-        })),
+        }],
         warnings: [],
       }),
     };
@@ -747,24 +747,24 @@ test("Research reserves up to three source units and settles only verified retur
 
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.task.state, "succeeded");
-    assert.equal(result.task.usage.billableOutput.successfulUnits, 2);
-    assert.equal(result.task.usage.billableOutput.receiptCount, 2);
+    assert.equal(result.task.usage.billableOutput.successfulUnits, 1);
+    assert.equal(result.task.usage.billableOutput.receiptCount, 1);
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS n FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2",
-    ).get(TENANT, "research-billing-task-01").n, 2);
+    ).get(TENANT, "research-billing-task-01").n, 1);
 
     const reservation = fixture.sqlite.prepare(
       "SELECT reserved_amount,settled_amount,status FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, "research-billing-task-01");
-    assert.equal(reservation.reserved_amount, 6);
-    assert.equal(reservation.settled_amount, 4);
+    assert.equal(reservation.reserved_amount, 2);
+    assert.equal(reservation.settled_amount, 2);
     assert.equal(reservation.status, "settled");
 
     const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
     const account = await ledger.getAccount(TENANT);
-    assert.equal(account.available_balance, 996);
+    assert.equal(account.available_balance, 998);
     assert.equal(account.reserved_balance, 0);
-    assert.equal(account.consumed_lifetime, 4);
+    assert.equal(account.consumed_lifetime, 2);
 
     const beforeQuote = await ledger.getAccount(TENANT);
     const quote = await quoteCreditTask({
@@ -773,8 +773,8 @@ test("Research reserves up to three source units and settles only verified retur
     const afterQuote = await ledger.getAccount(TENANT);
     assert.equal(quote.operation, "research");
     assert.equal(quote.unitCode, "successful_research_source");
-    assert.equal(quote.successfulUnits, 2);
-    assert.equal(quote.credits, 4);
+    assert.equal(quote.successfulUnits, 1);
+    assert.equal(quote.credits, 2);
     assert.deepEqual(afterQuote, beforeQuote);
   } finally {
     fixture.close();
