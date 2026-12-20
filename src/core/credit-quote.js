@@ -8,6 +8,7 @@ const UNIT_BY_OPERATION = Object.freeze({
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
+  research: "successful_research_source",
 });
 const DIGEST = /^[a-f0-9]{64}$/;
 
@@ -52,6 +53,20 @@ async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
         row.extraction_format !== "pdf" || !Number.isSafeInteger(Number(row.page_count)) ||
         Number(row.page_count) < 1 || Number(row.page_count) > 10 || !DIGEST.test(row.source_digest || "") ||
         !Number.isInteger(Number(row.source_status)) || Number(row.source_status) < 200 || Number(row.source_status) >= 300 ||
+        !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 0)) {
+      throw quoteError("CREDIT_QUOTE_RECEIPT_INVALID");
+    }
+    return rows;
+  }
+  if (operation === "research") {
+    const result = await db.prepare(
+      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
+      "FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
+    ).bind(tenantId, taskId).all();
+    const rows = result?.results || [];
+    if (rows.some((row) => !verifyCommonReceipt(row, { tenantId, taskId, operation, unitCode }) ||
+        !DIGEST.test(row.source_digest || "") ||
+        !Number.isInteger(Number(row.source_status)) || Number(row.source_status) < 200 || Number(row.source_status) > 299 ||
         !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 0)) {
       throw quoteError("CREDIT_QUOTE_RECEIPT_INVALID");
     }
