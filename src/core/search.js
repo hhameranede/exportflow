@@ -396,7 +396,7 @@ export function buildDegradedSearchUsageReceipt({
   searchQueryCountOverflow = false,
   value = null,
   providerTokenUsage = null,
-  receiptDegraded = true,
+  receiptDegraded = false,
 } = {}) {
   const errorCode = typeof error?.code === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(error.code)
     ? error.code
