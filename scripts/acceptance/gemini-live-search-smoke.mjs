@@ -37,6 +37,18 @@ try {
   throw error;
 }
 
+// Always emit bounded diagnostics and usage receipts, including fail-soft partial
+// outcomes. These records contain counts/status metadata only, never audio or
+// generated text, and make provider failures/cost auditable from Actions logs.
+console.log(JSON.stringify({
+  acceptance: result.status === "succeeded" ? "response_received" : "partial",
+  providerAttempts: receipts.length,
+  usageReceipts: receipts,
+  diagnostics,
+  resultCount: Array.isArray(result.data?.results) ? result.data.results.length : 0,
+  warningCount: Array.isArray(result.warnings) ? result.warnings.length : 0,
+}));
+
 assert.equal(result.status, "succeeded", "Live general-web Search must succeed.");
 assert.ok(Array.isArray(result.data.results) && result.data.results.length > 0, "Grounded source URLs are required.");
 assert.equal(result.data.resultCount, result.data.results.length);
