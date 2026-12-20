@@ -1,0 +1,62 @@
+-- Successor EF Credits policy: preserve all v3 rates and add Screenshot at 7 credits.
+-- This migration is fail-closed and only activates when the exact v3 policy and grants exist.
+-- It does not alter v3 history, existing balances, or Worker billing flags.
+
+INSERT OR IGNORE INTO credit_rate_policies
+  (policy_version, status, effective_at, created_at)
+SELECT 'candidate-2026-12-20-v4', 'draft', NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE EXISTS (
+  SELECT 1 FROM credit_rate_policies
+  WHERE policy_version='candidate-2026-12-19-v3' AND status='active'
+)
+AND (SELECT COUNT(*) FROM credit_rate_rules
+     WHERE policy_version='candidate-2026-12-19-v3' AND status='active') = 6
+AND (SELECT COUNT(*) FROM credit_plan_grants
+     WHERE policy_version='candidate-2026-12-19-v3' AND status='active') = 2;
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
+SELECT 'candidate-2026-12-20-v4', operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, 'active'
+FROM credit_rate_rules
+WHERE policy_version='candidate-2026-12-19-v3' AND status='active'
+  AND (SELECT status FROM credit_rate_policies WHERE policy_version='candidate-2026-12-20-v4')='draft';
+
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version, operation, unit_code, credits_per_unit, rounding_mode, min_charge, max_units, status)
+SELECT 'candidate-2026-12-20-v4', 'screenshot', 'successful_screenshot', 7, 'exact', 0, 1, 'active'
+WHERE EXISTS (
+  SELECT 1 FROM credit_rate_policies
+  WHERE policy_version='candidate-2026-12-20-v4' AND status='draft'
+)
+AND (SELECT COUNT(*) FROM credit_rate_rules
+     WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 6;
+
+INSERT OR IGNORE INTO credit_plan_grants
+  (plan_code, policy_version, monthly_allowance, effective_at, status)
+SELECT plan_code, 'candidate-2026-12-20-v4', monthly_allowance,
+       strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'draft'
+FROM credit_plan_grants
+WHERE policy_version='candidate-2026-12-19-v3' AND status='active'
+  AND (SELECT status FROM credit_rate_policies WHERE policy_version='candidate-2026-12-20-v4')='draft'
+  AND (SELECT COUNT(*) FROM credit_rate_rules
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 7;
+
+UPDATE credit_plan_grants
+SET status='active'
+WHERE policy_version='candidate-2026-12-20-v4' AND status='draft'
+  AND (SELECT COUNT(*) FROM credit_rate_rules
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 7
+  AND (SELECT COUNT(*) FROM credit_plan_grants
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='draft') = 2;
+
+UPDATE credit_rate_policies
+SET status='active',
+    effective_at=(
+      SELECT MIN(effective_at) FROM credit_plan_grants
+      WHERE policy_version='candidate-2026-12-20-v4' AND status='active'
+    )
+WHERE policy_version='candidate-2026-12-20-v4' AND status='draft'
+  AND (SELECT COUNT(*) FROM credit_rate_rules
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 7
+  AND (SELECT COUNT(*) FROM credit_plan_grants
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 2;
