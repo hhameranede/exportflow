@@ -70,6 +70,15 @@ test("MCP config no longer describes the tenant D1 binding as intentionally abse
   );
 });
 
+test("MCP Production config explicitly enables EF Credits deductions", () => {
+  assert.match(
+    mcpConfig,
+    /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m,
+    "MCP Production must use the reviewed EF Credits billing gate.",
+  );
+});
+
+
 
 test("Platform, MCP, and task acceptance Workers route same-zone fetches through the public Cloudflare front door", () => {
   const configurations = [
