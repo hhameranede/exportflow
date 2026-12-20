@@ -57,33 +57,54 @@ const GEMINI_GROUNDING_URI_RULES = Object.freeze([
 ]);
 
 function classifyGroundingUri(uri) {
-  let parsed;
-  try { parsed = new URL(uri); } catch {
-    return { action: "reject-invalid", ruleId: "invalid-uri", url: null };
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return { action: "reject-invalid", ruleId: "non-http-uri", url: null };
-  }
-  const rule = GEMINI_GROUNDING_URI_RULES.find(candidate =>
-    candidate.hosts.has(parsed.hostname.toLowerCase()) && candidate.path.test(parsed.pathname)
-  );
-  if (!rule) return { action: "use-direct", ruleId: "direct-url", url: parsed.href };
-  if (rule.action === "resolve-opaque-token") {
-    return { action: "resolve-opaque-token", ruleId: rule.id, url: parsed.href };
-  }
-  for (const parameter of rule.destinationParams) {
-    const destination = parsed.searchParams.get(parameter);
-    if (!destination) continue;
-    try {
-      const target = new URL(destination);
-      if (target.protocol === "https:" || target.protocol === "http:") {
-        return { action: "use-unwrapped", ruleId: rule.id, url: target.href };
-      }
-    } catch {
-      // Try the next known destination parameter; never fetch malformed values.
+  let current = uri;
+  const visited = new Set();
+  for (let depth = 0; depth < 4; depth += 1) {
+    let parsed;
+    try { parsed = new URL(current); } catch {
+      return { action: "reject-invalid", ruleId: "invalid-uri", url: null };
     }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return { action: "reject-invalid", ruleId: "non-http-uri", url: null };
+    }
+    const normalized = parsed.href;
+    if (visited.has(normalized)) {
+      return { action: "reject-unresolved-wrapper", ruleId: "wrapper-cycle", url: null };
+    }
+    visited.add(normalized);
+    const rule = GEMINI_GROUNDING_URI_RULES.find(candidate =>
+      candidate.hosts.has(parsed.hostname.toLowerCase()) && candidate.path.test(parsed.pathname)
+    );
+    if (!rule) {
+      return {
+        action: depth === 0 ? "use-direct" : "use-unwrapped",
+        ruleId: depth === 0 ? "direct-url" : "nested-wrapper-chain",
+        url: parsed.href,
+      };
+    }
+    if (rule.action === "resolve-opaque-token") {
+      return { action: "resolve-opaque-token", ruleId: rule.id, url: parsed.href };
+    }
+    let destinationUrl = null;
+    for (const parameter of rule.destinationParams) {
+      const destination = parsed.searchParams.get(parameter);
+      if (!destination) continue;
+      try {
+        const target = new URL(destination);
+        if (target.protocol === "https:" || target.protocol === "http:") {
+          destinationUrl = target.href;
+          break;
+        }
+      } catch {
+        // Try the next known destination parameter; never fetch malformed values.
+      }
+    }
+    if (!destinationUrl) {
+      return { action: "reject-unresolved-wrapper", ruleId: rule.id, url: null };
+    }
+    current = destinationUrl;
   }
-  return { action: "reject-unresolved-wrapper", ruleId: rule.id, url: null };
+  return { action: "reject-unresolved-wrapper", ruleId: "wrapper-depth-limit", url: null };
 }
 
 function isGroundingRedirect(uri) {
