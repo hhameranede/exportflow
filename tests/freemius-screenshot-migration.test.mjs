@@ -102,10 +102,10 @@ test("Freemius Screenshot migration rebuilds ledger safely and preserves all rec
     assert.equal(receiptTriggers, 8);
     assert.throws(() => fixture.sqlite.prepare(
       "DELETE FROM freemius_sandbox_monthly_credit_grant_receipts WHERE payment_id='99000001'",
-    ).run(), /FREMIUS_SANDBOX_MONTHLY_RECEIPT_APPEND_ONLY/);
+    ).run(), error => error.message.includes('FREMIUS_SANDBOX_MONTHLY_RECEIPT_APPEND_ONLY'));
     assert.throws(() => fixture.sqlite.prepare(
       "UPDATE freemius_sandbox_topup_grant_receipts SET granted_at=?1 WHERE payment_id='99000002'",
-    ).run(NOW), /FREMIUS_SANDBOX_TOPUP_RECEIPT_APPEND_ONLY/);
+    ).run(NOW), error => error.message.includes('FREMIUS_SANDBOX_TOPUP_RECEIPT_APPEND_ONLY'));
   } finally {
     fixture.close();
   }
