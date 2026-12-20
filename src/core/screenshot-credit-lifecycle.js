@@ -72,45 +72,39 @@ export async function executeScreenshotWithCredits({
     expiresAt,
     metadata: {},
   });
+  const reservationId = reservation.reservationId || reservation.entry?.reservation_id;
+  if (typeof reservationId !== "string" || !reservationId) {
+    throw creditError("SCREENSHOT_CREDIT_RESERVATION_READBACK_FAILED");
+  }
 
+  let result;
   try {
-    const result = await capture();
+    result = await capture();
     if (!result || !(result.bytes instanceof Uint8Array) || result.bytes.byteLength < 8 ||
         result.bytes[0] !== 0x89 || result.bytes[1] !== 0x50 ||
         result.bytes[2] !== 0x4e || result.bytes[3] !== 0x47) {
       throw creditError("INVALID_SCREENSHOT_RESPONSE");
     }
-    await ledger.settle({
+  } catch (error) {
+    await ledger.release({
       tenantId,
-      reservationId: reservation.reservationId,
-      amount: PRICE,
-      idempotencyKey: "screenshot-settle-" + key,
+      reservationId,
+      idempotencyKey: "screenshot-release-" + key,
+      reasonCode: "SCREENSHOT_CAPTURE_FAILED",
       metadata: { unitCode: UNIT_CODE, successfulUnits: 1 },
     });
-    return {
-      capture: result,
-      billing: { enabled: true, charged: true, credits: PRICE, unit: "EF_CREDITS" },
-    };
-  } catch (error) {
-    if (error?.code === "INVALID_SCREENSHOT_RESPONSE") {
-      await ledger.release({
-        tenantId,
-        reservationId: reservation.reservationId,
-        idempotencyKey: "screenshot-release-" + key,
-        reasonCode: "SCREENSHOT_CAPTURE_FAILED",
-        metadata: { unitCode: UNIT_CODE, successfulUnits: 1 },
-      });
-    } else if (error instanceof Error && error.code !== "CREDIT_RESERVATION_NOT_SETTLEABLE") {
-      try {
-        await ledger.release({
-          tenantId,
-          reservationId: reservation.reservationId,
-          idempotencyKey: "screenshot-release-" + key,
-          reasonCode: "SCREENSHOT_CAPTURE_FAILED",
-          metadata: { unitCode: UNIT_CODE, successfulUnits: 1 },
-        });
-      } catch {}
-    }
     throw error;
   }
+
+  await ledger.settle({
+    tenantId,
+    reservationId,
+    amount: PRICE,
+    idempotencyKey: "screenshot-settle-" + key,
+    metadata: { unitCode: UNIT_CODE, successfulUnits: 1 },
+  });
+  return {
+    capture: result,
+    billing: { enabled: true, charged: true, credits: PRICE, unit: "EF_CREDITS" },
+  };
 }
