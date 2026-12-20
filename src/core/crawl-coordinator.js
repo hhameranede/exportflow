@@ -738,10 +738,16 @@ export class CrawlCoordinator {
       totalBytes >= Number(state.max_total_bytes);
     const frontierTruncated = warnings.some(warning => /frontier|total response byte limit/i.test(warning));
     const seedIncomplete = warnings.some(warning => /^Starting page returned HTTP /i.test(warning));
+    // Reaching the caller's requested page cap is a successful bounded
+    // completion. Remaining queued URLs are intentionally outside this task's
+    // requested scope and must not downgrade the terminal state to partial.
+    const reachedPageCap = pageCount >= Number(state.max_pages);
+    const reachedByteCap = totalBytes >= Number(state.max_total_bytes);
     const finalState = terminal
       ? (pageCount === 0
         ? "failed"
-        : (queuedCount > 0 || failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded"))
+        : ((!reachedPageCap && !reachedByteCap && queuedCount > 0) ||
+            failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded"))
       : "running";
     const updatedAt = new Date().toISOString();
     this.sql.exec(
