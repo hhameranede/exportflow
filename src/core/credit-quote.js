@@ -59,6 +59,10 @@ async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
     return rows;
   }
   if (operation === "research") {
+    const table = await db.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='task_research_output_receipts' LIMIT 1",
+    ).first();
+    if (!table) throw quoteError("CREDIT_QUOTE_RESEARCH_RECEIPT_SCHEMA_UNAVAILABLE");
     const result = await db.prepare(
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status " +
       "FROM task_research_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
