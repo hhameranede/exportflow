@@ -791,9 +791,17 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     });
 
     socket.addEventListener("error", () => {
+      try { options.onDiagnostic?.({ reason: "socket_error" }); } catch {}
       finish(new SearchAdapterError("SEARCH_UPSTREAM_FAILED", "ExportFlow Search transport failed."));
     });
     socket.addEventListener("close", (event) => {
+      try {
+        options.onDiagnostic?.({
+          reason: "socket_closed",
+          closeCode: Number.isInteger(event?.code) ? event.code : null,
+          wasClean: event?.wasClean === true,
+        });
+      } catch {}
       if (!settled) {
         const rateLimited = event?.code === 1013;
         finish(new SearchAdapterError(
