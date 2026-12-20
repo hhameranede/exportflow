@@ -377,7 +377,7 @@ async function runProbe() {
   const estimatedPaidTierUsd = estimatePaidTierCost(turnResult.usage);
   const costEstimateAvailable = estimatedPaidTierUsd !== null;
   const costEstimateWithinApproval =
-    estimatedPaidTierUsd === null ||
+    estimatedPaidTierUsd !== null &&
     estimatedPaidTierUsd <= MAX_ESTIMATED_PAID_COST_USD;
   const elapsedMs = Date.now() - startedAt;
 
@@ -407,6 +407,7 @@ async function runProbe() {
     inferencePass &&
     audioPass &&
     groundingPass &&
+    costEstimateAvailable &&
     costEstimateWithinApproval;
 
   writeSummary(
@@ -426,7 +427,7 @@ async function runProbe() {
       "- Audio payloads discarded before logging: " + report.audioPartsDiscarded,
       "- Estimated paid-tier usage from returned token details: " +
         (costEstimateAvailable ? "$" + estimatedPaidTierUsd.toFixed(6) : "not available"),
-      "- $0.05 post-run estimate check: " + (costEstimateWithinApproval ? "PASS" : "FAIL"),
+      "- $0.05 post-run estimate check: " + (costEstimateWithinApproval ? "PASS" : "FAIL (missing usage metadata or estimate exceeded ceiling)"),
       "- Live session elapsed: " + elapsedMs + " ms",
       "- Provider retries: 0",
       "",
