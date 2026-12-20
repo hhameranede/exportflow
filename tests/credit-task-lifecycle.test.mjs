@@ -248,7 +248,7 @@ test("durable Task execution reserves before adapter work and settles after rece
       creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     };
     const result = await executeDurableTask(options);
-    assert.equal(result.ok, true);
+    assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.task.state, "succeeded");
     assert.equal(result.task.usage.billableOutput.receiptCount, 1);
     assert.match(result.task.usage.billableOutput.receiptSetSha256, /^[a-f0-9]{64}$/);
@@ -819,7 +819,7 @@ test("partial Research releases its full reservation and creates no billable sou
       now: () => NOW,
       idFactory: () => "research-partial-task-01",
     });
-    assert.equal(result.ok, true);
+    assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal(result.task.state, "partial");
     assert.equal(result.task.usage.billableOutput, undefined);
     assert.equal(fixture.sqlite.prepare(
