@@ -315,9 +315,6 @@ async function testProductionScreenshotReuse() {
   const restReuse = restResponse.headers.get("x-exportflow-browser-session-reused");
   assert.ok(restReuse === "true" || restReuse === "false",
     "Production REST Screenshot must expose whether the Browser Session was reused.");
-  const restAgeRaw = restResponse.headers.get("x-exportflow-browser-session-age-ms");
-  assert.ok(restAgeRaw && /^\d+$/.test(restAgeRaw),
-    "Production REST Screenshot must expose Browser Session age.");
 
   const mcp = await mcpCall(7251, "web_screenshot", {
     url: "https://example.org/",
@@ -328,17 +325,14 @@ async function testProductionScreenshotReuse() {
   assert.ok(Number.isSafeInteger(mcp.bytes) && mcp.bytes > 8);
   assert.equal(mcp.browserSessionReused, true,
     "MCP Screenshot must reuse the warm Browser Session created/observed by the preceding REST request.");
-  assert.ok(Number.isSafeInteger(mcp.browserSessionAgeMs) && mcp.browserSessionAgeMs >= Number(restAgeRaw),
-    "MCP Screenshot must report the same or a newer Browser Session.");
-  assert.ok(Number.isSafeInteger(mcp.browserSessionBudgetRemainingMs) && mcp.browserSessionBudgetRemainingMs >= 0);
+  assert.equal(mcp.browserSessionAgeMs, undefined, "MCP must not expose internal Browser Time.");
+  assert.equal(mcp.browserSessionBudgetRemainingMs, undefined, "MCP must not expose the internal Browser Time budget.");
 
   console.log("production-browser-session-rest-mcp-reuse: PASS " + JSON.stringify({
     restBytes: restBytes.length,
     restSessionReused: restReuse === "true",
     mcpBytes: mcp.bytes,
     mcpSessionReused: mcp.browserSessionReused,
-    sessionAgeMs: mcp.browserSessionAgeMs,
-    budgetRemainingMs: mcp.browserSessionBudgetRemainingMs,
   }));
 }
 
