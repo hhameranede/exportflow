@@ -901,12 +901,10 @@ export function createWorker(options = {}) {
                 "x-content-type-options": "nosniff",
                 "content-length": String(capture.bytes.byteLength),
                 ...(typeof capture.browserSessionReused === "boolean" ? { "x-exportflow-browser-session-reused": String(capture.browserSessionReused) } : {}),
-                ...(Number.isSafeInteger(capture.browserSessionAgeMs) ? { "x-exportflow-browser-session-age-ms": String(capture.browserSessionAgeMs) } : {}),
                 ...(planQuota.limit ? { "x-plan-limit": String(planQuota.limit) } : {}),
                 ...(Number.isInteger(planQuota.remaining) ? { "x-plan-remaining": String(planQuota.remaining) } : {}),
                 ...(planQuota.resetAt ? { "x-plan-reset": planQuota.resetAt } : {}),
                 "x-exportflow-screenshot-cache": capture.cached ? "HIT" : "MISS",
-                ...(Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? { "x-exportflow-browser-session-budget-remaining-ms": String(capture.browserSessionBudgetRemainingMs) } : {}),
                 "x-exportflow-screenshot-cache-ttl": "600",
               },
             });
