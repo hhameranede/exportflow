@@ -1,5 +1,6 @@
 import { getQuotaWindow } from "./plan-quota.js";
 import { SEARCH_LIMITS } from "./search.js";
+import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
 export const TASK_RESULT_MAX_BYTES = 1_500_000;
@@ -339,13 +340,7 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
       !Array.isArray(result.sources) || result.sources.length !== result.data.results.length ||
       result.sources.length > SEARCH_LIMITS.maxResults) return null;
   const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-  if (!meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
-      !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
-      meter.byTransport?.websocket !== 1 || meter.byOutcome?.response !== 1 ||
-      meter.bytesSource !== "websocket_message_utf8" ||
-      meter.groundedResultCount !== result.data.results.length ||
-      typeof meter.searchQueryCountKnown !== "boolean" ||
-      (meter.searchQueryCountKnown && !Number.isSafeInteger(meter.searchQueryCount))) return null;
+  if (!isValidSearchUsageMeter(meter, result.data.results.length, SEARCH_LIMITS.maxAttempts)) return null;
   for (let index = 0; index < result.data.results.length; index += 1) {
     const resultItem = result.data.results[index];
     const source = result.sources[index];
