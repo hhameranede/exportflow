@@ -5,6 +5,7 @@ export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-
 export const SEARCH_LIMITS = Object.freeze({
   maxQueryLength: 1024,
   maxResults: 10,
+  maxAttempts: 3,
   maxResponseBytes: 1_048_576,
   maxGroundingChunks: 100,
   maxGroundingSupports: 200,
@@ -503,7 +504,7 @@ function sanitizeLiveUsageMetadata(value) {
   return Object.keys(sanitized).length ? sanitized : null;
 }
 
-const SEARCH_MAX_ATTEMPTS = 3;
+const SEARCH_MAX_ATTEMPTS = SEARCH_LIMITS.maxAttempts;
 const SEARCH_RETRY_BASE_DELAY_MS = 1_000;
 
 function isRetryableSearchError(error) {
@@ -786,7 +787,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           const resolved = await resolveGroundingRows(candidates, query, {
             fetchImpl: options.fetchImpl,
             signal,
-            onUsageReceipt: options.onUsageReceipt,
+            onUsageReceipt: options.onResolverUsageReceipt,
           });
           const results = resolved.rows.slice(0, limit);
           Object.assign(rejectionCounts, resolved.counts);
