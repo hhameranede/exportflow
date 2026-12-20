@@ -600,16 +600,30 @@ test("Search resolves opaque grounding redirects within the two-request budget",
             outputTranscription: { text: "The official documentation describes Durable Objects." },
             groundingMetadata: {
               webSearchQueries: ["Cloudflare Durable Objects"],
-              groundingChunks: [{
-                web: {
-                  uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/example",
-                  title: "Durable Objects documentation",
+              groundingChunks: [
+                {
+                  web: {
+                    uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/example",
+                    title: "Durable Objects documentation",
+                  },
                 },
-              }],
-              groundingSupports: [{
-                segment: { text: "Durable Objects provide coordination across distributed applications." },
-                groundingChunkIndices: [0],
-              }],
+                {
+                  web: {
+                    uri: "https://vertexaisearch.cloud.google.com/grounding-api-redirect/second",
+                    title: "Additional Durable Objects documentation",
+                  },
+                },
+              ],
+              groundingSupports: [
+                {
+                  segment: { text: "Durable Objects provide coordination across distributed applications." },
+                  groundingChunkIndices: [0],
+                },
+                {
+                  segment: { text: "Additional source for distributed application coordination." },
+                  groundingChunkIndices: [1],
+                },
+              ],
             },
             turnComplete: true,
           },
