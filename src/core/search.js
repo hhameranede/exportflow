@@ -37,21 +37,21 @@ const GEMINI_GROUNDING_URI_RULES = Object.freeze([
   {
     id: "google-url-wrapper",
     hosts: new Set(["google.com", "www.google.com", "google.co.uk", "www.google.co.uk"]),
-    path: /^\\/url\\/?$/i,
+    path: /^\/url\/?$/i,
     destinationParams: ["url", "q"],
     action: "unwrap-query-destination",
   },
   {
     id: "facebook-link-wrapper",
     hosts: new Set(["l.facebook.com", "lm.facebook.com"]),
-    path: /^\\/l.php$/i,
+    path: /^\/l.php$/i,
     destinationParams: ["u"],
     action: "unwrap-query-destination",
   },
   {
     id: "vertex-opaque-grounding-token",
     hosts: new Set(["vertexaisearch.cloud.google.com"]),
-    path: /^\\/grounding-api-redirect\\/[^/]+\\/?$/i,
+    path: /^\/grounding-api-redirect\/[^/]+\/?$/i,
     action: "resolve-opaque-token",
   },
 ]);
@@ -124,7 +124,7 @@ function groundingRows(metadata, limit, query) {
     const chunk = chunks[index];
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       continue;
     }
