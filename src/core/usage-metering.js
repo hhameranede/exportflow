@@ -295,6 +295,42 @@ export function recordUsageReceipt(meter, receipt, adapterId) {
   if (errorCode) incrementCounter(item.byErrorCode, errorCode);
 }
 
+/**
+ * Validates the provider-attempt meter for one successful logical Search.
+ * Resolver HTTP requests are recorded under http.fetch.v1, not this adapter.
+ */
+export function isValidSearchUsageMeter(meter, resultCount, maxAttempts = 3) {
+  if (!meter || typeof meter !== "object" || Array.isArray(meter) ||
+      !Number.isSafeInteger(resultCount) || resultCount < 1 ||
+      !Number.isSafeInteger(maxAttempts) || maxAttempts < 1) return false;
+
+  const receiptCount = boundedInteger(meter.receiptCount, maxAttempts);
+  const requestsAttempted = boundedInteger(meter.requestsAttempted, maxAttempts);
+  const websocketCount = boundedInteger(meter.byTransport?.websocket, maxAttempts);
+  const transportCounts = meter.byTransport && typeof meter.byTransport === "object"
+    ? Object.values(meter.byTransport) : [];
+  const outcomeCounts = meter.byOutcome && typeof meter.byOutcome === "object"
+    ? Object.values(meter.byOutcome) : [];
+  const validCounts = (values) => values.every((value) =>
+    Number.isSafeInteger(value) && value >= 0 && value <= maxAttempts);
+  const transportTotal = transportCounts.reduce((sum, value) => sum + value, 0);
+  const outcomeTotal = outcomeCounts.reduce((sum, value) => sum + value, 0);
+
+  return receiptCount >= 1 &&
+    requestsAttempted >= 1 && requestsAttempted <= receiptCount &&
+    websocketCount === receiptCount &&
+    validCounts(transportCounts) && transportTotal === receiptCount &&
+    validCounts(outcomeCounts) && outcomeTotal === receiptCount &&
+    boundedInteger(meter.byOutcome?.response, maxAttempts) >= 1 &&
+    Number.isSafeInteger(meter.responseBytes) && meter.responseBytes > 0 &&
+    meter.bytesSource === "websocket_message_utf8" &&
+    Number.isSafeInteger(meter.groundedResultCount) &&
+    meter.groundedResultCount >= resultCount &&
+    typeof meter.searchQueryCountKnown === "boolean" &&
+    (!meter.searchQueryCountKnown ||
+      (Number.isSafeInteger(meter.searchQueryCount) && meter.searchQueryCount >= 0));
+}
+
 /** Returns a detached, JSON-safe snapshot suitable for task response/D1 storage. */
 export function snapshotUsageMeter(meter) {
   const source = meter && typeof meter === "object" ? meter : createUsageMeter();
