@@ -251,7 +251,14 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     "Search online for this request before answering. Do not answer from memory or skip the search.",
     "Use only information found in the search results as the factual basis for your answer.",
     "Return ONLY the final answer in at most 80 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
-    "Cite the grounded sources returned by Google Search. Do not invent citations or URLs.",
+    "Use the configured Google Search grounding tool before writing the answer. Wait for the grounded source results.",
+    "Cite only the grounded sources returned by Google Search. Do not invent citations, domains, or URLs.",
+    "Do not narrate search strategy, intentions, progress, or intermediate steps. Begin with the answer itself.",
+    ...(options.searchRetry ? [
+      "This is a retry because the previous turn did not include verifiable sources.",
+      "This is a web-search task, not a conversational response. Invoke Google Search grounding and use its returned sources.",
+      "If no grounded sources are returned, do not produce an unsupported answer."
+    ] : []),
     "User search query: " + query,
   ].join("\n");
 
@@ -412,7 +419,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 512, temperature: 1.0 },
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources." }],
+            parts: [{ text: "You are a public-web search engine, not a conversational assistant. For every request, use the configured Google Search grounding tool before composing any answer. Wait for the tool-backed source results. Return only a concise factual answer supported by those exact sources; never narrate intentions or search progress, and never invent citations or URLs." }],
           },
           tools: [{ googleSearch: {} }],
         };
@@ -563,13 +570,27 @@ export function createSearchAdapter({ now = () => new Date().toISOString() } = {
         throw new SearchAdapterError("INVALID_LIMIT", "Search result limit must be between 1 and 10.", 400);
       }
       let live;
-      try {
-        live = await runGeminiLiveSearch(query, limit, options);
-      } catch (error) {
-        if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
-          try { options.onUsageReceipt(error.usageReceipt); } catch {}
+      const maxGroundingAttempts = 2;
+      for (let attempt = 1; attempt <= maxGroundingAttempts; attempt += 1) {
+        try {
+          live = await runGeminiLiveSearch(query, limit, {
+            ...options,
+            searchRetry: attempt > 1,
+          });
+          break;
+        } catch (error) {
+          if (error?.usageReceipt && typeof options.onUsageReceipt === "function") {
+            try { options.onUsageReceipt(error.usageReceipt); } catch {}
+          }
+          const canRetry = attempt < maxGroundingAttempts &&
+            error?.code === "SEARCH_UPSTREAM_INVALID_RESPONSE" &&
+            !signal?.aborted;
+          if (!canRetry) throw error;
+          try { options.onDiagnostic?.({ reason: "retrying_without_grounding", attempt: attempt + 1 }); } catch {}
         }
-        throw error;
+      }
+      if (!live) {
+        throw new SearchAdapterError("SEARCH_UPSTREAM_INVALID_RESPONSE", "ExportFlow Search did not return verifiable sources.");
       }
       if (live.usageReceipt && typeof options.onUsageReceipt === "function") {
         try { options.onUsageReceipt(live.usageReceipt); } catch {}
