@@ -1001,8 +1001,8 @@ test("crawlWebsite prioritizes live navigation, respects robots and bounds sitem
   assert.equal(result.pageCount, 3);
   assert.deepEqual(result.pages.map((page) => page.url), [
     "https://example.com/",
-    "https://example.com/from-sitemap",
     "https://example.com/one",
+    "https://example.com/two",
   ]);
   assert.ok(result.totalBytes <= 1_048_576);
   assert.equal(result.pages.some((page) => page.url.includes("/blocked")), false);
