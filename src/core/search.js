@@ -30,14 +30,64 @@ function canonicalGroundingUrl(uri) {
   return url.href;
 }
 
-function isGroundingRedirect(uri) {
-  try {
-    const url = new URL(uri);
-    return url.hostname.toLowerCase() === "vertexaisearch.cloud.google.com" &&
-      url.pathname.startsWith("/grounding-api-redirect/");
-  } catch {
-    return false;
+// Gemini grounding URI rules: deterministic CPU-only unwrapping first.
+// Opaque Vertex tokens have no locally recoverable destination and alone use
+// the existing bounded HTTP resolver.
+const GEMINI_GROUNDING_URI_RULES = Object.freeze([
+  {
+    id: "google-url-wrapper",
+    hosts: new Set(["google.com", "www.google.com", "google.co.uk", "www.google.co.uk"]),
+    path: /^\\/url\\/?$/i,
+    destinationParams: ["url", "q"],
+    action: "unwrap-query-destination",
+  },
+  {
+    id: "facebook-link-wrapper",
+    hosts: new Set(["l.facebook.com", "lm.facebook.com"]),
+    path: /^\\/l.php$/i,
+    destinationParams: ["u"],
+    action: "unwrap-query-destination",
+  },
+  {
+    id: "vertex-opaque-grounding-token",
+    hosts: new Set(["vertexaisearch.cloud.google.com"]),
+    path: /^\\/grounding-api-redirect\\/[^/]+\\/?$/i,
+    action: "resolve-opaque-token",
+  },
+]);
+
+function classifyGroundingUri(uri) {
+  let parsed;
+  try { parsed = new URL(uri); } catch {
+    return { action: "reject-invalid", ruleId: "invalid-uri", url: null };
   }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { action: "reject-invalid", ruleId: "non-http-uri", url: null };
+  }
+  const rule = GEMINI_GROUNDING_URI_RULES.find(candidate =>
+    candidate.hosts.has(parsed.hostname.toLowerCase()) && candidate.path.test(parsed.pathname)
+  );
+  if (!rule) return { action: "use-direct", ruleId: "direct-url", url: parsed.href };
+  if (rule.action === "resolve-opaque-token") {
+    return { action: "resolve-opaque-token", ruleId: rule.id, url: parsed.href };
+  }
+  for (const parameter of rule.destinationParams) {
+    const destination = parsed.searchParams.get(parameter);
+    if (!destination) continue;
+    try {
+      const target = new URL(destination);
+      if (target.protocol === "https:" || target.protocol === "http:") {
+        return { action: "use-unwrapped", ruleId: rule.id, url: target.href };
+      }
+    } catch {
+      // Try the next known destination parameter; never fetch malformed values.
+    }
+  }
+  return { action: "reject-unresolved-wrapper", ruleId: rule.id, url: null };
+}
+
+function isGroundingRedirect(uri) {
+  return classifyGroundingUri(uri).action === "resolve-opaque-token";
 }
 
 function searchTokens(value) {
@@ -74,16 +124,23 @@ function groundingRows(metadata, limit, query) {
     const chunk = chunks[index];
     const uri = chunk?.web?.uri;
     const title = clean(chunk?.web?.title, 300);
-    if (typeof uri !== "string" || !/^https?:\/\//i.test(uri)) {
+    if (typeof uri !== "string" || !/^https?:\\/\\//i.test(uri)) {
       rejectionCounts.missingOrNonHttpUriCount += 1;
       continue;
     }
 
+    const normalizedUri = classifyGroundingUri(uri);
+    if (!normalizedUri.url || normalizedUri.action === "reject-invalid" ||
+        normalizedUri.action === "reject-unresolved-wrapper") {
+      rejectionCounts.missingOrNonHttpUriCount += 1;
+      continue;
+    }
+    const candidateUri = normalizedUri.url;
     let canonicalUrl;
     try {
-      validatePublicHttpUrl(uri);
-      canonicalUrl = canonicalGroundingUrl(uri);
-    } catch {
+      validatePublicHttpUrl(candidateUri);
+      canonicalUrl = canonicalGroundingUrl(candidateUri);
+    } catch { 
       rejectionCounts.publicUrlValidationRejectedCount += 1;
       continue;
     }
@@ -110,12 +167,12 @@ function groundingRows(metadata, limit, query) {
     }
 
     unique.set(canonicalUrl, {
-      title: title || uri,
-      url: uri,
+      title: title || candidateUri,
+      url: candidateUri,
       description: [...new Set(snippets)].join(" ").slice(0, 900),
       source: "web",
       sourceId: canonicalUrl,
-      _groundingRedirect: isGroundingRedirect(uri),
+      _groundingRedirect: normalizedUri.action === "resolve-opaque-token",
       _providerRank: index + 1,
     });
   }
