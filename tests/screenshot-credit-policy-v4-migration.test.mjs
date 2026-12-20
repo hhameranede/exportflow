@@ -62,8 +62,8 @@ function seedExistingLedgerData(sqlite) {
     "INSERT INTO credit_reservations (reservation_id,tenant_id,task_id,operation,reserved_amount,settled_amount,released_amount," +
     "refunded_amount,status,pricing_policy_version,idempotency_key,operation_fingerprint,created_at,expires_at) " +
     "VALUES ('reservation-schema-1',?1,NULL,'fetch',3,0,0,0,'reserved','candidate-2026-12-19-v3'," +
-    "'reservation-schema-1','b',?2,'2026-12-20T10:10:00.000Z')",
-  ).run(TENANT, NOW);
+    "'reservation-schema-1',?2,?3,'2026-12-20T10:10:00.000Z')",
+  ).run(TENANT, "b".repeat(64), NOW);
   sqlite.prepare(
     "INSERT INTO credit_reservation_allocations (reservation_id,grant_entry_id,reserved_amount) " +
     "VALUES ('reservation-schema-1','grant-schema-1',3)",
