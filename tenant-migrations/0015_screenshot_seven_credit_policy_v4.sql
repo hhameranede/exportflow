@@ -49,6 +49,16 @@ WHERE policy_version='candidate-2026-12-20-v4' AND status='draft'
   AND (SELECT COUNT(*) FROM credit_plan_grants
        WHERE policy_version='candidate-2026-12-20-v4' AND status='draft') = 2;
 
+-- Retire v3 only after the complete successor rate card and both plan grants exist.
+-- The migration is transactional, so a failed v4 activation rolls this transition back.
+UPDATE credit_rate_policies
+SET status='retired'
+WHERE policy_version='candidate-2026-12-19-v3' AND status='active'
+  AND (SELECT COUNT(*) FROM credit_rate_rules
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 7
+  AND (SELECT COUNT(*) FROM credit_plan_grants
+       WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 2;
+
 UPDATE credit_rate_policies
 SET status='active',
     effective_at=(
@@ -56,6 +66,7 @@ SET status='active',
       WHERE policy_version='candidate-2026-12-20-v4' AND status='active'
     )
 WHERE policy_version='candidate-2026-12-20-v4' AND status='draft'
+  AND (SELECT status FROM credit_rate_policies WHERE policy_version='candidate-2026-12-19-v3')='retired'
   AND (SELECT COUNT(*) FROM credit_rate_rules
        WHERE policy_version='candidate-2026-12-20-v4' AND status='active') = 7
   AND (SELECT COUNT(*) FROM credit_plan_grants
