@@ -26,6 +26,7 @@ const MIGRATIONS = [
   "0020_freemius_sandbox_execution_lane.sql",
   "0021_extract_pdf_page_receipts.sql",
   "0022_canonical_ef_credit_rate_policy_v2.sql",
+  "0023_expand_ef_credit_screenshot_operation.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false } = {}) {
