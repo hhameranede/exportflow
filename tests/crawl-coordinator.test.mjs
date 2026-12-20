@@ -886,3 +886,53 @@ test("task output receipts reject direct deletion but follow explicit Task reten
     fixture.close();
   }
 });
+
+
+test("Crawl follows a bounded sitemap index and deduplicates tracking variants before queueing", async () => {
+  const calls = [];
+  const encoder = new TextEncoder();
+  const fetchResource = async (url, options = {}) => {
+    calls.push(url);
+    const parsed = new URL(url);
+    let status = 200;
+    let contentType = "text/html; charset=utf-8";
+    let body = "<html><body><a href='/docs?utm_source=nav#intro'>Docs</a><a href='/docs?gclid=tracking'>Docs duplicate</a></body></html>";
+    if (parsed.pathname === "/robots.txt") {
+      contentType = "text/plain";
+      body = "User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap-index.xml";
+    } else if (parsed.pathname === "/sitemap-index.xml") {
+      contentType = "application/xml";
+      body = "<?xml version='1.0'?><sitemapindex><sitemap><loc>https://example.com/sitemap-child.xml</loc></sitemap></sitemapindex>";
+    } else if (parsed.pathname === "/sitemap-child.xml") {
+      contentType = "application/xml";
+      body = "<?xml version='1.0'?><urlset><url><loc>https://example.com/docs?utm_medium=sitemap#top</loc></url></urlset>";
+    }
+    const bytes = encoder.encode(body);
+    options.onUsageReceipt?.({ responseBodyBytesRead: bytes.byteLength });
+    return {
+      status,
+      finalUrl: url,
+      contentType,
+      body,
+      bytes: bytes.byteLength,
+      responseSha256: createHash("sha256").update(bytes).digest("hex"),
+      cacheStatus: "miss",
+      retrievedAt: new Date().toISOString(),
+    };
+  };
+
+  const seed = await createCrawlCoordinatorSeed({
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 5,
+    maxDepth: 1,
+  }, { fetchResource });
+
+  assert.deepEqual(calls.filter(url => url.includes("sitemap")), [
+    "https://example.com/sitemap-index.xml",
+    "https://example.com/sitemap-child.xml",
+  ]);
+  assert.equal(seed.sitemap.length, 2);
+  assert.equal(seed.queue.filter(item => item.url === "https://example.com/docs").length, 1);
+  assert.equal(seed.queue.some(item => item.url.endsWith("sitemap-child.xml")), false);
+});

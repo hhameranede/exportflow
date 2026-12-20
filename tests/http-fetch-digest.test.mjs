@@ -153,3 +153,39 @@ test("Fetch retains the existing bounded raw byte buffer only for small CSV Extr
   assert.equal(Object.hasOwn(textResult, "bodyBytes"), false);
 });
 
+
+
+test("Headers-only Fetch resolves bounded redirects without reading the destination body", async () => {
+  const calls = [];
+  const receipts = [];
+  const result = await fetchPublicResource(
+    "https://vertexaisearch.cloud.google.com/grounding-api-redirect/test",
+    {
+      responseMode: "headers",
+      maxBytes: 1,
+      maxRedirects: 2,
+      fetchImpl: async url => {
+        calls.push(url);
+        if (calls.length === 1) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://developers.cloudflare.com/durable-objects/" },
+          });
+        }
+        return new Response("destination body must not be read", {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      },
+      onUsageReceipt: receipt => receipts.push(receipt),
+    },
+  );
+
+  assert.equal(calls.length, 2);
+  assert.equal(result.status, 200);
+  assert.equal(result.finalUrl, "https://developers.cloudflare.com/durable-objects/");
+  assert.equal(result.bytes, 0);
+  assert.equal(Object.hasOwn(result, "body"), false);
+  assert.equal(receipts.length, 2);
+  assert.ok(receipts.every(receipt => receipt.requestCount === 1));
+});

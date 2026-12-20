@@ -692,12 +692,22 @@ export class CrawlCoordinator {
             JSON.stringify(warnings), new Date().toISOString(), state.task_id,
           );
         });
-      } catch {
-        const attempts = Number(item.attempts) + 1;
-        if (attempts >= LIMITS.maxAttempts) {
+      } catch (error) {
+        const retryable = ["UPSTREAM_TIMEOUT", "UPSTREAM_FETCH_FAILED"].includes(error?.code);
+        const attempts = retryable
+          ? Number(item.attempts) + 1
+          : LIMITS.maxAttempts;
+        if (!retryable || attempts >= LIMITS.maxAttempts) {
           failedCount += 1;
           queuedCount = Math.max(0, queuedCount - 1);
-          if (warnings.length < 100) warnings.push("A discovered page failed after bounded retries.");
+          const warning = error?.code === "RESPONSE_TOO_LARGE"
+            ? "A discovered page exceeded the configured response-size limit and was skipped."
+            : error?.code === "UNSUPPORTED_CONTENT_TYPE"
+              ? "A discovered page used an unsupported content type and was skipped."
+              : retryable
+                ? "A discovered page failed after bounded retries."
+                : "A discovered page failed with a non-retryable response and was skipped.";
+          if (warnings.length < 100 && !warnings.includes(warning)) warnings.push(warning);
           this.ctx.storage.transactionSync(() => {
             this.sql.exec("UPDATE crawl_urls SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
             this.sql.exec(

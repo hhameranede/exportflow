@@ -1,8 +1,8 @@
-import { validatePublicHttpUrl } from "./http-fetch.js";
+import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
-export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576 });
+export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576, maxRedirectResolutionRequests: 2 });
 
 export class SearchAdapterError extends Error {
   constructor(code, message, httpStatus = 502) {
@@ -19,6 +19,8 @@ function clean(value, max = 500) {
 function canonicalGroundingUrl(uri) {
   const url = new URL(uri);
   url.hash = "";
+  url.hostname = url.hostname.toLowerCase();
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
   for (const key of [...url.searchParams.keys()]) {
     if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid|igshid|ref_src)$/i.test(key)) {
       url.searchParams.delete(key);
@@ -28,12 +30,43 @@ function canonicalGroundingUrl(uri) {
   return url.href;
 }
 
-function groundingRows(metadata, limit) {
+function isGroundingRedirect(uri) {
+  try {
+    const url = new URL(uri);
+    return url.hostname.toLowerCase() === "vertexaisearch.cloud.google.com" &&
+      url.pathname.startsWith("/grounding-api-redirect/");
+  } catch {
+    return false;
+  }
+}
+
+function searchTokens(value) {
+  return [...new Set(String(value || "").normalize("NFKD").toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .match(/[\p{L}\p{N}]{3,}/gu) || [])];
+}
+
+function scoreGroundingRow(row, query) {
+  const tokens = searchTokens(query);
+  if (!tokens.length) return 0;
+  const title = searchTokens(row.title);
+  const description = searchTokens(row.description);
+  const url = searchTokens(row.url);
+  const matches = values => tokens.filter(token => values.includes(token)).length / tokens.length;
+  const relevance = matches(title) * 0.55 + matches(description) * 0.35 + matches(url) * 0.10;
+  const evidence = row.description.length >= 60 ? 1 : row.description.length >= 20 ? 0.5 : 0;
+  const titleQuality = row.title && row.title !== row.url && row.title.length > 4 ? 1 : 0;
+  const secure = row.url.startsWith("https://") ? 1 : 0.5;
+  return relevance * 0.70 + evidence * 0.20 + titleQuality * 0.05 + secure * 0.05;
+}
+
+function groundingRows(metadata, limit, query) {
   const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
   const supports = Array.isArray(metadata?.groundingSupports) ? metadata.groundingSupports : [];
   const rejectionCounts = {
     missingOrNonHttpUriCount: 0,
     publicUrlValidationRejectedCount: 0,
+    genericHostTitleWithoutEvidenceCount: 0,
   };
   const unique = new Map();
 
@@ -56,11 +89,17 @@ function groundingRows(metadata, limit) {
     }
 
     const snippets = supports
-      .filter((item) => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
-      .map((item) => clean(item?.segment?.text, 700))
+      .filter(item => Array.isArray(item?.groundingChunkIndices) && item.groundingChunkIndices.includes(index))
+      .map(item => clean(item?.segment?.text, 700))
       .filter(Boolean);
-    const key = canonicalUrl;
-    const existing = unique.get(key);
+    let host = "";
+    try { host = new URL(canonicalUrl).hostname.replace(/^www\./i, "").toLowerCase(); } catch {}
+    const normalizedTitle = title.replace(/^www\./i, "").toLowerCase().replace(/\/$/, "");
+    if (host && normalizedTitle === host && snippets.length === 0) {
+      rejectionCounts.genericHostTitleWithoutEvidenceCount += 1;
+      continue;
+    }
+    const existing = unique.get(canonicalUrl);
     if (existing) {
       existing.description = [...new Set([
         ...(existing.description ? [existing.description] : []),
@@ -70,18 +109,112 @@ function groundingRows(metadata, limit) {
       continue;
     }
 
-    unique.set(key, {
+    unique.set(canonicalUrl, {
       title: title || uri,
       url: uri,
       description: [...new Set(snippets)].join(" ").slice(0, 900),
       source: "web",
       sourceId: canonicalUrl,
+      _groundingRedirect: isGroundingRedirect(uri),
+      _providerRank: index + 1,
     });
   }
 
-  const rows = [...unique.values()].slice(0, limit)
-    .map((row, index) => ({ ...row, rank: index + 1 }));
+  const rows = [...unique.values()].slice(0, Math.max(limit, SEARCH_LIMITS.maxResults));
   return { rows, rejectionCounts };
+}
+
+async function resolveGroundingRows(rows, query, options = {}) {
+  const output = new Map();
+  const counts = {
+    redirectResolutionAttemptedCount: 0,
+    redirectResolutionFailedCount: 0,
+    redirectResolutionSkippedCount: 0,
+  };
+  let requestBudget = SEARCH_LIMITS.maxRedirectResolutionRequests;
+  const upstreamFetch = typeof options.fetchImpl === "function" ? options.fetchImpl : globalThis.fetch;
+
+  for (const candidate of rows) {
+    let url = candidate.url;
+    if (candidate._groundingRedirect) {
+      if (requestBudget <= 0) {
+        counts.redirectResolutionSkippedCount += 1;
+        continue;
+      }
+      counts.redirectResolutionAttemptedCount += 1;
+      const boundedFetch = async (...args) => {
+        if (requestBudget <= 0) {
+          throw new SearchAdapterError("SEARCH_REDIRECT_BUDGET_EXHAUSTED", "Search redirect resolution request budget was exhausted.");
+        }
+        requestBudget -= 1;
+        return upstreamFetch(...args);
+      };
+      try {
+        const resolved = await fetchPublicResource(url, {
+          responseMode: "headers",
+          maxBytes: 1,
+          timeoutMs: 4_000,
+          maxRedirects: 2,
+          fetchImpl: boundedFetch,
+          ...(options.signal ? { signal: options.signal } : {}),
+          ...(typeof options.onUsageReceipt === "function" ? { onUsageReceipt: options.onUsageReceipt } : {}),
+          userAgent: "ExportFlowSearchResolver/1.0",
+        });
+        if (resolved.status < 200 || resolved.status >= 300 ||
+            !resolved.finalUrl || isGroundingRedirect(resolved.finalUrl)) {
+          counts.redirectResolutionFailedCount += 1;
+          continue;
+        }
+        url = validatePublicHttpUrl(resolved.finalUrl).href;
+      } catch (error) {
+        if (error?.code === "TASK_CANCELLED") throw error;
+        counts.redirectResolutionFailedCount += 1;
+        continue;
+      }
+    }
+
+    let canonicalUrl;
+    try {
+      canonicalUrl = canonicalGroundingUrl(validatePublicHttpUrl(url).href);
+    } catch {
+      counts.redirectResolutionFailedCount += 1;
+      continue;
+    }
+    const row = {
+      title: candidate.title || url,
+      url,
+      description: candidate.description,
+      source: "web",
+      sourceId: canonicalUrl,
+      _providerRank: candidate._providerRank,
+    };
+    const existing = output.get(canonicalUrl);
+    if (existing) {
+      existing.description = [...new Set([
+        ...(existing.description ? [existing.description] : []),
+        ...(row.description ? [row.description] : []),
+      ])].join(" ").slice(0, 900);
+      if ((!existing.title || existing.title === existing.url) && row.title) existing.title = row.title;
+    } else {
+      output.set(canonicalUrl, row);
+    }
+  }
+
+  const ranked = [...output.values()].sort((left, right) =>
+    scoreGroundingRow(right, query) - scoreGroundingRow(left, query) ||
+    left._providerRank - right._providerRank
+  ).slice(0, SEARCH_LIMITS.maxResults);
+  return {
+    rows: ranked.map((row, index) => ({
+      title: row.title,
+      url: row.url,
+      description: row.description,
+      source: row.source,
+      sourceId: row.sourceId,
+      rank: index + 1,
+    })),
+    counts,
+  };
 }
 
 function findGroundingMetadata(value, depth = 0) {
@@ -282,7 +415,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "Search online for this request before answering. Do not answer from memory or skip the search.",
     "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
-    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results.",
+    "Prefer primary and authoritative sources, then independent reputable coverage. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
     "Answer the actual question directly with concrete facts supported by the retrieved sources. If evidence is missing or conflicting, say so rather than guessing.",
     "Return ONLY the final answer in at most 100 words. Do not narrate your search strategy, reasoning, progress, or intermediate steps.",
     "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
@@ -530,7 +663,14 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           if (metadataEvents.length < 8) metadataEvents.push({ keys: Object.keys(observedGrounding).slice(0, 12), groundingChunkCount: chunkCount, searchQueryCount: queryCount });
         }
         if (serverContent?.turnComplete) {
-          const { rows: results, rejectionCounts } = groundingRows(groundingMetadata, limit);
+          const { rows: candidates, rejectionCounts } = groundingRows(groundingMetadata, limit, query);
+          const resolved = await resolveGroundingRows(candidates, query, {
+            fetchImpl: options.fetchImpl,
+            signal,
+            onUsageReceipt: options.onUsageReceipt,
+          });
+          const results = resolved.rows.slice(0, limit);
+          Object.assign(rejectionCounts, resolved.counts);
           if (!answer.trim() || !results.length) {
             try { options.onDiagnostic?.({ reason: !answer.trim() ? "answer_missing" : "grounded_sources_missing", answerLength: answer.trim().length,
               groundingMetadataCount, observedGroundingChunkCount, observedSearchQueryCount,

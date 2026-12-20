@@ -295,7 +295,7 @@ export async function fetchPublicResource(input, options = {}) {
   const onUsageReceipt = options.onUsageReceipt;
   const cacheMode = options.cacheMode ?? "default";
   const responseMode = options.responseMode ?? "text";
-  if (!["text", "extract"].includes(responseMode)) {
+  if (!["text", "extract", "headers"].includes(responseMode)) {
     throw new FetchAdapterError("INVALID_LIMIT", "Response mode must be text or extract.", 400);
   }
   if (!["default", "bypass"].includes(cacheMode)) {
@@ -411,7 +411,9 @@ export async function fetchPublicResource(input, options = {}) {
           headers: {
             accept: responseMode === "extract"
               ? "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9,application/pdf;q=0.8,application/octet-stream;q=0.8,*/*;q=0.7"
-              : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
+              : responseMode === "headers"
+                ? "*/*"
+                : "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9",
             "user-agent": typeof options.userAgent === "string" &&
               options.userAgent.trim().length > 0 &&
               options.userAgent.length <= 200 &&
@@ -480,6 +482,24 @@ export async function fetchPublicResource(input, options = {}) {
       }
 
       const contentType = response.headers.get("content-type") || "";
+      if (responseMode === "headers") {
+        cancelBody(response);
+        const retrievedAt = new Date().toISOString();
+        emitReceipt("response");
+        return {
+          ok: response.ok,
+          status: response.status,
+          contentType,
+          cacheStatus: normalizeCacheStatus(response.headers.get("cf-cache-status")),
+          bytes: 0,
+          responseSha256: null,
+          originalUrl: initialUrl.href,
+          finalUrl: currentUrl.href,
+          redirects: redirectChain,
+          retrievedAt,
+          retryAfterMs: parseRetryAfterMs(response.headers.get("retry-after")),
+        };
+      }
       const responseMime = String(contentType).split(";")[0].trim().toLowerCase();
       const isBinaryExtractPayload = responseMode === "extract" && [
         "application/pdf",
