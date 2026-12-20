@@ -801,6 +801,7 @@ test("Search resolves opaque grounding redirects within the two-request budget",
 
   const calls = [];
   const receipts = [];
+  const resolverReceipts = [];
   const result = await createSearchAdapter().execute(
     { query: "Cloudflare Durable Objects documentation", limit: 5 },
     {
@@ -820,16 +821,17 @@ test("Search resolves opaque grounding redirects within the two-request budget",
         });
       },
       onUsageReceipt: receipt => receipts.push(receipt),
+      onResolverUsageReceipt: receipt => resolverReceipts.push(receipt),
     },
   );
 
   assert.equal(result.data.results.length, 1);
   assert.equal(result.data.results[0].url, "https://developers.cloudflare.com/durable-objects/");
   assert.equal(calls.length, 2);
-  assert.equal(receipts.length, 3, "one Search WebSocket receipt plus two HTTP redirect-resolution receipts");
-  assert.equal(receipts.filter(receipt => receipt.transport === "http").length, 2);
-  assert.equal(receipts.filter(receipt => receipt.transport === "websocket").length, 1);
-  assert.ok(receipts.every(receipt => receipt.requestCount === 1));
+  assert.equal(receipts.length, 1, "Search adapter meter contains the Gemini WebSocket attempt only");
+  assert.equal(resolverReceipts.length, 2, "bounded HTTP resolver requests use their own adapter meter");
+  assert.ok(receipts.every(receipt => receipt.transport === "websocket" && receipt.requestCount === 1));
+  assert.ok(resolverReceipts.every(receipt => receipt.transport === "http" && receipt.requestCount === 1));
 });
 
 
