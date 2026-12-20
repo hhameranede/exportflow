@@ -56,6 +56,9 @@ test("quotes a persisted Fetch receipt read-only while billing remains disabled"
     assert.equal(quote.billingEnabled, false);
     assert.equal(quote.policyVersion, "quote-v1");
     assert.equal(quote.credits, 3);
+    assert.equal(quote.remainingEfCredits, 10);
+    assert.equal(quote.balance.unit, "EF_CREDITS");
+    assert.equal(quote.balance.remainingEfCredits, 10);
     assert.equal(quote.balance.available, 10);
     assert.equal(quote.balance.projectedAvailableIfCharged, 7);
     assert.deepEqual(after, before);
