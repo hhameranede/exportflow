@@ -483,8 +483,10 @@ export async function executeWebTask(input, options = {}) {
       const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
       const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
       if (outputCandidate) {
-        outputCandidate.sourceReceiptIds = result.sources.map((_, index) => id + ":research:source:" + (index + 1));
-        usage.billableOutput = outputCandidate;
+        usage.billableOutput = {
+          ...outputCandidate,
+          sourceReceiptIds: result.sources.map((_, index) => id + ":research:source:" + (index + 1)),
+        };
       }
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
