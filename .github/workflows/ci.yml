@@ -100,9 +100,9 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
-   - name: Syntax-check the fair three-model Gemini Live Search benchmark
+   - name: Syntax-check the one-shot Gemini 4 Live Search smoke test
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run fair three-model Gemini Live Search comparison (dedicated Acceptance key; exact isolated branch only)
+   - name: Run one-shot Gemini 4 Live Search smoke test (dedicated Acceptance key; exact isolated branch only)
      if: ${{ github.event_name == 'workflow_dispatch' &&
        inputs.run_gemini_live_acceptance == true &&
        inputs.acceptance_target_sha == github.sha &&
