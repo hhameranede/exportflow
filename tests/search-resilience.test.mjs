@@ -123,9 +123,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.match(socket.url, /^wss:\/\/generativelanguage\.googleapis\.com\/ws\//);
   assert.match(socket.url, /key=gemini-test-secret-do-not-leak/);
   assert.equal(result.status, "succeeded");
-  assert.equal(result.data.source, "web");
-  assert.equal(result.data.engine, "exportflow-search");
-  assert.match(result.data.coverage, /ExportFlow Search/);
+  assert.deepEqual(Object.keys(result.data).sort(), ["query", "results"]);
   assert.equal(Object.hasOwn(result.data, "provider"), false);
   assert.equal(Object.hasOwn(result.data, "searchEndpoint"), false);
   assert.equal(Object.hasOwn(result.data, "answer"), false);
