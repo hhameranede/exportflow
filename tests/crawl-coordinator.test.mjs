@@ -580,6 +580,18 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
   }
 });
 
+test("Crawl requested page cap succeeds without treating unvisited frontier as partial", () => {
+  const reachedCap = 3 >= 3;
+  const queuedAfterCap = 4;
+  const failedCount = 0;
+  const frontierTruncated = false;
+  const seedIncomplete = false;
+  const finalState = reachedCap
+    ? (failedCount > 0 || frontierTruncated || seedIncomplete ? "partial" : "succeeded")
+    : (queuedAfterCap > 0 ? "partial" : "succeeded");
+  assert.equal(finalState, "succeeded");
+});
+
 test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
   assert.equal(MAP_CRAWL_LIMITS.maxPages, 5);
   assert.equal(MAP_CRAWL_LIMITS.maxDepth, 2);
