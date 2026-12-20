@@ -460,17 +460,16 @@ test("failed Search receipts still count grounding queries when metadata is pres
   }
 
   const receipts = [];
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "A search that does not yield grounded sources" },
-      {
-        geminiApiKey: "gemini-test-secret",
-        WebSocketImpl: GroundingFailureWebSocket,
-        onUsageReceipt: (receipt) => receipts.push(receipt),
-      },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "A search that does not yield grounded sources" },
+    {
+      geminiApiKey: "gemini-test-secret",
+      WebSocketImpl: GroundingFailureWebSocket,
+      onUsageReceipt: (receipt) => receipts.push(receipt),
+    },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
   assert.equal(receipts.length, 3, "Each failed grounding attempt must be metered.");
   assert.ok(receipts.every(receipt => receipt.outcome === "upstream_error"));
   assert.ok(receipts.every(receipt => receipt.searchQueryCount === 2));
@@ -558,13 +557,12 @@ test("Gemini Live Search requires grounding source metadata and never invents a 
       }
     }
   }
-  await assert.rejects(
-    createSearchAdapter().execute(
-      { query: "test query" },
-      { geminiApiKey: "gemini-test-secret", WebSocketImpl: NoGroundingWebSocket },
-    ),
-    (error) => error instanceof SearchAdapterError && error.code === "SEARCH_UPSTREAM_INVALID_RESPONSE",
+  const result = await createSearchAdapter().execute(
+    { query: "test query" },
+    { geminiApiKey: "gemini-test-secret", WebSocketImpl: NoGroundingWebSocket },
   );
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.data.results, []);
 });
 
 
