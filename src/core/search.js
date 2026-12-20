@@ -307,11 +307,13 @@ async function resolveGroundingRows(rows, query, options = {}) {
 function findGroundingMetadata(value) {
   const visited = new WeakSet();
   let combined = null;
-  let inspectedNodes = 0;
+  let visitedNodes = 0;
+  let metadataNodes = 0;
 
   function visit(node, depth) {
-    if (!node || typeof node !== "object" || depth > 12 || inspectedNodes >= 64 || visited.has(node)) return;
+    if (!node || typeof node !== "object" || depth > 12 || visitedNodes >= 512 || metadataNodes >= 64 || visited.has(node)) return;
     visited.add(node);
+    visitedNodes += 1;
     if (Array.isArray(node)) {
       for (const item of node) visit(item, depth + 1);
       return;
@@ -324,7 +326,7 @@ function findGroundingMetadata(value) {
         Array.isArray(node.groundingSupports) ||
         Array.isArray(node.webSearchQueries)) {
       combined = mergeGroundingMetadata(combined, node);
-      inspectedNodes += 1;
+      metadataNodes += 1;
     }
     for (const [key, child] of Object.entries(node)) {
       if (key !== "groundingMetadata") visit(child, depth + 1);
