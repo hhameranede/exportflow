@@ -461,6 +461,7 @@ test("failed Search receipts still count grounding queries when metadata is pres
     }
   }
 
+  FakeGeminiWebSocket.instances = [];
   const receipts = [];
   const result = await createSearchAdapter().execute(
     { query: "A search that does not yield grounded sources" },
