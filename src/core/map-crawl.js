@@ -270,20 +270,25 @@ function sameOriginUrl(value, baseUrl, expectedOrigin) {
 async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   const declaredSitemaps = parseRobotsSitemaps(policy, origin);
   const fallbackSitemap = new URL("/sitemap.xml", origin).href;
-  const sitemapQueue = [...declaredSitemaps];
-  if (!sitemapQueue.length || (
-    declaredSitemaps.length < MAP_CRAWL_LIMITS.maxSitemaps &&
-    !declaredSitemaps.includes(fallbackSitemap)
-  )) sitemapQueue.push(fallbackSitemap);
+  const sitemapQueue = declaredSitemaps.length ? [...declaredSitemaps] : [fallbackSitemap];
 
   const urls = [];
   const fetched = [];
   const seenSitemaps = new Set();
-  while (sitemapQueue.length && fetched.length < MAP_CRAWL_LIMITS.maxSitemaps && urls.length < maxUrls) {
+  let attempts = 0;
+  while (attempts < MAP_CRAWL_LIMITS.maxSitemaps && urls.length < maxUrls) {
+    if (!sitemapQueue.length) {
+      if (declaredSitemaps.length && urls.length === 0 && attempts < MAP_CRAWL_LIMITS.maxSitemaps &&
+          !seenSitemaps.has(fallbackSitemap)) {
+        sitemapQueue.push(fallbackSitemap);
+      } else {
+        break;
+      }
+    }
     const sitemapUrl = sitemapQueue.shift();
     if (seenSitemaps.has(sitemapUrl)) continue;
     seenSitemaps.add(sitemapUrl);
-    if (sitemapUrl === fallbackSitemap && declaredSitemaps.length && urls.length > 0) break;
+    attempts += 1;
     try {
       const response = await fetchResource(sitemapUrl, {
         maxBytes: MAP_CRAWL_LIMITS.maxSitemapBytes,
@@ -316,7 +321,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
       if (/<(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(xml)) {
         for (const child of locations) {
           if (!seenSitemaps.has(child) && !sitemapQueue.includes(child) &&
-              sitemapQueue.length + fetched.length < MAP_CRAWL_LIMITS.maxSitemaps) {
+              attempts + sitemapQueue.length < MAP_CRAWL_LIMITS.maxSitemaps) {
             sitemapQueue.push(child);
           }
         }
