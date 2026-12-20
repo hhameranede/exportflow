@@ -574,13 +574,20 @@ export function createExportFlowPreviewWorker({
 
       try {
         const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
-        const capture = await getScreenshot({
-          sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
-          ownerId,
-          url: args.url,
-          viewport: validateScreenshotRequest(args).viewport,
-          cache: env?.SCREENSHOT_CACHE,
+        const charged = await executeScreenshotWithCredits({
+          env,
+          db: taskDb,
+          tenantId: taskIdentity.tenantId,
+          requestId: crypto.randomUUID(),
+          capture: () => getScreenshot({
+            sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
+            ownerId,
+            url: args.url,
+            viewport: validateScreenshotRequest(args).viewport,
+            cache: env?.SCREENSHOT_CACHE,
+          }),
         });
+        const capture = charged.capture;
         const result = {
           status: "succeeded",
           contentType: "image/png",
