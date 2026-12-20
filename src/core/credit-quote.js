@@ -194,9 +194,12 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
     receiptCount: receipts.length,
     sourceReceiptIds: receiptIds,
     credits,
+    remainingEfCredits: account.available_balance,
     rule: pricing.rule,
     balance: {
+      unit: "EF_CREDITS",
       available: account.available_balance,
+      remainingEfCredits: account.available_balance,
       reserved: account.reserved_balance,
       consumedLifetime: account.consumed_lifetime,
       sufficientForQuote: sufficientBalance,

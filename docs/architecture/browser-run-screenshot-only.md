@@ -34,7 +34,7 @@ The pool keeps one warm Browser Session and reuses it across **individual reques
 - PNG response maximum: 5 MiB.
 - The existing per-user URL + viewport KV cache remains at 600 seconds. Cache hits do not open or use a Browser Session.
 - ExportFlow caps Browser Session lifetime at 570,000 ms/day (9.5 minutes) to leave an internal margin against Cloudflare Free's 10-minute/day Browser Time allowance.
-- Browser Time is charged for the whole Session lifetime, including idle time between requests. The pool exposes session reuse, session age and remaining internal budget in REST headers and MCP structured content.
+- Browser Time is charged internally for the whole Session lifetime, including idle time between requests. Session age and remaining budget are internal diagnostics only and must never appear in REST headers, MCP structured content, capability discovery, or customer-facing messages.
 - The 20-second warm window favors repeated individual calls. A truly isolated one-off request may pay some idle Browser Time after its capture; no universal cost reduction is claimed until the live Production usage distribution is measured.
 - Browser Time is shared across Browser Run integrations on the Cloudflare account; other account usage can reduce the remaining platform allowance.
 

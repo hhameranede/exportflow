@@ -148,7 +148,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Returns the live adapter catalog and execution policy. web_search exposes ExportFlow Search for general public-web discovery. URL execution tools require caller-supplied public URLs.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false } },
   { name: "web_credit_quote", title: "Preview EF Credits for a completed Task",
-    description: "Returns a read-only EF Credits estimate for a successful Task using persisted output receipts and the active pricing rule. It never reserves, charges, or changes balances. Requires tasks:read.",
+    description: "Returns a read-only EF Credits cost estimate for a successful Task and the authenticated tenant’s current remaining EF Credits balance. Includes the projected balance after the quoted cost when sufficient. It never reserves, charges, or changes balances. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_task_status", title: "Read a task status and retained result",
     description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
@@ -198,7 +198,7 @@ const TOOL_DEFINITIONS = Object.freeze([
       additionalProperties: false,
     } },
   { name: "web_screenshot", title: "Capture a public website screenshot",
-    description: "Captures one PNG screenshot of a caller-supplied public HTTP(S) URL using Cloudflare Browser Sessions. Individual screenshot requests reuse one shared warm browser session; each request receives a fresh isolated BrowserContext so cookies and storage are not shared between callers. The session closes after 20 seconds idle and its full lifetime, including idle time, counts toward ExportFlow's 9.5-minute daily Browser Time cap. Cache hits reuse a per-user URL+viewport PNG for ten minutes without using Browser Time. No browser interaction, arbitrary scripts, custom cookies or headers, or browser-based Fetch, Crawl or Extract. Requires tasks:screenshot.",
+    description: "Captures one PNG screenshot of a caller-supplied public HTTP(S) URL using Cloudflare Browser Sessions. Individual screenshot requests reuse a warm session while each request receives a fresh isolated BrowserContext, so cookies and storage are not shared between callers. Cached screenshots are reused for ten minutes. No browser interaction, arbitrary scripts, custom cookies or headers, or browser-based Fetch, Crawl or Extract. Requires tasks:screenshot.",
     inputSchema: {
       type: "object",
       properties: {
@@ -488,7 +488,7 @@ export function createExportFlowPreviewWorker({
           searchScope: "General public web via ExportFlow Search with verified source metadata",
         },
         unavailable: [],
-        browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, idleCloseMs: 20_000, accountBrowserTimeBudgetMs: 570_000, cacheTtlSec: 600, usageMeter: "session-lifetime" },
+        browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, cacheTtlSec: 600 },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
         limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxSearchResults: 10, maxResearchCandidates: 3 },
         limitScope: {
@@ -586,8 +586,6 @@ export function createExportFlowPreviewWorker({
           bytes: capture.bytes.byteLength,
           viewport: capture.viewport,
           browserSessionReused: typeof capture.browserSessionReused === "boolean" ? capture.browserSessionReused : null,
-          browserSessionAgeMs: Number.isSafeInteger(capture.browserSessionAgeMs) ? capture.browserSessionAgeMs : null,
-          browserSessionBudgetRemainingMs: Number.isSafeInteger(capture.browserSessionBudgetRemainingMs) ? capture.browserSessionBudgetRemainingMs : null,
           quota: reservation.quota || null,
           screenshotCacheHit: capture.cached === true,
           screenshotCacheTtlSec: 600,

@@ -169,8 +169,8 @@ test("REST Screenshot returns bounded PNG bytes through its dedicated scope and 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/png");
   assert.equal(response.headers.get("x-exportflow-browser-session-reused"), "false");
-  assert.equal(response.headers.get("x-exportflow-browser-session-age-ms"), "125");
-  assert.equal(response.headers.get("x-exportflow-browser-session-budget-remaining-ms"), "569875");
+  assert.equal(response.headers.get("x-exportflow-browser-session-age-ms"), null);
+  assert.equal(response.headers.get("x-exportflow-browser-session-budget-remaining-ms"), null);
   assert.equal(response.headers.get("x-exportflow-screenshot-cache"), "MISS");
   assert.equal(response.headers.get("x-exportflow-screenshot-cache-ttl"), "600");
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), png);
