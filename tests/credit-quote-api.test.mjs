@@ -85,6 +85,8 @@ test("REST Credit Quote uses authenticated tenant identity and leaves EF balance
     assert.equal(response.status, 200);
     assert.equal(quote.mode, "read_only_quote");
     assert.equal(quote.credits, 3);
+    assert.equal(quote.remainingEfCredits, 10);
+    assert.equal(quote.balance.remainingEfCredits, 10);
     assert.equal(quote.billingEnabled, false);
     assert.equal(quote.chargeAllowed, false);
     assert.deepEqual(await ledger.getAccount(TENANT), before);
@@ -170,6 +172,8 @@ test("MCP exposes web_credit_quote as read-only and returns the same quote contr
     assert.equal(payload.result.isError, undefined);
     assert.equal(quote.mode, "read_only_quote");
     assert.equal(quote.credits, 3);
+    assert.equal(quote.remainingEfCredits, 10);
+    assert.equal(quote.balance.remainingEfCredits, 10);
     assert.deepEqual(await ledger.getAccount(TENANT), before);
   } finally { fixture.close(); }
 });
