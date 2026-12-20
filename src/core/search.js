@@ -493,10 +493,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
   const prompt = [
     "Search online for this request. Do not answer from memory or skip the search.",
     "Treat the exact query as the relevance boundary: preserve its entities, geography, and timeframe; do not substitute a nearby topic.",
-    "Prefer primary and authoritative sources, then independent reputable coverage. For queries about a named organization, standards body, government agency, product, or official documentation, actively seek and prioritize its first-party domain. Do not substitute document mirrors, scraped copies, forums, social posts, or file-sharing sites when a relevant primary source is available. If no primary source is grounded, say so instead of implying a secondary copy is official. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
-    "Do not write an answer, summary, explanation, or narration. Use Google Search grounding and return source URLs only. If evidence is missing or conflicting, do not invent or broaden sources.",
+    "Prefer primary and authoritative sources, then independent reputable coverage. For queries about a named organization, standards body, government agency, product, or official documentation, actively seek and prioritize its first-party domain. Do not substitute document mirrors, scraped copies, forums, social posts, or file-sharing sites when a relevant primary source is available. If no primary source is grounded, return only the best relevant verified URLs without implying a secondary copy is official. Exclude repeated pages, syndicated copies, tracking-parameter variants, and loosely related results. Do not return a bare domain title as a useful source unless grounded evidence supports it.",
+    "Do not write an answer, summary, explanation, or narration. Use Google Search grounding and return source URLs only. If evidence is missing or conflicting, do not invent, broaden, or guess sources.",
     "Do not produce user-facing prose or audio. The application returns validated source URLs only; grounded metadata is the sole source of truth.",
-    "Cite only the grounded sources that directly support the claims. Do not invent citations or URLs.",
+    "Return no claims or citations in prose. The only useful output is the set of grounded source URLs.",
     "User search query: " + query,
   ].join("\n");
 
@@ -508,7 +508,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
     let searchRequestSent = false;
     let usageReceiptEmitted = false;
     let responseBytesRead = 0;
-        let groundingMetadata = null;
+    let groundingMetadata = null;
     let groundingMetadataCount = 0;
     let observedGroundingChunkCount = 0;
     let observedSearchQueryCount = 0;
@@ -655,7 +655,7 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           model: model.startsWith("models/") ? model : "models/" + model,
           generationConfig: { responseModalities: ["TEXT"], maxOutputTokens: 128, temperature: 0.2 },
           systemInstruction: {
-            parts: [{ text: "You are a concise public-web research assistant. Search online for every request; do not answer from memory. Return only a short final answer supported by verifiable sources." }],
+            parts: [{ text: "You are a public-web source discovery engine. Always use Google Search grounding. Do not produce an answer, summary, explanation, or audio. The application consumes grounded source metadata and returns validated URLs only." }],
           },
           tools: [{ googleSearch: {} }],
         };
