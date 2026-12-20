@@ -963,7 +963,7 @@ test("mapWebsite validates URL before network requests", async () => {
   assert.equal(calls, 0);
 });
 
-test("crawlWebsite respects robots, seeds sitemap pages, and bounds traversal", async () => {
+test("crawlWebsite prioritizes live navigation, respects robots and bounds sitemap traversal", async () => {
   const pages = {
     "https://example.com/robots.txt": {
       status: 200,
