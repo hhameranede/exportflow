@@ -210,9 +210,7 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
     const results = Array.isArray(result.data?.results) ? result.data.results : [];
     const sources = Array.isArray(result.sources) ? result.sources : [];
     const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-    if (typeof result.data?.answer !== "string" || !result.data.answer.trim() ||
-        !Array.isArray(result.data?.searchQueries) ||
-        !Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
+    if (!Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
         results.length !== result.data.resultCount || sources.length !== results.length ||
         !meter || meter.receiptCount !== 1 || meter.requestsAttempted !== 1 ||
         !Number.isSafeInteger(meter.responseBytes) || meter.responseBytes < 1 ||
@@ -224,10 +222,7 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
     for (let index = 0; index < results.length; index += 1) {
       const resultItem = results[index];
       const source = sources[index];
-      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url ||
-          !Array.isArray(source.evidence) ||
-          !source.evidence.some((item) => item?.type === "web_search_result" &&
-            item.query === result.data.query && item.rank === resultItem.rank)) return null;
+      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url) return null;
     }
     unitCode = "successful_search_request";
   } else {
