@@ -244,6 +244,19 @@ async function getRobotsPolicy(origin, fetchResource) {
   }
 }
 
+function canonicalCrawlUrl(url) {
+  url.hash = "";
+  url.hostname = url.hostname.toLowerCase();
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/+$/, "");
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(?:utm_[a-z0-9_]+|gclid|dclid|fbclid|msclkid|mc_cid|mc_eid|igshid|ref_src)$/i.test(key)) {
+      url.searchParams.delete(key);
+    }
+  }
+  url.searchParams.sort();
+  return url.href;
+}
+
 function sameOriginUrl(value, baseUrl, expectedOrigin) {
   try {
     const url = validatePublicHttpUrl(new URL(value, baseUrl).href);
@@ -257,22 +270,19 @@ function sameOriginUrl(value, baseUrl, expectedOrigin) {
 async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   const declaredSitemaps = parseRobotsSitemaps(policy, origin);
   const fallbackSitemap = new URL("/sitemap.xml", origin).href;
-  const sitemapUrls = declaredSitemaps.length
-    ? declaredSitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps)
-    : [fallbackSitemap];
-  const canTryFallback = declaredSitemaps.length > 0 &&
+  const sitemapQueue = [...declaredSitemaps];
+  if (!sitemapQueue.length || (
     declaredSitemaps.length < MAP_CRAWL_LIMITS.maxSitemaps &&
-    !declaredSitemaps.includes(fallbackSitemap);
-  const candidates = canTryFallback
-    ? [...sitemapUrls, fallbackSitemap]
-    : sitemapUrls;
+    !declaredSitemaps.includes(fallbackSitemap)
+  )) sitemapQueue.push(fallbackSitemap);
 
   const urls = [];
   const fetched = [];
-  for (const sitemapUrl of candidates.slice(0, MAP_CRAWL_LIMITS.maxSitemaps)) {
-    if (urls.length >= maxUrls) break;
-    // A root sitemap is only a fallback when every robots-declared sitemap
-    // returned no usable locations; do not spend the extra request needlessly.
+  const seenSitemaps = new Set();
+  while (sitemapQueue.length && fetched.length < MAP_CRAWL_LIMITS.maxSitemaps && urls.length < maxUrls) {
+    const sitemapUrl = sitemapQueue.shift();
+    if (seenSitemaps.has(sitemapUrl)) continue;
+    seenSitemaps.add(sitemapUrl);
     if (sitemapUrl === fallbackSitemap && declaredSitemaps.length && urls.length > 0) break;
     try {
       const response = await fetchResource(sitemapUrl, {
@@ -301,12 +311,27 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
         bytes: response.bytes,
         retrievedAt: response.retrievedAt,
       });
-      for (const url of extractSitemapLocations(response.body, sitemapUrl, maxUrls - urls.length)) {
+      const xml = String(response.body || "");
+      const locations = extractSitemapLocations(xml, sitemapFinal.href, maxUrls);
+      if (/<(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(xml)) {
+        for (const child of locations) {
+          if (!seenSitemaps.has(child) && !sitemapQueue.includes(child) &&
+              sitemapQueue.length + fetched.length < MAP_CRAWL_LIMITS.maxSitemaps) {
+            sitemapQueue.push(child);
+          }
+        }
+        continue;
+      }
+      for (const location of locations) {
+        const url = canonicalCrawlUrl(validatePublicHttpUrl(location));
         if (isAllowedByRobots(url, policy) && !urls.includes(url)) urls.push(url);
+        if (urls.length >= maxUrls) break;
       }
     } catch (error) {
       if (error?.code === "TASK_CANCELLED") throw error;
-      warnings.push("A sitemap could not be retrieved.");
+      warnings.push(error?.code === "RESPONSE_TOO_LARGE"
+        ? "A sitemap exceeded the configured size limit; continuing with page links."
+        : "A sitemap could not be retrieved.");
     }
   }
   return { urls, fetched };
