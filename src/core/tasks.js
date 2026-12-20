@@ -230,6 +230,25 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
             item.query === result.data.query && item.rank === resultItem.rank)) return null;
     }
     unitCode = "successful_search_request";
+  } else if (operation === "research") {
+    const sources = Array.isArray(result.sources) ? result.sources : [];
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) || Object.keys(result.data.fields).length < 1 ||
+        !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
+        sources.length < 1 || sources.length > 3) return null;
+    const seen = new Set();
+    for (const source of sources) {
+      const evidence = Array.isArray(source?.evidence) ? source.evidence : [];
+      const response = evidence.find((item) => item?.type === "http_response");
+      if (typeof source?.url !== "string" || seen.has(source.url) ||
+          !response || !Number.isInteger(response.status) || response.status < 200 || response.status >= 300 ||
+          !Number.isSafeInteger(response.bytes) || response.bytes < 0 ||
+          typeof response.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(response.responseSha256) ||
+          !evidence.some((item) => item?.type === "extracted_field")) return null;
+      seen.add(source.url);
+    }
+    unitCode = "successful_research_source";
+    successfulUnits = sources.length;
   } else {
     return null;
  }
@@ -461,9 +480,15 @@ export async function executeWebTask(input, options = {}) {
       if (state === "succeeded") events.push(event("task.succeeded", completedAt));
       else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "required_or_optional_fields_missing" }));
       else events.push(event("task.failed", completedAt, { reason: "research_failed" }));
+      const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
+      const outputCandidate = billableOutputCandidate({ id, operation, state, result, usage });
+      if (outputCandidate) {
+        outputCandidate.sourceReceiptIds = result.sources.map((_, index) => id + ":research:source:" + (index + 1));
+        usage.billableOutput = outputCandidate;
+      }
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
+        usage,
         result,
       });
     }
