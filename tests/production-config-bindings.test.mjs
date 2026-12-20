@@ -73,7 +73,7 @@ test("MCP config no longer describes the tenant D1 binding as intentionally abse
 test("MCP Production config explicitly enables EF Credits deductions", () => {
   assert.match(
     mcpConfig,
-    /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m,
+    /^EF_CREDITS_BILLING_ENABLED\s*=\s*"true"\s*$/m,
     "MCP Production must use the reviewed EF Credits billing gate.",
   );
 });
