@@ -137,25 +137,30 @@ test("Production Platform and MCP use the default global Fetch network", () => {
 
 const productionAcceptanceWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 
-test("Production acceptance-only guard pins the current audited Worker versions", () => {
-  assert.match(
-    productionAcceptanceWorkflow,
-    /^\s+EXPECTED_PLATFORM_VERSION:\s*7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62\s*$/m,
-    "Production Platform acceptance pin must match the currently audited 100% active Worker version.",
-  );
-  assert.match(
-    productionAcceptanceWorkflow,
-    /^\s+EXPECTED_MCP_VERSION:\s*72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b\s*$/m,
-    "Production MCP acceptance pin must match the currently audited 100% active Worker version.",
-  );
+test("Production acceptance-only guard requires exact runtime Worker version inputs", () => {
+  for (const [input, binding] of [
+    ["expected_platform_version", "EXPECTED_PLATFORM_VERSION"],
+    ["expected_mcp_version", "EXPECTED_MCP_VERSION"],
+  ]) {
+    const inputStart = productionAcceptanceWorkflow.indexOf("   " + input + ":");
+    assert.ok(inputStart >= 0, input + " must be a manual-dispatch input.");
+    assert.ok(
+      productionAcceptanceWorkflow.slice(inputStart, inputStart + 260).includes("required: true"),
+      input + " must be required.",
+    );
+    assert.ok(
+      productionAcceptanceWorkflow.includes(binding + ": " + "$" + "{{ inputs." + input + " }}"),
+      binding + " must come from the exact caller-supplied Worker version ID.",
+    );
+  }
+  assert.ok(productionAcceptanceWorkflow.includes("active[0].version_id, expectedVersion"));
+  assert.ok(productionAcceptanceWorkflow.includes("active[0].percentage, 100"));
   assert.doesNotMatch(
     productionAcceptanceWorkflow,
-    /EXPECTED_PLATFORM_VERSION:\s*912949cb-e649-48ff-b4c7-f5f31a37e681|EXPECTED_MCP_VERSION:\s*0029a31d-a1cf-4a81-abd2-3826a62840d4/,
-    "Production acceptance must not regress to the previous pre-release Worker versions.",
+    /EXPECTED_PLATFORM_VERSION:\\s*7f63bcae-ef81-44c1-a8cf-bcf8ef88bb62|EXPECTED_MCP_VERSION:\\s*72e4e7fa-cb67-420f-b0e7-f9ea2ab0567b/,
+    "Production acceptance must not pin stale Worker versions.",
   );
 });
-
-
 test("CrawlCoordinator is bound across Platform, MCP and isolated Task Acceptance", () => {
   assert.match(platformConfig, /name\s*=\s*"CRAWL_COORDINATOR"/);
   assert.match(platformConfig, /class_name\s*=\s*"CrawlCoordinator"/);
