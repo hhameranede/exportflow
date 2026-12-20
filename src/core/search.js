@@ -701,9 +701,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
       try {
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
-          // Native Audio Live requires AUDIO. Keep the generated utterance tiny;
-          // discardGeneratedAudio() removes the payload before task/MCP output.
-          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 16, temperature: 0.2 },
+          // Keep the previously accepted Native Audio output budget. The 16-token
+          // experiment completed without grounding metadata; generated audio is still
+          // discarded before task/MCP output and this is not a billing ceiling.
+          generationConfig: { responseModalities: ["AUDIO"], maxOutputTokens: 128, temperature: 0.2 },
           systemInstruction: {
             parts: [{ text: "You are a public-web research assistant. Always use Google Search grounding. After searching, say only the single word 'Done.' Do not narrate findings or read URLs aloud. Seek several distinct relevant sources when available. Do not invent facts or URLs. The application ignores generated audio and consumes only validated source URLs from grounding metadata." }],
           },
