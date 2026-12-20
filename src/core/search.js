@@ -2,7 +2,15 @@ import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
 export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
-export const SEARCH_LIMITS = Object.freeze({ maxQueryLength: 1024, maxResults: 10, maxResponseBytes: 1_048_576, maxRedirectResolutionRequests: 2 });
+export const SEARCH_LIMITS = Object.freeze({
+  maxQueryLength: 1024,
+  maxResults: 10,
+  maxResponseBytes: 1_048_576,
+  maxGroundingChunks: 100,
+  maxGroundingSupports: 200,
+  maxSearchQueries: 100,
+  maxRedirectResolutionRequests: 2,
+});
 
 export class SearchAdapterError extends Error {
   constructor(code, message, httpStatus = 502) {
@@ -320,9 +328,13 @@ function findGroundingMetadata(value, depth = 0) {
 function mergeGroundingMetadata(current, incoming) {
   if (!current) return {
     ...incoming,
-    groundingChunks: Array.isArray(incoming?.groundingChunks) ? [...incoming.groundingChunks] : [],
-    groundingSupports: Array.isArray(incoming?.groundingSupports) ? [...incoming.groundingSupports] : [],
-    webSearchQueries: Array.isArray(incoming?.webSearchQueries) ? [...new Set(incoming.webSearchQueries)] : [],
+    groundingChunks: Array.isArray(incoming?.groundingChunks)
+      ? incoming.groundingChunks.slice(0, SEARCH_LIMITS.maxGroundingChunks) : [],
+    groundingSupports: Array.isArray(incoming?.groundingSupports)
+      ? incoming.groundingSupports.slice(0, SEARCH_LIMITS.maxGroundingSupports) : [],
+    webSearchQueries: Array.isArray(incoming?.webSearchQueries)
+      ? [...new Set(incoming.webSearchQueries.filter((item) => typeof item === "string" && item.trim()))]
+        .slice(0, SEARCH_LIMITS.maxSearchQueries) : [],
   };
   const groundingChunks = Array.isArray(current.groundingChunks) ? [...current.groundingChunks] : [];
   const chunkIndexes = new Map();
@@ -336,7 +348,7 @@ function mergeGroundingMetadata(current, incoming) {
     const chunk = incomingChunks[index];
     const key = chunkKey(chunk);
     let targetIndex = chunkIndexes.get(key);
-    if (targetIndex === undefined && groundingChunks.length < 100) {
+    if (targetIndex === undefined && groundingChunks.length < SEARCH_LIMITS.maxGroundingChunks) {
       targetIndex = groundingChunks.length;
       groundingChunks.push(chunk);
       chunkIndexes.set(key, targetIndex);
@@ -347,7 +359,7 @@ function mergeGroundingMetadata(current, incoming) {
   const supportKeys = new Set(groundingSupports.map((item) => JSON.stringify(item)));
   const incomingSupports = Array.isArray(incoming?.groundingSupports) ? incoming.groundingSupports : [];
   for (const support of incomingSupports) {
-    if (groundingSupports.length >= 200) break;
+    if (groundingSupports.length >= SEARCH_LIMITS.maxGroundingSupports) break;
     const mapped = Array.isArray(support?.groundingChunkIndices)
       ? support.groundingChunkIndices.map((index) => remappedIndexes.get(index)).filter(Number.isInteger)
       : [];
@@ -361,7 +373,7 @@ function mergeGroundingMetadata(current, incoming) {
   const webSearchQueries = [...new Set([
     ...(Array.isArray(current.webSearchQueries) ? current.webSearchQueries : []),
     ...(Array.isArray(incoming?.webSearchQueries) ? incoming.webSearchQueries : []),
-  ].filter((item) => typeof item === "string" && item.trim()).slice(0, 100))];
+  ].filter((item) => typeof item === "string" && item.trim()).slice(0, SEARCH_LIMITS.maxSearchQueries))];
   return { ...current, ...incoming, groundingChunks, groundingSupports, webSearchQueries };
 }
 
@@ -670,7 +682,16 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
         const rawMessage = await decodeWebSocketMessage(event.data);
         // Count inbound WebSocket frames for the search session, including
         // setup/acknowledgement data; this is I/O traffic, not model-token usage.
-        responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + new TextEncoder().encode(rawMessage).byteLength);
+        const frameBytes = new TextEncoder().encode(rawMessage).byteLength;
+        responseBytesRead = Math.min(Number.MAX_SAFE_INTEGER, responseBytesRead + frameBytes);
+        if (responseBytesRead > SEARCH_LIMITS.maxResponseBytes) {
+          finish(new SearchAdapterError(
+            "SEARCH_RESPONSE_TOO_LARGE",
+            "ExportFlow Search response exceeded its bounded message budget.",
+            502,
+          ));
+          return;
+        }
         const message = JSON.parse(rawMessage);
         try {
           options.onDiagnostic?.({
