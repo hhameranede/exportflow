@@ -29,7 +29,7 @@ const MIGRATIONS = [
   "0023_expand_ef_credit_screenshot_operation.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
@@ -62,7 +62,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       }
     }
   } else {
-    for (const filename of MIGRATIONS) {
+    for (const filename of (skipScreenshotOperationMigration ? MIGRATIONS.slice(0, -1) : MIGRATIONS)) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
     }
   }
