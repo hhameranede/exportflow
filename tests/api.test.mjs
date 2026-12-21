@@ -566,7 +566,7 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
   ];
   const worker = createWorker({
     idFactory: () => "task-e2e-0001",
-    now: () => timestamps.shift(),
+    now: () => timestamps.shift() || "2026-11-19T10:00:00.085Z",
     fetchImpl: async (url, init) => {
       assert.equal(init.method, "GET");
       assert.equal(init.redirect, "manual");
