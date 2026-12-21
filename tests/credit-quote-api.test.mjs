@@ -46,12 +46,13 @@ function seedSearchQuoteFixture(sqlite) {
   const taskId = "task_search_quote_api_01";
   const receiptId = taskId + ":search:request:1";
   sqlite.prepare(
-    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('search-api-v1','active',?1,?1)",
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('search-api-v1','draft',?1,?1)",
   ).run(NOW);
   sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
     "VALUES ('search-api-v1','search','successful_search_request',2,'exact',0,1,'active')",
   ).run();
+  sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='search-api-v1'").run();
   const usage = { billableOutput: {
     schemaVersion: 1, billingStatus: "candidate_not_billable", operation: "search",
     unitCode: "successful_search_request", successfulUnits: 1, sourceReceiptIds: [receiptId],
