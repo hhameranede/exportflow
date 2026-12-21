@@ -204,8 +204,7 @@ function header(path, locale, t) {
         ${themeToggleButton(ld)}
         <a class="ef-signin-link ef-workspace-nav-link" href="${hrefFor("/workspace", locale)}" data-auth-workspace-link hidden${path === "/workspace" ? ` aria-current="page"` : ""}>${escapeHtml(at.workspaceNavLabel)}</a>
         <a class="ef-signin-link" href="${hrefFor("/signin", locale)}" data-auth-header-link data-signin-href="${hrefFor("/signin", locale)}" data-account-href="${hrefFor("/account", locale)}" data-signin-label="${escapeHtml(t.signIn)}"${path === "/signin" || path === "/account" ? ` aria-current="page"` : ""}>${escapeHtml(t.signIn)}</a>
-        <button type="button" class="ef-code-btn ef-header-signout" data-auth-header-signout hidden>${escapeHtml(at.signOut)}</button>
-        <a class="ef-btn ef-btn-primary ef-btn-sm ef-header-cta" href="${hrefFor("/pricing", locale)}">
+        <a class="ef-btn ef-btn-primary ef-btn-sm ef-header-cta" data-auth-header-guest-cta href="${hrefFor("/pricing", locale)}">
           <span>${escapeHtml(t.start)}</span>
           ${arrowUpRightIcon("ef-icon ef-icon-xs ef-btn-arrow ef-dir-arrow")}
         </a>
@@ -238,16 +237,15 @@ function header(path, locale, t) {
       <a href="${hrefFor("/contact", locale)}"${path === "/contact" ? ` aria-current="page"` : ""}><span>${escapeHtml(t.contact)}</span>${arrowRightIcon("ef-icon ef-icon-sm ef-dir-arrow")}</a>
     </nav>
     <div class="ef-drawer-actions">
-      <button type="button" class="ef-btn ef-btn-secondary" data-auth-drawer-signout hidden>
-        <span>${escapeHtml(at.signOut)}</span>
-      </button>
-      <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
-        <span>${escapeHtml(t.start)}</span>
-        ${arrowUpRightIcon()}
-      </a>
-      <a class="ef-btn ef-btn-secondary" href="${hrefFor("/signin", locale)}">
-        <span>${escapeHtml(t.signIn)}</span>
-      </a>
+      <div class="ef-drawer-guest-actions" data-auth-drawer-guest-actions hidden>
+        <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+          <span>${escapeHtml(t.start)}</span>
+          ${arrowUpRightIcon()}
+        </a>
+        <a class="ef-btn ef-btn-secondary" href="${hrefFor("/signin", locale)}">
+          <span>${escapeHtml(t.signIn)}</span>
+        </a>
+      </div>
     </div>
   </aside>`;
 }
