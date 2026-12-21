@@ -17,7 +17,7 @@ Playwright is used only by GitHub Actions for ExportFlow's own website QA. It is
 
 ## Current operations
 
-The authenticated REST Task API and MCP surface define six bounded operations:
+The authenticated REST Task API and MCP surface define five bounded operations:
 
 | Operation | Current behavior | Important limits |
 | --- | --- | --- |
