@@ -17,7 +17,7 @@ Human account sessions (Better Auth) and developer API credentials are separate 
 - `generateTenantApiKey()` returns one-time plaintext token material and its SHA-256 digest. Reveal the token once through a trusted provisioning process; never persist or log the plaintext token.
 - D1 stores only the 64-character SHA-256 digest. Verification hashes the supplied full token and selects the matching key ID + digest.
 - Tenant ID, plan, scope, key status, expiry and request limit are read from D1. Caller-provided tenant or plan identifiers are never authoritative.
-- Keys support active/revoked status, expiry and explicit scopes. Supported task scopes are `tasks:fetch`, `tasks:map`, `tasks:crawl`, `tasks:extract`, `tasks:search`, `tasks:research`, and `tasks:read`; `tasks:*` and `*` are supported wildcards. `tasks:read` grants tenant-scoped task status/result reads without granting task execution.
+- Keys support active/revoked status, expiry and explicit scopes. Supported task scopes are `tasks:fetch`, `tasks:map`, `tasks:crawl`, `tasks:extract`, `tasks:research`, and `tasks:read`; `tasks:*` and `*` are supported wildcards. `tasks:read` grants tenant-scoped task status/result reads without granting task execution.
 - No per-request last-used timestamp is written.
 
 ## Shared REST + MCP authorization boundary
@@ -31,14 +31,13 @@ Both REST and MCP use `src/core/tenant-task-gateway.js`:
 5. Idempotent task acceptance in the shared Task Store. For a new key, the D1 task-insert trigger atomically creates the accepted Task, reserves one logical request in `tenant_request_usage`, snapshots the effective quota window and writes `task.accepted`. A replay does not reserve quota again.
 6. Task execution only after the task acceptance transaction succeeds.
 
-REST `POST /api/v1/tasks` authorizes the operation-specific scope for Fetch, Map, Crawl, Extract, Search or Research. `GET /api/v1/tasks/{taskId}` requires `tasks:read`.
+REST `POST /api/v1/tasks` authorizes the operation-specific scope for Fetch, Map, Crawl, Extract or Research. `GET /api/v1/tasks/{taskId}` requires `tasks:read`.
 
 MCP maps tools to scopes:
 - `web_fetch` → `tasks:fetch`
 - `web_map` → `tasks:map`
 - `web_crawl` → `tasks:crawl`
 - `web_extract` → `tasks:extract`
-- `web_search` → `tasks:search`
 - `web_research` → `tasks:research`
 - `web_task_status` → `tasks:read`
 
