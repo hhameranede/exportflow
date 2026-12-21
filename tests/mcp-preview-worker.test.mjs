@@ -5,7 +5,7 @@ import { createAuthServiceJwksFetcher, createExportFlowPreviewWorker } from "../
 import { hashApiKey } from "../src/core/tenant-auth.js";
 import { extractAdapter } from "../src/core/extract.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
-import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeWebTask as executeSharedWebTask } from "../src/core/tasks.js";
 import { UNTRUSTED_CONTENT } from "../src/core/content-trust.js";
@@ -243,14 +243,13 @@ test("MCP discovery hides Monitoring tools until the feature flag is enabled", a
 });
 
 test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1 schema", async () => {
-  const fixture = await createDurableTaskD1WithCredits({
+  const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
+    customerPdfPageMigrations: true,
     planCode: "free",
     tenantIds: ["tenant_monitor_mcp"],
   });
   try {
-    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
-    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
     const authScopes = [];
     const identity = {
       tenantId: "tenant_monitor_mcp",
@@ -648,7 +647,7 @@ test("web_screenshot returns a bounded PNG image without a separate request quot
 });
 
 test("web_screenshot returns a replay error for a reused idempotencyKey without a second capture or charge", async () => {
-  const fixture = await createDurableTaskD1WithCredits({ tenantIds: ["tenant_test_001"], planCode: "test" });
+  const fixture = createDurableTaskD1({ tenantIds: ["tenant_test_001"], planCode: "test" });
   try {
     const effectiveAt = "2000-01-01T00:00:00.000Z";
     fixture.sqlite.prepare(
