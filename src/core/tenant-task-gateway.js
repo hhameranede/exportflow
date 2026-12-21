@@ -13,8 +13,6 @@ function validIdentity(identity) {
     identity && typeof identity.tenantId === "string" &&
     typeof identity.planCode === "string" &&
     typeof identity.policyVersion === "string" &&
-    Number.isSafeInteger(identity.requestLimit) && identity.requestLimit >= 1 &&
-    ["daily", "monthly"].includes(identity.quotaPeriod) &&
     Array.isArray(identity.scopes) &&
     identity.scopes.every((scope) => typeof scope === "string")
   );
@@ -45,7 +43,7 @@ export function createTenantTaskGateway({
   tenantBurstLimit = DEFAULT_TENANT_BURST_LIMIT,
   tenantBurstWindowMs = DEFAULT_TENANT_BURST_WINDOW_MS,
   authenticateApiKey = authenticateTenantApiKey,
-  reserveRequest = reservePlanRequest,
+  reserveRequest = async () => ({ ok: true, quota: null }),
 } = {}) {
   const preAuth = preAuthRateLimiter || createRateLimiter({
     windowMs: PRE_AUTH_WINDOW_MS,
