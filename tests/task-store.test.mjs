@@ -492,7 +492,7 @@ test("task acceptance uses legacy storage placeholders and ignores request-balan
     assert.equal(stored.quota_period, "monthly");
     assert.equal(stored.quota_window_id, "ef-credits-only");
     assert.equal(stored.quota_limit, 1);
-    assert.equal(stored.policy_version, "v1");
+    assert.equal(stored.policy_version, "test-v1");
     assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id='tenant_alpha'").get().requests_used, 0);
   } finally {
     fixture.close();
