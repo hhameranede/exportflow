@@ -819,7 +819,7 @@ test("REST Crawl shares the Task lifecycle and reads tenant-scoped paginated pag
     }),
   };
   const worker = createWorker({ tenantTaskGateway: gateway });
-  const env = { EXPORTFLOW_AUTH_DB: fixture.db, CRAWL_COORDINATOR: namespace };
+  const env = { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true", CRAWL_COORDINATOR: namespace };
   const post = new Request("https://exportflow.me/api/v1/tasks", {
     method: "POST",
     headers: {
