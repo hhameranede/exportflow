@@ -767,10 +767,10 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
     assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].requestsAttempted, 1);
     assert.equal(task.usage.cost, null);
     assert.equal(task.result.sources[0].url, url);
-    const researchReservation = fixture.sqlite.prepare(
+    const researchReservation = { ...fixture.sqlite.prepare(
       "SELECT reserved_amount,settled_amount,released_amount,status FROM credit_reservations " +
       "WHERE tenant_id='tenant_alpha' AND task_id=?1",
-    ).get(task.id);
+    ).get(task.id) };
     assert.deepEqual(researchReservation, {
       reserved_amount: 1, settled_amount: 1, released_amount: 0, status: "settled",
     }, "A successful Research Task must settle exactly 1 EF Credit.");
