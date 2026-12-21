@@ -97,6 +97,8 @@ test("tenant authentication derives tenant and plan from the D1 record", async (
   assert.equal(result.ok, true);
   assert.equal(result.tenantId, "tenant_alpha");
   assert.equal(result.planCode, "free");
+  assert.equal(result.quotaPeriod, "monthly");
+  assert.equal(result.requestLimit, 1, "legacy Task storage placeholder is not a commercial quota");
   assert.deepEqual(result.scopes, ["tasks:fetch"]);
 });
 
