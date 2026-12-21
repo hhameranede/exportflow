@@ -1,7 +1,7 @@
 import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 
-export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025";
+export const GEMINI_LIVE_DEFAULT_MODEL = "gemini-live-2.5-flash-native-audio";
 export const SEARCH_LIMITS = Object.freeze({
   maxQueryLength: 1024,
   maxResults: 10,
@@ -734,7 +734,10 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           options.geminiMaxOutputTokens >= 16 && options.geminiMaxOutputTokens <= 4096
           ? options.geminiMaxOutputTokens
           : 16;
-        const thinkingLevel = options.geminiThinkingLevel === "MINIMAL" ? "MINIMAL" : null;
+        // Gemini 2.5 Native Audio GA does not support Thinking; only retain the
+        // explicit diagnostic override for Gemini 4 Live.
+        const thinkingLevel = model === "gemini-4-live" && options.geminiThinkingLevel === "MINIMAL"
+          ? "MINIMAL" : null;
         const setup = {
           model: model.startsWith("models/") ? model : "models/" + model,
           // Preserve the current Production defaults. Isolated Live 4 diagnostics
