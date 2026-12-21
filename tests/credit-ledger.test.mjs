@@ -1374,6 +1374,8 @@ test("customer Research migration preserves live Freemius receipts and FK guards
     customerTenantMigrations: true,
     customerPdfPageMigrations: true,
     skipResearchMigrations: true,
+    customerProductionPolicy: true,
+    customerFreemiusTopups: true,
     tenantIds: ["tenant_migration"],
   });
   const timestamp = "2026-12-21T18:00:00.000Z";
