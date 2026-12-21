@@ -24,9 +24,9 @@ The PR #134 merge itself did not apply Migration 0005 or deploy either Productio
 
 ### MCP
 
-- Existing six tools (Fetch, Map, Crawl, Extract, Search and Research) accept an optional `idempotencyKey` argument.
+- Existing five tools (Fetch, Map, Crawl, Extract and Research) accept an optional `idempotencyKey` argument.
 - `web_task_status({ taskId })` retrieves a task owned by the authenticated tenant and requires `tasks:read`.
-- OAuth MCP tool scopes advertise `tasks:read` alongside the six execution scopes.
+- OAuth MCP tool scopes advertise `tasks:read` alongside the five execution scopes.
 
 REST and MCP call the same `executeDurableTask()` / `getDurableTask()` service and use the same `EXPORTFLOW_AUTH_DB` tenant database.
 
