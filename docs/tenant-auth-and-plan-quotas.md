@@ -1,3 +1,5 @@
+> **Superseded architecture note — 21 December 2026:** The Request Quota system described below is retired by the EF Credits-only task-metering change in [PR #486](https://github.com/hhameranede/exportflow/pull/486). In that implementation, task admission reserves EF Credits before execution and settles only verified successful output receipts. Failed or non-billable tasks release the reservation; idempotent retries do not double-charge. Request-usage tables, plan quota columns, and historical rows remain only for migration compatibility and audit; they are not a customer balance or task-admission gate. Durable Object/IP burst limits remain abuse protections, not commercial usage meters. This change is on the PR branch and is not merged or deployed.
+
 # ExportFlow Tenant API Authentication and Request Quotas
 
 ## Scope and release status
