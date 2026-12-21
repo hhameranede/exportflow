@@ -39,7 +39,7 @@ on:
     required: true
     default: false
    run_gemini_live_acceptance:
-    description: "Run one Gemini 4 Live Search smoke test with exactly one metered provider request on the exact isolated branch"
+    description: "Run one Gemini 2.5 Native Audio GA Search smoke test with exactly one metered provider request on the exact isolated branch"
     type: boolean
     required: true
     default: false
@@ -100,7 +100,7 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
-   - name: Syntax-check the one-shot Gemini 4 Live Search smoke test
+   - name: Syntax-check the one-shot Gemini 2.5 Native Audio GA Search smoke test
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Run Website Monitoring in local Workerd with disposable local D1
@@ -222,7 +222,7 @@ jobs:
       node-version: 24
    - name: Install dependencies from the committed lockfile
      run: npm ci --no-audit --no-fund
-   - name: Run one-shot Gemini 4 Live Search smoke test (dedicated Acceptance key; exact isolated branch only)
+   - name: Run one-shot Gemini 2.5 Native Audio GA Search smoke test (dedicated Acceptance key; exact isolated branch only)
      env:
       GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
