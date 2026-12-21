@@ -238,6 +238,22 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   ).bind(tenantId, taskId).first();
   if (!task) throw lifecycleError("CREDIT_TASK_NOT_FOUND");
   if (reservation.operation !== task.operation) throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
+
+  // Research is priced per completed task, not per partial source. A partial or
+  // failed Research result must release the full reservation even if it contains
+  // one or more valid source receipts.
+  if (task.operation === "research" && task.state !== "succeeded") {
+    if (reservation.status === "settled") {
+      throw lifecycleError("CREDIT_RESEARCH_SETTLED_WITHOUT_SUCCESS");
+    }
+    const ledger = createCreditLedger({ db, now });
+    await ledger.release({
+      tenantId, reservationId: reservation.reservation_id,
+      idempotencyKey: releaseKey(taskId), reasonCode: "RESEARCH_NOT_SUCCESSFUL",
+      metadata: { taskState: task.state },
+    });
+    return { enabled: true, settled: false, released: true, reason: "research_not_successful", taskState: task.state };
+  }
   const usage = parseUsage(task.usage_json);
   const candidate = usage?.billableOutput;
   const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
