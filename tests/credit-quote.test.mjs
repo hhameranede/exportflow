@@ -66,24 +66,31 @@ test("quotes a persisted Fetch receipt read-only while billing remains disabled"
   } finally { fixture.close(); }
 });
 
-test("quotes Search using its distinct WebSocket receipt contract", async () => {
+test("quotes Research using its durable output receipt at exactly one EF Credit", async () => {
   const fixture = createDurableTaskD1();
   try {
-    seedPricing(fixture.sqlite, { operation: "search", unitCode: "successful_search_request", creditsPerUnit: 7 });
-    const receiptId = "task_quote_002:search:request:1";
+    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 1 });
+    const receiptId = "task_quote_research_001:research:source:1";
     seedTask(fixture.sqlite, {
-      taskId: "task_quote_002", operation: "search",
-      usage: { billableOutput: candidate({ taskId: "task_quote_002", operation: "search", unitCode: "successful_search_request", ids: [receiptId] }) },
+      taskId: "task_quote_research_001", operation: "research",
+      usage: { billableOutput: candidate({ taskId: "task_quote_research_001", operation: "research", unitCode: "successful_research", ids: [receiptId] }) },
     });
     fixture.sqlite.prepare(
-      "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
-      "VALUES (?1,?2,'task_quote_002','search','successful_search_request',1,?3,'websocket',256,'websocket_message_utf8',2,1,1,'{}','candidate_not_billable',?4)",
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,'task_quote_research_001','research','successful_research',1,?3,200,256,'candidate_not_billable',?4)",
     ).run(receiptId, TENANT, "d".repeat(64), NOW);
-    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_002", now: NOW });
-    assert.equal(quote.operation, "search");
-    assert.equal(quote.unitCode, "successful_search_request");
-    assert.equal(quote.credits, 7);
+    const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
+    await ledger.grant({ tenantId: TENANT, amount: 10, idempotencyKey: "quote-research-grant-001", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
+    const before = await ledger.getAccount(TENANT);
+    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_research_001", now: NOW });
+    assert.equal(quote.mode, "read_only_quote");
+    assert.equal(quote.operation, "research");
+    assert.equal(quote.unitCode, "successful_research");
+    assert.equal(quote.credits, 1);
     assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.remainingEfCredits, 10);
+    assert.equal(quote.balance.projectedAvailableIfCharged, 9);
+    assert.deepEqual(await ledger.getAccount(TENANT), before);
   } finally { fixture.close(); }
 });
 
