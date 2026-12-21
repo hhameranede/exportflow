@@ -3,6 +3,8 @@ const BILLABLE_UNITS_BY_OPERATION = new Map([
   ["crawl", new Set(["successful_crawl_page"])],
   ["extract", new Set(["successful_document", "successful_pdf_page"])],
   ["map", new Set(["successful_map"])],
+  // Historical Search receipts remain settleable; no Search execution endpoint exists.
+  ["search", new Set(["successful_search_request"])],
   ["screenshot", new Set(["successful_screenshot"])],
 ]);
 const UNIT_CODE = /^[a-z][a-z0-9_:-]{0,47}$/;
@@ -14,7 +16,7 @@ function billingError(code) {
 }
 
 function validateBillingUnit(operation, unitCode) {
-  if (!["fetch", "map", "crawl", "extract", "screenshot"].includes(operation) ||
+  if (!["fetch", "map", "crawl", "extract", "search", "screenshot"].includes(operation) ||
       typeof unitCode !== "string" || !UNIT_CODE.test(unitCode)) {
     throw billingError("CREDIT_BILLING_REQUEST_INVALID");
   }
