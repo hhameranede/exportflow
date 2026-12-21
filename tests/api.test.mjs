@@ -599,7 +599,7 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
   assert.equal(task.timestamps.startedAt, "2026-11-19T10:00:00.085Z");
   assert.equal(task.timestamps.completedAt, "2026-11-19T10:00:00.085Z");
   assert.deepEqual(task.errors, []);
-  assert.equal(task.usage.durationMs, 75);
+  assert.equal(task.usage.durationMs, 0);
   assert.equal(task.usage.requestsAttempted, 2);
   assert.equal(task.usage.responseBytes, 66);
   assert.equal(task.usage.cost, null);
