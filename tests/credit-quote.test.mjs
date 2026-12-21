@@ -182,3 +182,43 @@ test("quotes PDF Extract by verified page count from one immutable receipt", asy
   } finally { fixture.close(); }
 });
 
+
+
+test("quotes successful Research from its immutable receipt at the active one-credit rate", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 1,
+    });
+    const taskId = "task_quote_research_001";
+    const receiptId = taskId + ":research:source:1";
+    seedTask(fixture.sqlite, {
+      taskId, operation: "research",
+      usage: { billableOutput: candidate({
+        taskId, operation: "research", unitCode: "successful_research", ids: [receiptId],
+      }) },
+    });
+    fixture.sqlite.prepare(
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,?3,'research','successful_research',1,?4,200,512,'candidate_not_billable',?5)",
+    ).run(receiptId, TENANT, taskId, "a".repeat(64), NOW);
+    await createCreditLedger({ db: fixture.db, now: () => NOW }).grant({
+      tenantId: TENANT, amount: 10, idempotencyKey: "quote-research-grant-001",
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+    const before = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    const quote = await quoteCreditTask({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT, taskId, now: NOW,
+    });
+    const after = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(quote.operation, "research");
+    assert.equal(quote.unitCode, "successful_research");
+    assert.equal(quote.successfulUnits, 1);
+    assert.equal(quote.credits, 1);
+    assert.equal(quote.billingEnabled, true);
+    assert.equal(quote.chargeAllowed, false);
+    assert.equal(quote.balance.available, 10);
+    assert.equal(quote.balance.projectedAvailableIfCharged, 9);
+    assert.deepEqual(after, before);
+  } finally { fixture.close(); }
+});
