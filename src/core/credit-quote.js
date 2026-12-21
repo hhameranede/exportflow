@@ -1,5 +1,5 @@
 import { calculateCredits } from "./credit-ledger.js";
-import { SEARCH_LIMITS } from "./search.js";
+import { LEGACY_SEARCH_RECEIPT_LIMITS } from "./legacy-search-receipts.js";
 import { resolveCreditPricingRule } from "./credit-billing-gate.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
@@ -70,7 +70,7 @@ async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
         row.bytes_source !== "websocket_message_utf8" ||
         !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 1 ||
         !Number.isSafeInteger(Number(row.grounded_result_count)) || Number(row.grounded_result_count) < 1 ||
-        Number(row.grounded_result_count) > SEARCH_LIMITS.maxResults ||
+        Number(row.grounded_result_count) > LEGACY_SEARCH_RECEIPT_LIMITS.maxResults ||
         ![0, 1].includes(Number(row.search_query_count_known)) ||
         (Number(row.search_query_count_known) === 1
           ? !Number.isSafeInteger(Number(row.search_query_count)) || Number(row.search_query_count) < 0
