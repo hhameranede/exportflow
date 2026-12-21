@@ -572,10 +572,9 @@ test("web_fetch delegates to shared task execution and applies weighted rate lim
   assert.equal(calls.tasks[0].taskOptions.signal.aborted, false);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.42", delta: 1 }]);
   assert.equal(calls.auth[0].requiredScope, "tasks:fetch");
-  assert.equal(body.result.structuredContent.quota.limit, 10);
-  assert.equal(body.result.structuredContent.quota.remaining, 9);
-  assert.equal(calls.reservations.length, 0, "the D1 insert trigger now owns logical quota reservation");
-  assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_test_001'").get().requests_used, 1);
+  assert.equal("quota" in body.result.structuredContent, false);
+  assert.equal(calls.reservations.length, 0);
+  assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_test_001'").get().count, 0);
 });
 
 test("web_extract forwards CSV column mappings through the shared MCP task path", async () => {
@@ -616,7 +615,7 @@ test("web_extract forwards CSV column mappings through the shared MCP task path"
   assert.equal(calls.auth[0].requiredScope, "tasks:extract");
 });
 
-test("web_screenshot returns a bounded PNG image using its dedicated scope and quota", async () => {
+test("web_screenshot returns a bounded PNG image without a separate request quota", async () => {
   let captureInput;
   const { worker, env, calls } = makeWorker({
     captureScreenshot: async (input) => {
@@ -643,7 +642,7 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
   assert.equal(calls.auth[0].requiredScope, "tasks:screenshot");
-  assert.equal(calls.reservations.length, 1);
+  assert.equal(calls.reservations.length, 0);
   assert.equal(calls.tasks.length, 0);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
 });
@@ -921,7 +920,7 @@ test("tool calls enforce operation-specific scopes before quota reservation", as
   assert.equal(calls.tasks.length, 0);
 });
 
-test("MCP rejects exhausted durable task quotas before a second execution", async () => {
+test("MCP request allowance does not block a second task execution", async () => {
   const fixture = createDurableTaskD1({ requestLimit: 1, tenantIds: ["tenant_test_001"], planCode: "test" });
   const mcpEnv = {
     EXPORTFLOW_AUTH_DB: fixture.db,
@@ -937,9 +936,9 @@ test("MCP rejects exhausted durable task quotas before a second execution", asyn
     assert.equal((await first.json()).result.isError, undefined);
     const second = await worker.fetch(call(), mcpEnv);
     const body = await second.json();
-    assert.equal(body.result.isError, true);
-    assert.equal(body.result.structuredContent.error, "PLAN_QUOTA_EXCEEDED");
-    assert.equal(calls.tasks.length, 1);
+    assert.equal(body.result.isError, undefined);
+    assert.equal(calls.tasks.length, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
   } finally {
     fixture.close();
   }
@@ -968,7 +967,7 @@ function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
   return fixture.db;
 }
 
-test("MCP real tenant gateway authorizes, reserves one D1-shaped quota unit, then blocks exhaustion", async () => {
+test("MCP real tenant gateway authorizes without reserving or enforcing request quota", async () => {
   const db = makeTenantD1({ requestLimit: 1 });
   const env = {
     EXPORTFLOW_AUTH_DB: db,
@@ -988,16 +987,14 @@ test("MCP real tenant gateway authorizes, reserves one D1-shaped quota unit, the
   const first = await worker.fetch(makeCall(), env);
   const firstBody = await first.json();
   assert.equal(first.status, 200);
-  assert.equal(firstBody.result.structuredContent.quota.limit, 1);
-  assert.equal(firstBody.result.structuredContent.quota.remaining, 0);
+  assert.equal("quota" in firstBody.result.structuredContent, false);
   assert.equal(calls.tasks.length, 1);
-  assert.equal(db.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_mcp_test'").get().requests_used, 1);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_mcp_test'").get().count, 0);
 
   const second = await worker.fetch(makeCall(), env);
   const secondBody = await second.json();
-  assert.equal(secondBody.result.isError, true);
-  assert.equal(secondBody.result.structuredContent.error, "PLAN_QUOTA_EXCEEDED");
-  assert.equal(calls.tasks.length, 1);
+  assert.equal(secondBody.result.isError, undefined);
+  assert.equal(calls.tasks.length, 2);
 });
 
 test("MCP real tenant gateway enforces D1-derived operation scope before quota reservation", async () => {
