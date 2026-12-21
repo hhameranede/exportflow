@@ -35,8 +35,8 @@ function authorizeScope(identity, requiredScope) {
 
 /**
  * Shared tenant authorization and burst-protection boundary for API-key and OAuth principals.
- * The D1 identity is authoritative; no tenant, plan, scope or quota is read from
- * caller-supplied request data. Both transports use the same tenant DO and D1 quota.
+ * The D1 identity is authoritative; no tenant, plan or scope is read from
+ * caller-supplied request data. Commercial usage is metered only by EF Credits.
  */
 export function createTenantTaskGateway({
   now = () => new Date().toISOString(),
