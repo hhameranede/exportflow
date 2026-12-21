@@ -288,11 +288,11 @@ function homeBody(t, locale) {
 
   return `
   <div class="ef-hybrid-home" data-hybrid-hero>
-    <section class="ef-hybrid-hero" aria-labelledby="hybrid-home-title">
+    <section class="ef-hybrid-hero" id="hybrid-home-title" aria-label="${escapeHtml(t.eyebrow)}">
       <div class="ef-container ef-hybrid-hero-grid">
         <div class="ef-hybrid-copy">
           <p class="ef-hybrid-eyebrow"><span class="ef-hybrid-eyebrow-mark" aria-hidden="true"></span>${escapeHtml(t.eyebrow)}</p>
-          <h1 id="hybrid-home-title" class="ef-hero-title">${escapeHtml(t.hero)}</h1>
+          <h1 class="ef-hero-title">${escapeHtml(t.hero)}</h1>
           <p class="ef-hybrid-lead">${escapeHtml(t.lead)}</p>
           <div class="ef-hybrid-actions">
             <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -394,7 +394,7 @@ function homeBody(t, locale) {
           ${activeCapabilities.map((card, i) => `<a class="ef-cap-card ef-hybrid-capability-card" href="${hrefFor(card[4], locale)}">
             <span class="ef-hybrid-card-index">0${i + 1}</span>
             <div class="ef-cap-top">${renderFeatureIcon(card[6])}</div>
-            <h3 class="ef-hybrid-card-title">${escapeHtml(card[1])}</h3>
+            <h3>${escapeHtml(card[1])}</h3>
             <span class="ef-hybrid-card-description">${escapeHtml(card[2])}</span>
             <span class="ef-hybrid-card-meta">${card[5].slice(0, 2).map((item) => escapeHtml(item)).join(" · ")}</span>
             <span class="ef-hybrid-card-arrow" aria-hidden="true">${arrowRightIcon("ef-icon ef-icon-sm ef-dir-arrow")}</span>
