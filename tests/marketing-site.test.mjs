@@ -544,7 +544,7 @@ test("developer documentation matches the five-operation Agent-led execution rel
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /Five bounded operations are exposed/);
+  assert.match(html, /Five bounded REST\/MCP operations are exposed/);
   assert.match(html, /The calling Agent supplies public URLs/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
