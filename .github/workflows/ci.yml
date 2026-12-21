@@ -39,7 +39,7 @@ on:
     required: true
     default: false
    run_gemini_live_acceptance:
-    description: "Run one Gemini 2.5 Native Audio GA Search smoke test with exactly one metered provider request on the exact isolated branch"
+    description: "Run one Gemini 2.5 Native Audio GA Search request through the actual Platform Worker in local Workerd on the exact isolated branch"
     type: boolean
     required: true
     default: false
@@ -210,7 +210,7 @@ jobs:
      github.ref == 'refs/heads/test/gemini-search-acceptance-dedicated-key-20261220'
    }}
   runs-on: ubuntu-latest
-  timeout-minutes: 5
+  timeout-minutes: 10
   permissions:
    contents: read
   steps:
@@ -222,7 +222,7 @@ jobs:
       node-version: 24
    - name: Install dependencies from the committed lockfile
      run: npm ci --no-audit --no-fund
-   - name: Run one-shot Gemini 2.5 Native Audio GA Search smoke test (dedicated Acceptance key; exact isolated branch only)
+   - name: Run one-shot Gemini 2.5 Native Audio GA Search through the actual Platform Worker (local Workerd; exact isolated branch only)
      env:
       GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
      run: node scripts/acceptance/gemini-live-search-smoke.mjs
