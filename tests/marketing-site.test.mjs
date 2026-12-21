@@ -15,7 +15,7 @@ function getWebsiteResponse(path, env = {}, origin = ORIGIN) {
 }
 
 
-test("public branding names the platform ExportFlow and keeps search under ExportFlow Search", async () => {
+test("public branding names the platform ExportFlow and documents Agent-supplied source URLs", async () => {
   for (const path of ["/", "/about", "/faq", "/api-reference", "/product/web-intelligence"]) {
     const response = getWebsiteResponse(path);
     assert.ok(response, `${path} should resolve`);
@@ -32,11 +32,11 @@ test("public branding names the platform ExportFlow and keeps search under Expor
 
   const faq = await getWebsiteResponse("/faq").text();
   assert.match(faq, /What is ExportFlow\?/);
-  assert.match(faq, /ExportFlow Search/);
+  assert.match(faq, /Who supplies the source URLs\?/);
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
   assert.match(faqAr, /ما هي منصة ExportFlow؟/);
-  assert.match(faqAr, /ExportFlow Search/);
+  assert.match(faqAr, /من يزوّد ExportFlow بروابط المصادر؟/);
   assert.match(faqAr, /مرجع API/);
   assert.doesNotMatch(faqAr, /لوحة التجربة التفاعلية/);
 
@@ -244,7 +244,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
   assert.match(platform, /Seven-Layer Agent Execution Architecture/);
   assert.match(platform, /Inspect each execution boundary/);
   assert.match(platform, /Enforced Guardrails/);
-  assert.match(platform, /Search coverage is dataset-limited/);
+  assert.doesNotMatch(platform, /Search coverage is dataset-limited|ExportFlow Search/);
   assert.doesNotMatch(platform, /Production public endpoints remain gated|web\.map\.v1, web\.crawl\.v1, and web\.extract\.v1 exist internally for future phased activation/i);
 
   const useCases = await getWebsiteResponse("/use-cases").text();
@@ -257,7 +257,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(web, /REST and MCP support bounded Fetch, same-origin Map\/Crawl, and structured Extract/);
-  assert.match(web, /ExportFlow Search discovers validated public-web URLs/);
+  assert.doesNotMatch(web, /ExportFlow Search|web_search|tasks:search/);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
@@ -292,7 +292,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
-  assert.match(api, /ExportFlow Search provides general public-web discovery/);
+  assert.doesNotMatch(api, /ExportFlow Search|web_search|tasks:search/);
   assert.match(api, /32 KiB maximum/);
   assert.match(api, /3 redirects/);
 
@@ -544,7 +544,7 @@ test("developer documentation matches the five-operation Agent-led execution rel
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /five bounded REST\/MCP operations/);
+  assert.match(html, /Five bounded operations are exposed/);
   assert.match(html, /The calling Agent supplies public URLs/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
