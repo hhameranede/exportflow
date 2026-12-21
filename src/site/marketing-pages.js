@@ -337,7 +337,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>research</code></td>
-                  <td>Five bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema.</td>
+                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema.</td>
                 </tr>
                 <tr>
                   <td><code>schema</code></td>

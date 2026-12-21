@@ -708,7 +708,7 @@ test("web_screenshot denies invalid destinations before Browser Run rate limitin
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(body.result.isError, true);
-  assert.equal(body.result.structuredContent.error, "invalid_arguments");
+  assert.equal(body.result.structuredContent.error, "URL_NOT_ALLOWED");
   assert.equal(calls.limits.length, 0);
   assert.equal(calls.reservations.length, 0);
 });
