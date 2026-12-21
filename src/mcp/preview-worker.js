@@ -108,7 +108,7 @@ const READ_ONLY_ANNOTATIONS = Object.freeze({
   readOnlyHint: true,
   destructiveHint: false,
   idempotentHint: true,
-  openWorldHint: true,
+  openWorldHint: false,
 });
 
 const DESTRUCTIVE_TOOL_ANNOTATIONS = Object.freeze({
