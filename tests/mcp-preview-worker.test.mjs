@@ -924,6 +924,7 @@ test("MCP request allowance does not block a second task execution", async () =>
   const fixture = await createDurableTaskD1WithCredits({ requestLimit: 1, tenantIds: ["tenant_test_001"], planCode: "test" });
   const mcpEnv = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
   const { worker, calls } = await makeWorker({ env: mcpEnv, requestLimit: 1 });
@@ -947,7 +948,7 @@ test("MCP request allowance does not block a second task execution", async () =>
 const TENANT_KEY_ID = "0123456789abcdef";
 const TENANT_TOKEN = "ef_live_" + TENANT_KEY_ID + "_" + "T".repeat(43);
 const TENANT_KEY_HASH = await hashApiKey(TENANT_TOKEN);
-function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
+async function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
   const fixture = await createDurableTaskD1WithCredits({
     requestLimit,
     tenantIds: ["tenant_mcp_test"],
@@ -968,9 +969,10 @@ function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
 }
 
 test("MCP real tenant gateway authorizes without reserving or enforcing request quota", async () => {
-  const db = makeTenantD1({ requestLimit: 1 });
+  const db = await makeTenantD1({ requestLimit: 1 });
   const env = {
     EXPORTFLOW_AUTH_DB: db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     TENANT_BURST_LIMITER: createDurableTenantBurstTestNamespace(),
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
@@ -998,13 +1000,14 @@ test("MCP real tenant gateway authorizes without reserving or enforcing request 
 });
 
 test("MCP real tenant gateway enforces D1-derived operation scope before quota reservation", async () => {
-  const db = makeTenantD1({ requestLimit: 5, scopes: ["tasks:fetch"] });
+  const db = await makeTenantD1({ requestLimit: 5, scopes: ["tasks:fetch"] });
   const { worker, calls } = await makeWorker({ useRealGateway: true });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_crawl",
     arguments: { url: "https://example.com/" },
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN, "cf-connecting-ip": "203.0.113.56" } }), {
     EXPORTFLOW_AUTH_DB: db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   });
   const body = await response.json();
