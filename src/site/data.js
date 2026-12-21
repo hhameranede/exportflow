@@ -440,7 +440,7 @@ export const FAQ_ITEMS = Object.freeze([
     category: "Integration",
     question: "Can developers integrate through an API or MCP?",
     answer:
-      "Yes. The REST task API and MCP tool surface expose six bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. Review the current capability response and operation contract before integrating.",
+      "Yes. The REST task API and MCP tool surface expose five bounded operations with tenant authorization and operation-specific scopes. REST task status reads require tasks:read. Review the current capability response and operation contract before integrating.",
   },
   {
     id: "ssrf-defense",
