@@ -149,6 +149,7 @@ test("Research reserves and settles exactly one EF Credit for one successful out
   } finally { fixture.close(); }
 });
 
+// Regression: Research only consumes its one credit after the whole task succeeds.
 test("partial and failed Research release the full one-credit reservation", async () => {
   for (const state of ["partial", "failed"]) {
     const fixture = createDurableTaskD1();
