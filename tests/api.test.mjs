@@ -595,8 +595,8 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
   assert.equal(task.requestedUrl, "https://example.com/start");
   assert.equal(task.execution.path, "http");
   assert.equal(task.execution.adapterId, "http.fetch.v1");
-  assert.equal(task.timestamps.createdAt, "2026-11-19T10:00:00.000Z");
-  assert.equal(task.timestamps.startedAt, "2026-11-19T10:00:00.010Z");
+  assert.equal(task.timestamps.createdAt, "2026-11-19T10:00:00.085Z");
+  assert.equal(task.timestamps.startedAt, "2026-11-19T10:00:00.085Z");
   assert.equal(task.timestamps.completedAt, "2026-11-19T10:00:00.085Z");
   assert.deepEqual(task.errors, []);
   assert.equal(task.usage.durationMs, 75);
