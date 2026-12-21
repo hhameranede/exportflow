@@ -313,7 +313,7 @@ function getSaasCopy(locale) {
         ctaSandbox: "Test Developer (Sandbox)",
         features: [
           "5,000 requests / mo + 5,000 EF Credits",
-          "All 6 operations (Fetch, Map, Crawl, Extract, Search, Research)",
+          "All 5 operations (Fetch, Map, Crawl, Extract, Research)",
           "Idempotent retries & provenance ledger",
           "Shared REST & MCP burst limiter",
           "Priority email support",
