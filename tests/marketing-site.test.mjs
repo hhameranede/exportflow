@@ -702,3 +702,29 @@ test("Freemius subscription checkout passes the selected plan ID to checkout.ope
     assert.match(openOptions, /plan_id:\s*checkoutData\.planId/);
   }
 });
+
+
+test("hybrid homepage renders the five-stage execution story across all supported locales", async () => {
+  for (const locale of ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"]) {
+    const path = locale === "en" ? "/" : `/${locale}/`;
+    const response = getWebsiteResponse(path);
+    assert.ok(response, `${path} should resolve`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /data-hybrid-hero/);
+    assert.match(html, /data-hybrid-execution-rail/);
+    assert.equal((html.match(/data-execution-stage=/g) || []).length, 5, `${locale} should render five execution stages`);
+    assert.match(html, /data-capability-index/);
+    assert.match(html, /data-hybrid-trace-label/);
+    assert.doesNotMatch(html, /142ms|99\.99% uptime|trusted by [0-9,]+/i);
+    if (locale === "ar") assert.match(html, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
+  }
+});
+
+test("hybrid homepage styling keeps the scene responsive and motion-safe", () => {
+  assert.match(MARKETING_CSS, /\.ef-hybrid-home/);
+  assert.match(MARKETING_CSS, /\.ef-hybrid-execution-rail/);
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*640px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(MARKETING_CSS, /html\[dir="rtl"\].*ef-hybrid/s);
+});
