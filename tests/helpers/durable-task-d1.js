@@ -30,7 +30,6 @@ const MIGRATIONS = [
   "0024_ef_credits_only_task_metering.sql",
   "0025_expand_ef_credit_research_operation.sql",
   "0026_research_task_output_receipts.sql",
-  "0027_research_one_ef_credit_policy.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false } = {}) {
@@ -64,7 +63,6 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0015_ef_credits_only_task_metering.sql",
         "0016_expand_ef_credit_research_operation.sql",
         "0017_research_task_output_receipts.sql",
-        "0018_research_one_ef_credit_policy.sql",
       ]) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
       }
