@@ -250,7 +250,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     await ledger.release({
       tenantId, reservationId: reservation.reservation_id,
       idempotencyKey: releaseKey(taskId), reasonCode: "RESEARCH_NOT_SUCCESSFUL",
-      metadata: { taskState: task.state },
+      metadata: {},
     });
     return { enabled: true, settled: false, released: true, reason: "research_not_successful", taskState: task.state };
   }
