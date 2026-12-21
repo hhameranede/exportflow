@@ -240,7 +240,7 @@ test("an in-window plan policy change does not retroactively alter the snapshott
 });
 
 
-test("authentication fails closed for malformed scopes and invalid plan policy records", async () => {
+test("authentication still validates scopes but ignores retired request quota policy fields", async () => {
   const request = new Request("https://api.exportflow.local/api/v1/tasks", {
     headers: { authorization: `Bearer ${TOKEN}` },
   });
@@ -249,15 +249,12 @@ test("authentication fails closed for malformed scopes and invalid plan policy r
   });
   assert.equal(malformedScopes.code, "AUTH_BACKEND_INVALID_RECORD");
 
-  const invalidLimit = await authenticateRequest(request, {
-    EXPORTFLOW_AUTH_DB: makeD1({ requestLimit: 1.5 }),
+  const invalidLegacyQuota = await authenticateRequest(request, {
+    EXPORTFLOW_AUTH_DB: makeD1({ requestLimit: 1.5, quotaPeriod: "weekly" }),
   });
-  assert.equal(invalidLimit.code, "AUTH_BACKEND_INVALID_RECORD");
-
-  const invalidPeriod = await authenticateRequest(request, {
-    EXPORTFLOW_AUTH_DB: makeD1({ quotaPeriod: "weekly" }),
-  });
-  assert.equal(invalidPeriod.code, "AUTH_BACKEND_INVALID_RECORD");
+  assert.equal(invalidLegacyQuota.ok, true);
+  assert.equal(invalidLegacyQuota.requestLimit, 1);
+  assert.equal(invalidLegacyQuota.quotaPeriod, "monthly");
 });
 
 
