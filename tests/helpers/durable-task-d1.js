@@ -73,7 +73,10 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       for (const [planCode, requestLimit] of [["developer", 5000], ["pro", 25000]]) {
         sqlite.prepare(
           "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
-          "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3)",
+          "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3) " +
+          "ON CONFLICT(plan_code) DO UPDATE SET quota_period=excluded.quota_period, " +
+          "request_limit=excluded.request_limit, policy_version=excluded.policy_version, " +
+          "status=excluded.status, updated_at=excluded.updated_at",
         ).run(planCode, requestLimit, timestampForMigration);
       }
 
