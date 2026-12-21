@@ -8,12 +8,23 @@ import {
 import { renderFeatureIcon } from "./icons.js";
 
 function pageHero({ title, description, badgeHtml = "", actionsHtml = "" }) {
-  return `<section class="ef-page-hero">
-    <div class="ef-container">
-      <h1>${title}</h1>
-      <p class="ef-page-lead">${description}</p>
-      ${badgeHtml ? `<div class="ef-hero-meta ef-mt-20">${badgeHtml}</div>` : ""}
-      ${actionsHtml ? `<div class="ef-hero-actions ef-mt-28">${actionsHtml}</div>` : ""}
+  const stages = ["Request", "Policy", "Route", "Execute", "Evidence"];
+  return `<section class="ef-page-hero" data-page-hero>
+    <div class="ef-container ef-page-hero-grid">
+      <div class="ef-page-hero-copy">
+        <p class="ef-page-hero-kicker">ExportFlow / Execution infrastructure</p>
+        <h1>${title}</h1>
+        <p class="ef-page-lead">${description}</p>
+        ${badgeHtml ? `<div class="ef-hero-meta ef-mt-20">${badgeHtml}</div>` : ""}
+        ${actionsHtml ? `<div class="ef-hero-actions ef-mt-28">${actionsHtml}</div>` : ""}
+      </div>
+      <aside class="ef-page-hero-visual" data-page-hero-rail aria-hidden="true">
+        <span class="ef-page-hero-visual-label">Execution path</span>
+        <ol class="ef-page-hero-stages">
+          ${stages.map((stage, index) => `<li><span>0${index + 1}</span><strong>${stage}</strong></li>`).join("")}
+        </ol>
+        <span class="ef-page-hero-visual-foot">Bounded work · Verifiable output</span>
+      </aside>
     </div>
   </section>`;
 }
