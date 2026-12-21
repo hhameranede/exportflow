@@ -565,7 +565,8 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
 
     // Once D1 recovers, reconcile first, then release expired local Crawl data.
     coordinator.env.EXPORTFLOW_AUTH_DB = fixture.db;
-    await coordinator.alarm();
+    await coordinator.alarm(); // Reconcile D1 and schedule the expired local-state alarm.
+    await coordinator.alarm(); // Process the expiry only after durable reconciliation succeeds.
     const recovered = fixture.sqlite.prepare(
       "SELECT state,result_available FROM tasks WHERE task_id=?",
     ).get(accepted.task.id);
