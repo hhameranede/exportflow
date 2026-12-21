@@ -87,6 +87,8 @@ for (const target of models) {
       reason: event.reason,
       requestSent: event.requestSent,
       closeCode: event.closeCode,
+      closeReasonPresent: event.closeReasonPresent,
+      closeReasonLength: event.closeReasonLength,
       closeReasonClass: event.closeReasonClass,
       hasSetupComplete: event.hasSetupComplete,
       setupCompleteReceived: event.setupCompleteReceived,
