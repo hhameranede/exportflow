@@ -153,13 +153,16 @@ async function findTaskReservation(db, tenantId, taskId) {
 }
 
 /**
- * Reserve the maximum bounded output before execution. This is a no-op unless
- * the explicit EF_CREDITS_BILLING_ENABLED flag is true. EF Credits are the
- * only commercial usage meter; burst limiting remains a separate abuse guard.
+ * Reserve the maximum bounded output before execution. Billable task execution
+ * fails closed unless EF_CREDITS_BILLING_ENABLED is explicitly true. EF Credits
+ * are the only commercial usage meter; burst limiting remains a separate abuse guard.
  */
 export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString() } = {}) {
-  if (env.EF_CREDITS_BILLING_ENABLED !== "true" || !BILLABLE_OPERATIONS.has(operation)) {
+  if (!BILLABLE_OPERATIONS.has(operation)) {
     return { enabled: false, reserved: false };
+  }
+  if (env.EF_CREDITS_BILLING_ENABLED !== "true") {
+    throw lifecycleError("CREDIT_BILLING_DISABLED");
   }
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
