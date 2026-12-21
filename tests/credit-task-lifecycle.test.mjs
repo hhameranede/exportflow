@@ -126,7 +126,7 @@ test("Research reserves and settles exactly one EF Credit for one successful out
     const reservation = fixture.sqlite.prepare(
       "SELECT operation,status,reserved_amount,settled_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, taskId);
-    assert.deepEqual(reservation, { operation: "research", status: "settled", reserved_amount: 1, settled_amount: 1 });
+    assert.deepEqual({ ...reservation }, { operation: "research", status: "settled", reserved_amount: 1, settled_amount: 1 });
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
     assert.equal(account.available_balance, 999);
     assert.equal(account.reserved_balance, 0);
