@@ -1374,6 +1374,7 @@ test("customer Research migration preserves live Freemius receipts and FK guards
     customerTenantMigrations: true,
     customerPdfPageMigrations: true,
     customerProductionPolicy: true,
+    customerFreemiusTopups: true,
     skipResearchMigrations: true,
     customerProductionPolicy: true,
     customerFreemiusTopups: true,
