@@ -748,3 +748,23 @@ test("homepage illustrative response status remains addressable by the execution
   assert.match(html, /<span data-code-status>Example result/);
   assert.match(html, /data-hybrid-trace-label/);
 });
+
+
+test("shared page system covers pricing, documentation, legal, contact and responsive interaction states", () => {
+  for (const selector of [
+    ".ef-page-hero-grid",
+    ".ef-page-hero-stages",
+    ".ef-pricing-grid",
+    ".ef-plan-card.is-featured",
+    ".ef-dev-doc-layout",
+    ".ef-legal-layout",
+    ".ef-contact-form",
+    ".ef-uc-stack",
+  ]) {
+    assert.ok(MARKETING_CSS.includes(selector), "Missing shared page treatment: " + selector);
+  }
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*760px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*480px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(MARKETING_CSS, /:focus-visible/);
+});
