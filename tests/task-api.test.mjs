@@ -755,7 +755,7 @@ test("REST URL-first Research executes Agent-supplied URLs without an internal S
     const response = await worker.fetch(request(), { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true" });
     const task = await response.json();
 
-    assert.equal(response.status, 200);
+    assert.equal(response.status, 200, JSON.stringify(task));
     assert.equal(fetchedUrl, url);
     assert.equal(task.state, "succeeded");
     assert.equal(task.execution.adapterId, "web.research.v1");
