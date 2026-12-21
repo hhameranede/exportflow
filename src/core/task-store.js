@@ -1,4 +1,3 @@
-import { getQuotaWindow } from "./plan-quota.js";
 import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
 import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
@@ -438,29 +437,6 @@ async function verifyTaskSearchOutputReceipt(db, receipt) {
     stored.billing_status === receipt.billingStatus && stored.created_at === receipt.createdAt);
 }
 
-function taskQuotaError(db, identity, windowId, resetAt, timestamp) {
-  return db.prepare(
-    "SELECT request_limit, requests_used FROM tenant_request_usage " +
-    "WHERE tenant_id = ?1 AND window_id = ?2 LIMIT 1",
-  ).bind(identity.tenantId, windowId).first().then((row) => {
-    const retryAfterSec = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.parse(timestamp)) / 1000));
-    return {
-      ok: false,
-      httpStatus: 429,
-      code: "PLAN_QUOTA_EXCEEDED",
-      message: "The plan request allowance for this window has been exhausted.",
-      retryAfterSec,
-      quota: row ? {
-        limit: Number(row.request_limit),
-        used: Number(row.requests_used),
-        remaining: 0,
-        resetAt,
-        windowId,
-      } : undefined,
-    };
-  });
-}
-
 export async function executeDurableTask({
   db,
   identity,
@@ -480,8 +456,7 @@ export async function executeDurableTask({
   catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
   if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
       typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string" ||
-      !Number.isSafeInteger(identity.requestLimit) || identity.requestLimit < 1 ||
-      !["daily", "monthly"].includes(identity.quotaPeriod)) {
+      typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string") {
     return { ok: false, httpStatus: 503, code: "AUTH_BACKEND_INVALID_RECORD", message: "Authenticated tenant identity is invalid." };
   }
   if (!input || typeof input !== "object" || Array.isArray(input) ||
@@ -491,12 +466,11 @@ export async function executeDurableTask({
 
   let timestamp;
   let taskId;
-  let quotaWindow;
+  const legacyTaskWindow = { windowId: "ef-credits-only", resetAt: timestamp };
   try {
     timestamp = timestampValue(now);
     taskId = idFactory();
     if (typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId)) throw new TypeError("Task ID is invalid.");
-    quotaWindow = getQuotaWindow(timestamp, identity.quotaPeriod);
   } catch {
     return { ok: false, httpStatus: 500, code: "TASK_ACCEPTANCE_FAILED", message: "Task acceptance could not be initialized." };
   }
@@ -558,24 +532,17 @@ export async function executeDurableTask({
       keyHash,
       requestHash,
       input.operation || "fetch",
-      identity.quotaPeriod,
-      quotaWindow.windowId,
+      "monthly",
+      legacyTaskWindow.windowId,
       identity.planCode,
       identity.policyVersion,
-      identity.requestLimit,
-      quotaWindow.resetAt,
+      1,
+      legacyTaskWindow.resetAt,
       timestamp,
       leaseExpiresAt,
       expiresAt,
     ).first();
   } catch (error) {
-    if (String(error?.message || error).includes("PLAN_REQUEST_QUOTA_EXCEEDED")) {
-      try {
-        return await taskQuotaError(db, identity, quotaWindow.windowId, quotaWindow.resetAt, timestamp);
-      } catch {
-        return { ok: false, httpStatus: 503, code: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota storage is temporarily unavailable." };
-      }
-    }
     return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task acceptance could not be persisted." };
   }
 
