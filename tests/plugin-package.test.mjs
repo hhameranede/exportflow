@@ -1,0 +1,33 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const plugin = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
+const mcp = JSON.parse(await readFile(new URL("../mcp.json", import.meta.url), "utf8"));
+
+test("portable plugin manifest declares ExportFlow listing and review metadata", () => {
+  const openai = plugin.extensions["com.openai"];
+  assert.equal(plugin.name, "exportflow");
+  assert.equal(openai.interface.displayName, "ExportFlow");
+  assert.ok(openai.interface.shortDescription.length <= 30);
+  for (const field of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
+    assert.match(openai.interface[field], /^https:\/\//);
+  }
+  assert.equal(openai.review.test_cases.positive.length, 5);
+  assert.equal(openai.review.test_cases.negative.length, 3);
+  assert.equal(openai.review.commerce, true);
+  assert.equal(openai.review.demo_recording_url, undefined);
+});
+
+test("MCP package uses the verified Production Streamable HTTP OAuth DCR endpoints", () => {
+  const server = mcp.mcpServers.exportflow;
+  const auth = server.extensions["com.openai"].auth;
+  assert.equal(server.type, "streamable-http");
+  assert.equal(server.url, "https://mcp.exportflow.me/mcp");
+  assert.equal(auth.type, "oauth");
+  assert.equal(auth.authorizationUrl, "https://exportflow.me/api/auth/oauth2/authorize");
+  assert.equal(auth.tokenUrl, "https://exportflow.me/api/auth/oauth2/token");
+  assert.equal(auth.registrationUrl, "https://exportflow.me/api/auth/oauth2/register");
+  assert.equal(auth.client.mode, "dcr");
+  assert.equal(JSON.stringify(mcp).includes("client_secret"), false);
+});
