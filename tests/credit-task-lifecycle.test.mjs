@@ -262,7 +262,7 @@ test("candidate/receipt mismatch fails closed and preserves the reservation", as
     insertSourceReceipt(fixture.sqlite, { id: "task_lifecycle_006:fetch:source:1", taskId: "task_lifecycle_006" });
     await assert.rejects(
       settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId: "task_lifecycle_006", now: () => NOW }),
-      (error) => error.code === "CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH",
+      (error) => error.code === "CREDIT_TASK_RECEIPT_IDS_MISMATCH",
     );
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
     assert.equal(account.available_balance, 997);
@@ -476,7 +476,7 @@ test("retention cleanup releases expired Task reservations before deleting Task 
       executeTask: async () => { throw new Error("deterministic task failure"); },
       now: () => "2026-12-10T12:00:00.000Z",
       idFactory: () => "task_lifecycle_retention_new",
-      creditEnv: {},
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     });
     assert.equal(nextTask.ok, true);
     assert.equal(nextTask.task.state, "failed");
@@ -501,7 +501,7 @@ test("retention cleanup releases expired Task reservations before deleting Task 
   } finally { fixture.close(); }
 });
 
-test("legacy D1 without EF Credits tables remains task-compatible while billing is off", async () => {
+test("legacy D1 without EF Credits tables fails closed and does not execute tasks", async () => {
   const fixture = createDurableTaskD1();
   try {
     fixture.sqlite.exec(
@@ -539,8 +539,12 @@ test("legacy D1 without EF Credits tables remains task-compatible while billing 
       idFactory: () => "task_legacy_schema_new",
       creditEnv: {},
     });
-    assert.equal(result.ok, true);
-    assert.equal(result.task.state, "failed");
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "CREDIT_BILLING_DISABLED");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT state FROM tasks WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, "task_legacy_schema_new").state, "accepted");
     assert.equal(fixture.sqlite.prepare(
       "SELECT task_id FROM tasks WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, expiredTaskId), undefined);
