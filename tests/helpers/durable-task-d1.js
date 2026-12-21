@@ -34,7 +34,7 @@ const MIGRATIONS = [
   "0027_research_one_ef_credit_policy.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   const timestamp = "2026-11-24T10:00:00.000Z";
   const timestampForMigration = timestamp;
@@ -68,26 +68,28 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
       }
 
-      // Production's v3 activation depends on the approved monthly plan rows
-      // already existing. Seed the same plan policy shape before migration 0013.
-      for (const [planCode, requestLimit] of [["developer", 5000], ["pro", 25000]]) {
-        sqlite.prepare(
-          "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
-          "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3) " +
-          "ON CONFLICT(plan_code) DO UPDATE SET quota_period=excluded.quota_period, " +
-          "request_limit=excluded.request_limit, policy_version=excluded.policy_version, " +
-          "status=excluded.status, updated_at=excluded.updated_at",
-        ).run(planCode, requestLimit, timestampForMigration);
+      if (customerProductionPolicy) {
+        // Production's v3 activation depends on the approved monthly plan rows
+        // already existing. Seed the same plan policy shape before migration 0013.
+        for (const [planCode, requestLimit] of [["developer", 5000], ["pro", 25000]]) {
+          sqlite.prepare(
+            "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+            "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3) " +
+            "ON CONFLICT(plan_code) DO UPDATE SET quota_period=excluded.quota_period, " +
+            "request_limit=excluded.request_limit, policy_version=excluded.policy_version, " +
+            "status=excluded.status, updated_at=excluded.updated_at",
+          ).run(planCode, requestLimit, timestampForMigration);
+        }
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0013_activate_live_ef_credit_billing.sql"), "utf8"));
       }
 
-      for (const filename of [
-        "0013_activate_live_ef_credit_billing.sql",
-        "0014_expand_ef_credit_screenshot_operation.sql",
-        "0014_freemius_credit_topups.sql",
-        "0015_ef_credits_only_task_metering.sql",
-        "0015_screenshot_seven_credit_policy_v4.sql",
-      ]) {
-        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_expand_ef_credit_screenshot_operation.sql"), "utf8"));
+      if (customerFreemiusTopups) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_freemius_credit_topups.sql"), "utf8"));
+      }
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0015_ef_credits_only_task_metering.sql"), "utf8"));
+      if (customerProductionPolicy) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0015_screenshot_seven_credit_policy_v4.sql"), "utf8"));
       }
 
       if (!skipResearchMigrations) {
