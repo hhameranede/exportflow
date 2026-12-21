@@ -294,8 +294,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   );
   const socket = FakeGeminiWebSocket.instances[0];
   const setup = socket.sentMessages.find((message) => message.setup)?.setup;
-  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-2.5-flash-native-audio-preview-12-2025");
-  assert.equal(setup?.model, "models/gemini-2.5-flash-native-audio-preview-12-2025");
+  assert.equal(GEMINI_LIVE_DEFAULT_MODEL, "gemini-live-2.5-flash-native-audio");
+  assert.equal(setup?.model, "models/gemini-live-2.5-flash-native-audio");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.equal(setup?.generationConfig?.maxOutputTokens, 1024);
   assert.equal(Object.hasOwn(setup || {}, "outputAudioTranscription"), false);
