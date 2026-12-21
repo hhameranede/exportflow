@@ -20,7 +20,7 @@ test("provider token usage aggregates only bounded documented counters and modal
       responseTokensDetails: [{ modality: "AUDIO", tokenCount: 25 }],
       internalSecret: "must-not-be-retained",
     },
-  }, "provider.model.v1");
+  }, "web.extract.v1");
   recordUsageReceipt(meter, {
     providerTokenUsage: {
       promptTokenCount: 10,
@@ -29,10 +29,10 @@ test("provider token usage aggregates only bounded documented counters and modal
       promptTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
       responseTokensDetails: [{ modality: "AUDIO", tokenCount: 5 }],
     },
-  }, "provider.model.v1");
+  }, "web.extract.v1");
 
   const snapshot = snapshotUsageMeter(meter);
-  const usage = snapshot.providerTokenUsage["provider.model.v1"];
+  const usage = snapshot.providerTokenUsage["web.extract.v1"];
   assert.equal(usage.promptTokenCount, 110);
   assert.equal(usage.responseTokenCount, 30);
   assert.equal(usage.totalTokenCount, 140);
@@ -343,7 +343,7 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
     outcome: "response",
     elapsedMs: null,
     elapsedBasis: "unavailable",
-  }, "provider.model.v1");
+  }, "web.extract.v1");
 
   const unknownOnly = snapshotUsageMeter(meter);
   assert.equal(unknownOnly.ioElapsedMs, null);
@@ -351,9 +351,9 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
   assert.equal(unknownOnly.ioElapsedKnownReceiptCount, 0);
   assert.equal(unknownOnly.ioElapsedUnknownReceiptCount, 1);
   assert.equal(unknownOnly.ioElapsedCoverageComplete, false);
-  assert.equal(unknownOnly.byAdapter["provider.model.v1"].ioElapsedMs, null);
-  assert.equal(unknownOnly.byAdapter["provider.model.v1"].ioElapsedObservedMs, 0);
-  assert.equal(unknownOnly.byAdapter["provider.model.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.equal(unknownOnly.byAdapter["web.extract.v1"].ioElapsedMs, null);
+  assert.equal(unknownOnly.byAdapter["web.extract.v1"].ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.byAdapter["web.extract.v1"].ioElapsedUnknownReceiptCount, 1);
   assert.ok(unknownOnly.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
 
   const mixed = createUsageMeter();
@@ -362,14 +362,14 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
     transport: "websocket",
     outcome: "response",
     elapsedMs: 42.5,
-  }, "provider.model.v1");
+  }, "web.extract.v1");
   recordUsageReceipt(mixed, {
     requestCount: 1,
     transport: "websocket",
     outcome: "upstream_error",
     elapsedMs: null,
     elapsedBasis: "unavailable",
-  }, "provider.model.v1");
+  }, "web.extract.v1");
 
   const mixedSnapshot = snapshotUsageMeter(mixed);
   assert.equal(mixedSnapshot.ioElapsedMs, null);
@@ -377,10 +377,10 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
   assert.equal(mixedSnapshot.ioElapsedKnownReceiptCount, 1);
   assert.equal(mixedSnapshot.ioElapsedUnknownReceiptCount, 1);
   assert.equal(mixedSnapshot.ioElapsedCoverageComplete, false);
-  assert.equal(mixedSnapshot.byAdapter["provider.model.v1"].ioElapsedMs, null);
-  assert.equal(mixedSnapshot.byAdapter["provider.model.v1"].ioElapsedObservedMs, 42.5);
-  assert.equal(mixedSnapshot.byAdapter["provider.model.v1"].ioElapsedKnownReceiptCount, 1);
-  assert.equal(mixedSnapshot.byAdapter["provider.model.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["web.extract.v1"].ioElapsedMs, null);
+  assert.equal(mixedSnapshot.byAdapter["web.extract.v1"].ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.byAdapter["web.extract.v1"].ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["web.extract.v1"].ioElapsedUnknownReceiptCount, 1);
 });
 
 
