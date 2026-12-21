@@ -160,9 +160,6 @@ export async function authenticateRequest(
     tenantId: row.tenant_id,
     planCode: row.plan_code,
     policyVersion: row.policy_version,
-    // Legacy task columns remain populated for schema compatibility only.
-    quotaPeriod: "monthly",
-    requestLimit: 1,
     scopes,
   };
 }
