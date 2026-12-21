@@ -248,7 +248,7 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
-  if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
+  if (!["fetch", "extract", "map", "research"].includes(operation) || state !== "succeeded" ||
       result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
 
   if (operation === "fetch") {
@@ -260,6 +260,10 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
         Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
         result.data.truncated === true || result.sources.length !== 1) return null;
+  } else if (operation === "research") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) || typeof result.data.selectedUrl !== "string" ||
+        result.sources.length !== 1 || result.sources[0]?.url !== result.data.selectedUrl) return null;
   }
 
   let source;
@@ -299,7 +303,9 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     ? "successful_resource"
     : operation === "extract"
       ? (pdfPageMetered ? "successful_pdf_page" : "successful_document")
-      : "successful_map";
+      : operation === "research"
+        ? "successful_research"
+        : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
     tenantId,
@@ -608,7 +614,7 @@ export async function executeDurableTask({
       await markExpired(db, row, timestamp);
       const expired = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
       return expired.ok
-        ? { ok: true, task: expired.task, quota: expired.task.quota, replayed: true, httpStatus: 200 }
+        ? { ok: true, task: expired.task, replayed: true, httpStatus: 200 }
         : expired;
     } catch {
       return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Expired task acceptance could not be recorded." };
@@ -623,7 +629,7 @@ export async function executeDurableTask({
     }
     const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return saved.ok
-      ? { ok: true, task: saved.task, quota: saved.task.quota, replayed: true, httpStatus: 200 }
+      ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 }
       : saved;
   }
 
@@ -655,7 +661,7 @@ export async function executeDurableTask({
         if (!claimed) {
           const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
           if (!latest.ok) return latest;
-          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, quota: latest.task.quota, replayed: true, httpStatus: 200 };
+          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
           if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "CRAWL_TASK_CLAIM_FAILED", message: "Crawl task could not be claimed." };
         }
         row = await readRow(db, identity.tenantId, row.task_id);
@@ -666,7 +672,7 @@ export async function executeDurableTask({
     }
     if (row.state !== "running") {
       const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
-      return latest.ok ? { ok: true, task: latest.task, quota: latest.task.quota, replayed: true, httpStatus: 200 } : latest;
+      return latest.ok ? { ok: true, task: latest.task, replayed: true, httpStatus: 200 } : latest;
     }
     let accepted;
     try {
@@ -690,7 +696,7 @@ export async function executeDurableTask({
         await markExpired(db, row, timestamp);
         const expired = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
         return expired.ok
-          ? { ok: true, task: expired.task, quota: expired.task.quota, replayed: true, httpStatus: 200 }
+          ? { ok: true, task: expired.task, replayed: true, httpStatus: 200 }
           : expired;
       } catch {
         return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Expired task execution could not be recorded." };
@@ -698,7 +704,7 @@ export async function executeDurableTask({
     }
     const running = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return running.ok
-      ? { ok: true, task: running.task, quota: running.task.quota, replayed: true, httpStatus: 202 }
+      ? { ok: true, task: running.task, replayed: true, httpStatus: 202 }
       : running;
   }
 
@@ -716,7 +722,7 @@ export async function executeDurableTask({
   if (!claimed) {
     const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return current.ok
-      ? { ok: true, task: current.task, quota: current.task.quota, replayed: true, httpStatus: ["accepted", "running"].includes(current.task.state) ? 202 : 200 }
+      ? { ok: true, task: current.task, replayed: true, httpStatus: ["accepted", "running"].includes(current.task.state) ? 202 : 200 }
       : current;
   }
 
