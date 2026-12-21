@@ -587,8 +587,8 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
     makeTaskRequest({ goal: "Retrieve synthetic public page", url: "https://example.com/start" }),
     await makeTestEnv(),
   );
-  assert.equal(res.status, 200);
   const task = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(task));
 
   assert.equal(task.id, "task-e2e-0001");
   assert.equal(task.state, "succeeded");
