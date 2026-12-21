@@ -379,15 +379,15 @@ function homeBody(t, locale) {
         <div class="ef-hybrid-story-heading">
           <div>
             <p class="ef-kicker">${escapeHtml(t.platform)}</p>
-            <h2 id="hybrid-story-title" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
+            <h2 id="cap-heading" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
           </div>
           <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
         </div>
         <div class="ef-hybrid-capability-grid">
-          ${activeCapabilities.map((card, i) => `<a class="ef-hybrid-capability-card" href="${hrefFor(card[4], locale)}">
+          ${activeCapabilities.map((card, i) => `<a class="ef-hybrid-capability-card ef-cap-card" href="${hrefFor(card[4], locale)}">
             <span class="ef-hybrid-card-index">0${i + 1}</span>
-            <span class="ef-hybrid-card-icon">${renderFeatureIcon(card[6])}</span>
-            <span class="ef-hybrid-card-title">${escapeHtml(card[1])}</span>
+            <div class="ef-cap-top">${renderFeatureIcon(card[6])}</div>
+            <h3 class="ef-hybrid-card-title">${escapeHtml(card[1])}</h3>
             <span class="ef-hybrid-card-description">${escapeHtml(card[2])}</span>
             <span class="ef-hybrid-card-meta">${card[5].slice(0, 2).map((item) => escapeHtml(item)).join(" · ")}</span>
             <span class="ef-hybrid-card-arrow" aria-hidden="true">${arrowRightIcon("ef-icon ef-icon-sm ef-dir-arrow")}</span>
