@@ -62,3 +62,11 @@
 - [ ] Run Site UI Chromium QA and inspect desktop, 320/360/390 mobile, and Arabic screenshots.
 - [ ] Fix any failures with focused regression tests.
 - [ ] Open a reviewable PR. Merge and Production deployment remain separate approval gates.
+
+
+## Implementation checkpoint
+
+- Homepage composition and scoped CSS are implemented on the feature branch.
+- Preserved legacy homepage semantic hooks consumed by existing route and locale tests (`cap-heading`, `ef-cap-card`, `ef-cap-top`, `ef-feature-icon`).
+- Initial PR CI exposed those compatibility expectations; fixes were applied. The next exact-head CI run must verify the compatibility fixes and the new hybrid assertions.
+- Visual inspection of the actual browser screenshots remains pending; do not treat the design as signed off until Chromium artifacts are reviewed.
