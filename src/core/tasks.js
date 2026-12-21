@@ -183,6 +183,17 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
     } else {
       unitCode = "successful_document";
     }
+  } else if (operation === "research") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) || typeof result.data.selectedUrl !== "string" ||
+        !Array.isArray(result.sources) || result.sources.length !== 1 ||
+        result.sources[0]?.url !== result.data.selectedUrl ||
+        !Array.isArray(result.sources[0]?.evidence) ||
+        !result.sources[0].evidence.some((item) => item?.type === "http_response" &&
+          Number.isInteger(item.status) && item.status >= 200 && item.status < 300 &&
+          Number.isSafeInteger(item.bytes) && item.bytes >= 0 &&
+          typeof item.responseSha256 === "string" && /^[a-f0-9]{64}$/.test(item.responseSha256))) return null;
+    unitCode = "successful_research";
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
