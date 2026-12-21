@@ -698,7 +698,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     };
   };
   const options = {
-    db: fixture.db, identity, input, idempotencyKey: "search-receipt-key-001",
+    db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input, idempotencyKey: "search-receipt-key-001",
     executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0001",
   };
   try {
