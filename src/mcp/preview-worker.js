@@ -452,6 +452,18 @@ export function createExportFlowPreviewWorker({
     const validationError = validateToolArguments(name, args);
     if (validationError) return toolContent({ error: "invalid_arguments", message: validationError }, true);
 
+    let screenshotRequest = null;
+    if (name === "web_screenshot") {
+      try {
+        screenshotRequest = validateScreenshotRequest({ url: args.url, viewport: args.viewport });
+      } catch (error) {
+        return toolContent({
+          error: error?.code || "URL_NOT_ALLOWED",
+          message: error?.message || "Screenshot destination is not allowed.",
+        }, true);
+      }
+    }
+
     if (options.rateChecked !== true) {
       const rate = await applyRateLimit(request, env, name);
       if (!rate.ok) return toolContent({ error: rate.unprotected ? "rate_limiter_not_configured" : "rate_limited", message: rate.unprotected ? "The preview rate-limiter binding is missing; this tool is disabled." : "ExportFlow preview request budget reached. Retry after the current rate window." }, true);
@@ -545,7 +557,6 @@ export function createExportFlowPreviewWorker({
 
     if (name === "web_screenshot") {
       if (sandboxLaneRequested) return toolContent({ error: "SANDBOX_OPERATION_UNSUPPORTED", message: "Screenshots are not part of the EF Credits Sandbox task lane." }, true);
-      const screenshotRequest = validateScreenshotRequest({ url: args.url, viewport: args.viewport });
       if (typeof sharedTenantTaskGateway.reserve !== "function") {
         return toolContent({ error: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota reservation is unavailable." }, true);
       }
