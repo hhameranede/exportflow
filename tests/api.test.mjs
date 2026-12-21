@@ -816,7 +816,7 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
   assert.equal(badMethod.status, 405);
 });
 
-test("platform does not advertise live execution without the durable Task tables and quota/lifecycle triggers", async () => {
+test("platform does not advertise live execution without the durable Task tables and lifecycle triggers", async () => {
   const missingTables = makeTestEnv();
   try {
     missingTables.__fixture.sqlite.prepare("DROP TABLE task_events").run();
@@ -838,7 +838,7 @@ test("platform does not advertise live execution without the durable Task tables
 
   const missingTrigger = makeTestEnv();
   try {
-    missingTrigger.__fixture.sqlite.prepare("DROP TRIGGER reserve_quota_for_new_task").run();
+    missingTrigger.__fixture.sqlite.prepare("DROP TRIGGER record_task_acceptance").run();
     const response = await createWorker().fetch(
       new Request("https://exportflow.local/api/v1/platform", {
         headers: { authorization: `Bearer ${TEST_TOKEN}` },
@@ -975,7 +975,7 @@ test("POST /api/v1/tasks maps caller cancellation to HTTP 499 and cancelled life
   assert.equal(task.errors[0].code, "TASK_CANCELLED");
 });
 
-test("REST reserves one persistent tenant request and returns plan quota headers", async () => {
+test("REST task execution is not blocked by a legacy request allowance", async () => {
   let fetchCalls = 0;
   const worker = createWorker({
     fetchImpl: async () => {
@@ -987,17 +987,12 @@ test("REST reserves one persistent tenant request and returns plan quota headers
 
   const first = await worker.fetch(makeTaskRequest({ goal: "First request", url: "https://example.com/first" }), env);
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get("x-plan-limit"), "1");
-  assert.equal(first.headers.get("x-plan-remaining"), "0");
-  assert.ok(first.headers.get("x-plan-reset"));
 
   const second = await worker.fetch(makeTaskRequest({ goal: "Second request", url: "https://example.com/second" }), env);
-  assert.equal(second.status, 429);
-  assert.equal((await second.json()).error.code, "PLAN_QUOTA_EXCEEDED");
-  assert.equal(second.headers.get("x-plan-limit"), "1");
-  assert.equal(second.headers.get("x-plan-remaining"), "0");
-  assert.ok(Number(second.headers.get("retry-after")) >= 1);
-  assert.equal(fetchCalls, 1);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.has("x-plan-limit"), false);
+  assert.equal(second.headers.has("x-plan-remaining"), false);
+  assert.equal(fetchCalls, 2);
 });
 
 test("invalid task contracts do not consume the persistent tenant request quota", async () => {
