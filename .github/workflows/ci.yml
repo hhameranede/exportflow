@@ -102,24 +102,6 @@ jobs:
    - run: npm test
    - name: Syntax-check the one-shot Gemini 4 Live Search smoke test
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-# The unique commit subject below is the one-shot push trigger for this isolated provider smoke.
-   - name: Run one-shot Gemini 4 Live Search smoke test (dedicated Acceptance key; exact isolated branch only)
-     if: >-
-      ${{
-        github.event_name == 'workflow_dispatch' &&
-        inputs.run_gemini_live_acceptance == true &&
-        inputs.acceptance_target_sha == github.sha &&
-        inputs.run_acceptance == false &&
-        inputs.run_crawl_acceptance == false &&
-        inputs.run_freemius_payment_acceptance == false &&
-        inputs.release_production == false &&
-        inputs.production_acceptance_only == false &&
-        inputs.verify_gemini_model_access == false &&
-        github.ref == 'refs/heads/test/gemini-search-acceptance-dedicated-key-20261220'
-      }}
-     env:
-      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
-     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Run Website Monitoring in local Workerd with disposable local D1
      timeout-minutes: 5
@@ -210,6 +192,40 @@ jobs:
      if: github.event_name == 'pull_request' && github.event.pull_request.number == 142
      continue-on-error: true
      run: node scripts/acceptance/rbndr-dns-preflight.mjs
+
+ gemini-live-smoke:
+  # Keep metered provider diagnostics separate so they cannot short-circuit deterministic CI.
+  needs: test
+  if: >-
+   ${{
+     github.event_name == 'workflow_dispatch' &&
+     inputs.run_gemini_live_acceptance == true &&
+     inputs.acceptance_target_sha == github.sha &&
+     inputs.run_acceptance == false &&
+     inputs.run_crawl_acceptance == false &&
+     inputs.run_freemius_payment_acceptance == false &&
+     inputs.release_production == false &&
+     inputs.production_acceptance_only == false &&
+     inputs.verify_gemini_model_access == false &&
+     github.ref == 'refs/heads/test/gemini-search-acceptance-dedicated-key-20261220'
+   }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 5
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Run one-shot Gemini 4 Live Search smoke test (dedicated Acceptance key; exact isolated branch only)
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
 
  run-stage1-fetch-corpus:
   concurrency:
