@@ -1403,7 +1403,7 @@ test("customer Research migration preserves live Freemius receipts and FK guards
       "(payment_id,subscription_id,license_id,tenant_id,plan_code,billing_cycle,is_renewal,payment_created_at," +
       "paid_period_ends_at,monthly_allowance,policy_version,idempotency_key,created_at) " +
       "VALUES ('payment_0001','subscription_0001','license_0001','tenant_migration','developer',1,0,?1,?2,5000," +
-      "'research-1ef-2026-12-21','monthly-grant-key-0001',?1)",
+      "'candidate-2026-12-20-v4','monthly-grant-key-0001',?1)",
     ).run(timestamp, "2027-01-21T18:00:00.000Z");
     fixture.sqlite.prepare(
       "INSERT INTO freemius_credit_grant_receipts (payment_id,tenant_id,ledger_entry_id,granted_at) " +
