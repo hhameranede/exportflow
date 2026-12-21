@@ -127,9 +127,11 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
 
 export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arrowRightIcon }) {
   const ucIconMap = {
-    "structured-extraction": "uc-extract",
-    "deep-research": "uc-research",
-    "site-mapping": "uc-map",
+    "multi-source-research": "uc-research",
+    "website-intelligence": "uc-map",
+    "durable-task-lifecycle": "uc-orchestration",
+    "request-first-discovery": "uc-research",
+    "structured-data-collection": "uc-extract",
   };
   return `${pageHero({
 
@@ -161,7 +163,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
           return `<article class="ef-uc-card" id="uc-${escapeHtml(uc.id)}">
             <div class="ef-uc-head">
               <div class="ef-uc-title-row">
-                ${renderFeatureIcon(ucIconMap[uc.id] || "uc-search")}
+                ${renderFeatureIcon(ucIconMap[uc.id] || "uc-research")}
                 <div>
                   <h3>${escapeHtml(uc.title)}</h3>
                   <p class="ef-uc-summary">${escapeHtml(uc.summary)}</p>
