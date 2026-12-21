@@ -107,8 +107,7 @@ async function hasTaskExecutionSchema(env) {
   if (typeof db?.prepare !== "function") return false;
 
   const requiredTriggers = [
-    "guard_task_quota_capacity_before_insert",
-    "reserve_quota_for_new_task",
+    "record_task_acceptance",
     "guard_task_state_transitions",
     "record_task_state_transitions",
     "guard_task_identity_immutable",
@@ -129,8 +128,7 @@ async function hasTaskExecutionSchema(env) {
     ).first();
     const triggerRows = await db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (" +
-      "'guard_task_quota_capacity_before_insert', 'reserve_quota_for_new_task', " +
-      "'guard_task_state_transitions', 'record_task_state_transitions', " +
+      "'record_task_acceptance', 'guard_task_state_transitions', 'record_task_state_transitions', " +
       "'guard_task_identity_immutable', 'guard_task_events_immutable')",
     ).all();
     const available = new Set((triggerRows?.results || []).map((row) => row.name));
