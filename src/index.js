@@ -1059,7 +1059,6 @@ export function createWorker(options = {}) {
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
               agentSuppliedUrlsRequired: true,
-              websiteDiscovery: false,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
               note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts 1–3 URLs.",
