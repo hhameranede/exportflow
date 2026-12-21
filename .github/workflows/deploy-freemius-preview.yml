@@ -10,9 +10,15 @@ on:
         type: boolean
         required: true
         default: false
+      refresh_preview_secrets:
+        description: Explicitly refresh Preview Auth/Freemius secrets and initialize Preview Auth D1
+        type: boolean
+        required: true
+        default: false
   push:
     branches:
       - feat/freemius-preview-restore-20261212
+      - feat/preview-owner-provisioning-ui-20261214
 
 permissions:
   contents: read
@@ -25,7 +31,8 @@ jobs:
   deploy-preview:
     if: >-
       ${{ ((github.event_name == 'push' &&
-            github.ref == 'refs/heads/feat/freemius-preview-restore-20261212' &&
+            (github.ref == 'refs/heads/feat/freemius-preview-restore-20261212' ||
+             github.ref == 'refs/heads/feat/preview-owner-provisioning-ui-20261214') &&
             startsWith(github.event.head_commit.message, 'preview: deploy isolated Freemius Platform Worker')) ||
           (github.event_name == 'workflow_dispatch' &&
             inputs.deploy_preview == true &&
@@ -100,7 +107,7 @@ jobs:
       - name: Deploy the isolated Freemius Preview Worker
         run: npx --yes wrangler@4 deploy --config "$WRANGLER_CONFIG"
       - name: Configure dedicated Preview auth secrets and initialize its auth D1
-        if: ${{ env.PREVIEW_AUTH_SECRET != '' && env.PREVIEW_MIGRATION_TOKEN != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_preview_secrets == true && env.PREVIEW_AUTH_SECRET != '' && env.PREVIEW_MIGRATION_TOKEN != '' }}
         run: |
           set -euo pipefail
           printf '%s' "$PREVIEW_AUTH_SECRET" | npx --yes wrangler@4 secret put BETTER_AUTH_SECRET --config "$WRANGLER_CONFIG"
@@ -131,12 +138,31 @@ jobs:
           console.log("Dedicated Preview Better Auth D1 initialized.");
           NODE
       - name: Configure standard Freemius product credentials on Preview only
-        if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_preview_secrets == true && env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         run: |
           set -euo pipefail
           printf '%s' "$PREVIEW_FREEMIUS_API_KEY" | npx --yes wrangler@4 secret put FREEMIUS_API_KEY --config "$WRANGLER_CONFIG"
           printf '%s' "$PREVIEW_FREEMIUS_SECRET_KEY" | npx --yes wrangler@4 secret put FREEMIUS_SECRET_KEY --config "$WRANGLER_CONFIG"
           echo "Standard Freemius product credentials configured as Preview Worker secrets; values were not printed."
+      - name: Verify existing Preview Auth without changing secrets or D1
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const configResponse = await fetch(process.env.PREVIEW_URL + "/api/auth/config", {
+            headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(configResponse.status, 200, "Preview Auth config probe failed with HTTP " + configResponse.status);
+          const config = await configResponse.json();
+          assert.equal(config.authConfigured, true, "Preview Auth must remain configured after a code-only deployment.");
+          const routeProbe = await fetch(process.env.PREVIEW_URL + "/api/auth/_ops/migrate", {
+            method: "GET",
+            signal: AbortSignal.timeout(10_000),
+          });
+          assert.equal(routeProbe.status, 405, "Preview Auth migration route is not mounted.");
+          console.log("Preview Auth configuration and migration route: PASS (read-only; no secret or D1 writes).");
+          NODE
       - name: Verify the real Developer Sandbox credentials and SDK output
         if: ${{ env.PREVIEW_FREEMIUS_API_KEY != '' && env.PREVIEW_FREEMIUS_SECRET_KEY != '' }}
         env:
