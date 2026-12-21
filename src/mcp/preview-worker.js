@@ -150,6 +150,8 @@ const RESEARCH_URLS_SCHEMA = {
 };
 const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
 const SCHEMA_SCHEMA = { type: "object", additionalProperties: true };
+const TOOL_OUTPUT_SCHEMA = Object.freeze({ type: "object", additionalProperties: true });
+
 const TOOL_DEFINITIONS = Object.freeze([
   { name: "exportflow_capabilities", title: "ExportFlow capabilities",
     description: "Returns the live adapter catalog and execution policy. ExportFlow executes only on source URLs supplied by the connected AI Agent or caller.",
@@ -213,7 +215,7 @@ const TOOL_DEFINITIONS = Object.freeze([
       required: ["url"],
       additionalProperties: false,
     } },
-]);
+].map((tool) => ({ ...tool, outputSchema: TOOL_OUTPUT_SCHEMA })));
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
