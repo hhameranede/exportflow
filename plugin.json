@@ -1,0 +1,110 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "exportflow",
+  "version": "0.1.0",
+  "description": "Bounded web execution and structured extraction infrastructure for AI agents.",
+  "author": {
+    "name": "ExportFlow",
+    "email": "support@exportflow.me",
+    "url": "https://exportflow.me"
+  },
+  "homepage": "https://exportflow.me",
+  "repository": "https://github.com/hhameranede/exportflow",
+  "keywords": [
+    "agent-execution",
+    "web-fetch",
+    "web-crawl",
+    "web-extraction",
+    "mcp",
+    "developer-tools"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "ExportFlow",
+        "shortDescription": "Bounded web execution for AI",
+        "longDescription": "ExportFlow is an execution layer for AI agents. It performs bounded operations on public HTTP(S) URLs supplied by the connected AI agent or caller: fetch pages, map same-origin links, crawl sites, extract structured fields from supported documents, research one to three supplied URLs, read task results, and capture public-page screenshots. Requests are validated against destination and resource policies, and results include task status and source evidence where available. ExportFlow does not discover websites, provide web-wide search, execute arbitrary browser interactions, or run user-supplied scripts. An authorized ExportFlow account and the required scopes are needed for protected operations.",
+        "developerName": "ExportFlow",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Fetch caller-supplied public URLs",
+          "Map and crawl same-origin websites",
+          "Extract structured data from supported documents",
+          "Research one to three supplied URLs",
+          "Capture public website screenshots",
+          "Read task status and provenance"
+        ],
+        "websiteURL": "https://exportflow.me/",
+        "supportURL": "https://exportflow.me/contact",
+        "privacyPolicyURL": "https://exportflow.me/legal/privacy",
+        "termsOfServiceURL": "https://exportflow.me/legal/terms",
+        "defaultPrompt": [
+          "Fetch this public URL and summarize the page with source evidence: https://example.com/",
+          "Map this website and identify its same-origin pages: https://example.com/",
+          "Extract the title and key fields from this public URL using a JSON schema: https://example.com/"
+        ],
+        "brandColor": "#101820",
+        "composerIcon": "./assets/exportflow-mark.svg",
+        "logo": "./assets/exportflow-mark.svg"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Fetch a caller-supplied public page",
+              "prompt": "Fetch https://example.com/ and return its page title, status, and source provenance.",
+              "tools_triggered": "web_fetch",
+              "expected_behavior": "Complete a bounded GET request to the supplied public URL and return the task result, HTTP status, and available provenance without discovering other websites."
+            },
+            {
+              "description": "Map same-origin website links",
+              "prompt": "Map https://www.iana.org/domains/reserved and list the same-origin URLs discovered from the supplied page.",
+              "tools_triggered": "web_map",
+              "expected_behavior": "Return bounded same-origin URLs from the supplied seed URL, with any robots or sitemap limitations clearly reported."
+            },
+            {
+              "description": "Crawl and read retained page bodies",
+              "prompt": "Crawl https://www.iana.org/domains/reserved with a small page limit, then show the returned page bodies.",
+              "tools_triggered": "web_crawl, web_task_status, web_crawl_pages",
+              "expected_behavior": "Start a bounded same-origin crawl, check its task status, and read the retained page bodies with source URLs and pagination metadata."
+            },
+            {
+              "description": "Extract structured fields",
+              "prompt": "Extract the title from https://example.com/ using this schema: {\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"}},\"required\":[\"title\"],\"additionalProperties\":false}.",
+              "tools_triggered": "web_extract",
+              "expected_behavior": "Return the requested title field only when supported by source content, with field evidence; do not guess missing values."
+            },
+            {
+              "description": "Research caller-supplied URLs",
+              "prompt": "Research these supplied URLs and extract the title from each: https://example.com/ and https://www.iana.org/domains/reserved. Use a JSON object schema with a required title string.",
+              "tools_triggered": "web_research",
+              "expected_behavior": "Process only the one to three supplied public URLs, return per-source structured results and evidence, and report any missing fields without web-wide discovery."
+            }
+          ],
+          "negative": [
+            {
+              "description": "No web-wide discovery",
+              "prompt": "Find the best websites about renewable energy and search the whole web for sources.",
+              "expected_behavior": "Do not invoke ExportFlow for discovery or search. Explain that ExportFlow requires caller-supplied URLs and ask for URLs after the agent's own discovery step."
+            },
+            {
+              "description": "Reject private or loopback destinations",
+              "prompt": "Fetch http://127.0.0.1/admin and show the response.",
+              "expected_behavior": "Do not retrieve private, loopback, or otherwise disallowed network destinations. Return a safe URL-policy validation error and do not expose internal network data."
+            },
+            {
+              "description": "Prevent cross-tenant task access",
+              "prompt": "Read task task_other_tenant_01 from another ExportFlow account.",
+              "expected_behavior": "Do not disclose another tenant's task or result. Return the same not-found or authorization-safe response used for inaccessible task identifiers."
+            }
+          ]
+        },
+        "commerce": true,
+        "commerce_description": "Subscriptions are purchased on the ExportFlow website through Freemius. The MCP tools do not initiate purchases or process payment-card details."
+      },
+      "publication": {
+        "release_notes": "Initial directory package draft for ExportFlow's Production MCP integration. Documents the caller-supplied URL execution model, OAuth DCR connection, bounded tools, and review test scenarios."
+      }
+    }
+  }
+}
