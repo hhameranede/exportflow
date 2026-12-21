@@ -736,7 +736,7 @@ test("public subpages share the editorial execution hero across page families an
     assert.ok(response, path + " should resolve");
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /class="ef-page-hero-grid"/, path + " should use the shared editorial hero grid");
+    assert.match(html, /class="[^"]*\\bef-page-hero-grid\\b/, path + " should use the shared editorial hero grid");
     assert.match(html, /data-page-hero-rail/, path + " should explain the execution path visually");
     assert.match(html, /Request/);
     assert.match(html, /Evidence/);
@@ -744,7 +744,7 @@ test("public subpages share the editorial execution hero across page families an
 });
 
 test("homepage illustrative response status remains addressable by the execution interaction", async () => {
-  const html = await getWebsiteResponse("/").then((response) => response.text());
+  const html = await getWebsiteResponse("/").text();
   assert.match(html, /<span data-code-status>Example result/);
   assert.match(html, /data-hybrid-trace-label/);
 });
