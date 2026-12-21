@@ -324,7 +324,7 @@ function homeBody(t, locale) {
           </div>
 
           <div class="ef-hybrid-route" aria-label="Request to evidence execution flow">
-            ${stepSpecs.map((step, i) => `<div class="ef-hybrid-route-node" data-execution-stage="${i}">
+            ${stepSpecs.map((step, i) => `<div class="ef-hybrid-route-node" data-scene-stage="${i}">
               <span class="ef-hybrid-route-index">0${i + 1}</span>
               <span class="ef-hybrid-route-name">${escapeHtml(step.phase)}</span>
               <span class="ef-hybrid-route-indicator" aria-hidden="true"></span>
@@ -403,7 +403,7 @@ function homeBody(t, locale) {
           <h2 id="hybrid-process-title" class="ef-section-title">${escapeHtml(t.how)}</h2>
         </div>
         <ol class="ef-hybrid-execution-rail">
-          ${t.steps.map((step, i) => `<li class="ef-hybrid-stage" data-execution-stage="${i}">
+          ${t.steps.map((step, i) => `<li class="ef-hybrid-stage" data-scene-stage="${i}">
             <span class="ef-hybrid-stage-number">0${i + 1}</span>
             <span class="ef-hybrid-stage-name">${escapeHtml(stepSpecs[i].phase)}</span>
             <span class="ef-hybrid-stage-copy">${escapeHtml(step)}</span>
