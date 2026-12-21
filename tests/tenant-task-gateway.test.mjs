@@ -104,45 +104,14 @@ test("tenant burst limiter blocks after authentication and before quota reservat
   assert.equal(result.retryAfterSec, 13);
 });
 
-test("quota reservation returns the persistent policy snapshot", async () => {
-  let observed = null;
+test("shared gateway exposes no request quota reservation API", async () => {
+  let reserveCalls = 0;
   const gateway = createTenantTaskGateway({
-    now: () => "2026-11-20T12:00:00.000Z",
-    reserveRequest: async (args) => {
-      observed = args;
-      return { allowed: true, limit: 100, used: 1, remaining: 99, resetAt: "2026-11-21T00:00:00.000Z", windowId: "2026-11-20" };
-    },
+    reserveRequest: async () => { reserveCalls++; throw new Error("must not be called"); },
   });
-  const result = await gateway.reserve({ EXPORTFLOW_AUTH_DB: { prepare() {} } }, identity);
-  assert.equal(result.ok, true);
-  assert.equal(result.quota.remaining, 99);
-  assert.equal(observed.identity, identity);
-  assert.equal(observed.db.prepare instanceof Function, true);
-  assert.equal(observed.now(), "2026-11-20T12:00:00.000Z");
+  assert.equal(gateway.reserve, undefined);
+  assert.equal(reserveCalls, 0);
 });
-
-test("exhausted quota fails closed and preserves retry metadata", async () => {
-  const gateway = createTenantTaskGateway({
-    reserveRequest: async () => ({ allowed: false, limit: 5, used: 5, remaining: 0, resetAt: "2026-11-21T00:00:00.000Z", windowId: "2026-11-20", retryAfterSec: 3600 }),
-  });
-  const result = await gateway.reserve({}, identity);
-  assert.equal(result.ok, false);
-  assert.equal(result.httpStatus, 429);
-  assert.equal(result.code, "PLAN_QUOTA_EXCEEDED");
-  assert.equal(result.retryAfterSec, 3600);
-  assert.equal(result.quota.limit, 5);
-});
-
-test("quota backend failures fail closed", async () => {
-  const gateway = createTenantTaskGateway({
-    reserveRequest: async () => { throw new Error("synthetic database failure"); },
-  });
-  const result = await gateway.reserve({}, identity);
-  assert.equal(result.ok, false);
-  assert.equal(result.httpStatus, 503);
-  assert.equal(result.code, "QUOTA_BACKEND_UNAVAILABLE");
-});
-
 
 test("separate REST and MCP gateway instances share one Durable Object tenant burst counter", async () => {
   const namespace = createDurableTenantBurstTestNamespace();
