@@ -178,7 +178,7 @@ test("concurrent retries for one idempotency key claim and execute only one task
     assert.equal(second.ok, true);
     assert.equal(first.task.id, second.task.id);
     assert.equal(calls, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
   } finally {
     fixture.close();
   }
@@ -325,7 +325,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
     assert.equal(retry.task.id, accepted.task.id);
     assert.equal(retry.task.state, "expired");
     assert.equal(executor.calls, 0);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
 
     const status = await getDurableTask({
       db: fixture.db, tenantId: "tenant_alpha", taskId: accepted.task.id, now: () => later,
@@ -477,7 +477,7 @@ test("unsupported adapter outcomes are persisted as valid terminal task states",
   }
 });
 
-test("the task snapshots the quota policy already active in the current usage window", async () => {
+test("task acceptance uses legacy storage placeholders and ignores request-balance rows", async () => {
   const fixture = createDurableTaskD1({ requestLimit: 10 });
   const executor = makeExecutor();
   try {
@@ -487,12 +487,13 @@ test("the task snapshots the quota policy already active in the current usage wi
     ).run(FIXED_TIME);
     const first = await executeDurableTask(runOptions(fixture, executor));
     assert.equal(first.ok, true);
-    assert.equal(first.task.quota.limit, 1);
-    assert.equal(first.task.quota.used, 1);
-    assert.equal(first.task.quota.remaining, 0);
-    const stored = fixture.sqlite.prepare("SELECT quota_limit, policy_version FROM tasks WHERE task_id = ?").get(first.task.id);
+    assert.equal("quota" in first.task, false);
+    const stored = fixture.sqlite.prepare("SELECT quota_period, quota_window_id, quota_limit, policy_version FROM tasks WHERE task_id = ?").get(first.task.id);
+    assert.equal(stored.quota_period, "monthly");
+    assert.equal(stored.quota_window_id, "ef-credits-only");
     assert.equal(stored.quota_limit, 1);
-    assert.equal(stored.policy_version, "prior-policy-v0");
+    assert.equal(stored.policy_version, "v1");
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id='tenant_alpha'").get().requests_used, 0);
   } finally {
     fixture.close();
   }
