@@ -260,17 +260,18 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   const pdfPageMode = task.operation === "extract" && unitCode === "successful_pdf_page";
   const billableUnits = pdfPageMode ? rows.reduce((total, row) => total + Number(row.page_count), 0) : rows.length;
   if (rows.length > 0) {
-    if (!candidate || candidate.schemaVersion !== 1 ||
-        candidate.billingStatus !== "candidate_not_billable" ||
-        candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
-        candidate.successfulUnits !== billableUnits ||
-        !Array.isArray(candidate.sourceReceiptIds) ||
-        candidate.sourceReceiptIds.length !== rows.length ||
-        typeof candidate.receiptSetSha256 !== "string" ||
-        !DIGEST.test(candidate.receiptSetSha256) ||
-        candidate.receiptCount !== rows.length) {
-      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_INVALID");
+    if (!candidate || candidate.schemaVersion !== 1) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_SCHEMA_INVALID");
+    if (candidate.billingStatus !== "candidate_not_billable") throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_STATUS_INVALID");
+    if (candidate.operation !== task.operation) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_OPERATION_MISMATCH");
+    if (candidate.unitCode !== unitCode) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNIT_MISMATCH");
+    if (candidate.successfulUnits !== billableUnits) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNITS_MISMATCH");
+    if (!Array.isArray(candidate.sourceReceiptIds) || candidate.sourceReceiptIds.length !== rows.length) {
+      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_IDS_INVALID");
     }
+    if (typeof candidate.receiptSetSha256 !== "string" || !DIGEST.test(candidate.receiptSetSha256)) {
+      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_DIGEST_INVALID");
+    }
+    if (candidate.receiptCount !== rows.length) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_COUNT_MISMATCH");
     const actualIds = rows.map((row) => row.receipt_id).sort();
     const candidateIds = [...candidate.sourceReceiptIds].sort();
     if (actualIds.some((id, index) => id !== candidateIds[index])) {
