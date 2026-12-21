@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { CrawlCoordinator, determineCrawlTerminalState } from "../src/core/crawl-coordinator.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed } from "../src/core/map-crawl.js";
 
 function makeSqlStorage() {
@@ -99,11 +99,12 @@ const identity = Object.freeze({
 const FIXED_TIME = "2026-12-01T10:00:00.000Z";
 
 test("Durable Crawl survives an isolate restart, paginates locally and charges one D1 Task", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     CRAWL_FETCH_RESOURCE: fetcher.fetch,
   };
   const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
@@ -118,6 +119,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
   const options = {
     db: fixture.db,
     identity,
+    creditEnv: env,
     input,
     idempotencyKey: "crawl-durable-replay-0001",
     now: () => FIXED_TIME,
@@ -438,13 +440,11 @@ test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm
 });
 
 test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm retry window", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
-  const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
-    EXPORTFLOW_AUTH_DB: fixture.db,
-    CRAWL_FETCH_RESOURCE: fetcher.fetch,
-  });
+  const env = { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true", CRAWL_FETCH_RESOURCE: fetcher.fetch };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
   const input = {
     goal: "Exercise terminal D1 reconciliation",
     operation: "crawl",
@@ -456,6 +456,7 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
   const options = {
     db: fixture.db,
     identity,
+    creditEnv: env,
     input,
     idempotencyKey: "crawl-terminal-retry-0001",
     now: () => FIXED_TIME,
@@ -824,16 +825,16 @@ test("CrawlCoordinator migrates legacy crawl_state rows to usage-meter storage",
 });
 
 test("Crawl page receipt outbox resumes across a committed chunk boundary without duplicate receipts", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
-  const coordinator = new CrawlCoordinator({ storage: storage.storage }, {
-    EXPORTFLOW_AUTH_DB: fixture.db,
-  });
+  const env = { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true" };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
   const taskId = "task_crawl_outbox_01";
   try {
     const accepted = await executeDurableTask({
       db: fixture.db,
       identity,
+      creditEnv: env,
       input: {
         goal: "Exercise large Crawl receipt outbox",
         operation: "crawl",
@@ -916,12 +917,13 @@ test("Crawl page receipt outbox resumes across a committed chunk boundary withou
 });
 
 test("task output receipts reject direct deletion but follow explicit Task retention cascade", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const taskId = "task_receipt_retention_01";
   try {
     const accepted = await executeDurableTask({
       db: fixture.db,
       identity,
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
       input: {
         goal: "Exercise receipt retention semantics",
         operation: "fetch",
