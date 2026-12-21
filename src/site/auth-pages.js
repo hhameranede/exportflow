@@ -813,7 +813,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           '</div>' +
           '<div class="ef-account-hero-actions">' +
             '<a class="ef-btn ef-btn-secondary ef-btn-sm" href="' + hrefFor("/account", locale) + '">' + escapeHtml(c.openAccount) + '</a>' +
-            '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-auth-signout>' + escapeHtml(c.signOut) + '</button>' +
+  
           '</div>' +
         '</div>' +
 
