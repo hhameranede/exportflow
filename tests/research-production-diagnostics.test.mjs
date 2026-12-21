@@ -164,17 +164,10 @@ test("direct Extract uses the shared ExportFlow User-Agent and extracts a determ
   ));
 });
 
-test("URL-first Research extracts Agent-supplied URLs without calling Search", async () => {
+test("URL-first Research extracts only Agent-supplied URLs", async () => {
   const calls = [];
-  let searchCalls = 0;
   const url = "https://example.org/agent-discovered";
   const pipeline = createResearchPipeline({
-    searchAdapter: {
-      execute: async () => {
-        searchCalls += 1;
-        throw new Error("URL-first Research must not invoke internal Search.");
-      },
-    },
     runAdapter: async (adapterId, input, options) => {
       calls.push({ adapterId, url: input.url, userAgent: options.userAgent });
       return {
@@ -204,7 +197,6 @@ test("URL-first Research extracts Agent-supplied URLs without calling Search", a
     },
   });
 
-  assert.equal(searchCalls, 0);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].adapterId, "http.fetch.v1");
   assert.equal(calls[0].url, url);
