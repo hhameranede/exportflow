@@ -11,6 +11,7 @@ test("Live customer-tenant top-up migration creates environment-0 append-only cl
   const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
     customerPdfPageMigrations: true,
+    skipResearchMigrations: true,
   });
   try {
     const migration = readFileSync(
