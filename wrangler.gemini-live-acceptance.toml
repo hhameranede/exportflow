@@ -1,0 +1,38 @@
+name = "exportflow-gemini-live-acceptance-local"
+main = "src/index.js"
+compatibility_date = "2026-11-17"
+compatibility_flags = ["global_fetch_strictly_public", "nodejs_compat"]
+workers_dev = false
+preview_urls = false
+keep_vars = false
+
+[vars]
+GEMINI_LIVE_MODEL = "gemini-live-2.5-flash-native-audio"
+EXPORTFLOW_SEARCH_DIAGNOSTICS = "true"
+EXPORTFLOW_GEMINI_ACCEPTANCE_SINGLE_ATTEMPT = "true"
+
+[[d1_databases]]
+binding = "EXPORTFLOW_AUTH_DB"
+database_name = "exportflow-gemini-live-acceptance-local"
+database_id = "00000000-0000-4000-8000-000000000001"
+migrations_dir = "migrations"
+
+[[durable_objects.bindings]]
+name = "TENANT_BURST_LIMITER"
+class_name = "TenantBurstRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TenantBurstRateLimiter"]
+
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+persist = false
+
+[observability.traces]
+enabled = false
+persist = false
