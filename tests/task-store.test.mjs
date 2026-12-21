@@ -479,11 +479,11 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
   };
   try {
     const first = await executeDurableTask({
-      db: fixture.db, identity, input: restInput, idempotencyKey: "cross-transport-key-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input: restInput, idempotencyKey: "cross-transport-key-01",
       executeTask: executor.executeTask, now: () => FIXED_TIME, idFactory: () => "task_cross_transport_1",
     });
     const retry = await executeDurableTask({
-      db: fixture.db, identity, input: mcpInput, idempotencyKey: "cross-transport-key-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input: mcpInput, idempotencyKey: "cross-transport-key-01",
       executeTask: executor.executeTask, now: () => FIXED_TIME, idFactory: () => "task_cross_transport_2",
     });
     assert.equal(first.ok, true);
@@ -750,7 +750,7 @@ test("Search without matching grounded URL source creates no durable receipt", a
   });
   try {
     const completed = await executeDurableTask({
-      db: fixture.db, identity, input, idempotencyKey: "search-receipt-invalid-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input, idempotencyKey: "search-receipt-invalid-01",
       executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0002",
     });
     assert.equal(completed.ok, true);
