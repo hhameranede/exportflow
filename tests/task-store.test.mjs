@@ -349,7 +349,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
   const fixture = await createTaskFixture();
   const db = {
     prepare(sql) {
-      if (sql.startsWith("UPDATE tasks SET state = 'running'")) {
+      if (sql.startsWith("UPDATE tasks SET state='running'")) {
         return { bind() { return { async first() { return null; } }; } };
       }
       return fixture.db.prepare(sql);
