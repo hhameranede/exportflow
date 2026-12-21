@@ -837,7 +837,6 @@ export async function executeDurableTask({
   return {
     ok: true,
     task: responseTask,
-    quota,
     replayed: false,
     httpStatus: 200,
   };
