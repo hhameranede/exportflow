@@ -830,8 +830,10 @@ export async function executeDurableTask({
         receiptSetSha256: settlement.receiptSetSha256,
       };
     }
-  } catch {
-    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation. Retry with the same Idempotency-Key." };
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation (" + code + "). Retry with the same Idempotency-Key." };
   }
 
   return {
