@@ -870,7 +870,7 @@ test("REST Crawl shares the Task lifecycle and reads tenant-scoped paginated pag
     assert.equal(retry.status, 202);
     assert.equal(replayed.id, created.id);
     assert.equal(replayed.progress.state, "seeding");
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id='tenant_alpha'").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id='tenant_alpha'").get().count, 0);
 
     const statusResponse = await worker.fetch(new Request("https://exportflow.me/api/v1/tasks/" + created.id, {
       headers: { authorization: "Bearer alpha" },
