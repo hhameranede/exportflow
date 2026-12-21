@@ -701,7 +701,7 @@ test("web_screenshot returns a replay error for a reused idempotencyKey without 
   }
 });
 
-test("web_screenshot denies invalid destinations before Browser Run rate limiting", async () => {
+test("web_screenshot denies invalid destinations before tenant quota reservation", async () => {
   const { worker, env, calls } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_screenshot", arguments: { url: "http://127.0.0.1/" },
@@ -709,7 +709,7 @@ test("web_screenshot denies invalid destinations before Browser Run rate limitin
   const body = await response.json();
   assert.equal(body.result.isError, true);
   assert.equal(body.result.structuredContent.error, "URL_NOT_ALLOWED");
-  assert.equal(calls.limits.length, 0);
+  assert.equal(calls.limits.length, 1);
   assert.equal(calls.reservations.length, 0);
 });
 
