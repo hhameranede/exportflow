@@ -1156,11 +1156,9 @@ export const MARKETING_JS = `(function () {
     }
     var link = document.querySelector("[data-auth-header-link]");
     var workspaceLink = document.querySelector("[data-auth-workspace-link]");
-    var headerSignout = document.querySelector("[data-auth-header-signout]");
     var drawerWorkspace = document.querySelector("[data-auth-drawer-workspace]");
     var drawerSignin = document.querySelector("[data-auth-drawer-signin]");
     var drawerAccount = document.querySelector("[data-auth-drawer-account]");
-    var drawerSignout = document.querySelector("[data-auth-drawer-signout]");
 
     if (link) {
       if (user) {
@@ -1172,11 +1170,13 @@ export const MARKETING_JS = `(function () {
       }
     }
     if (workspaceLink) workspaceLink.hidden = !user;
-    if (headerSignout) headerSignout.hidden = !user;
     if (drawerWorkspace) drawerWorkspace.hidden = !user;
     if (drawerSignin) drawerSignin.hidden = Boolean(user);
     if (drawerAccount) drawerAccount.hidden = !user;
-    if (drawerSignout) drawerSignout.hidden = !user;
+    var headerGuestCta = document.querySelector("[data-auth-header-guest-cta]");
+    var drawerGuestActions = document.querySelector("[data-auth-drawer-guest-actions]");
+    if (headerGuestCta) headerGuestCta.hidden = Boolean(user);
+    if (drawerGuestActions) drawerGuestActions.hidden = Boolean(user);
 
     applyAuthGateState(user);
   }
@@ -2507,7 +2507,7 @@ export const MARKETING_JS = `(function () {
       });
     }
 
-    document.querySelectorAll("[data-auth-signout], [data-auth-header-signout], [data-auth-drawer-signout]").forEach(function (signOut) {
+    document.querySelectorAll("[data-auth-signout]").forEach(function (signOut) {
       signOut.addEventListener("click", async function () {
         signOut.disabled = true;
         try {
