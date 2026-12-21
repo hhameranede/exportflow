@@ -6,12 +6,12 @@ import { fetchPublicResource } from "../../src/core/http-fetch.js";
 const apiKey = typeof process.env.GEMINI_ACCEPTANCE_API_KEY === "string"
   ? process.env.GEMINI_ACCEPTANCE_API_KEY.trim()
   : "";
-assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the one-shot Gemini 4 Live Search smoke test.");
+assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the one-shot Gemini 2.5 Native Audio GA Search smoke test.");
 
 const models = [
   {
-    label: "free-tier-gemini-4-live",
-    model: "gemini-4-live",
+    label: "free-tier-gemini-live-2.5-flash-native-audio",
+    model: "gemini-live-2.5-flash-native-audio",
   },
 ];
 const query = "Find the official Cloudflare Workers Versions and Deployments documentation. Return grounded source URLs only.";
@@ -31,7 +31,6 @@ for (const target of models) {
       geminiModel: target.model,
       geminiMaxOutputTokens: outputBudget,
       geminiMaxAttempts: 1,
-      geminiThinkingLevel: "MINIMAL",
       geminiTimeoutMs: 45_000,
       signal: AbortSignal.timeout(100_000),
       onUsageReceipt: (receipt) => usageReceipts.push(receipt),
@@ -74,7 +73,6 @@ for (const target of models) {
     model: target.model,
     outputBudget,
     responseModalities: ["AUDIO"],
-    thinkingLevel: "MINIMAL",
     maxProviderAttempts: 1,
     status: error ? "error" : (result?.status || "no_result"),
     requestSent: diagnostics.some((event) => event.reason === "finish_entered" && event.requestSent === true),
@@ -105,9 +103,9 @@ for (const target of models) {
 }
 
 const summary = [
-  "# One-shot Gemini 4 Live Search smoke test",
+  "# One-shot Gemini 2.5 Native Audio GA Search smoke test",
   "",
-  "- One Gemini 4 Live request on the existing Developer API BidiGenerateContent v1beta transport; Google Search grounding only; AUDIO response; MINIMAL thinking; one provider attempt; 256 output tokens.",
+  "- One Gemini 2.5 Native Audio GA request on the existing Developer API BidiGenerateContent v1beta transport; Google Search grounding only; AUDIO response; no Thinking field (unsupported by this model); one provider attempt; 256 output tokens.",
   "- No Production model, Worker, key, billing, DNS, D1, or deployment settings are changed.",
   "- This is a one-shot smoke test, not a multi-model benchmark. The only provider request uses GEMINI_ACCEPTANCE_API_KEY.",
   "",
@@ -125,10 +123,10 @@ console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n");
 
 assert.equal(report.length, 1, "Exactly one candidate model must be tested.");
-assert.equal(report[0].model, "gemini-4-live");
+assert.equal(report[0].model, "gemini-live-2.5-flash-native-audio");
 assert.equal(report[0].requestSent, true, "The one provider request must be sent.");
 assert.equal(report[0].providerReceiptCount, 1, "Exactly one provider usage receipt is required.");
-assert.equal(report[0].status, "succeeded", "Gemini 4 Live Search must succeed.");
+assert.equal(report[0].status, "succeeded", "Gemini 2.5 Native Audio GA Search must succeed.");
 assert.ok(report[0].groundedResultCount > 0, "Grounded source URLs are required.");
 assert.ok(report[0].fetchChecks.some(check =>
   Number.isInteger(check.status) && check.status >= 200 && check.status < 400 &&
