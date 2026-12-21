@@ -3,8 +3,7 @@ import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
-import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter, isValidSearchUsageMeter } from "./usage-metering.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
@@ -200,22 +199,9 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
         evidence.bytes !== homepage.bytes ||
         typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
     unitCode = "successful_map";
-  } else if (operation === "search") {
-    const results = Array.isArray(result.data?.results) ? result.data.results : [];
-    const sources = Array.isArray(result.sources) ? result.sources : [];
-    const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-    if (!Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
-        results.length !== result.data.resultCount || sources.length !== results.length ||
-        !isValidSearchUsageMeter(meter, results.length, LEGACY_SEARCH_LIMITS.maxAttempts)) return null;
-    for (let index = 0; index < results.length; index += 1) {
-      const resultItem = results[index];
-      const source = sources[index];
-      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url) return null;
-    }
-    unitCode = "successful_search_request";
   } else {
     return null;
- }
+  }
 
   return Object.freeze({
     schemaVersion: 1,
