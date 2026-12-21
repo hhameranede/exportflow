@@ -1517,7 +1517,7 @@ test("task executor explains required-field Extract failures without labelling t
 
 test("task executor rejects removed Search operations", async () => {
   const task = await executeWebTask(
-    { goal: "Find public sources", operation: "search", query: "Cloudflare Workers docs" },
+    { goal: "Find public sources", operation: "search" },
     { idFactory: () => "task-search-0001" },
   );
   assert.equal(task.state, "failed");
