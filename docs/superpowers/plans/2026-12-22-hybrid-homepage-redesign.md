@@ -70,3 +70,15 @@
 - Preserved legacy homepage semantic hooks consumed by existing route and locale tests (`cap-heading`, `ef-cap-card`, `ef-cap-top`, `ef-feature-icon`).
 - Initial PR CI exposed those compatibility expectations; fixes were applied. The next exact-head CI run must verify the compatibility fixes and the new hybrid assertions.
 - Visual inspection of the actual browser screenshots remains pending; do not treat the design as signed off until Chromium artifacts are reviewed.
+
+
+## Phase 4 — Public page system expansion
+
+- Extend the approved Hybrid direction beyond the homepage to the public page families: Platform, Use Cases, Developers, Product detail, Pricing, API Reference, FAQ, About, Contact, Checkout and Legal.
+- Preserve route contracts, existing page content, plan data, billing behavior, account/auth flows, SEO metadata, and all eight locale routes.
+- Add a shared editorial execution-path hero to the reusable rich-page renderer; style legacy generic page heroes consistently without changing their semantics.
+- Apply a restrained page system to capability explanations, workflow rows, developer documentation, pricing plans/comparison, FAQ disclosures, contact form, legal reading layout, focus states and mobile layouts.
+- Fix the homepage result-status wrapper so the existing tab interaction can update its status span without inventing live telemetry.
+- Use CSS-only, interaction-led transitions; no new animation runtime or dependency.
+- Add route-family markup and style acceptance tests before sign-off. Run Worker CI and full-site Chromium QA; inspect screenshots and Arabic RTL before calling the work complete.
+- Production, D1, DNS, secrets, permissions, merge and deployment remain separate approval gates.
