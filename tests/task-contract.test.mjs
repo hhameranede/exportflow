@@ -124,7 +124,7 @@ test("REST task contract accepts bounded CSV column mappings for Extract", () =>
 
 test("REST contract rejects the removed Search operation", () => {
   assert.throws(
-    () => validateTaskRequest({ goal: "Search the public web", operation: "search", query: "Cloudflare" }),
+    () => validateTaskRequest({ goal: "Search the public web", operation: "search" }),
     (error) => error instanceof TaskContractError && error.code === "UNSUPPORTED_OPERATION",
   );
 });
