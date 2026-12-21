@@ -267,7 +267,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
   return `${pageHero({
 
     title: "Contract-First Execution Reference",
-    description: "Reference for six bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
+    description: "Reference for five bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
 
     actionsHtml: `
       <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -340,7 +340,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                   <td>Five bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema.</td>
                 </tr>
                 <tr>
-                  <td><code>query</code>, <code>schema</code></td>
+                  <td><code>schema</code></td>
                   <td>Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
