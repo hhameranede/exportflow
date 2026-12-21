@@ -8,6 +8,7 @@ const UNIT_BY_OPERATION = Object.freeze({
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
+  research: "successful_research",
 });
 const DIGEST = /^[a-f0-9]{64}$/;
 const BILLABLE_OPERATIONS = new Set(Object.keys(UNIT_BY_OPERATION));
@@ -153,8 +154,8 @@ async function findTaskReservation(db, tenantId, taskId) {
 
 /**
  * Reserve the maximum bounded output before execution. This is a no-op unless
- * the explicit EF_CREDITS_BILLING_ENABLED flag is true. Request-count quotas
- * remain independent and unchanged.
+ * the explicit EF_CREDITS_BILLING_ENABLED flag is true. EF Credits are the
+ * only commercial usage meter; burst limiting remains a separate abuse guard.
  */
 export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString() } = {}) {
   if (env.EF_CREDITS_BILLING_ENABLED !== "true" || !BILLABLE_OPERATIONS.has(operation)) {
