@@ -60,7 +60,7 @@ function runOptions(fixture, executor, extras = {}) {
   };
 }
 
-test("new task acceptance atomically writes one quota reservation and lifecycle events", async () => {
+test("new task acceptance writes lifecycle events without consuming a request quota", async () => {
   const fixture = createDurableTaskD1();
   const executor = makeExecutor();
   try {
@@ -70,14 +70,13 @@ test("new task acceptance atomically writes one quota reservation and lifecycle 
     assert.equal(accepted.task.id, "task_alpha_0001");
     assert.equal(accepted.task.goal, "Fetch a public page");
     assert.equal(accepted.task.state, "succeeded");
-    assert.equal(accepted.task.quota.used, 1);
-    assert.equal(accepted.task.quota.remaining, 9);
+    assert.equal("quota" in accepted.task, false);
     assert.equal(executor.calls, 1);
 
     const usage = fixture.sqlite.prepare(
       "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha' AND window_id = '2026-11-24'",
     ).get();
-    assert.equal(usage.requests_used, 1);
+    assert.equal(usage, undefined);
 
     const events = fixture.sqlite.prepare(
       "SELECT event_type FROM task_events WHERE tenant_id = 'tenant_alpha' AND task_id = 'task_alpha_0001' ORDER BY revision",
@@ -88,7 +87,7 @@ test("new task acceptance atomically writes one quota reservation and lifecycle 
   }
 });
 
-test("same idempotency key and effective request replays the existing task without another quota charge", async () => {
+test("same idempotency key and effective request replays without request-balance accounting", async () => {
   const fixture = createDurableTaskD1();
   const executor = makeExecutor();
   try {
@@ -105,7 +104,7 @@ test("same idempotency key and effective request replays the existing task witho
     assert.equal(retry.task.state, "succeeded");
     assert.equal(executor.calls, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
@@ -125,13 +124,13 @@ test("reusing an idempotency key for a different effective request returns HTTP 
     assert.equal(conflict.httpStatus, 409);
     assert.equal(conflict.code, "IDEMPOTENCY_KEY_REUSED");
     assert.equal(executor.calls, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
 });
 
-test("quota exhaustion rolls back the task insert and does not leave an accepted event", async () => {
+test("legacy request allowance no longer blocks task acceptance", async () => {
   const fixture = createDurableTaskD1({ requestLimit: 1 });
   const executor = makeExecutor();
   try {
@@ -143,12 +142,10 @@ test("quota exhaustion rolls back the task insert and does not leave an accepted
       idFactory: () => "task_alpha_0002",
     }));
     assert.equal(first.ok, true);
-    assert.equal(second.ok, false);
-    assert.equal(second.httpStatus, 429);
-    assert.equal(second.code, "PLAN_QUOTA_EXCEEDED");
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM task_events").get().total, 3);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(second.ok, true);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM task_events").get().total, 6);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
