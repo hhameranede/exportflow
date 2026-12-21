@@ -108,6 +108,12 @@ const FEATURE_SVGS = {
     <rect x="13" y="12.5" width="7" height="7" fill="var(--accent-tint)"/>
     <path d="M18.5 18L21.5 21" stroke="var(--accent)" stroke-width="2"/>
   </svg>`,
+  "uc-orchestration": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter">
+    <rect x="3" y="3" width="6" height="6" fill="var(--accent-tint)"/>
+    <rect x="15" y="3" width="6" height="6" fill="var(--accent-tint)"/>
+    <rect x="9" y="15" width="6" height="6" fill="var(--accent)"/>
+    <path d="M9 6H15M6 9V12H18V9M12 12V15"/>
+  </svg>`,
   "uc-browser": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square">
     <rect x="3" y="4" width="18" height="16" fill="var(--accent-tint)"/>
     <path d="M3 8.5H21"/>
