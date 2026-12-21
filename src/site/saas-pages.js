@@ -38,7 +38,7 @@ function getSaasCopy(locale) {
   if (locale === "fr") {
     return {
       pricingTitle: "Des tarifs clairs, conçus pour passer à l’échelle.",
-      pricingLead: "Choisissez le forfait adapté à vos agents IA. Passez de la découverte à la production avec des quotas prévisibles, une sécurité SSRF intégrée et la facturation transparente par Freemius.",
+      pricingLead: "Choisissez le forfait adapté à vos agents IA avec un solde EF Credits unique, une sécurité SSRF intégrée et une facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
       priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 29,99 $ / mois",
@@ -121,9 +121,9 @@ function getSaasCopy(locale) {
       ],
       faqTitle: "Questions fréquentes sur les abonnements",
       faqs: [
-        ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Vos quotas s’ajustent immédiatement à la période en cours."],
+        ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Votre allocation mensuelle EF Credits suit la formule active."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
-        ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez attendre le renouvellement mensuel ou changer de formule."],
+        ["Que se passe-t-il si mon solde EF Credits est épuisé ?", "Les opérations facturables sont bloquées avant exécution jusqu’au renouvellement mensuel ou à l’ajout d’un pack EF Credits."],
 
       ],
       checkoutTitle: "Finaliser votre abonnement",
@@ -277,7 +277,7 @@ function getSaasCopy(locale) {
 
   return {
     pricingTitle: "Simple, predictable pricing built to scale.",
-    pricingLead: "Run production AI workflows with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
+    pricingLead: "Run production AI workflows with one EF Credits balance, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
     priceOnCheckout: "Developer: $9.99 / month · Pro: $29.99 / month",
@@ -345,7 +345,7 @@ function getSaasCopy(locale) {
       ["Cancel or switch anytime", "No long-term lock-in. Manage your plan, seats, and sessions directly from your account settings."],
     ],
     compareTitle: "Compare plan features",
-    compareLead: "A transparent breakdown of quotas, operations, and governance across every tier.",
+    compareLead: "A transparent breakdown of EF Credits, operations, and governance across every tier.",
     colFeature: "Capability",
     compareRows: [
       ["Monthly EF Credits", "1,000", "5,000", "25,000"],
@@ -359,9 +359,9 @@ function getSaasCopy(locale) {
     ],
     faqTitle: "Subscription FAQ",
     faqs: [
-      ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; quotas apply cleanly to the active billing window."],
+      ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; your monthly EF Credits allocation follows the active plan."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
-      ["What happens if I hit my monthly quota?", "Requests above your plan limit return a quota error until the monthly allowance resets or you change plans."],
+      ["What happens when my EF Credits balance is empty?", "Billable operations are blocked before execution until your monthly EF Credits allocation renews or you add a top-up pack."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
     ],
     checkoutTitle: "Complete your subscription",
