@@ -999,6 +999,9 @@ export function createWorker(options = {}) {
               now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
+              ...(env?.EXPORTFLOW_GEMINI_ACCEPTANCE_SINGLE_ATTEMPT === "true"
+                ? { geminiMaxAttempts: 1, geminiTimeoutMs: 45_000 }
+                : {}),
               ...(env?.EXPORTFLOW_SEARCH_DIAGNOSTICS === "true"
                 ? { onSearchDiagnostic: createSearchDiagnosticCallback(env) }
                 : {}),
