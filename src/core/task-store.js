@@ -466,11 +466,12 @@ export async function executeDurableTask({
 
   let timestamp;
   let taskId;
-  const legacyTaskWindow = { windowId: "ef-credits-only", resetAt: timestamp };
+  let legacyTaskWindow;
   try {
     timestamp = timestampValue(now);
     taskId = idFactory();
     if (typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId)) throw new TypeError("Task ID is invalid.");
+    legacyTaskWindow = { windowId: "ef-credits-only", resetAt: timestamp };
   } catch {
     return { ok: false, httpStatus: 500, code: "TASK_ACCEPTANCE_FAILED", message: "Task acceptance could not be initialized." };
   }
