@@ -724,7 +724,7 @@ test("hybrid homepage renders the five-stage execution story across all supporte
 test("hybrid homepage styling keeps the scene responsive and motion-safe", () => {
   assert.match(MARKETING_CSS, /\.ef-hybrid-home/);
   assert.match(MARKETING_CSS, /\.ef-hybrid-execution-rail/);
-  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*640px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*640px\)|@media\(max-width:640px\)/);
   assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(MARKETING_CSS, /html\[dir="rtl"\].*ef-hybrid/s);
 });
