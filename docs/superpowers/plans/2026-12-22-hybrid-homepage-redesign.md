@@ -82,3 +82,8 @@
 - Use CSS-only, interaction-led transitions; no new animation runtime or dependency.
 - Add route-family markup and style acceptance tests before sign-off. Run Worker CI and full-site Chromium QA; inspect screenshots and Arabic RTL before calling the work complete.
 - Production, D1, DNS, secrets, permissions, merge and deployment remain separate approval gates.
+
+
+## Verification checkpoint
+
+- Latest observed Worker CI and Site UI Chromium QA completed successfully on the branch workflow run. Reconfirm both checks against the exact current PR head before sign-off; screenshot inspection remains a separate review step.
