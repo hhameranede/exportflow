@@ -375,6 +375,9 @@ export const DEVELOPER_ERROR_CODES = Object.freeze([
   { code: "RESPONSE_TOO_LARGE", status: 413, cause: "Upstream content-length or streamed body exceeded maxBytes.", recovery: "Increase limits.maxBytes up to 1,048,576 or target a smaller document." },
   { code: "UPSTREAM_TIMEOUT", status: 504, cause: "Upstream server did not complete within limits.timeoutMs.", recovery: "Retry with backoff or adjust timeoutMs up to 8000." },
   { code: "REDIRECT_NOT_ALLOWED / REDIRECT_DOWNGRADE", status: 502, cause: "Redirect pointed to blocked destination or downgraded HTTPS to HTTP.", recovery: "Inspect target chain; policy intentionally blocks unsafe hops." },
+  { code: "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", status: 402, cause: "The tenant has insufficient available EF Credits for the bounded Task reservation.", recovery: "Add EF Credits or wait for the next plan allocation before retrying." },
+  { code: "CREDIT_BILLING_DISABLED / CREDIT_BILLING_SCHEMA_UNAVAILABLE", status: 503, cause: "EF Credits billing is not explicitly enabled or its ledger schema is unavailable.", recovery: "Contact ExportFlow support; the Task is not executed while billing is unavailable." },
+  { code: "CREDIT_SETTLEMENT_PENDING", status: 503, cause: "A completed Task is awaiting verified EF Credits settlement.", recovery: "Retry with the same Idempotency-Key; settlement is idempotent and will not double-charge." },
 ]);
 
 export const FAQ_ITEMS = Object.freeze([
