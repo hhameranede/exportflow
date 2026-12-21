@@ -43,7 +43,6 @@ export function createTenantTaskGateway({
   tenantBurstLimit = DEFAULT_TENANT_BURST_LIMIT,
   tenantBurstWindowMs = DEFAULT_TENANT_BURST_WINDOW_MS,
   authenticateApiKey = authenticateTenantApiKey,
-  reserveRequest = async () => ({ ok: true, quota: null }),
 } = {}) {
   const preAuth = preAuthRateLimiter || createRateLimiter({
     windowMs: PRE_AUTH_WINDOW_MS,
@@ -116,11 +115,7 @@ export function createTenantTaskGateway({
     return authorizeIdentity(request, identity, { requiredScope, preAuthChecked: true }, env);
   }
 
-  // Legacy compatibility shim: plan request counts are no longer a commercial quota.
-  // EF Credits are reserved and settled by the durable Task lifecycle instead.
-  async function reserve() {
-    return { ok: true, quota: null };
-  }
 
-  return Object.freeze({ authenticate, authorizeIdentity, authorizeScope, reserve });
+
+  return Object.freeze({ authenticate, authorizeIdentity, authorizeScope });
 }
