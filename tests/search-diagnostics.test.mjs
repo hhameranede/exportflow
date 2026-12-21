@@ -165,3 +165,44 @@ test("grounding rejection diagnostics distinguish URL shape from public-egress r
   assert.equal(serialized.includes("private-path"), false);
   assert.equal(serialized.includes("javascript:"), false);
 });
+
+
+test("Live WebSocket close diagnostics retain bounded provider metadata without raw close text", () => {
+  const records = [];
+  const callback = createSearchDiagnosticCallback(
+    { EXPORTFLOW_SEARCH_DIAGNOSTICS: "true" },
+    { info: (line) => records.push(JSON.parse(line)) },
+  );
+  callback({
+    reason: "socket_closed", closeCode: 1008, closeReasonPresent: true,
+    closeReasonLength: 123, closeReasonClass: "OPERATION_NOT_SUPPORTED",
+    setupCompleteReceived: false, searchRequestSent: false, wasClean: false,
+    rawReason: "private provider text", apiKey: "do-not-log",
+    query: "do-not-log", url: "https://private.example/",
+  });
+  callback({
+    reason: "provider_setup_error", providerErrorCode: 403,
+    providerErrorStatus: "PERMISSION_DENIED", providerErrorClass: "PERMISSION_DENIED",
+    setupCompleteReceived: false, searchRequestSent: false,
+    message: "sensitive raw provider error",
+  });
+  assert.equal(records.length, 2);
+  assert.deepEqual(records[0], {
+    type: "exportflow.search.diagnostic", reason: "socket_closed",
+    setupCompleteReceived: false, searchRequestSent: false,
+    closeReasonPresent: true, wasClean: false,
+    closeCode: 1008, closeReasonLength: 123,
+    closeReasonClass: "OPERATION_NOT_SUPPORTED",
+  });
+  assert.deepEqual(records[1], {
+    type: "exportflow.search.diagnostic", reason: "provider_setup_error",
+    setupCompleteReceived: false, searchRequestSent: false,
+    providerErrorCode: 403, providerErrorStatus: "PERMISSION_DENIED",
+    providerErrorClass: "PERMISSION_DENIED",
+  });
+  const serialized = JSON.stringify(records);
+  assert.equal(serialized.includes("private provider text"), false);
+  assert.equal(serialized.includes("do-not-log"), false);
+  assert.equal(serialized.includes("private.example"), false);
+  assert.equal(serialized.includes("sensitive raw provider error"), false);
+});
