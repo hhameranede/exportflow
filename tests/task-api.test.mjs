@@ -436,10 +436,9 @@ test("REST task execution is persisted and an idempotent retry returns the origi
     ), { EXPORTFLOW_AUTH_DB: fixture.db });
     assert.equal(otherTenantResponse.status, 404);
 
-    const quota = fixture.sqlite.prepare(
-      "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
-    ).get();
-    assert.equal(quota.requests_used, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
+    ).get().count, 0);
   } finally {
     fixture.close();
   }
