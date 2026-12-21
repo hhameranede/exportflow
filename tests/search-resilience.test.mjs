@@ -193,7 +193,7 @@ class GeminiCloseBeforeSetupWebSocket extends FakeGeminiWebSocket {
       queueMicrotask(() => this.emit("close", {
         code: 1011,
         wasClean: false,
-        reason: "PERMISSION_DENIED token=diagnostic-secret",
+        reason: "Operation is not implemented, supported, or enabled token=diagnostic-secret",
       }));
     }
   }
@@ -235,7 +235,9 @@ test("Gemini Live close diagnostics classify but never retain raw close reason",
   );
   const event = diagnostics.find(item => item.reason === "socket_closed");
   assert.equal(event?.closeCode, 1011);
-  assert.equal(event?.closeReasonClass, "PERMISSION_DENIED");
+  assert.equal(event?.closeReasonPresent, true);
+  assert.ok(event?.closeReasonLength > 0);
+  assert.equal(event?.closeReasonClass, "OPERATION_NOT_SUPPORTED");
   assert.equal(event?.setupCompleteReceived, false);
   assert.equal(event?.searchRequestSent, false);
   assert.equal(JSON.stringify(diagnostics).includes("diagnostic-secret"), false);
