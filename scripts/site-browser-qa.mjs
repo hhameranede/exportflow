@@ -687,6 +687,8 @@ async function checkLocalAccountLifecycle(browser) {
     "Authenticated users must not see Sign in in the mobile drawer");
   assert.equal(await page.locator("[data-auth-drawer-guest-actions]").isVisible(), false,
     "Authenticated users must not see Get started or guest Sign in actions");
+  assert.equal(await page.locator("[data-auth-signout]").isVisible(), true,
+    "The Account page must provide the authenticated Sign out action");
   assert.equal(await page.locator("[data-auth-drawer-signout]").count(), 0,
     "Sign out must live on the Account page, not in the navigation drawer");
   await page.locator("[data-drawer-close]").click();
