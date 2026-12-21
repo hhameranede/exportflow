@@ -234,7 +234,7 @@ test("executeWebTask forwards usage receipts through Extract, Map and Crawl", as
     assert.equal(task.usage.responseBytes, observedBytes, operation);
 
     const adapterId = operation === "extract"
-      ? "http.fetch.v1"
+      ? "web.extract.v1"
       : operation === "map" ? "web.map.v1" : "web.crawl.v1";
     assert.equal(task.usage.schemaVersion, 2, operation);
     assert.equal(task.usage.cost, null, operation);
