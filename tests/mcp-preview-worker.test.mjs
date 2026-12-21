@@ -1224,6 +1224,7 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
   });
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
   const schema = {
