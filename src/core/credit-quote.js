@@ -1,5 +1,4 @@
 import { calculateCredits } from "./credit-ledger.js";
-import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
 import { resolveCreditPricingRule } from "./credit-billing-gate.js";
 
 const UNIT_BY_OPERATION = Object.freeze({
@@ -57,29 +56,6 @@ async function readTaskReceipts(db, { tenantId, taskId, operation, unitCode }) {
     }
     return rows;
   }
-  if (operation === "search") {
-    const result = await db.prepare(
-      "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
-      "response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known," +
-      "provider_token_usage_json,billing_status FROM task_search_output_receipts " +
-      "WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
-    ).bind(tenantId, taskId).all();
-    const rows = result?.results || [];
-    if (rows.some((row) => !verifyCommonReceipt(row, { tenantId, taskId, operation, unitCode }) ||
-        !DIGEST.test(row.output_digest || "") || row.transport !== "websocket" ||
-        row.bytes_source !== "websocket_message_utf8" ||
-        !Number.isSafeInteger(Number(row.response_bytes)) || Number(row.response_bytes) < 1 ||
-        !Number.isSafeInteger(Number(row.grounded_result_count)) || Number(row.grounded_result_count) < 1 ||
-        Number(row.grounded_result_count) > LEGACY_SEARCH_LIMITS.maxResults ||
-        ![0, 1].includes(Number(row.search_query_count_known)) ||
-        (Number(row.search_query_count_known) === 1
-          ? !Number.isSafeInteger(Number(row.search_query_count)) || Number(row.search_query_count) < 0
-          : row.search_query_count !== null))) {
-      throw quoteError("CREDIT_QUOTE_RECEIPT_INVALID");
-    }
-    return rows;
-  }
-
   const result = await db.prepare(
     "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status," +
     "response_bytes,billing_status FROM task_output_receipts " +
