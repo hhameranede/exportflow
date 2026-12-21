@@ -72,7 +72,7 @@ function getSaasCopy(locale) {
           ctaSandbox: "Tester Developer (Sandbox)",
           features: [
             "5 000 requêtes / mois + 5 000 EF Credits",
-            "Toutes les 6 opérations (Fetch, Map, Crawl, Extract, Search, Research)",
+            "Les 5 opérations (Fetch, Map, Crawl, Extract, Research)",
             "Idempotence native & historique d’exécution",
             "Limiteur de rafale partagé REST & MCP",
             "Support prioritaire par e-mail",
@@ -193,7 +193,7 @@ function getSaasCopy(locale) {
           ctaSandbox: "اختبر Developer (Sandbox)",
           features: [
             "5,000 طلب / شهر + 5,000 EF Credits",
-            "جميع العمليات الست (Fetch, Map, Crawl, Extract, Search, Research)",
+            "العمليات الخمس (Fetch, Map, Crawl, Extract, Research)",
             "منع التكرار (Idempotency) وسجل الأدلة الكامل",
             "محدد معدل مشترك عبر REST وMCP",
             "دعم فني ذو أولوية عبر البريد الإلكتروني",
