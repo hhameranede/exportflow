@@ -829,7 +829,7 @@ test("platform does not advertise live execution without the durable Task tables
     );
     const platform = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(platform.auth.ready, true, "the existing tenant/quota schema remains ready");
+    assert.equal(platform.auth.ready, true, "tenant authentication is ready independently of request usage tables");
     assert.equal(platform.taskStore.ready, false);
     assert.deepEqual(platform.liveCapabilities, []);
   } finally {
