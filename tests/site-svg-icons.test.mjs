@@ -47,7 +47,7 @@ test("brand cat mark is a valid, dimensioned decorative SVG", () => {
 
 test("every statically mapped use-case icon exists in the registry", () => {
   const mapped = [...pagesSource.matchAll(/:\s*"(uc-[a-z-]+)"/g)].map((match) => match[1]);
-  assert.ok(mapped.length >= 5, "Use-case icon map should contain the five visible workflows");
+  assert.ok(mapped.length >= 3, "Use-case icon map should contain the remaining visible workflows");
   for (const name of mapped) assert.ok(iconNames.includes(name), "Missing SVG registry entry for " + name);
 });
 

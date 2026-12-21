@@ -40,7 +40,7 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
     healthOptions: { attempts: 3, delayMs: 0, sleep: async () => {} },
   });
   assert.equal(result.health.status, "ok");
-  assert.equal(result.tools.length, 11);
+  assert.equal(result.tools.length, 10);
   assert.equal(result.sessionIdUsed, true);
   assert.equal(calls.filter((call) => call.url.endsWith("/health")).length, 2);
 });

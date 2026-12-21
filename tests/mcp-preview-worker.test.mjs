@@ -705,7 +705,7 @@ test("web_screenshot denies invalid destinations before Browser Run rate limitin
   const { worker, env, calls } = makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_screenshot", arguments: { url: "http://127.0.0.1/" },
-  })), env);
+  }), { headers: { authorization: "Bearer " + TENANT_TOKEN } })), env);
   const body = await response.json();
   assert.equal(body.result.isError, true);
   assert.equal(body.result.structuredContent.error, "invalid_arguments");

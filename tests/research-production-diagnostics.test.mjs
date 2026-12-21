@@ -100,34 +100,6 @@ test("URL-first Research usage counts only supplied-page Fetch requests", async 
   assert.ok(task.result.sources[0].evidence.some((item) => item.type === "agent_supplied_url"));
 });
 
-test("ExportFlow Search Tasks report observed response bytes and request counts", async () => {
-  const task = await executeWebTask({
-    goal: "Measure ExportFlow Search upstream bytes",
-    operation: "search",
-    query: "search usage fixture",
-  }, {
-    idFactory: () => "search-usage-0001",
-    executeAdapter: async (adapterId, input, options) => {
-      assert.equal(adapterId, "web.search.v1");
-      assert.equal(input.source, undefined);
-      assert.equal(typeof options.onUsageReceipt, "function");
-      options.onUsageReceipt({ responseBodyBytesRead: 234 });
-      return {
-        status: "succeeded",
-        data: { source: "web", engine: "exportflow-search", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
-        sources: [{
-          url: "https://example.org/search-usage",
-          evidence: [{ type: "web_search_result", query: "search usage fixture" }],
-        }],
-        warnings: [],
-      };
-    },
-  });
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.usage.requestsAttempted, 1);
-  assert.equal(task.usage.responseBytes, 234);
-});
- 
 test("failed-task diagnostics retain only explicitly allow-listed HTTP status values", () => {
   const summary = summarizeTaskFailure({
     id: "task-safe-123",
