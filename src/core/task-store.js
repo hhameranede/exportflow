@@ -91,17 +91,6 @@ async function idempotencyFingerprint(tenantId, key) {
   return sha256("exportflow-task-idempotency-v1:" + tenantId + ":" + key);
 }
 
-function quotaSnapshot(row) {
-  return {
-    period: row.quota_period,
-    limit: Number(row.quota_limit),
-    used: Number(row.quota_used),
-    remaining: Number(row.quota_remaining),
-    resetAt: row.quota_reset_at,
-    windowId: row.quota_window_id,
-  };
-}
-
 function safeJson(value, fallback = null) {
   if (typeof value !== "string" || !value) return fallback;
   try {
@@ -153,7 +142,6 @@ function taskFromRow(row, events = []) {
     }
     return event;
   });
-  task.quota = quotaSnapshot(row);
   task.persistence = {
     resultAvailable: Number(row.result_available) === 1,
     expiresAt: row.expires_at,
@@ -691,7 +679,6 @@ export async function executeDurableTask({
     return {
       ok: true,
       task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
-      quota: current.task.quota,
       replayed: wasRunning || !inserted,
       httpStatus: 202,
     };
@@ -739,7 +726,6 @@ export async function executeDurableTask({
     return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Claimed task could not be read." };
   }
   if (!row) return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Claimed task record is missing." };
-  const quota = quotaSnapshot(row);
   let executed;
   try {
     executed = await executeTask(input, {
@@ -782,7 +768,6 @@ export async function executeDurableTask({
     ...executed,
     id: row.task_id,
     state: finalState,
-    quota,
     persistence: {
       resultAvailable: true,
       expiresAt: persistenceExpiry,
