@@ -567,17 +567,6 @@ export function createExportFlowPreviewWorker({
 
     if (name === "web_screenshot") {
       if (sandboxLaneRequested) return toolContent({ error: "SANDBOX_OPERATION_UNSUPPORTED", message: "Screenshots are not part of the EF Credits Sandbox task lane." }, true);
-      if (typeof sharedTenantTaskGateway.reserve !== "function") {
-        return toolContent({ error: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota reservation is unavailable." }, true);
-      }
-      const reservation = await sharedTenantTaskGateway.reserve(env, auth.identity);
-      if (!reservation?.ok) return toolContent({
-        error: reservation?.code || "PLAN_QUOTA_EXCEEDED",
-        message: reservation?.message || "The plan request allowance has been exhausted.",
-        retryAfterSec: reservation?.retryAfterSec ?? null,
-        quota: reservation?.quota ?? null,
-      }, true);
-
       try {
         const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
         const charged = await executeScreenshotWithCredits({
@@ -600,7 +589,6 @@ export function createExportFlowPreviewWorker({
           bytes: capture.bytes.byteLength,
           viewport: capture.viewport,
           browserSessionReused: typeof capture.browserSessionReused === "boolean" ? capture.browserSessionReused : null,
-          quota: reservation.quota || null,
           screenshotCacheHit: capture.cached === true,
           screenshotCacheTtlSec: 600,
           screenshotCacheAgeMs: Number.isSafeInteger(capture.cacheAgeMs) ? capture.cacheAgeMs : null,
@@ -725,7 +713,6 @@ export function createExportFlowPreviewWorker({
         error: outcome.code,
         message: outcome.message,
         retryAfterSec: outcome.retryAfterSec ?? null,
-        quota: outcome.quota ?? null,
       }, true);
     }
     return toolContent(outcome.task, outcome.task?.state === "failed" || outcome.task?.state === "unsupported");
