@@ -457,7 +457,6 @@ test("validateTaskRequest enables bounded operations and rejects unknown propert
     ["map", { url: "https://example.com", maxUrls: 10 }],
     ["crawl", { url: "https://example.com", maxPages: 3, maxDepth: 1 }],
     ["extract", { url: "https://example.com", schema: { type: "object", properties: { title: { type: "string" } } } }],
-    ["search", { query: "example", limit: 5 }],
     ["research", { urls: ["https://example.com/"], schema: { type: "object", properties: { title: { type: "string" } } } }],
   ]) assert.equal(validateTaskRequest({ goal: "Run " + operation, operation, ...payload }).operation, operation);
   for (const badLimits of [null, [], "fast", { timeoutMs: 0 }, { timeoutMs: -1 }, { timeoutMs: 1.5 }, { timeoutMs: "1000" }, { timeoutMs: 99_999 }, { maxBytes: 0 }, { maxBytes: 2_000_000 }, { maxRedirects: -1 }, { maxRedirects: 4 }, { unknownLimit: 10 }]) {
@@ -804,9 +803,7 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
   );
   const platformData = await configuredPlatform.json();
   assert.deepEqual(platformData.liveCapabilities, ["http.fetch.v1"]);
-  assert.equal(platformData.discoveryPolicy.generalWebSearch, true);
-  assert.equal(platformData.discoveryPolicy.websiteDiscovery, true);
-  assert.equal(platformData.discoveryPolicy.urlExecutionRequiresCallerSuppliedUrls, true);
+  assert.equal(platformData.discoveryPolicy.agentSuppliedUrlsRequired, true);
   assert.equal(platformData.discoveryPolicy.researchRequiresSuppliedUrls, true);
   assert.equal(platformData.auth.ready, true);
   assert.equal(platformData.taskStore.ready, true);
@@ -1019,29 +1016,6 @@ test("invalid task contracts do not consume the persistent tenant request quota"
   const valid = await worker.fetch(makeTaskRequest({ goal: "Valid after invalid", url: "https://example.com/valid" }), env);
   assert.equal(valid.status, 200);
   assert.equal(fetchCalls, 1);
-});
-
-test("REST Search exposes ExportFlow Search and requires no provider selector", async () => {
-  let fetchCalls = 0;
-  const worker = createWorker({ fetchImpl: async () => { fetchCalls++; throw new Error("ExportFlow Search must not use generic HTTP fetch."); } });
-  const response = await worker.fetch(makeTaskRequest({
-    goal: "Search the public web", operation: "search", query: "latest Cloudflare Workers",
-  }), makeTestEnv({ scopes: ["tasks:search"] }));
-  const task = await response.json();
-  assert.equal(response.status, 503);
-  assert.equal(task.state, "failed");
-  assert.equal(task.result.data.errorCode, "SEARCH_UNAVAILABLE");
-  assert.equal(fetchCalls, 0);
-});
-
-test("REST Search rejects retired dataset source selectors", async () => {
-  const worker = createWorker();
-  const response = await worker.fetch(makeTaskRequest({
-    goal: "Search the public web", operation: "search", query: "public data", source: "openalex",
-  }), makeTestEnv({ scopes: ["tasks:search"] }));
-  const body = await response.json();
-  assert.equal(response.status, 400);
-  assert.equal(body.error.code, "INVALID_SEARCH_SOURCE");
 });
 
 test("REST Map is enabled only with tasks:map and uses the bounded static mapper", async () => {
