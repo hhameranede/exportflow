@@ -158,7 +158,7 @@ test("REST Screenshot maps a reused idempotency key to HTTP 409 without a second
     assert.equal(body.error.code, "SCREENSHOT_IDEMPOTENCY_KEY_REPLAYED");
     assert.equal(screenshotCalls, 1);
     const account = await ledger.getAccount("tenant_alpha");
-    assert.equal(account.available_balance, 93);
+    assert.equal(account.available_balance, 99993);
     assert.equal(account.reserved_balance, 0);
     assert.equal(account.consumed_lifetime, 7);
   } finally {
