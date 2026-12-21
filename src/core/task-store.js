@@ -747,24 +747,30 @@ export async function executeDurableTask({
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
-  if (responseTask.usage?.billableOutput) {
-    const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
-    if (persistedOutputReceipt) {
-      const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
-      responseTask.usage = {
-        ...responseTask.usage,
-        billableOutput: {
-          ...responseTask.usage.billableOutput,
-          billingStatus: "candidate_not_billable",
-          sourceReceiptIds: [persistedOutputReceipt.receiptId],
-          receiptCount: 1,
-          receiptSetSha256,
-        },
-      };
-    } else {
-      responseTask.usage = { ...responseTask.usage };
-      delete responseTask.usage.billableOutput;
-    }
+  const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
+  if (persistedOutputReceipt) {
+    const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
+    const successfulUnits = persistedOutputReceipt.unitCode === "successful_pdf_page"
+      ? persistedOutputReceipt.pageCount
+      : persistedOutputReceipt.successfulUnits;
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        ...(responseTask.usage?.billableOutput || {}),
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: persistedOutputReceipt.operation,
+        unitCode: persistedOutputReceipt.unitCode,
+        successfulUnits,
+        sourceReceiptIds: [persistedOutputReceipt.receiptId],
+        receiptCount: 1,
+        receiptSetSha256,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
   }
   const retainedTask = { ...responseTask };
   delete retainedTask.goal;
