@@ -154,6 +154,7 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     }), env);
     const listed = await listing.json();
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
+    assert.ok(listed.result.tools.every((tool) => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
   } finally {
     fixture.close();
   }
@@ -231,6 +232,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     }), env);
     const listed = await listing.json();
     assert.ok(listed.result.tools.some(tool => tool.name === "web_crawl_pages"));
+    assert.ok(listed.result.tools.every(tool => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
   } finally {
     fixture.close();
   }
