@@ -1,3 +1,5 @@
+import { HYBRID_HOME_CSS } from "./hybrid-home.css.js";
+
 export const MARKETING_CSS = `/* ==========================================================================
    ExportFlow — Midnight Ink & Royal Cobalt Design System
    #FAFAFC Crisp Chalk + #0B1220 Midnight Ink + #1D4ED8 Royal Cobalt
@@ -6117,4 +6119,5 @@ html[data-theme="dark"] .ef-split-hero {
   }
 }
 
+${HYBRID_HOME_CSS}
 `;
