@@ -2,6 +2,18 @@
 -- Rebuild only the constrained tables and their direct dependents; copy all rows verbatim.
 -- No balances, reservations, ledger entries, grant lots, or policies are changed semantically.
 
+-- Rebuild of credit_ledger_entries invalidates the two live Freemius receipt FKs.
+-- Preserve receipt rows outside the rebuild, then restore them against the new ledger.
+CREATE TABLE freemius_credit_grant_receipts_0016_backup AS
+SELECT payment_id, tenant_id, ledger_entry_id, granted_at
+FROM freemius_credit_grant_receipts;
+DROP TABLE freemius_credit_grant_receipts;
+
+CREATE TABLE freemius_topup_grant_receipts_0016_backup AS
+SELECT payment_id, tenant_id, ledger_entry_id, granted_at
+FROM freemius_topup_grant_receipts;
+DROP TABLE freemius_topup_grant_receipts;
+
 CREATE TABLE credit_rate_rules_next (
   policy_version TEXT NOT NULL,
   operation TEXT NOT NULL CHECK (operation IN ('fetch', 'map', 'crawl', 'extract', 'search', 'screenshot', 'research')),
@@ -116,6 +128,54 @@ CREATE INDEX idx_credit_ledger_task ON credit_ledger_entries(tenant_id,task_id);
 CREATE INDEX idx_credit_ledger_reservation ON credit_ledger_entries(tenant_id,reservation_id);
 CREATE INDEX idx_credit_ledger_related_entry ON credit_ledger_entries(tenant_id,related_entry_id) WHERE related_entry_id IS NOT NULL;
 CREATE INDEX idx_credit_reservation_allocations_grant ON credit_reservation_allocations(grant_entry_id,reservation_id);
+
+
+-- Restore the append-only receipt tables after rebuilding the referenced ledger.
+CREATE TABLE freemius_credit_grant_receipts (
+  payment_id TEXT PRIMARY KEY
+    REFERENCES freemius_credit_grant_claims(payment_id),
+  tenant_id TEXT NOT NULL,
+  ledger_entry_id TEXT NOT NULL UNIQUE
+    REFERENCES credit_ledger_entries(entry_id),
+  granted_at TEXT NOT NULL,
+  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id)
+);
+INSERT INTO freemius_credit_grant_receipts
+  (payment_id,tenant_id,ledger_entry_id,granted_at)
+SELECT payment_id,tenant_id,ledger_entry_id,granted_at
+FROM freemius_credit_grant_receipts_0016_backup;
+DROP TABLE freemius_credit_grant_receipts_0016_backup;
+CREATE INDEX idx_freemius_credit_grant_receipts_tenant
+  ON freemius_credit_grant_receipts(tenant_id, granted_at DESC);
+CREATE TRIGGER guard_freemius_credit_grant_receipt_update
+BEFORE UPDATE ON freemius_credit_grant_receipts
+BEGIN SELECT RAISE(ABORT,'FREEMIUS_CREDIT_GRANT_RECEIPT_APPEND_ONLY'); END;
+CREATE TRIGGER guard_freemius_credit_grant_receipt_delete
+BEFORE DELETE ON freemius_credit_grant_receipts
+BEGIN SELECT RAISE(ABORT,'FREEMIUS_CREDIT_GRANT_RECEIPT_APPEND_ONLY'); END;
+
+CREATE TABLE freemius_topup_grant_receipts (
+  payment_id TEXT PRIMARY KEY
+    REFERENCES freemius_topup_grant_claims(payment_id),
+  tenant_id TEXT NOT NULL,
+  ledger_entry_id TEXT NOT NULL UNIQUE
+    REFERENCES credit_ledger_entries(entry_id),
+  granted_at TEXT NOT NULL,
+  FOREIGN KEY (tenant_id) REFERENCES tenants(tenant_id)
+);
+INSERT INTO freemius_topup_grant_receipts
+  (payment_id,tenant_id,ledger_entry_id,granted_at)
+SELECT payment_id,tenant_id,ledger_entry_id,granted_at
+FROM freemius_topup_grant_receipts_0016_backup;
+DROP TABLE freemius_topup_grant_receipts_0016_backup;
+CREATE INDEX idx_freemius_topup_receipts_tenant
+  ON freemius_topup_grant_receipts(tenant_id, granted_at DESC);
+CREATE TRIGGER guard_freemius_topup_receipt_update
+BEFORE UPDATE ON freemius_topup_grant_receipts
+BEGIN SELECT RAISE(ABORT,'FREEMIUS_TOPUP_RECEIPT_APPEND_ONLY'); END;
+CREATE TRIGGER guard_freemius_topup_receipt_delete
+BEFORE DELETE ON freemius_topup_grant_receipts
+BEGIN SELECT RAISE(ABORT,'FREEMIUS_TOPUP_RECEIPT_APPEND_ONLY'); END;
 
 CREATE TRIGGER guard_credit_rule_insert_requires_draft_policy
 BEFORE INSERT ON credit_rate_rules
