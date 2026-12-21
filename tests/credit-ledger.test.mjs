@@ -1373,6 +1373,7 @@ test("customer Research migration preserves live Freemius receipts and FK guards
   const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
     customerPdfPageMigrations: true,
+    customerProductionPolicy: true,
     skipResearchMigrations: true,
     customerProductionPolicy: true,
     customerFreemiusTopups: true,
