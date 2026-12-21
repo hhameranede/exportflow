@@ -253,8 +253,8 @@ test("authentication still validates scopes but ignores retired request quota po
     EXPORTFLOW_AUTH_DB: makeD1({ requestLimit: 1.5, quotaPeriod: "weekly" }),
   });
   assert.equal(invalidLegacyQuota.ok, true);
-  assert.equal(invalidLegacyQuota.requestLimit, 1);
-  assert.equal(invalidLegacyQuota.quotaPeriod, "monthly");
+  assert.equal("requestLimit" in invalidLegacyQuota, false);
+  assert.equal("quotaPeriod" in invalidLegacyQuota, false);
 });
 
 
