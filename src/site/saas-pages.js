@@ -110,7 +110,6 @@ function getSaasCopy(locale) {
       colFeature: "Fonctionnalité",
       compareRows: [
         ["EF Credits mensuels", "1 000", "5 000", "25 000"],
-        ["EF Credits mensuels (selon activation)", "1 000", "5 000", "25 000"],
         ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
         ["Map, Crawl & Extract structuré", false, true, true],
         ["URL-first Research (1–3 URLs)", false, true, true],
@@ -229,7 +228,6 @@ function getSaasCopy(locale) {
       compareLead: "نظرة شاملة على كل ما تتضمنه كل باقة.",
       colFeature: "الميزة",
       compareRows: [
-        ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
         ["Map وCrawl وExtract المنظم", false, true, true],
