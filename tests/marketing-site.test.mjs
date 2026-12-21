@@ -736,7 +736,7 @@ test("public subpages share the editorial execution hero across page families an
     assert.ok(response, path + " should resolve");
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /class="[^"]*\\bef-page-hero-grid\\b/, path + " should use the shared editorial hero grid");
+    assert.ok(html.includes('class="ef-container ef-page-hero-grid"'), path + " should use the shared editorial hero grid");
     assert.match(html, /data-page-hero-rail/, path + " should explain the execution path visually");
     assert.match(html, /Request/);
     assert.match(html, /Evidence/);
