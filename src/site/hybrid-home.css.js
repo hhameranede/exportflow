@@ -85,9 +85,10 @@ export const HYBRID_HOME_CSS = String.raw`
 .ef-hybrid-capability-card { position:relative;display:flex;flex-direction:column;min-height:250px;padding:26px clamp(18px,2.2vw,32px);border-inline-end:1px solid var(--hybrid-line);border-block-end:1px solid var(--hybrid-line);transition:background 180ms ease,transform 180ms ease; }
 .ef-hybrid-capability-card:hover { background:rgba(255,255,255,.72); }
 .ef-hybrid-card-index { color:#929d91;font-size:.62rem; }
-.ef-hybrid-card-icon { display:grid;place-items:center;width:38px;height:38px;margin-block:24px 17px;border:1px solid rgba(16,27,25,.16);border-radius:8px;color:#465b4b; }
-.ef-hybrid-card-icon svg { width:19px;height:19px; }
-.ef-hybrid-card-title { color:var(--hybrid-ink);font-size:1.12rem;font-weight:750; }
+.ef-hybrid-capability-card .ef-cap-top { display:flex;align-items:center;justify-content:flex-start;margin-block:24px 17px; }
+.ef-hybrid-capability-card .ef-feature-icon { display:grid;place-items:center;width:38px;height:38px;border:1px solid rgba(16,27,25,.16);border-radius:8px;color:#465b4b; }
+.ef-hybrid-capability-card .ef-feature-icon svg { width:19px;height:19px; }
+.ef-hybrid-card-title { margin:0;color:var(--hybrid-ink);font-size:1.12rem;font-weight:750; }
 .ef-hybrid-card-description { max-width:42ch;margin-top:9px;color:#68756c;font-size:.82rem;line-height:1.65; }
 .ef-hybrid-card-meta { margin-top:auto;padding-top:22px;color:#8a958c;font:.62rem var(--font-mono); }
 .ef-hybrid-card-arrow { position:absolute;inset-block-end:24px;inset-inline-end:24px;color:#718c49;opacity:0;transform:translateX(-4px);transition:opacity 160ms ease,transform 160ms ease; }
