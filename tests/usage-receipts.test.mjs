@@ -20,7 +20,7 @@ test("provider token usage aggregates only bounded documented counters and modal
       responseTokensDetails: [{ modality: "AUDIO", tokenCount: 25 }],
       internalSecret: "must-not-be-retained",
     },
-  }, "web.search.v1");
+  }, "http.fetch.v1");
   recordUsageReceipt(meter, {
     providerTokenUsage: {
       promptTokenCount: 10,
@@ -29,10 +29,10 @@ test("provider token usage aggregates only bounded documented counters and modal
       promptTokensDetails: [{ modality: "TEXT", tokenCount: 10 }],
       responseTokensDetails: [{ modality: "AUDIO", tokenCount: 5 }],
     },
-  }, "web.search.v1");
+  }, "http.fetch.v1");
 
   const snapshot = snapshotUsageMeter(meter);
-  const usage = snapshot.providerTokenUsage["web.search.v1"];
+  const usage = snapshot.providerTokenUsage["http.fetch.v1"];
   assert.equal(usage.promptTokenCount, 110);
   assert.equal(usage.responseTokenCount, 30);
   assert.equal(usage.totalTokenCount, 140);
@@ -40,52 +40,6 @@ test("provider token usage aggregates only bounded documented counters and modal
   assert.deepEqual(usage.responseTokensDetails, [{ modality: "AUDIO", tokenCount: 30 }]);
   assert.equal(JSON.stringify(snapshot).includes("PRIVATE"), false);
   assert.equal(JSON.stringify(snapshot).includes("must-not-be-retained"), false);
-});
-
-test("Search retries retain one logical billable output and meter resolver HTTP separately", async () => {
-  const searchAdapter = {
-    id: "web.search.v1",
-    async execute(input, options) {
-      options.onUsageReceipt({
-        requestCount: 1, transport: "websocket", outcome: "upstream_error",
-        responseBodyBytesRead: 64, bytesSource: "websocket_message_utf8",
-        groundedResultCount: 0, searchQueryCount: 0, searchQueryCountKnown: true,
-      });
-      options.onUsageReceipt({
-        requestCount: 1, transport: "websocket", outcome: "response",
-        responseBodyBytesRead: 128, bytesSource: "websocket_message_utf8",
-        groundedResultCount: 1, searchQueryCount: 1, searchQueryCountKnown: true,
-      });
-      options.onResolverUsageReceipt({
-        requestCount: 1, transport: "http", outcome: "response",
-        responseBodyBytesRead: 24, bytesSource: "stream_reader_observed",
-      });
-      const url = "https://example.com/grounded-source";
-      return {
-        status: "succeeded",
-        data: { query: input.query, resultCount: 1, results: [{ url }] },
-        sources: [{ url }],
-        warnings: [],
-      };
-    },
-  };
-
-  const task = await executeWebTask(
-    { goal: "Search after one transient retry", operation: "search", query: "bounded retry metering" },
-    { idFactory: () => "search-retry-meter-01", searchAdapter },
-  );
-
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].receiptCount, 2);
-  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].requestsAttempted, 2);
-  assert.deepEqual(task.usage.receipts.byAdapter["web.search.v1"].byTransport, { websocket: 2 });
-  assert.deepEqual(task.usage.receipts.byAdapter["web.search.v1"].byOutcome, {
-    upstream_error: 1, response: 1,
-  });
-  assert.equal(task.usage.receipts.byAdapter["web.search.v1"].responseBytes, 192);
-  assert.equal(task.usage.receipts.byAdapter["http.fetch.v1"].receiptCount, 1);
-  assert.equal(task.usage.billableOutput.unitCode, "successful_search_request");
-  assert.equal(task.usage.billableOutput.successfulUnits, 1);
 });
 
 test("rejected redirects retain their dedicated observational outcome", () => {
@@ -389,7 +343,7 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
     outcome: "response",
     elapsedMs: null,
     elapsedBasis: "unavailable",
-  }, "web.search.v1");
+  }, "http.fetch.v1");
 
   const unknownOnly = snapshotUsageMeter(meter);
   assert.equal(unknownOnly.ioElapsedMs, null);
@@ -397,9 +351,9 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
   assert.equal(unknownOnly.ioElapsedKnownReceiptCount, 0);
   assert.equal(unknownOnly.ioElapsedUnknownReceiptCount, 1);
   assert.equal(unknownOnly.ioElapsedCoverageComplete, false);
-  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedMs, null);
-  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedObservedMs, 0);
-  assert.equal(unknownOnly.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.equal(unknownOnly.byAdapter["http.fetch.v1"].ioElapsedMs, null);
+  assert.equal(unknownOnly.byAdapter["http.fetch.v1"].ioElapsedObservedMs, 0);
+  assert.equal(unknownOnly.byAdapter["http.fetch.v1"].ioElapsedUnknownReceiptCount, 1);
   assert.ok(unknownOnly.notMeasured.includes("io_elapsed_for_receipts_with_unavailable_elapsed_ms"));
 
   const mixed = createUsageMeter();
@@ -408,14 +362,14 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
     transport: "websocket",
     outcome: "response",
     elapsedMs: 42.5,
-  }, "web.search.v1");
+  }, "http.fetch.v1");
   recordUsageReceipt(mixed, {
     requestCount: 1,
     transport: "websocket",
     outcome: "upstream_error",
     elapsedMs: null,
     elapsedBasis: "unavailable",
-  }, "web.search.v1");
+  }, "http.fetch.v1");
 
   const mixedSnapshot = snapshotUsageMeter(mixed);
   assert.equal(mixedSnapshot.ioElapsedMs, null);
@@ -423,10 +377,10 @@ test("usage metering preserves unavailable elapsed samples instead of aggregatin
   assert.equal(mixedSnapshot.ioElapsedKnownReceiptCount, 1);
   assert.equal(mixedSnapshot.ioElapsedUnknownReceiptCount, 1);
   assert.equal(mixedSnapshot.ioElapsedCoverageComplete, false);
-  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedMs, null);
-  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedObservedMs, 42.5);
-  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedKnownReceiptCount, 1);
-  assert.equal(mixedSnapshot.byAdapter["web.search.v1"].ioElapsedUnknownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["http.fetch.v1"].ioElapsedMs, null);
+  assert.equal(mixedSnapshot.byAdapter["http.fetch.v1"].ioElapsedObservedMs, 42.5);
+  assert.equal(mixedSnapshot.byAdapter["http.fetch.v1"].ioElapsedKnownReceiptCount, 1);
+  assert.equal(mixedSnapshot.byAdapter["http.fetch.v1"].ioElapsedUnknownReceiptCount, 1);
 });
 
 

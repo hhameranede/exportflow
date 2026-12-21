@@ -100,34 +100,6 @@ test("URL-first Research usage counts only supplied-page Fetch requests", async 
   assert.ok(task.result.sources[0].evidence.some((item) => item.type === "agent_supplied_url"));
 });
 
-test("ExportFlow Search Tasks report observed response bytes and request counts", async () => {
-  const task = await executeWebTask({
-    goal: "Measure ExportFlow Search upstream bytes",
-    operation: "search",
-    query: "search usage fixture",
-  }, {
-    idFactory: () => "search-usage-0001",
-    executeAdapter: async (adapterId, input, options) => {
-      assert.equal(adapterId, "web.search.v1");
-      assert.equal(input.source, undefined);
-      assert.equal(typeof options.onUsageReceipt, "function");
-      options.onUsageReceipt({ responseBodyBytesRead: 234 });
-      return {
-        status: "succeeded",
-        data: { source: "web", engine: "exportflow-search", results: [{ title: "Search fixture", url: "https://example.org/search-usage" }] },
-        sources: [{
-          url: "https://example.org/search-usage",
-          evidence: [{ type: "web_search_result", query: "search usage fixture" }],
-        }],
-        warnings: [],
-      };
-    },
-  });
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.usage.requestsAttempted, 1);
-  assert.equal(task.usage.responseBytes, 234);
-});
- 
 test("failed-task diagnostics retain only explicitly allow-listed HTTP status values", () => {
   const summary = summarizeTaskFailure({
     id: "task-safe-123",
@@ -192,17 +164,10 @@ test("direct Extract uses the shared ExportFlow User-Agent and extracts a determ
   ));
 });
 
-test("URL-first Research extracts Agent-supplied URLs without calling Search", async () => {
+test("URL-first Research extracts only Agent-supplied URLs", async () => {
   const calls = [];
-  let searchCalls = 0;
   const url = "https://example.org/agent-discovered";
   const pipeline = createResearchPipeline({
-    searchAdapter: {
-      execute: async () => {
-        searchCalls += 1;
-        throw new Error("URL-first Research must not invoke internal Search.");
-      },
-    },
     runAdapter: async (adapterId, input, options) => {
       calls.push({ adapterId, url: input.url, userAgent: options.userAgent });
       return {
@@ -232,7 +197,6 @@ test("URL-first Research extracts Agent-supplied URLs without calling Search", a
     },
   });
 
-  assert.equal(searchCalls, 0);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].adapterId, "http.fetch.v1");
   assert.equal(calls[0].url, url);

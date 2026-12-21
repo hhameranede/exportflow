@@ -72,7 +72,7 @@ const keyHash = createHash("sha256")
   .update("exportflow-api-key-v1:" + rawKey)
   .digest("hex");
 const timestamp = new Date().toISOString();
-const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"];
+const scopes = ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot"];
 const reports = [];
 const crawlPageReports = [];
 
@@ -612,17 +612,6 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     for (const item of data.urls) assert.equal(new URL(item.url).origin, data.origin);
   } else if (operation === "crawl") {
     verifyCrawlTaskSummary(task, transport, args);
-  } else if (operation === "search") {
-    assert.ok(Array.isArray(data.results) && data.results.length > 0 &&
-      data.results.length <= (args.limit || 3), transport + " Search must return bounded URLs.");
-    assert.equal(data.resultCount, data.results.length);
-    assert.ok(data.results.every((item) => typeof item.url === "string" && /^https?:\/\//.test(item.url)),
-      transport + " Search must return only HTTP(S) source URLs.");
-    assert.equal(sources.length, data.results.length,
-      transport + " Search must return one source record per result.");
-    assert.ok(sources.every((item, index) =>
-      typeof item.url === "string" && item.url === data.results[index].url),
-      transport + " Search source records must exactly match the returned grounded URLs.");
   } else if (operation === "research") {
     assert.equal(data.rendering, "static-http-only");
     assert.ok(typeof data.selectedUrl === "string" && /^https?:\/\//.test(data.selectedUrl));
@@ -647,7 +636,6 @@ function verifyUnifiedTask(operation, task, transport, args = {}) {
     operation, transport, taskId: task.id, state: task.state,
     resultStatus: task.result.status, sourceCount: sources.length,
     responseBytes: task.usage.responseBytes,
-    ...(operation === "search" ? { resultCount: data.results.length } : {}),
     ...(operation === "extract" && args.includeArticle ? { readability: data.article.status, articleCharacters: data.article.textContent.length } : {}),
   };
 }
@@ -740,7 +728,7 @@ async function runUnifiedCapabilityAcceptance() {
   const toolNames = listed.result?.tools?.map((tool) => tool.name) || [];
   const expectedTools = [
     "exportflow_capabilities", "web_task_status", "web_fetch", "web_map",
-    "web_crawl", "web_extract", "web_search", "web_research", "web_screenshot",
+    "web_crawl", "web_extract", "web_research", "web_screenshot",
   ];
   for (const name of expectedTools) {
     assert.ok(toolNames.includes(name), "MCP tools/list is missing " + name + ".");
@@ -788,19 +776,12 @@ async function runUnifiedCapabilityAcceptance() {
     requestId += 10;
   }
 
-  await runUnifiedPair("search", "web_search", {
-    query: "latest Cloudflare Workers platform updates",
-    limit: 3,
-  }, requestId);
-  requestId += 10;
-
   console.log("Unified Production capability acceptance passed: " + JSON.stringify({
-    operations: ["fetch", "map", "crawl", "extract+readability", "research", "search"],
-    searchEngine: "ExportFlow Search",
+      operations: ["fetch", "map", "crawl", "extract+readability", "research"],
     transports: ["REST", "MCP"],
     capabilityCatalog: "verified",
     crawlPageProvenance: crawlPageReports,
-    operationTaskProofs: reports.filter((item) => ["fetch", "map", "crawl", "research", "search"].includes(item.operation) ||
+    operationTaskProofs: reports.filter((item) => ["fetch", "map", "crawl", "research"].includes(item.operation) ||
       (item.operation === "extract" && item.readability)).length,
   }));
 }
@@ -909,7 +890,7 @@ async function main() {
       status: "passed",
       workers: { platform: platformUrl, mcp: mcpUrl },
       transports: ["REST", "MCP"],
-      capabilities: ["fetch", "map", "crawl", "extract", "readability", "search:exportflow-search", "research", "task_status", "capabilities"],
+      capabilities: ["fetch", "map", "crawl", "extract", "readability", "research", "task_status", "capabilities"],
       formats: ["CSV", "PDF", "DOCX", "XLSX"],
       reports,
       syntheticData: "one run-scoped tenant; SHA-256 key hash only; no customer data",

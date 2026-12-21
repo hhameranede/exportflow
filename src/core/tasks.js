@@ -3,13 +3,12 @@ import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
 import { createResearchPipeline } from "./research.js";
-import { SEARCH_LIMITS } from "./search.js";
-import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter, isValidSearchUsageMeter } from "./usage-metering.js";
+import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
 const MAX_GOAL_LENGTH = 2_000;
 const ALLOWED_TASK_INPUT_KEYS = new Set([
-  "goal", "url", "urls", "operation", "query", "source", "limit",
+  "goal", "url", "urls", "operation",
   "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
@@ -26,7 +25,6 @@ function event(type, at, details = {}) {
 const SAFE_ERROR_MESSAGES = Object.freeze({
   INVALID_TASK: "Task input failed contract validation.",
   INVALID_GOAL: "Task goal is missing or exceeds the allowed length.",
-  INVALID_QUERY: "Search query must contain 1 to 1024 characters.",
   INVALID_LIMIT: "One or more execution limits are outside the supported range.",
   UNSUPPORTED_OPERATION: "Unsupported task operation.",
   URL_NOT_ALLOWED: "Destination URL is not allowed by the egress policy.",
@@ -71,11 +69,6 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   UPSTREAM_HTTP_ERROR: "Upstream returned a non-2xx HTTP status.",
   TASK_CANCELLED: "Task was cancelled before completion.",
   TASK_TIMEOUT: "Task exceeded its maximum execution time.",
-  SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
-  SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
-  SEARCH_UPSTREAM_FAILED: "ExportFlow Search could not complete the query.",
-  SEARCH_RESULT_LIMIT_EXCEEDED: "Search adapter returned more results than the requested limit.",
-  SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
 });
@@ -206,22 +199,9 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
         evidence.bytes !== homepage.bytes ||
         typeof evidence.responseSha256 !== "string" || !/^[a-f0-9]{64}$/.test(evidence.responseSha256)) return null;
     unitCode = "successful_map";
-  } else if (operation === "search") {
-    const results = Array.isArray(result.data?.results) ? result.data.results : [];
-    const sources = Array.isArray(result.sources) ? result.sources : [];
-    const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-    if (!Number.isSafeInteger(result.data?.resultCount) || result.data.resultCount < 1 ||
-        results.length !== result.data.resultCount || sources.length !== results.length ||
-        !isValidSearchUsageMeter(meter, results.length, SEARCH_LIMITS.maxAttempts)) return null;
-    for (let index = 0; index < results.length; index += 1) {
-      const resultItem = results[index];
-      const source = sources[index];
-      if (typeof resultItem?.url !== "string" || source?.url !== resultItem.url) return null;
-    }
-    unitCode = "successful_search_request";
   } else {
     return null;
- }
+  }
 
   return Object.freeze({
     schemaVersion: 1,
@@ -274,10 +254,9 @@ export async function executeWebTask(input, options = {}) {
   const idFactory = options.idFactory || createId;
   const runAdapter = options.executeAdapter || executeAdapter;
   const startMs = Date.now();
-  const isGeminiLiveSearch = input?.operation === "search";
   const requestedTimeout = Number.isInteger(options.taskTimeoutMs)
     ? options.taskTimeoutMs
-    : isGeminiLiveSearch ? 105_000 : DEFAULT_TASK_TIMEOUT_MS;
+    : DEFAULT_TASK_TIMEOUT_MS;
   const taskTimeoutMs = Math.min(MAX_TASK_TIMEOUT_MS, Math.max(1, requestedTimeout));
   const controls = createTaskExecutionControls(options.signal, taskTimeoutMs);
   const id = idFactory();
@@ -341,13 +320,12 @@ export async function executeWebTask(input, options = {}) {
     if (options.signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
 
     const operation = input.operation === undefined ? "fetch" : input.operation;
-    if (!["fetch", "map", "crawl", "extract", "search", "research"].includes(operation)) {
+    if (!["fetch", "map", "crawl", "extract", "research"].includes(operation)) {
       throw Object.assign(new TypeError("Unsupported task operation."), { code: "UNSUPPORTED_OPERATION" });
     }
     if (input.urls !== undefined && operation !== "research") {
       throw Object.assign(new TypeError("urls is only supported for Research."), { code: "INVALID_TASK" });
     }
-    const queryOperation = operation === "search";
     const researchOperation = operation === "research";
     if (input.includeArticle !== undefined && typeof input.includeArticle !== "boolean") {
       throw Object.assign(new TypeError("includeArticle must be a boolean."), { code: "INVALID_INCLUDE_ARTICLE" });
@@ -355,23 +333,16 @@ export async function executeWebTask(input, options = {}) {
     if (input.includeArticle !== undefined && operation !== "extract") {
       throw Object.assign(new TypeError("includeArticle is only supported for extract."), { code: "INVALID_TASK" });
     }
-    const url = queryOperation || researchOperation ? null : validatePublicHttpUrl(input.url);
+    const url = researchOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
     if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > 3)) {
       throw Object.assign(new TypeError("Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites."), { code: "INVALID_URLS" });
     }
-    if (researchOperation && (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined || input.url !== undefined)) {
-      throw Object.assign(new TypeError("Research accepts caller-supplied urls only; it does not search for websites."), { code: "INVALID_TASK" });
+    if (researchOperation && input.url !== undefined) {
+      throw Object.assign(new TypeError("Research accepts caller-supplied URLs only in the urls field."), { code: "INVALID_TASK" });
     }
     if (input.urls !== undefined && !researchOperation) {
       throw Object.assign(new TypeError("urls is only supported for Research."), { code: "INVALID_TASK" });
-    }
-    if (queryOperation && (typeof input.query !== "string" || !input.query.trim() || input.query.length > 1024)) {
-      throw Object.assign(new TypeError("Search query must contain 1 to 1024 characters."), { code: "INVALID_QUERY" });
-    }
-    if (queryOperation && input.limit !== undefined &&
-        (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > SEARCH_LIMITS.maxResults)) {
-      throw Object.assign(new TypeError("Search result limit is outside the supported range."), { code: "INVALID_LIMIT" });
     }
     const route = chooseExecutionPath();
     execution = { path: route.path, operation, adapterId: null, reason: route.reason };
@@ -379,23 +350,6 @@ export async function executeWebTask(input, options = {}) {
     startedAt = now();
     events.push(event("task.started", startedAt, { executionPath: route.path }));
 
-    const searchAdapter = options.searchAdapter || {
-      id: "web.search.v1",
-      execute: (searchInput) => runAdapter("web.search.v1", searchInput, {
-        ...(searchInput.signal ? { signal: searchInput.signal } : {}),
-        ...(typeof options.fetchImpl === "function" ? { fetchImpl: options.fetchImpl } : {}),
-        ...(typeof options.geminiApiKey === "string" && options.geminiApiKey.trim()
-          ? { geminiApiKey: options.geminiApiKey }
-          : {}),
-        ...(typeof options.geminiModel === "string" && options.geminiModel.trim()
-          ? { geminiModel: options.geminiModel }
-          : {}),
-        ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
-        ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
-        onUsageReceipt: usageObserverFor("web.search.v1"),
-        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
-      }),
-    };
     const researchAdapterDefault = createResearchPipeline({
       runAdapter: (adapterId, adapterInput, adapterOptions = {}) => runAdapter(adapterId, adapterInput, {
         ...adapterOptions,
@@ -411,7 +365,7 @@ export async function executeWebTask(input, options = {}) {
         const result = normalizeResult({
           status: "failed",
           data: null,
-          warnings: ["Research pipeline is not configured; no search or fetch request was made."],
+          warnings: ["Research pipeline is not configured; no upstream request was made."],
         });
         events.push(event("task.unsupported", completedAt, { reason: "research_pipeline_unavailable" }));
         return buildTask({
@@ -454,70 +408,6 @@ export async function executeWebTask(input, options = {}) {
       return buildTask({
         id, goal, state, execution, createdAt, startedAt, completedAt, events,
         usage: createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs)),
-        result,
-      });
-    }
-
-    if (operation === "search") {
-      if (!searchAdapter || typeof searchAdapter.execute !== "function") {
-        const completedAt = now();
-        const result = normalizeResult({
-          status: "failed",
-          data: null,
-          warnings: ["ExportFlow Search is not configured; no request was made."],
-        });
-        events.push(event("task.unsupported", completedAt, { reason: "search_adapter_unavailable" }));
-        return buildTask({
-          id, goal, state: "unsupported", execution, createdAt, startedAt,
-          completedAt, events,
-          usage: createUsageSnapshot(
-            computeDurationMs(startedAt, completedAt, Date.now() - startMs),
-            { requestsAttempted: 0, responseBytes: 0 },
-          ),
-          result,
-        });
-      }
-      execution.adapterId = searchAdapter.id || "web.search.v1";
-      let result = await runWithTaskControls((signal) => searchAdapter.execute({ query: input.query, limit: input.limit, cacheMode: input.cacheMode, signal }, {
-        onUsageReceipt: usageObserverFor("web.search.v1"),
-        onResolverUsageReceipt: usageObserverFor("http.fetch.v1"),
-      }), controls);
-      const requestedResultLimit = Math.min(input.limit ?? 5, SEARCH_LIMITS.maxResults);
-      const returnedResultCount = Array.isArray(result?.data?.results) ? result.data.results.length : 0;
-      const returnedSourceCount = Array.isArray(result?.sources) ? result.sources.length : 0;
-      const reportedResultCount = result?.data?.resultCount;
-      if (result?.status === "succeeded" && (
-        returnedResultCount > requestedResultLimit ||
-        returnedSourceCount > requestedResultLimit ||
-        (Number.isSafeInteger(reportedResultCount) && reportedResultCount > requestedResultLimit)
-      )) {
-        result = normalizeResult({
-          status: "failed",
-          data: { errorCode: "SEARCH_RESULT_LIMIT_EXCEEDED" },
-          warnings: ["Search adapter returned more grounded results than the requested limit."],
-        });
-      }
-      const completedAt = now();
-      const state = result.status === "succeeded"
-        ? "succeeded"
-        : result.status === "partial"
-          ? "partial"
-          : "failed";
-      if (state === "succeeded") events.push(event("task.succeeded", completedAt));
-      else if (state === "partial") events.push(event("task.partial", completedAt, { reason: "partial_search_result" }));
-      else events.push(event("task.failed", completedAt, { reason: "search_failed" }));
-      const usage = createUsageSnapshot(computeDurationMs(startedAt, completedAt, Date.now() - startMs));
-      const outputCandidate = billableOutputCandidate({
-      id, operation, state, result, usage,
-      pdfPageMeteringEnabled: options.pdfPageMeteringEnabled === true,
-    });
-      if (outputCandidate) usage.billableOutput = outputCandidate;
-      return buildTask({
-        id, goal, state, execution, createdAt, startedAt, completedAt, events,
-        errors: result.data?.errorCode === "SEARCH_RESULT_LIMIT_EXCEEDED"
-          ? [{ code: "SEARCH_RESULT_LIMIT_EXCEEDED", message: safeErrorMessage("SEARCH_RESULT_LIMIT_EXCEEDED") }]
-          : [],
-        usage,
         result,
       });
     }

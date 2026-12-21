@@ -71,7 +71,7 @@ const LOCALE_DATA = {
       idLabel: "Routing & Egress Pipeline",
       routeGroupAria: "Simulate execution route",
       svgTitle: "ExportFlow Execution Architecture Diagram",
-      svgDesc: "Data flow from AI Agent through ExportFlow Core to HTTP Fetch (available locally) and selected Search sources (in development); page JavaScript is never executed, returning verified results with attached provenance.",
+      svgDesc: "Data flow from AI Agent through ExportFlow Core to HTTP Fetch (available locally); page JavaScript is never executed, returning verified results with attached provenance.",
       inputRole: "Input",
       agentTitle: "AI Agent",
       agentAria: "AI Agent: Input intent and task constraints",
@@ -83,8 +83,6 @@ const LOCALE_DATA = {
       coreMeta: "Auth · Guard · Route",
       httpTitle: "HTTP Fetch",
       httpAria: "HTTP Fetch: Available locally",
-      searchTitle: "Search",
-      searchAria: "Search: In development",
       outputRole: "Output",
       resultsTitle1: "Verified",
       resultsTitle2: "Results",
@@ -96,14 +94,12 @@ const LOCALE_DATA = {
       mobileOutputMeta: "structured payload · evidence",
       nodes: {
         agent: { id: "agent", title: "AI Agent", role: "Input", status: "Contract emitter", bounds: "JSON <= 32 KiB", detail: "Submits bounded goal, public URL, and explicit resource limits.", connects: ["p-agent-core"] },
-        core: { id: "core", title: "ExportFlow Core", role: "Coordination", status: "Active locally", bounds: "Auth + Egress Guard", detail: "Validates JSON schema, enforces SSRF egress policy, and routes execution.", connects: ["p-agent-core", "p-core-http", "p-core-search"] },
+        core: { id: "core", title: "ExportFlow Core", role: "Coordination", status: "Active locally", bounds: "Auth + Egress Guard", detail: "Validates JSON schema, enforces SSRF egress policy, and routes execution.", connects: ["p-agent-core", "p-core-http"] },
         http: { id: "http", title: "HTTP Fetch", role: "http.fetch.v1", status: "Available locally", bounds: "1 MiB · 8 s · 3 hops", detail: "Direct bounded GET retrieval with per-hop redirect validation and provenance.", connects: ["p-core-http", "p-http-result"] },
-        search: { id: "search", title: "Search", role: "web.search.v1", status: "In development", bounds: "Prototype adapter", detail: "Discovery factory with URL revalidation; not yet exposed on live endpoints.", connects: ["p-core-search", "p-search-result"] },
-        result: { id: "result", title: "Verified Results", role: "Output", status: "Normalized envelope", bounds: "Sources + Usage", detail: "Returns structured payload, resolved URL, redirect hops, and timestamps.", connects: ["p-http-result", "p-search-result"] },
+        result: { id: "result", title: "Verified Results", role: "Output", status: "Normalized envelope", bounds: "Sources + Usage", detail: "Returns structured payload, resolved URL, redirect hops, and timestamps.", connects: ["p-http-result"] },
       },
       scenarios: {
         http: { id: "http", title: "HTTP Fetch", status: "Available locally", bounds: "200 OK · 1 MiB cap · 8 s", detail: "Active path: AI Agent -> ExportFlow Core -> http.fetch.v1 -> Verified Results.", connects: ["p-agent-core", "p-core-http", "p-http-result"] },
-        search: { id: "search", title: "Search", status: "In development", bounds: "Internal prototype · 501 on API", detail: "Development path: validates query-only tasks and filters unsafe URLs before return.", connects: ["p-agent-core", "p-core-search", "p-search-result"] },
       },
     },
   },
@@ -187,8 +183,6 @@ const LOCALE_DATA = {
       coreMeta: "مصادقة · حماية · توجيه",
       httpTitle: "جلب HTTP",
       httpAria: "جلب HTTP: متاح محلياً",
-      searchTitle: "البحث",
-      searchAria: "البحث: قيد التطوير",
       outputRole: "مخرجات",
       resultsTitle1: "نتائج",
       resultsTitle2: "موثقة",
@@ -200,14 +194,12 @@ const LOCALE_DATA = {
       mobileOutputMeta: "مخرجات مهيكلة · سجل الأدلة",
       nodes: {
         agent: { id: "agent", title: "الوكيل الذكي", role: "إدخال", status: "مرسل العقد", bounds: "JSON <= 32 KiB", detail: "يرسل هدف المهمة والرابط العام وحدود الموارد الصريحة.", connects: ["p-agent-core"] },
-        core: { id: "core", title: "نواة ExportFlow", role: "تنسيق", status: "نشطة محلياً", bounds: "مصادقة + حارس المخارج", detail: "تتحقق من مخطط JSON وتفرض سياسة SSRF وتوجه التنفيذ.", connects: ["p-agent-core", "p-core-http", "p-core-search"] },
+        core: { id: "core", title: "نواة ExportFlow", role: "تنسيق", status: "نشطة محلياً", bounds: "مصادقة + حارس المخارج", detail: "تتحقق من مخطط JSON وتفرض سياسة SSRF وتوجه التنفيذ.", connects: ["p-agent-core", "p-core-http"] },
         http: { id: "http", title: "جلب HTTP", role: "http.fetch.v1", status: "متاح محلياً", bounds: "1 MiB · 8 ثوانٍ · 3 قفزات", detail: "جلب مباشر محدود مع فحص كل إعادة توجيه وإرفاق الأدلة.", connects: ["p-core-http", "p-http-result"] },
-        search: { id: "search", title: "البحث", role: "web.search.v1", status: "قيد التطوير", bounds: "نموذج أولي", detail: "مصنع اكتشاف يتحقق من الروابط قبل الإرجاع؛ غير مفعّل عاماً بعد.", connects: ["p-core-search", "p-search-result"] },
-        result: { id: "result", title: "نتائج موثقة", role: "مخرجات", status: "غلاف موحد", bounds: "المصادر + الاستهلاك", detail: "يعيد مخرجات منظمة والرابط النهائي وسجل التحويلات والطوابع الزمنية.", connects: ["p-http-result", "p-search-result"] },
+        result: { id: "result", title: "نتائج موثقة", role: "مخرجات", status: "غلاف موحد", bounds: "المصادر + الاستهلاك", detail: "يعيد مخرجات منظمة والرابط النهائي وسجل التحويلات والطوابع الزمنية.", connects: ["p-http-result"] },
       },
       scenarios: {
         http: { id: "http", title: "جلب HTTP", status: "متاح محلياً", bounds: "200 OK · حد 1 MiB · 8 ثوانٍ", detail: "المسار النشط: الوكيل الذكي <- نواة ExportFlow <- http.fetch.v1 <- نتائج موثقة.", connects: ["p-agent-core", "p-core-http", "p-http-result"] },
-        search: { id: "search", title: "البحث", status: "قيد التطوير", bounds: "نموذج داخلي · 501 على API", detail: "مسار قيد التطوير: يتحقق من مهام البحث ويصفي الروابط غير الآمنة.", connects: ["p-agent-core", "p-core-search", "p-search-result"] },
       },
     },
   },
@@ -279,7 +271,7 @@ const LOCALE_DATA = {
       idLabel: "Pipeline de routage et sortie",
       routeGroupAria: "Simuler la route d’exécution",
       svgTitle: "Diagramme d’architecture d’exécution ExportFlow",
-      svgDesc: "Flux de l’Agent IA via ExportFlow Core vers HTTP Fetch (local) et sources Search sélectionnées (en développement) ; aucun script de page n’est exécuté.",
+      svgDesc: "Flux de l’Agent IA via ExportFlow Core vers HTTP Fetch (local) ; aucun script de page n’est exécuté.",
       inputRole: "Entrée",
       agentTitle: "Agent IA",
       agentAria: "Agent IA : intention et contraintes",
@@ -291,8 +283,6 @@ const LOCALE_DATA = {
       coreMeta: "Auth · Garde · Route",
       httpTitle: "HTTP Fetch",
       httpAria: "HTTP Fetch : disponible en local",
-      searchTitle: "Recherche",
-      searchAria: "Recherche : en développement",
       outputRole: "Sortie",
       resultsTitle1: "Résultats",
       resultsTitle2: "vérifiés",
@@ -304,14 +294,12 @@ const LOCALE_DATA = {
       mobileOutputMeta: "charge structurée · preuves",
       nodes: {
         agent: { id: "agent", title: "Agent IA", role: "Entrée", status: "Émetteur de contrat", bounds: "JSON <= 32 KiB", detail: "Soumet l’objectif borné, l’URL publique et les limites explicites.", connects: ["p-agent-core"] },
-        core: { id: "core", title: "ExportFlow Core", role: "Coordination", status: "Actif en local", bounds: "Auth + Garde SSRF", detail: "Valide le schéma JSON, applique la politique SSRF et route.", connects: ["p-agent-core", "p-core-http", "p-core-search"] },
+        core: { id: "core", title: "ExportFlow Core", role: "Coordination", status: "Actif en local", bounds: "Auth + Garde SSRF", detail: "Valide le schéma JSON, applique la politique SSRF et route.", connects: ["p-agent-core", "p-core-http"] },
         http: { id: "http", title: "HTTP Fetch", role: "http.fetch.v1", status: "Disponible en local", bounds: "1 MiB · 8 s · 3 sauts", detail: "Récupération GET bornée avec validation des redirections et preuves.", connects: ["p-core-http", "p-http-result"] },
-        search: { id: "search", title: "Recherche", role: "web.search.v1", status: "En développement", bounds: "Prototype interne", detail: "Découverte avec revalidation d’URL ; pas encore exposée publiquement.", connects: ["p-core-search", "p-search-result"] },
-        result: { id: "result", title: "Résultats vérifiés", role: "Sortie", status: "Enveloppe normalisée", bounds: "Sources + Usage", detail: "Renvoie la charge structurée, l’URL résolue et l’horodatage.", connects: ["p-http-result", "p-search-result"] },
+        result: { id: "result", title: "Résultats vérifiés", role: "Sortie", status: "Enveloppe normalisée", bounds: "Sources + Usage", detail: "Renvoie la charge structurée, l’URL résolue et l’horodatage.", connects: ["p-http-result"] },
       },
       scenarios: {
         http: { id: "http", title: "HTTP Fetch", status: "Disponible en local", bounds: "200 OK · 1 MiB max · 8 s", detail: "Voie active : Agent IA -> ExportFlow Core -> http.fetch.v1 -> Résultats vérifiés.", connects: ["p-agent-core", "p-core-http", "p-http-result"] },
-        search: { id: "search", title: "Recherche", status: "En développement", bounds: "Prototype · 501 sur API", detail: "Voie en développement : valide les requêtes et filtre les URL non sûres.", connects: ["p-agent-core", "p-core-search", "p-search-result"] },
       },
     },
   },
@@ -364,7 +352,6 @@ LOCALE_DATA.es = makeCompactLocale({
   footerPrivacy: "Privacidad",
   footerCookies: "Cookies",
   footerSecurity: "Seguridad",
-  graph: { kicker: "Arquitectura de ejecución", idLabel: "Pipeline de enrutamiento y salida", agentTitle: "Agente IA", httpTitle: "HTTP Fetch", searchTitle: "Búsqueda", resultsCombined: "Resultados verificados", resultsTitle1: "Resultados", resultsTitle2: "verificados" },
 });
 
 LOCALE_DATA.de = makeCompactLocale({
@@ -400,7 +387,6 @@ LOCALE_DATA.de = makeCompactLocale({
   footerPrivacy: "Datenschutz",
   footerCookies: "Cookies",
   footerSecurity: "Sicherheit",
-  graph: { kicker: "Ausführungsarchitektur", idLabel: "Routing- & Egress-Pipeline", agentTitle: "KI-Agent", httpTitle: "HTTP Fetch", searchTitle: "Suche", resultsCombined: "Geprüfte Ergebnisse", resultsTitle1: "Geprüfte", resultsTitle2: "Ergebnisse" },
 });
 
 LOCALE_DATA.pt = makeCompactLocale({
@@ -436,7 +422,6 @@ LOCALE_DATA.pt = makeCompactLocale({
   footerPrivacy: "Privacidade",
   footerCookies: "Cookies",
   footerSecurity: "Segurança",
-  graph: { kicker: "Arquitetura de execução", idLabel: "Pipeline de roteamento e saída", agentTitle: "Agente de IA", httpTitle: "HTTP Fetch", searchTitle: "Busca", resultsCombined: "Resultados verificados", resultsTitle1: "Resultados", resultsTitle2: "verificados" },
 });
 
 LOCALE_DATA.zh = makeCompactLocale({
@@ -472,7 +457,6 @@ LOCALE_DATA.zh = makeCompactLocale({
   footerPrivacy: "隐私政策",
   footerCookies: "Cookie 政策",
   footerSecurity: "安全策略",
-  graph: { kicker: "执行架构", idLabel: "路由与出站防护管道", agentTitle: "AI 智能体", httpTitle: "HTTP 获取", searchTitle: "搜索", resultsCombined: "验证结果", resultsTitle1: "已验证", resultsTitle2: "结果" },
 });
 
 LOCALE_DATA.ja = makeCompactLocale({
@@ -508,7 +492,6 @@ LOCALE_DATA.ja = makeCompactLocale({
   footerPrivacy: "プライバシー",
   footerCookies: "Cookie ポリシー",
   footerSecurity: "セキュリティ",
-  graph: { kicker: "実行アーキテクチャ", idLabel: "ルーティングと出力パイプライン", agentTitle: "AIエージェント", httpTitle: "HTTP取得", searchTitle: "検索", resultsCombined: "検証済み結果", resultsTitle1: "検証済み", resultsTitle2: "結果" },
 });
 
 export function getLocaleData(locale = "en") {

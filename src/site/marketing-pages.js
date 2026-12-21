@@ -127,11 +127,11 @@ export function renderUnifiedPlatformPage({ t, locale, hrefFor, escapeHtml, arro
 
 export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arrowRightIcon }) {
   const ucIconMap = {
-    "public-search": "uc-search",
-    "structured-extraction": "uc-extract",
-    "deep-research": "uc-research",
-    "site-mapping": "uc-map",
-    "request-first-discovery": "uc-search",
+    "multi-source-research": "uc-research",
+    "website-intelligence": "uc-map",
+    "durable-task-lifecycle": "uc-orchestration",
+    "request-first-discovery": "uc-research",
+    "structured-data-collection": "uc-extract",
   };
   return `${pageHero({
 
@@ -153,7 +153,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
     <div class="ef-container">
       <div class="ef-section-head">
         <h2 id="uc-heading" class="ef-section-title">Execution patterns across Core adapters</h2>
-        <p class="ef-section-lead">Explore practical agent workflows built on ExportFlow Search, caller-supplied URLs, bounded execution, and verifiable source evidence.</p>
+        <p class="ef-section-lead">Explore practical agent workflows built on caller-supplied URLs, bounded execution, and verifiable source evidence.</p>
       </div>
 
 <div class="ef-uc-stack">
@@ -163,7 +163,7 @@ export function renderUnifiedUseCasesPage({ t, locale, hrefFor, escapeHtml, arro
           return `<article class="ef-uc-card" id="uc-${escapeHtml(uc.id)}">
             <div class="ef-uc-head">
               <div class="ef-uc-title-row">
-                ${renderFeatureIcon(ucIconMap[uc.id] || "uc-search")}
+                ${renderFeatureIcon(ucIconMap[uc.id] || "uc-research")}
                 <div>
                   <h3>${escapeHtml(uc.title)}</h3>
                   <p class="ef-uc-summary">${escapeHtml(uc.summary)}</p>
@@ -267,7 +267,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
   return `${pageHero({
 
     title: "Contract-First Execution Reference",
-    description: "Reference for six bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
+    description: "Reference for five bounded REST/MCP operations, tenant scopes, normalized provenance, and the Production-verified Durable Task lifecycle.",
 
     actionsHtml: `
       <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -298,14 +298,14 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. ExportFlow Search discovers grounded public-web sources; URL execution tools operate on caller-supplied public URLs, and Research accepts 1–3 URLs.</p>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts 1–3 URLs.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, Tenant Quotas &amp; Burst Limits</h2>
           <p>Task execution in <code>src/core/tenant-task-gateway.js</code> enforces a fail-closed multi-stage gate before any outbound HTTP allocation begins:</p>
           <ul class="ef-spec-list">
             <li><strong>Pre-auth IP rate guard:</strong> Evaluates the connecting client IP before credential hashing.</li>
-            <li><strong>Tenant credential verification:</strong> Accepts D1-backed tenant API keys (<code>Authorization: Bearer ef_live_&lt;keyId&gt;_&lt;secret&gt;</code>, verified via SHA-256 constant-time digest) or verified OAuth 2.0 / MCP tenant access claims. Each operation requires its matching scope: <code>tasks:fetch</code>, <code>tasks:map</code>, <code>tasks:crawl</code>, <code>tasks:extract</code>, <code>tasks:search</code>, or <code>tasks:research</code>. The separate <code>tasks:read</code> scope is included in the Production-verified Durable Task lifecycle.</li>
+            <li><strong>Tenant credential verification:</strong> Accepts D1-backed tenant API keys (<code>Authorization: Bearer ef_live_&lt;keyId&gt;_&lt;secret&gt;</code>, verified via SHA-256 constant-time digest) or verified OAuth 2.0 / MCP tenant access claims. Each operation requires its matching scope: <code>tasks:fetch</code>, <code>tasks:map</code>, <code>tasks:crawl</code>, <code>tasks:extract</code>, or <code>tasks:research</code>. The separate <code>tasks:read</code> scope is included in the Production-verified Durable Task lifecycle.</li>
             <li><strong>Shared Durable Object burst limiter:</strong> <code>TenantBurstRateLimiter</code> serializes burst windows across REST and MCP Worker instances.</li>
             <li><strong>Atomic D1 UTC plan quota:</strong> Reserves quota in <code>tenant_request_usage</code> and emits <code>x-plan-limit</code>, <code>x-plan-remaining</code>, and <code>x-plan-reset</code> headers. Missing D1 or DO bindings fail closed with HTTP <code>503</code>.</li>
           </ul>
@@ -332,16 +332,16 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Caller-supplied public HTTP(S) destination(s), checked by the egress policy. Research accepts 1–3 URLs. web_search separately discovers grounded public-web sources.</td>
+                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research accepts 1–3 URLs.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
-                  <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>search</code>, <code>research</code></td>
-                  <td>Six bounded operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema. ExportFlow Search needs only a query to discover grounded public-web sources.</td>
+                  <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>research</code></td>
+                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema.</td>
                 </tr>
                 <tr>
-                  <td><code>query</code>, <code>schema</code></td>
-                  <td>ExportFlow Search accepts a 1–1,024 character query and automatically selects its search backend; there is no <code>source</code> selector. Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
+                  <td><code>schema</code></td>
+                  <td>Extract and Research require a supported JSON schema; Research also requires caller-supplied <code>urls</code>.</td>
                 </tr>
                 <tr>
                   <td><code>limits</code></td>
@@ -482,7 +482,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
 
   if (routePath === "/product") {
     const productLinks = [
-      ["/product/web-intelligence", "Web Intelligence", "available", "Bounded Fetch, same-origin Map/Crawl, structured Extract, ExportFlow Search, and URL-first Research.", "web-intelligence"],
+      ["/product/web-intelligence", "Web Intelligence", "available", "Bounded Fetch, same-origin Map/Crawl, structured Extract, and URL-first Research.", "web-intelligence"],
       ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
       ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and 24-hour status and result availability.", "persistent-intelligence"],
     ];
@@ -518,7 +518,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
-        details: "ExportFlow Search discovers validated public-web URLs. Fetch, Map, Crawl, Extract, and Research operate on caller-supplied public URLs; Research accepts 1–3 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        details: "The connected AI Agent supplies public source URLs. Fetch, Map, Crawl, Extract, and Research operate on those caller-supplied URLs; Research accepts 1–3 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",

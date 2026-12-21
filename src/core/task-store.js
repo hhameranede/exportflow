@@ -1,5 +1,5 @@
 import { getQuotaWindow } from "./plan-quota.js";
-import { SEARCH_LIMITS } from "./search.js";
+import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
 import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
@@ -335,12 +335,12 @@ async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state
       !result.data || typeof result.data !== "object" ||
       typeof result.data.query !== "string" || !result.data.query.trim() ||
       !Array.isArray(result.data.results) || result.data.results.length < 1 ||
-      result.data.results.length > SEARCH_LIMITS.maxResults ||
+      result.data.results.length > LEGACY_SEARCH_LIMITS.maxResults ||
       result.data.resultCount !== result.data.results.length ||
       !Array.isArray(result.sources) || result.sources.length !== result.data.results.length ||
-      result.sources.length > SEARCH_LIMITS.maxResults) return null;
+      result.sources.length > LEGACY_SEARCH_LIMITS.maxResults) return null;
   const meter = usage?.receipts?.byAdapter?.["web.search.v1"];
-  if (!isValidSearchUsageMeter(meter, result.data.results.length, SEARCH_LIMITS.maxAttempts)) return null;
+  if (!isValidSearchUsageMeter(meter, result.data.results.length, LEGACY_SEARCH_LIMITS.maxAttempts)) return null;
   for (let index = 0; index < result.data.results.length; index += 1) {
     const resultItem = result.data.results[index];
     const source = result.sources[index];

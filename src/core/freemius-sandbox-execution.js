@@ -144,7 +144,6 @@ export async function resolveFreemiusSandboxExecutionContext({
       map: "successful_map",
       crawl: "successful_crawl_page",
       extract: "successful_document",
-      search: "successful_search_request",
     })[operation];
     if (!unitCode) return failure("SANDBOX_OPERATION_UNSUPPORTED", 400);
     let policy;

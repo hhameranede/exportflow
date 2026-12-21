@@ -88,10 +88,6 @@ const FEATURE_SVGS = {
     <polyline points="15,3 15,7 19,7"/>
     <polyline points="8.5,14 11,16.5 15.5,11.5" stroke="var(--accent)"/>
   </svg>`,
-  "uc-search": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square">
-    <polygon points="10.5,3.5 17.5,7.5 17.5,14.5 10.5,18.5 3.5,14.5 3.5,7.5" fill="var(--accent-tint)"/>
-    <path d="M16.5 16.5L21 21" stroke="var(--accent)" stroke-width="2.1"/>
-  </svg>`,
   "uc-extract": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square">
     <rect x="3" y="4" width="18" height="16" fill="var(--accent-tint)"/>
     <path d="M3 9H21M9 9V20"/>
@@ -107,6 +103,12 @@ const FEATURE_SVGS = {
     <path d="M3.5 6H17.5M3.5 11H12.5M3.5 16H9.5"/>
     <rect x="13" y="12.5" width="7" height="7" fill="var(--accent-tint)"/>
     <path d="M18.5 18L21.5 21" stroke="var(--accent)" stroke-width="2"/>
+  </svg>`,
+  "uc-orchestration": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" stroke-linejoin="miter">
+    <rect x="3" y="3" width="6" height="6" fill="var(--accent-tint)"/>
+    <rect x="15" y="3" width="6" height="6" fill="var(--accent-tint)"/>
+    <rect x="9" y="15" width="6" height="6" fill="var(--accent)"/>
+    <path d="M9 6H15M6 9V12H18V9M12 12V15"/>
   </svg>`,
   "uc-browser": `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="square">
     <rect x="3" y="4" width="18" height="16" fill="var(--accent-tint)"/>

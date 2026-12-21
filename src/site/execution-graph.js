@@ -22,7 +22,6 @@ export function renderExecutionGraph({
     </div>
     <div class="ef-graph-scenarios" role="group" aria-label="${escapeHtml(g.routeGroupAria)}">
       <button type="button" class="ef-graph-tab" data-graph-scenario="http" aria-pressed="true">${escapeHtml(g.httpTitle)}</button>
-      <button type="button" class="ef-graph-tab" data-graph-scenario="search" aria-pressed="false">${escapeHtml(g.searchTitle)}</button>
     </div>
   </div>
 
@@ -50,9 +49,7 @@ export function renderExecutionGraph({
       <g class="ef-graph-paths" fill="none">
         <path id="p-agent-core" class="ef-g-path ef-g-path-active" data-path-id="p-agent-core" d="M168 155 L212 155"/>
         <path id="p-core-http" class="ef-g-path ef-g-path-available" data-path-id="p-core-http" d="M402 132 L428 132 L428 62 L462 62"/>
-        <path id="p-core-search" class="ef-g-path ef-g-path-dev" data-path-id="p-core-search" d="M402 178 L428 178 L428 214 L462 214"/>
         <path id="p-http-result" class="ef-g-path ef-g-path-available" data-path-id="p-http-result" d="M626 62 L652 62 L652 136 L676 136"/>
-        <path id="p-search-result" class="ef-g-path ef-g-path-dev" data-path-id="p-search-result" d="M626 214 L652 214 L652 174 L676 174"/>
       </g>
 
       <!-- Quiet Signal Nodes -->
@@ -90,15 +87,6 @@ export function renderExecutionGraph({
         <text x="478" y="88" class="ef-g-meta">http.fetch.v1</text>
       </g>
 
-      <!-- Column 3B: Search Engine -->
-      <g class="ef-g-node ef-g-node-dev" tabindex="0" role="button" aria-pressed="false" data-graph-node="search" aria-label="${escapeHtml(g.searchAria)}">
-        <rect x="462" y="176" width="164" height="76" rx="8" class="ef-g-box ef-g-box-dev"/>
-        <polygon points="602,190 612,190 612,200 602,200" fill="#FBBF24" opacity="0.95"/>
-        <text x="478" y="200" class="ef-g-status ef-g-status-dev">${escapeHtml(developmentLabel)}</text>
-        <text x="478" y="222" class="ef-g-title-sm">${escapeHtml(g.searchTitle)}</text>
-        <text x="478" y="240" class="ef-g-meta">web.search.v1</text>
-      </g>
-
       <!-- Column 4: Verified Evidence Envelope -->
       <g class="ef-g-node ef-g-node-result" tabindex="0" role="button" aria-pressed="false" data-graph-node="result" aria-label="${escapeHtml(g.resultsAria)}">
         <rect x="676" y="106" width="144" height="98" rx="8" class="ef-g-box ef-g-box-result"/>
@@ -128,10 +116,6 @@ export function renderExecutionGraph({
       <button type="button" class="ef-m-engine ef-m-engine-available" data-graph-node="http" aria-pressed="true">
         <span class="ef-badge ef-badge-available"><span>${escapeHtml(availableLabel)}</span></span>
         <strong>${escapeHtml(g.httpTitle)}</strong>
-      </button>
-      <button type="button" class="ef-m-engine ef-m-engine-dev" data-graph-node="search" aria-pressed="false">
-        <span class="ef-badge ef-badge-dev"><span>${escapeHtml(developmentLabel)}</span></span>
-        <strong>${escapeHtml(g.searchTitle)}</strong>
       </button>
     </div>
     <div class="ef-m-connector" aria-hidden="true"><span></span></div>

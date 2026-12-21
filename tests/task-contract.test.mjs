@@ -122,6 +122,13 @@ test("REST task contract accepts bounded CSV column mappings for Extract", () =>
   assert.equal(request.schema.properties.sku["x-source"], "csv:SKU");
 });
 
+test("REST contract rejects the removed Search operation", () => {
+  assert.throws(
+    () => validateTaskRequest({ goal: "Search the public web", operation: "search" }),
+    (error) => error instanceof TaskContractError && error.code === "UNSUPPORTED_OPERATION",
+  );
+});
+
 test("REST Research accepts up to three normalized Agent-supplied URLs without Search fields", () => {
   const request = validateTaskRequest({
     goal: "Extract evidence from pages found by the Agent",
