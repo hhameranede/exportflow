@@ -14,14 +14,13 @@ A request-only system can retrieve public HTML, text, JSON, XML, static JavaScri
 - `web_map`: same-origin discovery through robots.txt, sitemaps and static HTML links.
 - `web_crawl`: bounded same-origin static-page crawl; robots.txt respected.
 - `web_extract`: deterministic extraction from supported static HTML/JSON, JSON-LD and metadata.
-- web_search: general public-web discovery through ExportFlow Search. The engine is automatic; no source selector or client-supplied provider key is accepted. Only validated source URLs are returned.
 - web_research: bounded HTTP retrieval and deterministic schema extraction from 1–3 caller-supplied URLs. It does not discover websites or execute page JavaScript.
 
 The six operations share a request contract and operation-specific tenant scopes. Source implementation, REST/MCP exposure, Production acceptance and customer readiness must be tracked separately; a registered tool is not proof that every upstream case works.
 
 ## Cost and coverage
 
-ExportFlow Search uses a server-side search backend. Upstream availability and search quotas apply independently of Cloudflare Worker quotas. The adapter fails closed when answer text or verifiable grounding URLs are missing; it never invents source URLs. ExportFlow also applies tenant scopes, quotas, request timeouts, URL validation and bounded result counts.
+The calling Agent is responsible for finding candidate websites and supplying their exact public URLs. ExportFlow validates destinations and applies tenant scopes, quotas, request timeouts, same-origin discovery limits, and bounded result sizes.
 
 ## Durable task lifecycle
 
