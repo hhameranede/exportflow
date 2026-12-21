@@ -745,7 +745,7 @@ test("public subpages share the editorial execution hero across page families an
 
 test("homepage illustrative response status remains addressable by the execution interaction", async () => {
   const html = await getWebsiteResponse("/").text();
-  assert.match(html, /<span data-code-status>Example result/);
+  assert.match(html, /data-code-status><span>Example result/);
   assert.match(html, /data-hybrid-trace-label/);
 });
 
