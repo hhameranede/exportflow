@@ -1055,7 +1055,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     const scopes = (signedParams.get("scope") || "").split(/\s+/).filter(Boolean);
     const allowedScopes = new Set(MCP_SCOPES);
     if (!clientId || !scopes.length || scopes.some((scope) => !allowedScopes.has(scope)) ||
-        scopes.every((scope) => !["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot"].includes(scope))) {
+        scopes.every((scope) => !["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot"].includes(scope))) {
       return fail(400, "Invalid permission request", "The requested application permissions are invalid.");
     }
     details = { clientId, scopes };
