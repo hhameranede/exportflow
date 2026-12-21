@@ -158,8 +158,8 @@ export const PLATFORM_LAYERS = Object.freeze([
     responsibility:
       "Schema boundary that validates every incoming payload before EF Credit reservation, routing, or outbound network allocation occurs.",
     howItWorks:
-      "Enforces a 32 KiB JSON body ceiling, fatal UTF-8 decoding, an explicit allowlist of task, URL, operation, and bounded limit fields, and rejects unknown properties before quota reservation or network allocation.",
-    controls: "Unknown properties are rejected before quota reservation or outbound execution; each supported operation requires its dedicated tenant scope.",
+      "Enforces a 32 KiB JSON body ceiling, fatal UTF-8 decoding, an explicit allowlist of task, URL, operation, and bounded limit fields, and rejects unknown properties before EF Credit reservation or network allocation.",
+    controls: "Unknown properties are rejected before EF Credit reservation or outbound execution; each supported operation requires its dedicated tenant scope.",
   },
   {
     id: "auth-policy",
