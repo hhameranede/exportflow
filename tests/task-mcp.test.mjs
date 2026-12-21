@@ -138,10 +138,9 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(status.body.result.structuredContent.id, task.id);
     assert.equal(status.body.result.structuredContent.result.data.body, "mcp durable result");
 
-    const quota = fixture.sqlite.prepare(
-      "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
-    ).get();
-    assert.equal(quota.requests_used, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
+    ).get().count, 0);
 
     const listing = await worker.fetch(new Request("https://mcp.exportflow.me/mcp", {
       method: "POST",
@@ -219,7 +218,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     assert.equal(pages.body.result.structuredContent.pages[0].body, "<html>seed</html>");
     assert.deepEqual(calls.map(call => call.path), ["/start", "/start", "/status", "/pages"]);
     assert.ok(calls.every(call => call.tenantId === "tenant_alpha"));
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
 
     const listing = await worker.fetch(new Request("https://mcp.exportflow.me/mcp", {
       method: "POST",
