@@ -84,7 +84,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       }
 
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_expand_ef_credit_screenshot_operation.sql"), "utf8"));
-      if (customerFreemiusTopups) {
+      if (customerFreemiusTopups || !skipResearchMigrations) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_freemius_credit_topups.sql"), "utf8"));
       }
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0015_ef_credits_only_task_metering.sql"), "utf8"));
