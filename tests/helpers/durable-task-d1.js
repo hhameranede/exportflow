@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { createCreditLedger } from "../../src/core/credit-ledger.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS = [
@@ -137,4 +138,35 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       sqlite.close();
     },
   };
+}
+
+export async function createDurableTaskD1WithCredits(options = {}) {
+  const fixture = createDurableTaskD1(options);
+  const now = "2026-12-21T10:00:00.000Z";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('test-ef-credits-v1','draft',?1,?1)",
+  ).run(now);
+  const insertRule = fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('test-ef-credits-v1',?1,?2,?3,'exact',0,?4,'active')",
+  );
+  for (const [operation, unitCode, credits, maxUnits] of [
+    ["fetch", "successful_resource", 1, 10000],
+    ["map", "successful_map", 1, 1],
+    ["crawl", "successful_crawl_page", 1, 10000],
+    ["extract", "successful_document", 1, 10000],
+    ["extract", "successful_pdf_page", 1, 10],
+    ["search", "successful_search_request", 2, 1],
+    ["research", "successful_research", 1, 1],
+    ["screenshot", "successful_screenshot", 7, 1],
+  ]) insertRule.run(operation, unitCode, credits, maxUnits);
+  fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='test-ef-credits-v1'").run();
+  const ledger = createCreditLedger({ db: fixture.db, now: () => now });
+  for (const tenantId of options.tenantIds || ["tenant_alpha"]) {
+    await ledger.grant({
+      tenantId, amount: 100000, idempotencyKey: "test-ef-credits-grant-" + tenantId,
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+  }
+  return fixture;
 }
