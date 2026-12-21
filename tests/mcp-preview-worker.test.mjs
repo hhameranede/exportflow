@@ -129,6 +129,7 @@ function makeWorker(options = {}) {
   if (taskFixture) taskFixture.db.sqlite = taskFixture.sqlite;
   const env = options.env || {
     ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db } : {}),
+    EXPORTFLOW_DEPLOYMENT_ENVIRONMENT: options.deploymentEnvironment || "unknown",
     WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
       async limit(value) {
@@ -1355,6 +1356,8 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   const body = await response.json();
   const policy = body.result?.structuredContent?.browserPolicy;
   assert.equal(response.status, 200);
+  assert.equal(body.result.structuredContent.status, "preview");
+  assert.equal(body.result.structuredContent.deploymentEnvironment, "unknown");
   assert.equal(policy.provider, "Cloudflare Browser Sessions");
   assert.equal(policy.browserSessions, true);
   assert.equal(policy.individualRequestReuse, true);
@@ -1364,6 +1367,19 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
   assert.equal(policy.usageMeter, undefined);
 });
 
+
+
+test("ExportFlow capabilities distinguish deployment environment from product maturity", async () => {
+  const { worker, env } = makeWorker({ deploymentEnvironment: "production" });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "exportflow_capabilities", arguments: {},
+  }), { headers: { "cf-connecting-ip": "203.0.113.44", authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.result.structuredContent.deploymentEnvironment, "production");
+  assert.equal(body.result.structuredContent.status, "preview");
+  assert.equal(body.result.structuredContent.version, "0.5.0-preview");
+});
 
 test("opt-in MCP connection diagnostics record only sanitized request metadata", async () => {
   const originalLog = console.log;
