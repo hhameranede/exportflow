@@ -455,7 +455,6 @@ export async function executeDurableTask({
   try { db = requireDatabase(db); }
   catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
   if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
-      typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string" ||
       typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string") {
     return { ok: false, httpStatus: 503, code: "AUTH_BACKEND_INVALID_RECORD", message: "Authenticated tenant identity is invalid." };
   }
