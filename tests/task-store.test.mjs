@@ -87,12 +87,27 @@ function runOptions(fixture, executor, extras = {}) {
     input: makeInput(),
     idempotencyKey: "task-retry-key-0001",
     executeTask: executor.executeTask,
-    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     now: () => FIXED_TIME,
     idFactory: () => "task_alpha_0001",
     ...extras,
   };
 }
+
+test("task execution fails closed when EF Credits billing is disabled", async () => {
+  const fixture = await createTaskFixture();
+  const executor = makeExecutor();
+  try {
+    const result = await executeDurableTask(runOptions(fixture, executor, { creditEnv: {} }));
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "CREDIT_BILLING_DISABLED");
+    assert.equal(executor.calls, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM credit_reservations").get().total, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
+  } finally {
+    fixture.close();
+  }
+});
 
 test("new task acceptance writes lifecycle events without consuming a request quota", async () => {
   const fixture = await createTaskFixture();
