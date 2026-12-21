@@ -7,14 +7,14 @@ import { TaskContractError, validateTaskRequest } from "../src/core/task-contrac
 import { fetchPublicResource, FetchAdapterError } from "../src/core/http-fetch.js";
 import { startServer } from "../src/server.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 
 const TEST_KEY_ID = "0123456789abcdef";
 const TEST_TOKEN = `ef_live_${TEST_KEY_ID}_${"A".repeat(43)}`;
 const TEST_KEY_HASH = await hashApiKey(TEST_TOKEN);
 
-function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus = "active", planStatus = "active", scopes = ["tasks:fetch"], expiresAt = null } = {}) {
-  const fixture = createDurableTaskD1({
+async function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus = "active", planStatus = "active", scopes = ["tasks:fetch"], expiresAt = null } = {}) {
+  const fixture = await createDurableTaskD1WithCredits({
     requestLimit,
     tenantIds: ["tenant_test_001"],
     planCode: "test",
@@ -38,6 +38,7 @@ function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus
   );
   return {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     TENANT_BURST_LIMITER: createDurableTenantBurstTestNamespace(),
     __fixture: fixture,
   };
@@ -64,7 +65,7 @@ test("Acceptance network diagnostics are disabled by default and require the iso
   const request = new Request("https://api.exportflow.local/__acceptance/network-probe", {
     headers: { authorization: `Bearer ${TEST_TOKEN}` },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const disabled = await createWorker().fetch(request, env);
@@ -94,7 +95,7 @@ test("Acceptance network diagnostics require tasks:fetch and use only fixed boun
       return new Response(body, { headers: { "content-type": "text/plain", server: "acceptance-test" } });
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request("https://api.exportflow.local/__acceptance/network-probe", {
@@ -145,7 +146,7 @@ test("Acceptance DNS rebinding probes are isolated, authenticated, HEAD-only, an
       throw new Error("network connection denied");
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -220,7 +221,7 @@ test("Acceptance DNS rebinding probe fails closed when the private target return
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -257,7 +258,7 @@ test("Acceptance DNS rebinding probe rejects redirect responses as a public cont
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -298,7 +299,7 @@ test("Acceptance DNS rebinding probes reject Cloudflare edge baselines and retai
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -357,7 +358,7 @@ test("REST rejects an unauthenticated task before reading or parsing its body", 
 
 test("auth rejects missing, empty, oversized, malformed, and invalid Bearer tokens with 401", async () => {
   const worker = createWorker();
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   const missing = await worker.fetch(makeTaskRequest({ goal: "Fetch", url: "https://example.com" }, { token: null }), env);
   assert.equal(missing.status, 401);
@@ -404,7 +405,7 @@ test("authenticateRequest uses fixed-length SHA-256 comparison safely", async ()
 
 test("POST /api/v1/tasks enforces content-type, empty/invalid UTF-8/malformed JSON, oversized payloads, and unknown fields", async () => {
   const worker = createWorker();
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   const wrongType = await worker.fetch(makeTaskRequest("{}", { contentType: "text/plain" }), env);
   assert.equal(wrongType.status, 415);
@@ -483,7 +484,7 @@ test("POST /api/v1/tasks rejects private, loopback, metadata, and invalid URLs b
       return new Response("should not execute");
     },
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   for (const url of [
     "http://127.0.0.1/admin",
@@ -501,7 +502,7 @@ test("POST /api/v1/tasks rejects private, loopback, metadata, and invalid URLs b
 });
 
 test("POST /api/v1/tasks enforces egress redirect validation, redirect limit, stream size cap, and timeout end-to-end", async () => {
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   const redirectToPrivate = createWorker({
     fetchImpl: async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/secret" } }),
@@ -616,7 +617,7 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
 });
 
 test("POST /api/v1/tasks decodes legacy text using the declared charset", async () => {
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   try {
     const worker = createWorker({
       fetchImpl: async () => new Response(new Uint8Array([0x63, 0x61, 0x66, 0xe9]), {
@@ -636,7 +637,7 @@ test("POST /api/v1/tasks decodes legacy text using the declared charset", async 
 });
 
 test("POST /api/v1/tasks maps unsupported response charsets to HTTP 415", async () => {
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   try {
     const worker = createWorker({
       fetchImpl: async () => new Response("body", {
@@ -687,7 +688,7 @@ test("POST /api/v1/tasks supports explicit cache bypass without custom TTL overr
 });
 
 test("POST /api/v1/tasks handles upstream 404, 500, and network failures without leaking secrets", async () => {
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   const worker404 = createWorker({
     idFactory: () => "task-404-0001",
@@ -731,7 +732,7 @@ test("POST /api/v1/tasks handles upstream 404, 500, and network failures without
 test("POST /api/v1/tasks rejects unknown runtime properties before outbound execution", async () => {
   let fetchCalls = 0;
   const worker = createWorker({ fetchImpl: async () => { fetchCalls++; return new Response("unused"); } });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
   for (const extra of [{ scriptMode: "client" }, { runtime: "unsupported" }]) {
     const response = await worker.fetch(makeTaskRequest({ goal: "Fetch page", url: "https://example.com/app", ...extra }), env);
     assert.equal(response.status, 400);
@@ -747,7 +748,7 @@ test("rate limiter enforces boundary, concurrent burst, window reset, auth isola
     rateLimiter: limiter,
     fetchImpl: async () => new Response("ok", { headers: { "content-type": "text/plain" } }),
   });
-  const env = makeTestEnv();
+  const env = await makeTestEnv();
 
   // Failed auth requests must NOT consume the legitimate client's quota.
   const badAuth = await worker.fetch(makeTaskRequest({ goal: "Bad", url: "https://example.com/0" }, { token: "bad" }), env);
