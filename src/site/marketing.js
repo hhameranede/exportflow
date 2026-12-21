@@ -353,7 +353,7 @@ function homeBody(t, locale) {
               <pre class="ef-code-pre" dir="ltr"><code><span data-typewriter-target></span><span class="ef-type-cursor" data-type-cursor aria-hidden="true"></span></code></pre>
               <div class="ef-code-result" data-typewriter-result aria-live="polite">
                 <div class="ef-code-result-bar">
-                  <span class="ef-code-result-status" data-code-status>Example result · structured evidence attached</span>
+                  <span class="ef-code-result-status" data-code-status><span>Example result · structured evidence attached</span></span>
                   <span class="ef-code-result-note" data-code-adapter dir="ltr">POST /v1/tasks</span>
                 </div>
               </div>
