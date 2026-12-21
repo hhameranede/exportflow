@@ -246,7 +246,6 @@ test("task reads are tenant-scoped and expose the same retained lifecycle/result
 test("durable task status preserves safe failure reasons from the retained execution result", async () => {
   const fixture = await createTaskFixture();
   const executor = {
-    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     executeTask: async (input, options) => ({
       id: options.idFactory(),
       goal: input.goal,
