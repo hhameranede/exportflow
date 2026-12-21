@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
 
 const FIXED_TIME = "2026-11-24T10:00:00.000Z";
@@ -12,6 +13,37 @@ const identity = Object.freeze({
   requestLimit: 10,
   scopes: ["tasks:fetch", "tasks:read"],
 });
+
+
+async function createTaskFixture(options = {}) {
+  const fixture = createDurableTaskD1(options);
+  const now = FIXED_TIME;
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('task-store-test-v1','draft',?1,?1)",
+  ).run(now);
+  const insertRule = fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('task-store-test-v1',?1,?2,?3,'exact',0,?4,'active')",
+  );
+  for (const [operation, unitCode, credits, maxUnits] of [
+    ["fetch", "successful_resource", 1, 10000],
+    ["map", "successful_map", 1, 1],
+    ["crawl", "successful_crawl_page", 1, 10000],
+    ["extract", "successful_document", 1, 10000],
+    ["search", "successful_search_request", 2, 1],
+    ["research", "successful_research", 1, 1],
+    ["screenshot", "successful_screenshot", 1, 1],
+  ]) insertRule.run(operation, unitCode, credits, maxUnits);
+  fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='task-store-test-v1'").run();
+  const ledger = createCreditLedger({ db: fixture.db, now: () => now });
+  for (const tenantId of options.tenantIds || ["tenant_alpha"]) {
+    await ledger.grant({
+      tenantId, amount: 100000, idempotencyKey: "task-store-test-grant-" + tenantId,
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+  }
+  return fixture;
+}
 
 function makeInput(overrides = {}) {
   return {
@@ -51,9 +83,11 @@ function runOptions(fixture, executor, extras = {}) {
   return {
     db: fixture.db,
     identity,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     input: makeInput(),
     idempotencyKey: "task-retry-key-0001",
     executeTask: executor.executeTask,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     now: () => FIXED_TIME,
     idFactory: () => "task_alpha_0001",
     ...extras,
@@ -61,7 +95,7 @@ function runOptions(fixture, executor, extras = {}) {
 }
 
 test("new task acceptance writes lifecycle events without consuming a request quota", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const accepted = await executeDurableTask(runOptions(fixture, executor));
@@ -131,7 +165,7 @@ test("reusing an idempotency key for a different effective request returns HTTP 
 });
 
 test("legacy request allowance no longer blocks task acceptance", async () => {
-  const fixture = createDurableTaskD1({ requestLimit: 1 });
+  const fixture = await createTaskFixture({ requestLimit: 1 });
   const executor = makeExecutor();
   try {
     const limitedIdentity = { ...identity, requestLimit: 1 };
@@ -167,7 +201,7 @@ test("concurrent retries for one idempotency key claim and execute only one task
   };
   const options = {
     db: fixture.db, identity, input: makeInput(), idempotencyKey: "concurrent-key-0001",
-    executeTask, now: () => FIXED_TIME,
+    executeTask, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, now: () => FIXED_TIME,
   };
   try {
     const [first, second] = await Promise.all([
@@ -185,7 +219,7 @@ test("concurrent retries for one idempotency key claim and execute only one task
 });
 
 test("task reads are tenant-scoped and expose the same retained lifecycle/result", async () => {
-  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
+  const fixture = await createTaskFixture({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   const executor = makeExecutor();
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor));
@@ -212,6 +246,7 @@ test("task reads are tenant-scoped and expose the same retained lifecycle/result
 test("durable task status preserves safe failure reasons from the retained execution result", async () => {
   const fixture = createDurableTaskD1();
   const executor = {
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     executeTask: async (input, options) => ({
       id: options.idFactory(),
       goal: input.goal,
@@ -353,6 +388,7 @@ test("a running task whose executor outlives its lease becomes expired on status
     input: makeInput(),
     idempotencyKey: "running-lease-key-0001",
     executeTask,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     now: () => FIXED_TIME,
     idFactory: () => "task_running_lease_01",
   });
@@ -478,7 +514,7 @@ test("unsupported adapter outcomes are persisted as valid terminal task states",
 });
 
 test("task acceptance uses legacy storage placeholders and ignores request-balance rows", async () => {
-  const fixture = createDurableTaskD1({ requestLimit: 10 });
+  const fixture = await createTaskFixture({ requestLimit: 10 });
   const executor = makeExecutor();
   try {
     fixture.sqlite.prepare(
