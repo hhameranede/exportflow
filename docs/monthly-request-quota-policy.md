@@ -1,3 +1,5 @@
+> **Retired policy — 21 December 2026:** This document records the former Request Quota design for historical reference only. It is superseded by [PR #486](https://github.com/hhameranede/exportflow/pull/486): EF Credits is the sole customer usage balance and billing criterion. Legacy request-usage records and schema fields are retained for compatibility/audit, not for customer-facing allowances or task admission. The replacement is not merged or deployed yet.
+
 # Monthly Request Quota Policy
 
 This document records the owner-approved monthly request-count policy for ExportFlow.
