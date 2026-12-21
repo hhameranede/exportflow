@@ -676,6 +676,23 @@ async function checkLocalAccountLifecycle(browser) {
   await totpPrompt.locator('button[type="submit"]').click();
   await page.waitForURL((url) => url.pathname.endsWith("/account"), { timeout: 12000 });
 
+  // Authenticated navigation must expose Account, never guest CTAs or a navigation-level sign-out.
+  assert.equal(await page.locator("[data-auth-header-guest-cta]").isVisible(), false,
+    "Authenticated users must not see the header Get started CTA");
+  await page.locator("[data-menu-toggle]").click();
+  await page.locator("[data-mobile-drawer]").waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await page.locator("[data-auth-drawer-account]").isVisible(), true,
+    "Authenticated users must have a visible Account destination in the mobile drawer");
+  assert.equal(await page.locator("[data-auth-drawer-signin]").isVisible(), false,
+    "Authenticated users must not see Sign in in the mobile drawer");
+  assert.equal(await page.locator("[data-auth-drawer-guest-actions]").isVisible(), false,
+    "Authenticated users must not see Get started or guest Sign in actions");
+  assert.equal(await page.locator("[data-auth-signout]").isVisible(), true,
+    "The Account page must provide the authenticated Sign out action");
+  assert.equal(await page.locator("[data-auth-drawer-signout]").count(), 0,
+    "Sign out must live on the Account page, not in the navigation drawer");
+  await page.locator("[data-drawer-close]").click();
+
   // A workspace API outage must not be mislabeled as a signed-out session.
   await page.route("**/api/v1/workspace/overview", async (route) => {
     await route.fulfill({
