@@ -539,13 +539,13 @@ test("current marketing design system serves accessible product interactions", a
   assert.doesNotMatch(js, /ef_auth_preview|window[.]ExportFlowAuth/);
 });
 
-test("developer documentation matches the six-operation release and labels durable task features as Production Verified", async () => {
+test("developer documentation matches the five-operation Agent-led execution release and labels durable task features as Production Verified", async () => {
   const response = getWebsiteResponse("/developers");
   assert.ok(response);
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /six bounded REST\/MCP operations/);
-  assert.match(html, /ExportFlow Search discovers grounded public-web sources/i);
+  assert.match(html, /five bounded REST\/MCP operations/);
+  assert.match(html, /The calling Agent supplies public URLs/i);
   assert.match(html, /caller-supplied/);
   assert.match(html, /tasks:research/);
   assert.match(html, /tasks:read/);
