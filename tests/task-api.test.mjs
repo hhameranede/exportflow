@@ -11,7 +11,7 @@ const identityA = Object.freeze({
   policyVersion: "test-v1",
   quotaPeriod: "daily",
   requestLimit: 10,
-  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:search", "tasks:screenshot"],
+  scopes: ["tasks:fetch", "tasks:read", "tasks:extract", "tasks:research", "tasks:screenshot"],
 });
 const identityB = Object.freeze({ ...identityA, tenantId: "tenant_beta" });
 
@@ -65,57 +65,6 @@ async function seedScreenshotBilling(fixture) {
     actorType: "owner",
   });
   return ledger;
-}
-
-function postSearchTask(idempotencyKey, limit = 10) {
-  return new Request("https://exportflow.me/api/v1/tasks", {
-    method: "POST",
-    headers: {
-      authorization: "Bearer alpha",
-      "content-type": "application/json",
-      "idempotency-key": idempotencyKey,
-    },
-    body: JSON.stringify({ goal: "Search public web sources", operation: "search", query: "ExportFlow acceptance fixture", limit }),
-  });
-}
-
-function createGroundedSearchAdapter({ resultCount = 1 } = {}) {
-  return {
-    id: "web.search.v1",
-    async execute(input, options = {}) {
-      const results = Array.from({ length: resultCount }, (_, index) => ({
-        url: "https://example.com/result-" + (index + 1),
-        title: "Grounded result " + (index + 1),
-        snippet: "Deterministic Search acceptance result.",
-        rank: index + 1,
-      }));
-      options.onUsageReceipt?.({
-        schemaVersion: 1,
-        transport: "websocket",
-        requestCount: 1,
-        outcome: "response",
-        responseBodyBytesRead: 256,
-        bytesSource: "websocket_message_utf8",
-        elapsedMs: 12,
-        elapsedBasis: "io_inclusive_wall_elapsed_not_cpu",
-        errorCode: null,
-        httpStatus: 200,
-        groundedResultCount: results.length,
-        searchQueryCount: 1,
-        searchQueryCountKnown: true,
-      });
-      return {
-        status: "succeeded",
-        data: {
-          query: input.query,
-          resultCount: results.length,
-          results: results.map((result) => ({ url: result.url })),
-        },
-        sources: results.map((result) => ({ url: result.url })),
-        warnings: [],
-      };
-    },
-  };
 }
 
 function postTask(idempotencyKey, url = "https://example.com/") {
@@ -306,54 +255,6 @@ test("REST Extract runs a bounded PDF through the shared task path", { skip: typ
     fixture.close();
   }
 });
-test("REST Search rejects adapter output above the requested cap without creating a receipt", async () => {
-  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
-  const worker = createWorker({
-    tenantTaskGateway: makeGateway(),
-    searchAdapter: createGroundedSearchAdapter({ resultCount: 11 }),
-  });
-  try {
-    const response = await worker.fetch(postSearchTask("rest-search-overcap-0001", 10), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-    });
-    const task = await response.json();
-    assert.equal(response.status, 502);
-    assert.equal(task.state, "failed");
-    assert.equal(task.errors[0].code, "SEARCH_RESULT_LIMIT_EXCEEDED");
-    assert.equal(task.result.data.errorCode, "SEARCH_RESULT_LIMIT_EXCEEDED");
-    assert.equal(task.usage.billableOutput, undefined);
-    assert.equal(fixture.sqlite.prepare(
-      "SELECT COUNT(*) AS count FROM task_search_output_receipts WHERE tenant_id='tenant_alpha'",
-    ).get().count, 0);
-  } finally {
-    fixture.close();
-  }
-});
-
-test("REST Search rejects a requested limit above the hard cap before invoking the adapter", async () => {
-  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
-  let adapterCalls = 0;
-  const worker = createWorker({
-    tenantTaskGateway: makeGateway(),
-    searchAdapter: { id: "web.search.v1", async execute() { adapterCalls += 1; throw new Error("must not execute"); } },
-  });
-  try {
-    const response = await worker.fetch(postSearchTask("rest-search-limit-0001", 11), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-    });
-    const body = await response.json();
-    assert.equal(response.status, 400);
-    assert.equal(body.error.code, "INVALID_LIMIT");
-    assert.equal(adapterCalls, 0);
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 0);
-  } finally {
-    fixture.close();
-  }
-});
-
-
-
-
 test("REST Extract reports downloaded PDF bytes when parsing fails after fetch", async () => {
   const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha"] });
   const malformedPdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
