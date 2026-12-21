@@ -42,6 +42,33 @@ function seedQuoteFixture(sqlite) {
   ).run(RECEIPT_ID, TENANT, TASK_ID, "c".repeat(64), NOW);
 }
 
+function seedSearchQuoteFixture(sqlite) {
+  const taskId = "task_search_quote_api_01";
+  const receiptId = taskId + ":search:request:1";
+  sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('search-api-v1','active',?1,?1)",
+  ).run(NOW);
+  sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('search-api-v1','search','successful_search_request',2,'exact',0,1,'active')",
+  ).run();
+  const usage = { billableOutput: {
+    schemaVersion: 1, billingStatus: "candidate_not_billable", operation: "search",
+    unitCode: "successful_search_request", successfulUnits: 1, sourceReceiptIds: [receiptId],
+  } };
+  sqlite.prepare(
+    "INSERT INTO tasks (task_id,tenant_id,idempotency_key_hash,request_hash,operation,state,quota_period," +
+    "quota_window_id,plan_code,policy_version,quota_limit,quota_used,quota_remaining,quota_reset_at," +
+    "created_at,updated_at,completed_at,expires_at,usage_json) " +
+    "VALUES (?1,?2,?3,?4,'search','succeeded','daily','2026-12-10','developer','search-api-v1',100,1,99,?5,?5,?5,?5,?6,?7)",
+  ).run(taskId, TENANT, "d".repeat(64), "e".repeat(64), NOW, "2026-12-11T10:00:00.000Z", JSON.stringify(usage));
+  sqlite.prepare(
+    "INSERT INTO task_search_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at) " +
+    "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',2,1,1,'{}','candidate_not_billable',?5)",
+  ).run(receiptId, TENANT, taskId, "f".repeat(64), NOW);
+  return taskId;
+}
+
 function makeGateway({ scopes = ["tasks:read"], tenantId = TENANT } = {}) {
   const identity = { tenantId, planCode: "developer", policyVersion: "test-v1", quotaPeriod: "daily", requestLimit: 10, scopes };
   return {
@@ -91,6 +118,28 @@ test("REST Credit Quote uses authenticated tenant identity and leaves EF balance
     assert.equal(quote.chargeAllowed, false);
     assert.deepEqual(await ledger.getAccount(TENANT), before);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM credit_ledger_entries").get().n, entriesBefore);
+  } finally { fixture.close(); }
+});
+
+test("REST Credit Quote supports Search WebSocket receipts and returns the configured EF cost", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const taskId = seedSearchQuoteFixture(fixture.sqlite);
+    const ledger = await seedAccount(fixture);
+    const before = await ledger.getAccount(TENANT);
+    const worker = createWorker({ tenantTaskGateway: makeGateway(), now: () => NOW });
+    const response = await worker.fetch(new Request(
+      "https://exportflow.me/api/v1/tasks/" + taskId + "/credit-quote",
+      { headers: { authorization: "Bearer test" } },
+    ), { EXPORTFLOW_AUTH_DB: fixture.db });
+    const quote = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(quote.operation, "search");
+    assert.equal(quote.unitCode, "successful_search_request");
+    assert.equal(quote.credits, 2);
+    assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.balance.remainingEfCredits, 10);
+    assert.deepEqual(await ledger.getAccount(TENANT), before);
   } finally { fixture.close(); }
 });
 
