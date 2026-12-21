@@ -122,7 +122,7 @@ test("new task acceptance writes lifecycle events without consuming a request qu
 });
 
 test("same idempotency key and effective request replays without request-balance accounting", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const first = await executeDurableTask(runOptions(fixture, executor));
@@ -145,7 +145,7 @@ test("same idempotency key and effective request replays without request-balance
 });
 
 test("reusing an idempotency key for a different effective request returns HTTP 409", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const first = await executeDurableTask(runOptions(fixture, executor));
@@ -186,7 +186,7 @@ test("legacy request allowance no longer blocks task acceptance", async () => {
 });
 
 test("concurrent retries for one idempotency key claim and execute only one task", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   let calls = 0;
   const executeTask = async (_input, options) => {
     calls += 1;
@@ -244,7 +244,7 @@ test("task reads are tenant-scoped and expose the same retained lifecycle/result
 });
 
 test("durable task status preserves safe failure reasons from the retained execution result", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = {
     creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     executeTask: async (input, options) => ({
@@ -308,7 +308,7 @@ test("migration adds a tenant-expiry index for bounded cleanup", () => {
 });
 
 test("expired task results become inaccessible and are cleared from D1", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor));
@@ -332,7 +332,7 @@ test("expired task results become inaccessible and are cleared from D1", async (
 });
 
 test("an accepted task whose Worker stops before claiming expires when its lease is observed", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const db = {
     prepare(sql) {
       if (sql.startsWith("UPDATE tasks SET state = 'running'")) {
@@ -374,7 +374,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
 });
 
 test("a running task whose executor outlives its lease becomes expired on status read", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   let signalStarted;
   const started = new Promise((resolve) => { signalStarted = resolve; });
   let finishExecution;
@@ -428,7 +428,7 @@ test("a running task whose executor outlives its lease becomes expired on status
 });
 
 test("oversized results are returned once but not retained beyond the configured D1 row budget", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor({ resultBody: "x".repeat(500) });
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor, { resultMaxBytes: 128 }));
@@ -448,7 +448,7 @@ test("oversized results are returned once but not retained beyond the configured
 });
 
 test("invalid idempotency keys are rejected before D1 acceptance", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const invalid = await executeDurableTask(runOptions(fixture, executor, { idempotencyKey: "short" }));
@@ -463,7 +463,7 @@ test("invalid idempotency keys are rejected before D1 acceptance", async () => {
 
 
 test("REST and MCP request shapes share one canonical idempotency fingerprint", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   const restInput = {
     goal: "REST display goal",
@@ -498,7 +498,7 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
 });
 
 test("unsupported adapter outcomes are persisted as valid terminal task states", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor({ state: "unsupported" });
   try {
     const result = await executeDurableTask(runOptions(fixture, executor));
@@ -537,7 +537,7 @@ test("task acceptance uses legacy storage placeholders and ignores request-balan
 
 
 test("Crawl Task dispatches to its resumable coordinator and replays without inline execution", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   const calls = [];
   const options = runOptions(fixture, executor, {
@@ -577,7 +577,7 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
 
 
 test("durable output receipt and terminal Task commit roll back atomically on receipt failure", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const sourceDigest = "a".repeat(64);
   const executeTask = async (_input, options) => ({
     id: options.idFactory(),
@@ -639,7 +639,7 @@ test("durable output receipt and terminal Task commit roll back atomically on re
 });
 
 test("successful grounded Search persists one non-billable WebSocket output receipt and replays it", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const input = { goal: "Search two grounded sources", operation: "search", query: "public metering test query", limit: 2 };
   const result = {
     status: "succeeded",
@@ -724,7 +724,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
 });
 
 test("Search without matching grounded URL source creates no durable receipt", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const input = { goal: "Search with invalid evidence", operation: "search", query: "test query", limit: 1 };
   const usage = {
     schemaVersion: 2, requestsAttempted: 1, responseBytes: 200,
