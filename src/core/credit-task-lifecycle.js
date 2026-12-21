@@ -269,15 +269,15 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
         typeof candidate.receiptSetSha256 !== "string" ||
         !DIGEST.test(candidate.receiptSetSha256) ||
         candidate.receiptCount !== rows.length) {
-      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_INVALID");
     }
     const actualIds = rows.map((row) => row.receipt_id).sort();
     const candidateIds = [...candidate.sourceReceiptIds].sort();
     if (actualIds.some((id, index) => id !== candidateIds[index])) {
-      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+      throw lifecycleError("CREDIT_TASK_RECEIPT_IDS_MISMATCH");
     }
   } else if (candidate && Number(candidate.successfulUnits) > 0) {
-    throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+    throw lifecycleError("CREDIT_TASK_RECEIPT_MISSING");
   }
 
   const ledger = createCreditLedger({ db, now });
