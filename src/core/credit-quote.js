@@ -7,7 +7,7 @@ const UNIT_BY_OPERATION = Object.freeze({
   extract: "successful_document",
   map: "successful_map",
   crawl: "successful_crawl_page",
-  search: "successful_search_request",
+  research: "successful_research",
 });
 const DIGEST = /^[a-f0-9]{64}$/;
 
