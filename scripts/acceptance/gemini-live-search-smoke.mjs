@@ -10,7 +10,7 @@ assert.ok(apiKey, "GEMINI_ACCEPTANCE_API_KEY is required for the one-shot Gemini
 
 const models = [
   {
-    label: "free-tier-gemini-live-2.5-flash-native-audio",
+    label: "gemini-2-5-native-audio-ga",
     model: "gemini-live-2.5-flash-native-audio",
   },
 ];
