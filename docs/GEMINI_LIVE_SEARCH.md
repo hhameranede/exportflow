@@ -13,7 +13,9 @@ npx wrangler secret put GEMINI_API_KEY --name exportflow-mcp-preview
 
 Optional model override:
 
-- `GEMINI_LIVE_MODEL`: defaults to `gemini-2.5-flash-native-audio-preview-12-2025`.
+- `GEMINI_LIVE_MODEL`: defaults to `gemini-live-2.5-flash-native-audio` (GA).
+- The GA model supports Google Search grounding and native AUDIO responses; Thinking is not supported, so do not send `thinkingConfig`.
+- Google currently lists a March 31, 2027 retirement date for this Gemini-platform model. Treat it as a verified near-term GA baseline, not a long-term model commitment; plan and validate its successor before that date.
 
 The Platform Worker handles REST tasks. The MCP Worker runs the same adapter in its own runtime, so both require the secret when Search is invoked over either transport.
 

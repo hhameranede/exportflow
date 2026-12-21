@@ -39,7 +39,7 @@ on:
     required: true
     default: false
    run_gemini_live_acceptance:
-    description: "Run one logical live Gemini Search acceptance (up to 3 metered provider attempts) on the selected isolated feature branch"
+    description: "Run one Gemini 2.5 Native Audio GA Search request through the actual Platform Worker in local Workerd on the exact isolated branch"
     type: boolean
     required: true
     default: false
@@ -49,7 +49,7 @@ on:
     required: true
     default: false
  push:
-  branches: [main, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211, feat/ef-credits-task-lifecycle-20261210, integration/ef-credits-freemius-20261212]
+  branches: [main, test/gemini-search-acceptance-dedicated-key-20261220, feat/durable-task-lifecycle-v1-20261124, feat/p0-stage1-fetch-corpus-refresh-20261204, feat/p0-csv-readability-reconcile-20261128, fix/extract-html-compatibility-diagnostics-20261206, fix/provider-neutral-gemini-search-20261208, feat/freemius-payment-event-reconciliation-20261211, feat/ef-credit-grant-lot-expiry-20261211, feat/ef-credits-task-lifecycle-20261210, integration/ef-credits-freemius-20261212]
  pull_request:
 
 jobs:
@@ -100,16 +100,8 @@ jobs:
       if-no-files-found: error
       retention-days: 7
    - run: npm test
-   - name: Syntax-check the bounded live Gemini Search acceptance
+   - name: Syntax-check the one-shot Gemini 2.5 Native Audio GA Search smoke test
      run: node --check scripts/acceptance/gemini-live-search-smoke.mjs
-   - name: Run one bounded live Gemini Search acceptance (manual, isolated branch only)
-     if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number == 278) ||
-       (github.event_name == 'workflow_dispatch' &&
-        inputs.run_gemini_live_acceptance == true &&
-        github.ref == 'refs/heads/fix/search-links-only-text-mode-20261220') }}
-     env:
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-     run: node scripts/acceptance/gemini-live-search-smoke.mjs
    - run: npm run check
    - name: Run Website Monitoring in local Workerd with disposable local D1
      timeout-minutes: 5
@@ -200,6 +192,40 @@ jobs:
      if: github.event_name == 'pull_request' && github.event.pull_request.number == 142
      continue-on-error: true
      run: node scripts/acceptance/rbndr-dns-preflight.mjs
+
+ gemini-live-smoke:
+  # Keep metered provider diagnostics separate so they cannot short-circuit deterministic CI.
+  needs: test
+  if: >-
+   ${{
+     github.event_name == 'workflow_dispatch' &&
+     inputs.run_gemini_live_acceptance == true &&
+     inputs.acceptance_target_sha == github.sha &&
+     inputs.run_acceptance == false &&
+     inputs.run_crawl_acceptance == false &&
+     inputs.run_freemius_payment_acceptance == false &&
+     inputs.release_production == false &&
+     inputs.production_acceptance_only == false &&
+     inputs.verify_gemini_model_access == false &&
+     github.ref == 'refs/heads/test/gemini-search-acceptance-dedicated-key-20261220'
+   }}
+  runs-on: ubuntu-latest
+  timeout-minutes: 10
+  permissions:
+   contents: read
+  steps:
+   - uses: actions/checkout@v4
+     with:
+      ref: ${{ github.sha }}
+   - uses: actions/setup-node@v4
+     with:
+      node-version: 24
+   - name: Install dependencies from the committed lockfile
+     run: npm ci --no-audit --no-fund
+   - name: Run one-shot Gemini 2.5 Native Audio GA Search through the actual Platform Worker (local Workerd; exact isolated branch only)
+     env:
+      GEMINI_ACCEPTANCE_API_KEY: ${{ secrets.GEMINI_ACCEPTANCE_API_KEY }}
+     run: node scripts/acceptance/gemini-live-search-smoke.mjs
 
  run-stage1-fetch-corpus:
   concurrency:
