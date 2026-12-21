@@ -149,6 +149,48 @@ test("Research reserves and settles exactly one EF Credit for one successful out
   } finally { fixture.close(); }
 });
 
+test("partial and failed Research release the full one-credit reservation", async () => {
+  for (const state of ["partial", "failed"]) {
+    const fixture = createDurableTaskD1();
+    try {
+      seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 1 });
+      await seedAccount(fixture);
+      const taskId = state === "partial" ? "task_research_partial_01" : "task_research_failed_01";
+      const receiptId = taskId + ":research:source:1";
+      const reservation = await reserveTaskCredits({
+        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+        taskId, operation: "research", input: { urls: ["https://example.com/"] },
+        expiresAt: EXPIRY, now: () => NOW,
+      });
+      assert.equal(reservation.reservedAmount, 1);
+      seedTask(fixture.sqlite, {
+        taskId, operation: "research", state,
+        usage: state === "partial"
+          ? { billableOutput: candidate("research", "successful_research", [receiptId], { digest: "d".repeat(64) }) }
+          : undefined,
+      });
+      if (state === "partial") {
+        insertSourceReceipt(fixture.sqlite, {
+          id: receiptId, taskId, operation: "research", unitCode: "successful_research", digest: "d".repeat(64),
+        });
+      }
+
+      const result = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+      assert.equal(result.settled, false);
+      assert.equal(result.released, true);
+      assert.equal(result.reason, "research_not_successful");
+      const stored = fixture.sqlite.prepare(
+        "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      ).get(TENANT, taskId);
+      assert.deepEqual({ ...stored }, { status: "released", reserved_amount: 1, settled_amount: 0, released_amount: 1 });
+      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+      assert.equal(account.available_balance, 1000);
+      assert.equal(account.reserved_balance, 0);
+      assert.equal(account.consumed_lifetime, 0);
+    } finally { fixture.close(); }
+  }
+});
+
 test("Fetch reserves before work and settles only against a persisted verified receipt", async () => {
   const fixture = createDurableTaskD1();
   try {
