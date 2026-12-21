@@ -600,7 +600,7 @@ export async function executeDurableTask({
       : saved;
   }
 
-  if (row.state === "accepted" && creditEnv?.EF_CREDITS_BILLING_ENABLED === "true") {
+  if (row.state === "accepted") {
     try {
       await reserveTaskCredits({
         env: creditEnv, db, tenantId: identity.tenantId, taskId: row.task_id,
