@@ -10,8 +10,6 @@ SELECT
   t.status AS tenant_status,
   t.plan_code,
   p.status AS plan_status,
-  p.quota_period,
-  p.request_limit,
   p.policy_version
 FROM api_keys AS k
 JOIN tenants AS t ON t.tenant_id = k.tenant_id
@@ -151,10 +149,7 @@ export async function authenticateRequest(
     return failure(403, "INSUFFICIENT_SCOPE", "The API key does not have permission for this operation.");
   }
 
-  const requestLimit = Number(row.request_limit);
-  if (!Number.isSafeInteger(requestLimit) || requestLimit < 1 ||
-      !["daily", "monthly"].includes(row.quota_period) ||
-      typeof row.tenant_id !== "string" || typeof row.plan_code !== "string" ||
+  if (typeof row.tenant_id !== "string" || typeof row.plan_code !== "string" ||
       typeof row.policy_version !== "string") {
     return failure(503, "AUTH_BACKEND_INVALID_RECORD", "The tenant plan configuration is invalid.");
   }
@@ -165,8 +160,9 @@ export async function authenticateRequest(
     tenantId: row.tenant_id,
     planCode: row.plan_code,
     policyVersion: row.policy_version,
-    quotaPeriod: row.quota_period,
-    requestLimit,
+    // Legacy task columns remain populated for schema compatibility only.
+    quotaPeriod: "monthly",
+    requestLimit: 1,
     scopes,
   };
 }
