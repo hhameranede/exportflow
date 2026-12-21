@@ -1,6 +1,5 @@
 import { authenticateRequest as authenticateTenantApiKey } from "./tenant-auth.js";
 import { hasTenantScope } from "./tenant-scope.js";
-import { reservePlanRequest } from "./plan-quota.js";
 import { getClientRateLimitKey, PRE_AUTH_MAX_REQUESTS_PER_ISOLATE, PRE_AUTH_WINDOW_MS } from "./client-rate-limit.js";
 import { createRateLimiter } from "./auth.js";
 import { createDurableTenantBurstLimiter, DEFAULT_TENANT_BURST_LIMIT, DEFAULT_TENANT_BURST_WINDOW_MS } from "./durable-tenant-burst-limiter.js";
@@ -14,8 +13,6 @@ function validIdentity(identity) {
     identity && typeof identity.tenantId === "string" &&
     typeof identity.planCode === "string" &&
     typeof identity.policyVersion === "string" &&
-    Number.isSafeInteger(identity.requestLimit) && identity.requestLimit >= 1 &&
-    ["daily", "monthly"].includes(identity.quotaPeriod) &&
     Array.isArray(identity.scopes) &&
     identity.scopes.every((scope) => typeof scope === "string")
   );
@@ -35,9 +32,9 @@ function authorizeScope(identity, requiredScope) {
 }
 
 /**
- * Shared tenant authorization and quota boundary for API-key and OAuth principals.
- * The D1 identity is authoritative; no tenant, plan, scope or quota is read from
- * caller-supplied request data. Both transports use the same tenant DO and D1 quota.
+ * Shared tenant authorization and burst-protection boundary for API-key and OAuth principals.
+ * The D1 identity is authoritative; no tenant, plan or scope is read from
+ * caller-supplied request data. Commercial usage is metered only by EF Credits.
  */
 export function createTenantTaskGateway({
   now = () => new Date().toISOString(),
@@ -46,7 +43,6 @@ export function createTenantTaskGateway({
   tenantBurstLimit = DEFAULT_TENANT_BURST_LIMIT,
   tenantBurstWindowMs = DEFAULT_TENANT_BURST_WINDOW_MS,
   authenticateApiKey = authenticateTenantApiKey,
-  reserveRequest = reservePlanRequest,
 } = {}) {
   const preAuth = preAuthRateLimiter || createRateLimiter({
     windowMs: PRE_AUTH_WINDOW_MS,
@@ -119,32 +115,7 @@ export function createTenantTaskGateway({
     return authorizeIdentity(request, identity, { requiredScope, preAuthChecked: true }, env);
   }
 
-  async function reserve(env = {}, identity) {
-    let quota;
-    try {
-      quota = await reserveRequest({
-        db: env?.EXPORTFLOW_AUTH_DB,
-        identity,
-        now,
-      });
-    } catch {
-      return failure(503, "QUOTA_BACKEND_UNAVAILABLE", "Plan quota storage is temporarily unavailable.");
-    }
 
-    if (!quota?.allowed) {
-      return failure(429, "PLAN_QUOTA_EXCEEDED", "The plan request allowance for this window has been exhausted.", {
-        retryAfterSec: quota?.retryAfterSec,
-        quota: quota ? {
-          limit: quota.limit,
-          remaining: quota.remaining,
-          used: quota.used,
-          resetAt: quota.resetAt,
-          windowId: quota.windowId,
-        } : undefined,
-      });
-    }
-    return { ok: true, quota };
-  }
 
-  return Object.freeze({ authenticate, authorizeIdentity, authorizeScope, reserve });
+  return Object.freeze({ authenticate, authorizeIdentity, authorizeScope });
 }

@@ -7,21 +7,18 @@
 export const SAAS_PLANS = Object.freeze({
   free: {
     id: "free",
-    requestsPerMonth: "1,000",
     creditsPerMonth: "1,000",
     monthlyPrice: "$0",
     badge: null,
   },
   developer: {
     id: "developer",
-    requestsPerMonth: "5,000",
     creditsPerMonth: "5,000",
     monthlyPrice: "$9.99",
     badge: "popular",
   },
   pro: {
     id: "pro",
-    requestsPerMonth: "25,000",
     creditsPerMonth: "25,000",
     monthlyPrice: "$29.99",
     badge: null,
@@ -41,7 +38,7 @@ function getSaasCopy(locale) {
   if (locale === "fr") {
     return {
       pricingTitle: "Des tarifs clairs, conçus pour passer à l’échelle.",
-      pricingLead: "Choisissez le forfait adapté à vos agents IA. Passez de la découverte à la production avec des quotas prévisibles, une sécurité SSRF intégrée et la facturation transparente par Freemius.",
+      pricingLead: "Choisissez le forfait adapté à vos agents IA avec un solde EF Credits unique, une sécurité SSRF intégrée et une facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
       priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 29,99 $ / mois",
@@ -49,7 +46,6 @@ function getSaasCopy(locale) {
       perMonth: "/ mois",
       freeLabel: "Gratuit à vie",
       mostPopular: "Le plus choisi",
-      requestsUnit: "requêtes / mois",
       creditsUnit: "EF Credits / mois",
       plans: {
         free: {
@@ -57,7 +53,7 @@ function getSaasCopy(locale) {
           tagline: "Pour les développeurs indépendants qui intègrent leurs premiers workflows délimités.",
           cta: "Démarrer gratuitement",
           features: [
-            "1 000 requêtes mensuelles incluses",
+            "1 000 EF Credits inclus",
             "Opérations Fetch & Map bornées",
             "Protection SSRF et blocage IP privées",
             "Rétention durable des tâches (24 h)",
@@ -71,7 +67,7 @@ function getSaasCopy(locale) {
           ctaLive: "S’abonner à Developer",
           ctaSandbox: "Tester Developer (Sandbox)",
           features: [
-            "5 000 requêtes / mois + 5 000 EF Credits",
+            "5 000 EF Credits / mois",
             "Les 5 opérations (Fetch, Map, Crawl, Extract, Research)",
             "Idempotence native & historique d’exécution",
             "Limiteur de rafale partagé REST & MCP",
@@ -85,7 +81,7 @@ function getSaasCopy(locale) {
           ctaLive: "S’abonner à Pro",
           ctaSandbox: "Tester Pro (Sandbox)",
           features: [
-            "25 000 requêtes / mois + 25 000 EF Credits",
+            "25 000 EF Credits / mois",
             "Débit élevé et rafales prioritaires",
             "OAuth 2.0 & connecteurs MCP multi-espaces",
             "Surveillance de sites web (monitoring)",
@@ -101,7 +97,7 @@ function getSaasCopy(locale) {
 
       oneTime: "Achat unique",
       benefitsTitle: "Pourquoi s’abonner à ExportFlow ?",
-      benefitsLead: "Bien plus qu’un quota de requêtes : une couche d’infrastructure fiable qui fait gagner des semaines d’ingénierie à votre équipe.",
+      benefitsLead: "Un solde EF Credits unique : une couche d’infrastructure fiable qui fait gagner des semaines d’ingénierie à votre équipe.",
       benefits: [
         ["Coûts et limites prévisibles", "Chaque tâche déclare ses plafonds (1 MiB, 8 s, 3 redirections). Aucune mauvaise surprise sur votre facture en fin de mois."],
         ["Sécurité zéro-confiance intégrée", "Le garde-fou SSRF bloque automatiquement les réseaux privés, métadonnées cloud et adresses IP brutes avant tout appel réseau."],
@@ -113,8 +109,7 @@ function getSaasCopy(locale) {
       compareLead: "Tout ce qui est inclus dans chaque forfait, en toute transparence.",
       colFeature: "Fonctionnalité",
       compareRows: [
-        ["Requêtes mensuelles", "1 000", "5 000", "25 000"],
-        ["EF Credits mensuels (selon activation)", "1 000", "5 000", "25 000"],
+        ["EF Credits mensuels", "1 000", "5 000", "25 000"],
         ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
         ["Map, Crawl & Extract structuré", false, true, true],
         ["URL-first Research (1–3 URLs)", false, true, true],
@@ -125,9 +120,9 @@ function getSaasCopy(locale) {
       ],
       faqTitle: "Questions fréquentes sur les abonnements",
       faqs: [
-        ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Vos quotas s’ajustent immédiatement à la période en cours."],
+        ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Votre allocation mensuelle EF Credits suit la formule active."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
-        ["Que se passe-t-il si j’atteins mon quota ?", "Les requêtes dépassant votre plafond retournent un code HTTP explicite avec l’en-tête de réinitialisation. Vous pouvez attendre le renouvellement mensuel ou changer de formule."],
+        ["Que se passe-t-il si mon solde EF Credits est épuisé ?", "Les opérations facturables sont bloquées avant exécution jusqu’au renouvellement mensuel ou à l’ajout d’un pack EF Credits."],
 
       ],
       checkoutTitle: "Finaliser votre abonnement",
@@ -170,7 +165,6 @@ function getSaasCopy(locale) {
       perMonth: "/ شهر",
       freeLabel: "مجاني دائماً",
       mostPopular: "الأكثر اختياراً",
-      requestsUnit: "طلب / شهر",
       creditsUnit: "EF Credits / شهر",
       plans: {
         free: {
@@ -178,7 +172,7 @@ function getSaasCopy(locale) {
           tagline: "لاستكشاف واجهة API وبناء أولى تجاربك.",
           cta: "ابدأ مجاناً",
           features: [
-            "1,000 طلب شهرياً مشمول",
+            "1,000 EF Credits شهرياً",
             "عمليات Fetch وMap محددة الحدود",
             "حماية SSRF وحظر الشبكات الخاصة",
             "حفظ حالة المهام لمدة 24 ساعة",
@@ -192,7 +186,7 @@ function getSaasCopy(locale) {
           ctaLive: "اشترك في Developer",
           ctaSandbox: "اختبر Developer (Sandbox)",
           features: [
-            "5,000 طلب / شهر + 5,000 EF Credits",
+            "5,000 EF Credits / شهر",
             "العمليات الخمس (Fetch, Map, Crawl, Extract, Research)",
             "منع التكرار (Idempotency) وسجل الأدلة الكامل",
             "محدد معدل مشترك عبر REST وMCP",
@@ -206,7 +200,7 @@ function getSaasCopy(locale) {
           ctaLive: "اشترك في Pro",
           ctaSandbox: "اختبر Pro (Sandbox)",
           features: [
-            "25,000 طلب / شهر + 25,000 EF Credits",
+            "25,000 EF Credits / شهر",
             "سعة أعلى وأولوية في التنفيذ",
             "OAuth 2.0 واتصالات MCP متعددة المساحات",
             "مراقبة المواقع الإلكترونية",
@@ -222,7 +216,7 @@ function getSaasCopy(locale) {
 
       oneTime: "دفعة واحدة",
       benefitsTitle: "لماذا تشترك في ExportFlow؟",
-      benefitsLead: "أكثر من مجرد حصص طلبات: بنية تنفيذ موثوقة توفر على فريقك أسابيع من العمل الهندسي.",
+      benefitsLead: "رصيد EF Credits موحد لكل العمليات: بنية تنفيذ موثوقة توفر أسابيع من العمل الهندسي.",
       benefits: [
         ["تكاليف وحدود واضحة", "كل مهمة تحدد سقفها مسبقاً (1 MiB، 8 ثوانٍ، 3 تحويلات) دون فواتير مفاجئة."],
         ["حماية SSRF مدمجة", "حظر تلقائي للشبكات الخاصة وعناوين IP المباشرة قبل أي اتصال خارجي."],
@@ -234,7 +228,6 @@ function getSaasCopy(locale) {
       compareLead: "نظرة شاملة على كل ما تتضمنه كل باقة.",
       colFeature: "الميزة",
       compareRows: [
-        ["الطلبات الشهرية", "1,000", "5,000", "25,000"],
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
         ["Map وCrawl وExtract المنظم", false, true, true],
@@ -282,7 +275,7 @@ function getSaasCopy(locale) {
 
   return {
     pricingTitle: "Simple, predictable pricing built to scale.",
-    pricingLead: "Run production AI workflows with clear monthly quotas, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
+    pricingLead: "Run production AI workflows with one EF Credits balance, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
     priceOnCheckout: "Developer: $9.99 / month · Pro: $29.99 / month",
@@ -290,7 +283,6 @@ function getSaasCopy(locale) {
     perMonth: "/ mo",
     freeLabel: "Free forever",
     mostPopular: "Most popular",
-    requestsUnit: "requests / month",
     creditsUnit: "EF Credits / month",
     plans: {
       free: {
@@ -298,7 +290,7 @@ function getSaasCopy(locale) {
         tagline: "Explore the API and validate bounded execution in your first workspace.",
         cta: "Start for free",
         features: [
-          "1,000 monthly requests included",
+          "1,000 EF Credits included",
           "Bounded Fetch & Map operations",
           "Fail-closed SSRF & private IP protection",
           "24-hour durable task retention",
@@ -312,7 +304,7 @@ function getSaasCopy(locale) {
         ctaLive: "Subscribe to Developer",
         ctaSandbox: "Test Developer (Sandbox)",
         features: [
-          "5,000 requests / mo + 5,000 EF Credits",
+          "5,000 EF Credits / month",
           "All 5 operations (Fetch, Map, Crawl, Extract, Research)",
           "Idempotent retries & provenance ledger",
           "Shared REST & MCP burst limiter",
@@ -326,7 +318,7 @@ function getSaasCopy(locale) {
         ctaLive: "Subscribe to Pro",
         ctaSandbox: "Test Pro (Sandbox)",
         features: [
-          "25,000 requests / mo + 25,000 EF Credits",
+          "25,000 EF Credits / month",
           "Higher concurrency & burst headroom",
           "Multi-tenant OAuth 2.0 & MCP connections",
           "Website monitoring readiness",
@@ -342,7 +334,7 @@ function getSaasCopy(locale) {
 
     oneTime: "One-time",
     benefitsTitle: "Why teams subscribe to ExportFlow",
-    benefitsLead: "More than request quotas — production execution guardrails that save weeks of custom infrastructure work.",
+    benefitsLead: "One EF Credits balance across operations — production execution guardrails that save weeks of custom infrastructure work.",
     benefits: [
       ["Predictable costs & ceilings", "Every request enforces explicit bounds (1 MiB, 8s timeout, 3 redirects). Zero runaway bills at month end."],
       ["Built-in zero-trust security", "SSRF egress guards block private networks, cloud metadata endpoints, and raw IP literals before connecting."],
@@ -351,10 +343,10 @@ function getSaasCopy(locale) {
       ["Cancel or switch anytime", "No long-term lock-in. Manage your plan, seats, and sessions directly from your account settings."],
     ],
     compareTitle: "Compare plan features",
-    compareLead: "A transparent breakdown of quotas, operations, and governance across every tier.",
+    compareLead: "A transparent breakdown of EF Credits, operations, and governance across every tier.",
     colFeature: "Capability",
     compareRows: [
-      ["Monthly request quota", "1,000", "5,000", "25,000"],
+      ["Monthly EF Credits", "1,000", "5,000", "25,000"],
       ["Bounded HTTP Fetch (1 MiB / 8 s / 3 hops)", true, true, true],
       ["Map, Crawl & structured Extract", false, true, true],
       ["URL-first Research (1–3 URLs)", false, true, true],
@@ -365,9 +357,9 @@ function getSaasCopy(locale) {
     ],
     faqTitle: "Subscription FAQ",
     faqs: [
-      ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; quotas apply cleanly to the active billing window."],
+      ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; your monthly EF Credits allocation follows the active plan."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
-      ["What happens if I hit my monthly quota?", "Requests above your plan limit return a quota error until the monthly allowance resets or you change plans."],
+      ["What happens when my EF Credits balance is empty?", "Billable operations are blocked before execution until your monthly EF Credits allocation renews or you add a top-up pack."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
     ],
     checkoutTitle: "Complete your subscription",
@@ -442,7 +434,7 @@ export function renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRi
               <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
-              <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
+              <strong>${escapeHtml(plan.creditsPerMonth)}</strong> ${escapeHtml(c.creditsUnit)}
             </div>
             <ul class="ef-plan-features">
               ${copy.features.slice(0, 4).map((f) => `<li>${checkIcon()}<span>${escapeHtml(f)}</span></li>`).join("")}
@@ -530,9 +522,7 @@ export function renderSaasPricingPage({
               <span class="ef-price-amount">${plan.id === "free" ? escapeHtml(c.freeLabel) : escapeHtml(plan.monthlyPrice + " " + c.perMonth)}</span>
             </div>
             <div class="ef-plan-quota">
-              <strong>${escapeHtml(plan.requestsPerMonth)}</strong> ${escapeHtml(c.requestsUnit)}
-              <span aria-hidden="true">·</span>
-              <span>${escapeHtml(plan.creditsPerMonth)} ${escapeHtml(c.creditsUnit)}</span>
+              <strong>${escapeHtml(plan.creditsPerMonth)}</strong> ${escapeHtml(c.creditsUnit)}
             </div>
             <ul class="ef-plan-features">
               ${copy.features.map((f) => `<li>${checkIcon()}<span>${escapeHtml(f)}</span></li>`).join("")}
@@ -619,7 +609,7 @@ export function renderSaasCheckoutPage({
   const c = getSaasCopy(locale);
   const planId = plan === "pro" ? "pro" : plan === "free" ? "free" : "developer";
   const selected = c.plans[planId];
-  const quota = SAAS_PLANS[planId].requestsPerMonth;
+  const credits = SAAS_PLANS[planId].creditsPerMonth;
 
   if (planId === "free") {
     return `
@@ -653,7 +643,7 @@ export function renderSaasCheckoutPage({
           <h2>${escapeHtml(selected.name)}</h2>
           <p class="ef-plan-tagline">${escapeHtml(selected.tagline)}</p>
           <p class="ef-plan-price"><strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)} ${escapeHtml(c.perMonth)}</strong></p>
-          <p class="ef-plan-quota"><strong>${escapeHtml(quota)}</strong> ${escapeHtml(c.requestsUnit)}</p>
+          <p class="ef-plan-quota"><strong>${escapeHtml(credits)}</strong> ${escapeHtml(c.creditsUnit)}</p>
           <p class="ef-pricing-disclaimer">${escapeHtml(c.liveNote)}</p>
           <div class="ef-hero-actions">
             ${checkoutButton}

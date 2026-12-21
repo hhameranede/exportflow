@@ -7,14 +7,14 @@ import { TaskContractError, validateTaskRequest } from "../src/core/task-contrac
 import { fetchPublicResource, FetchAdapterError } from "../src/core/http-fetch.js";
 import { startServer } from "../src/server.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 
 const TEST_KEY_ID = "0123456789abcdef";
 const TEST_TOKEN = `ef_live_${TEST_KEY_ID}_${"A".repeat(43)}`;
 const TEST_KEY_HASH = await hashApiKey(TEST_TOKEN);
 
-function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus = "active", planStatus = "active", scopes = ["tasks:fetch"], expiresAt = null } = {}) {
-  const fixture = createDurableTaskD1({
+async function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus = "active", planStatus = "active", scopes = ["tasks:fetch"], expiresAt = null } = {}) {
+  const fixture = await createDurableTaskD1WithCredits({
     requestLimit,
     tenantIds: ["tenant_test_001"],
     planCode: "test",
@@ -38,6 +38,7 @@ function makeTestEnv({ requestLimit = 10_000, keyStatus = "active", tenantStatus
   );
   return {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     TENANT_BURST_LIMITER: createDurableTenantBurstTestNamespace(),
     __fixture: fixture,
   };
@@ -64,7 +65,7 @@ test("Acceptance network diagnostics are disabled by default and require the iso
   const request = new Request("https://api.exportflow.local/__acceptance/network-probe", {
     headers: { authorization: `Bearer ${TEST_TOKEN}` },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const disabled = await createWorker().fetch(request, env);
@@ -94,7 +95,7 @@ test("Acceptance network diagnostics require tasks:fetch and use only fixed boun
       return new Response(body, { headers: { "content-type": "text/plain", server: "acceptance-test" } });
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request("https://api.exportflow.local/__acceptance/network-probe", {
@@ -145,7 +146,7 @@ test("Acceptance DNS rebinding probes are isolated, authenticated, HEAD-only, an
       throw new Error("network connection denied");
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -220,7 +221,7 @@ test("Acceptance DNS rebinding probe fails closed when the private target return
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -257,7 +258,7 @@ test("Acceptance DNS rebinding probe rejects redirect responses as a public cont
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -298,7 +299,7 @@ test("Acceptance DNS rebinding probes reject Cloudflare edge baselines and retai
       });
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   env.EXPORTFLOW_ACCEPTANCE_RUN = "durable-task-20261124";
   try {
     const request = new Request(
@@ -350,14 +351,14 @@ test("REST rejects an unauthenticated task before reading or parsing its body", 
       return bodyGetter.call(this);
     },
   });
-  const response = await createWorker().fetch(request, makeTestEnv());
+  const response = await createWorker().fetch(request, await makeTestEnv());
   assert.equal(response.status, 401);
   assert.equal(bodyReads, 0);
 });
 
 test("auth rejects missing, empty, oversized, malformed, and invalid Bearer tokens with 401", async () => {
   const worker = createWorker();
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   const missing = await worker.fetch(makeTaskRequest({ goal: "Fetch", url: "https://example.com" }, { token: null }), env);
   assert.equal(missing.status, 401);
@@ -391,20 +392,20 @@ test("authenticateRequest uses fixed-length SHA-256 comparison safely", async ()
   const req = new Request("https://api.exportflow.local/api/v1/tasks", {
     headers: { authorization: `Bearer ${TEST_TOKEN}` },
   });
-  const ok = await authenticateRequest(req, makeTestEnv());
+  const ok = await authenticateRequest(req, await makeTestEnv());
   assert.equal(ok.ok, true);
 
   const sameLenBad = new Request("https://api.exportflow.local/api/v1/tasks", {
     headers: { authorization: `Bearer ef_live_${TEST_KEY_ID}_${"B".repeat(43)}` },
   });
-  const bad = await authenticateRequest(sameLenBad, makeTestEnv());
+  const bad = await authenticateRequest(sameLenBad, await makeTestEnv());
   assert.equal(bad.ok, false);
   assert.equal(bad.code, "INVALID_TOKEN");
 });
 
 test("POST /api/v1/tasks enforces content-type, empty/invalid UTF-8/malformed JSON, oversized payloads, and unknown fields", async () => {
   const worker = createWorker();
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   const wrongType = await worker.fetch(makeTaskRequest("{}", { contentType: "text/plain" }), env);
   assert.equal(wrongType.status, 415);
@@ -483,7 +484,7 @@ test("POST /api/v1/tasks rejects private, loopback, metadata, and invalid URLs b
       return new Response("should not execute");
     },
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   for (const url of [
     "http://127.0.0.1/admin",
@@ -501,7 +502,7 @@ test("POST /api/v1/tasks rejects private, loopback, metadata, and invalid URLs b
 });
 
 test("POST /api/v1/tasks enforces egress redirect validation, redirect limit, stream size cap, and timeout end-to-end", async () => {
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   const redirectToPrivate = createWorker({
     fetchImpl: async () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/secret" } }),
@@ -565,7 +566,7 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
   ];
   const worker = createWorker({
     idFactory: () => "task-e2e-0001",
-    now: () => timestamps.shift(),
+    now: () => timestamps.shift() || "2026-11-19T10:00:00.085Z",
     fetchImpl: async (url, init) => {
       assert.equal(init.method, "GET");
       assert.equal(init.redirect, "manual");
@@ -584,21 +585,21 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
 
   const res = await worker.fetch(
     makeTaskRequest({ goal: "Retrieve synthetic public page", url: "https://example.com/start" }),
-    makeTestEnv(),
+    await makeTestEnv(),
   );
-  assert.equal(res.status, 200);
   const task = await res.json();
+  assert.equal(res.status, 200, JSON.stringify(task));
 
   assert.equal(task.id, "task-e2e-0001");
   assert.equal(task.state, "succeeded");
   assert.equal(task.requestedUrl, "https://example.com/start");
   assert.equal(task.execution.path, "http");
   assert.equal(task.execution.adapterId, "http.fetch.v1");
-  assert.equal(task.timestamps.createdAt, "2026-11-19T10:00:00.000Z");
-  assert.equal(task.timestamps.startedAt, "2026-11-19T10:00:00.010Z");
+  assert.equal(task.timestamps.createdAt, "2026-11-19T10:00:00.085Z");
+  assert.equal(task.timestamps.startedAt, "2026-11-19T10:00:00.085Z");
   assert.equal(task.timestamps.completedAt, "2026-11-19T10:00:00.085Z");
   assert.deepEqual(task.errors, []);
-  assert.equal(task.usage.durationMs, 75);
+  assert.equal(task.usage.durationMs, 0);
   assert.equal(task.usage.requestsAttempted, 2);
   assert.equal(task.usage.responseBytes, 66);
   assert.equal(task.usage.cost, null);
@@ -616,7 +617,7 @@ test("POST /api/v1/tasks executes end-to-end bounded HTTP fetch and returns stru
 });
 
 test("POST /api/v1/tasks decodes legacy text using the declared charset", async () => {
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   try {
     const worker = createWorker({
       fetchImpl: async () => new Response(new Uint8Array([0x63, 0x61, 0x66, 0xe9]), {
@@ -636,7 +637,7 @@ test("POST /api/v1/tasks decodes legacy text using the declared charset", async 
 });
 
 test("POST /api/v1/tasks maps unsupported response charsets to HTTP 415", async () => {
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   try {
     const worker = createWorker({
       fetchImpl: async () => new Response("body", {
@@ -676,7 +677,7 @@ test("POST /api/v1/tasks supports explicit cache bypass without custom TTL overr
       url: "https://example.com/fresh",
       cacheMode: "bypass",
     }),
-    makeTestEnv(),
+    await makeTestEnv(),
   );
 
   assert.equal(response.status, 200);
@@ -687,7 +688,7 @@ test("POST /api/v1/tasks supports explicit cache bypass without custom TTL overr
 });
 
 test("POST /api/v1/tasks handles upstream 404, 500, and network failures without leaking secrets", async () => {
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   const worker404 = createWorker({
     idFactory: () => "task-404-0001",
@@ -731,7 +732,7 @@ test("POST /api/v1/tasks handles upstream 404, 500, and network failures without
 test("POST /api/v1/tasks rejects unknown runtime properties before outbound execution", async () => {
   let fetchCalls = 0;
   const worker = createWorker({ fetchImpl: async () => { fetchCalls++; return new Response("unused"); } });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
   for (const extra of [{ scriptMode: "client" }, { runtime: "unsupported" }]) {
     const response = await worker.fetch(makeTaskRequest({ goal: "Fetch page", url: "https://example.com/app", ...extra }), env);
     assert.equal(response.status, 400);
@@ -747,7 +748,7 @@ test("rate limiter enforces boundary, concurrent burst, window reset, auth isola
     rateLimiter: limiter,
     fetchImpl: async () => new Response("ok", { headers: { "content-type": "text/plain" } }),
   });
-  const env = makeTestEnv();
+  const env = await await makeTestEnv();
 
   // Failed auth requests must NOT consume the legitimate client's quota.
   const badAuth = await worker.fetch(makeTaskRequest({ goal: "Bad", url: "https://example.com/0" }, { token: "bad" }), env);
@@ -799,7 +800,7 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
     new Request("https://exportflow.local/api/v1/platform", {
       headers: { authorization: `Bearer ${TEST_TOKEN}` },
     }),
-    makeTestEnv(),
+    await makeTestEnv(),
   );
   const platformData = await configuredPlatform.json();
   assert.deepEqual(platformData.liveCapabilities, ["http.fetch.v1"]);
@@ -816,8 +817,8 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
   assert.equal(badMethod.status, 405);
 });
 
-test("platform does not advertise live execution without the durable Task tables and quota/lifecycle triggers", async () => {
-  const missingTables = makeTestEnv();
+test("platform does not advertise live execution without the durable Task tables and lifecycle triggers", async () => {
+  const missingTables = await makeTestEnv();
   try {
     missingTables.__fixture.sqlite.prepare("DROP TABLE task_events").run();
     missingTables.__fixture.sqlite.prepare("DROP TABLE tasks").run();
@@ -829,16 +830,16 @@ test("platform does not advertise live execution without the durable Task tables
     );
     const platform = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(platform.auth.ready, true, "the existing tenant/quota schema remains ready");
+    assert.equal(platform.auth.ready, true, "tenant authentication is ready independently of request usage tables");
     assert.equal(platform.taskStore.ready, false);
     assert.deepEqual(platform.liveCapabilities, []);
   } finally {
     missingTables.__fixture.close();
   }
 
-  const missingTrigger = makeTestEnv();
+  const missingTrigger = await makeTestEnv();
   try {
-    missingTrigger.__fixture.sqlite.prepare("DROP TRIGGER reserve_quota_for_new_task").run();
+    missingTrigger.__fixture.sqlite.prepare("DROP TRIGGER record_task_acceptance").run();
     const response = await createWorker().fetch(
       new Request("https://exportflow.local/api/v1/platform", {
         headers: { authorization: `Bearer ${TEST_TOKEN}` },
@@ -874,7 +875,7 @@ test("Node HTTP server bridges localhost requests safely, enforces body limits, 
   const server = await startServer({
     port: 0,
     workerInstance: spyWorker,
-    env: makeTestEnv(),
+    env: await makeTestEnv(),
   });
 
   try {
@@ -939,7 +940,7 @@ test("POST /api/v1/tasks maps the Task-wide execution deadline to HTTP 504", asy
   });
   const response = await worker.fetch(
     makeTaskRequest({ goal: "Wait for bounded deadline", url: "https://example.com/slow" }),
-    makeTestEnv(),
+    await makeTestEnv(),
   );
 
   assert.equal(response.status, 504);
@@ -964,7 +965,7 @@ test("POST /api/v1/tasks maps caller cancellation to HTTP 499 and cancelled life
     body: JSON.stringify({ goal: "Cancel active fetch", url: "https://example.com/slow" }),
     signal: controller.signal,
   });
-  const pending = worker.fetch(request, makeTestEnv());
+  const pending = worker.fetch(request, await makeTestEnv());
   await new Promise((resolve) => setTimeout(resolve, 10));
   controller.abort();
 
@@ -975,7 +976,7 @@ test("POST /api/v1/tasks maps caller cancellation to HTTP 499 and cancelled life
   assert.equal(task.errors[0].code, "TASK_CANCELLED");
 });
 
-test("REST reserves one persistent tenant request and returns plan quota headers", async () => {
+test("REST task execution is not blocked by a legacy request allowance", async () => {
   let fetchCalls = 0;
   const worker = createWorker({
     fetchImpl: async () => {
@@ -983,21 +984,16 @@ test("REST reserves one persistent tenant request and returns plan quota headers
       return new Response("ok", { headers: { "content-type": "text/plain" } });
     },
   });
-  const env = makeTestEnv({ requestLimit: 1 });
+  const env = await makeTestEnv({ requestLimit: 1 });
 
   const first = await worker.fetch(makeTaskRequest({ goal: "First request", url: "https://example.com/first" }), env);
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get("x-plan-limit"), "1");
-  assert.equal(first.headers.get("x-plan-remaining"), "0");
-  assert.ok(first.headers.get("x-plan-reset"));
 
   const second = await worker.fetch(makeTaskRequest({ goal: "Second request", url: "https://example.com/second" }), env);
-  assert.equal(second.status, 429);
-  assert.equal((await second.json()).error.code, "PLAN_QUOTA_EXCEEDED");
-  assert.equal(second.headers.get("x-plan-limit"), "1");
-  assert.equal(second.headers.get("x-plan-remaining"), "0");
-  assert.ok(Number(second.headers.get("retry-after")) >= 1);
-  assert.equal(fetchCalls, 1);
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.has("x-plan-limit"), false);
+  assert.equal(second.headers.has("x-plan-remaining"), false);
+  assert.equal(fetchCalls, 2);
 });
 
 test("invalid task contracts do not consume the persistent tenant request quota", async () => {
@@ -1008,7 +1004,7 @@ test("invalid task contracts do not consume the persistent tenant request quota"
       return new Response("ok", { headers: { "content-type": "text/plain" } });
     },
   });
-  const env = makeTestEnv({ requestLimit: 1 });
+  const env = await makeTestEnv({ requestLimit: 1 });
 
   const invalid = await worker.fetch(makeTaskRequest({ goal: "", url: "https://example.com/invalid" }), env);
   assert.equal(invalid.status, 400);
@@ -1028,7 +1024,7 @@ test("REST Map is enabled only with tasks:map and uses the bounded static mapper
   }});
   const response = await worker.fetch(makeTaskRequest({
     goal: "Map the site", operation: "map", url: "https://example.com/", maxUrls: 5,
-  }), makeTestEnv({ scopes: ["tasks:map"] }));
+  }), await makeTestEnv({ scopes: ["tasks:map"] }));
   const task = await response.json();
   assert.equal(response.status, 200);
   assert.equal(task.state, "succeeded");

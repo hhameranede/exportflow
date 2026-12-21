@@ -1,3 +1,5 @@
+> **Metering update — 21 December 2026:** The EF Credits-only implementation in [PR #486](https://github.com/hhameranede/exportflow/pull/486) removes the separate per-tenant Request Quota from task execution. REST and MCP share the EF Credits reservation/settlement lifecycle; burst limiting remains an abuse guard. Legacy quota schema references below are historical compatibility details. This PR is not merged or deployed.
+
 # ExportFlow MCP Worker
 
 ## Source of truth

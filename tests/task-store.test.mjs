@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
 
 const FIXED_TIME = "2026-11-24T10:00:00.000Z";
@@ -12,6 +13,37 @@ const identity = Object.freeze({
   requestLimit: 10,
   scopes: ["tasks:fetch", "tasks:read"],
 });
+
+
+async function createTaskFixture(options = {}) {
+  const fixture = createDurableTaskD1(options);
+  const now = FIXED_TIME;
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('task-store-test-v1','draft',?1,?1)",
+  ).run(now);
+  const insertRule = fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('task-store-test-v1',?1,?2,?3,'exact',0,?4,'active')",
+  );
+  for (const [operation, unitCode, credits, maxUnits] of [
+    ["fetch", "successful_resource", 1, 10000],
+    ["map", "successful_map", 1, 1],
+    ["crawl", "successful_crawl_page", 1, 10000],
+    ["extract", "successful_document", 1, 10000],
+    ["search", "successful_search_request", 2, 1],
+    ["research", "successful_research", 1, 1],
+    ["screenshot", "successful_screenshot", 1, 1],
+  ]) insertRule.run(operation, unitCode, credits, maxUnits);
+  fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='task-store-test-v1'").run();
+  const ledger = createCreditLedger({ db: fixture.db, now: () => now });
+  for (const tenantId of options.tenantIds || ["tenant_alpha"]) {
+    await ledger.grant({
+      tenantId, amount: 100000, idempotencyKey: "task-store-test-grant-" + tenantId,
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+  }
+  return fixture;
+}
 
 function makeInput(overrides = {}) {
   return {
@@ -51,6 +83,7 @@ function runOptions(fixture, executor, extras = {}) {
   return {
     db: fixture.db,
     identity,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     input: makeInput(),
     idempotencyKey: "task-retry-key-0001",
     executeTask: executor.executeTask,
@@ -60,8 +93,24 @@ function runOptions(fixture, executor, extras = {}) {
   };
 }
 
-test("new task acceptance atomically writes one quota reservation and lifecycle events", async () => {
-  const fixture = createDurableTaskD1();
+test("task execution fails closed when EF Credits billing is disabled", async () => {
+  const fixture = await createTaskFixture();
+  const executor = makeExecutor();
+  try {
+    const result = await executeDurableTask(runOptions(fixture, executor, { creditEnv: {} }));
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "CREDIT_BILLING_DISABLED");
+    assert.equal(executor.calls, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM credit_reservations").get().total, 0);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
+  } finally {
+    fixture.close();
+  }
+});
+
+test("new task acceptance writes lifecycle events without consuming a request quota", async () => {
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const accepted = await executeDurableTask(runOptions(fixture, executor));
@@ -70,14 +119,13 @@ test("new task acceptance atomically writes one quota reservation and lifecycle 
     assert.equal(accepted.task.id, "task_alpha_0001");
     assert.equal(accepted.task.goal, "Fetch a public page");
     assert.equal(accepted.task.state, "succeeded");
-    assert.equal(accepted.task.quota.used, 1);
-    assert.equal(accepted.task.quota.remaining, 9);
+    assert.equal("quota" in accepted.task, false);
     assert.equal(executor.calls, 1);
 
     const usage = fixture.sqlite.prepare(
       "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha' AND window_id = '2026-11-24'",
     ).get();
-    assert.equal(usage.requests_used, 1);
+    assert.equal(usage, undefined);
 
     const events = fixture.sqlite.prepare(
       "SELECT event_type FROM task_events WHERE tenant_id = 'tenant_alpha' AND task_id = 'task_alpha_0001' ORDER BY revision",
@@ -88,8 +136,8 @@ test("new task acceptance atomically writes one quota reservation and lifecycle 
   }
 });
 
-test("same idempotency key and effective request replays the existing task without another quota charge", async () => {
-  const fixture = createDurableTaskD1();
+test("same idempotency key and effective request replays without request-balance accounting", async () => {
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const first = await executeDurableTask(runOptions(fixture, executor));
@@ -105,14 +153,14 @@ test("same idempotency key and effective request replays the existing task witho
     assert.equal(retry.task.state, "succeeded");
     assert.equal(executor.calls, 1);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
 });
 
 test("reusing an idempotency key for a different effective request returns HTTP 409", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const first = await executeDurableTask(runOptions(fixture, executor));
@@ -125,14 +173,14 @@ test("reusing an idempotency key for a different effective request returns HTTP 
     assert.equal(conflict.httpStatus, 409);
     assert.equal(conflict.code, "IDEMPOTENCY_KEY_REUSED");
     assert.equal(executor.calls, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
 });
 
-test("quota exhaustion rolls back the task insert and does not leave an accepted event", async () => {
-  const fixture = createDurableTaskD1({ requestLimit: 1 });
+test("legacy request allowance no longer blocks task acceptance", async () => {
+  const fixture = await createTaskFixture({ requestLimit: 1 });
   const executor = makeExecutor();
   try {
     const limitedIdentity = { ...identity, requestLimit: 1 };
@@ -143,19 +191,17 @@ test("quota exhaustion rolls back the task insert and does not leave an accepted
       idFactory: () => "task_alpha_0002",
     }));
     assert.equal(first.ok, true);
-    assert.equal(second.ok, false);
-    assert.equal(second.httpStatus, 429);
-    assert.equal(second.code, "PLAN_QUOTA_EXCEEDED");
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM task_events").get().total, 3);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(second.ok, true);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tasks").get().total, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM task_events").get().total, 6);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM tenant_request_usage").get().total, 0);
   } finally {
     fixture.close();
   }
 });
 
 test("concurrent retries for one idempotency key claim and execute only one task", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   let calls = 0;
   const executeTask = async (_input, options) => {
     calls += 1;
@@ -170,7 +216,7 @@ test("concurrent retries for one idempotency key claim and execute only one task
   };
   const options = {
     db: fixture.db, identity, input: makeInput(), idempotencyKey: "concurrent-key-0001",
-    executeTask, now: () => FIXED_TIME,
+    executeTask, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, now: () => FIXED_TIME,
   };
   try {
     const [first, second] = await Promise.all([
@@ -181,14 +227,14 @@ test("concurrent retries for one idempotency key claim and execute only one task
     assert.equal(second.ok, true);
     assert.equal(first.task.id, second.task.id);
     assert.equal(calls, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
   } finally {
     fixture.close();
   }
 });
 
 test("task reads are tenant-scoped and expose the same retained lifecycle/result", async () => {
-  const fixture = createDurableTaskD1({ tenantIds: ["tenant_alpha", "tenant_beta"] });
+  const fixture = await createTaskFixture({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   const executor = makeExecutor();
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor));
@@ -213,7 +259,7 @@ test("task reads are tenant-scoped and expose the same retained lifecycle/result
 });
 
 test("durable task status preserves safe failure reasons from the retained execution result", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = {
     executeTask: async (input, options) => ({
       id: options.idFactory(),
@@ -276,7 +322,7 @@ test("migration adds a tenant-expiry index for bounded cleanup", () => {
 });
 
 test("expired task results become inaccessible and are cleared from D1", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor));
@@ -300,14 +346,15 @@ test("expired task results become inaccessible and are cleared from D1", async (
 });
 
 test("an accepted task whose Worker stops before claiming expires when its lease is observed", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const db = {
     prepare(sql) {
-      if (sql.startsWith("UPDATE tasks SET state = 'running'")) {
+      if (/^UPDATE tasks SET state\s*=\s*'running'/.test(sql)) {
         return { bind() { return { async first() { return null; } }; } };
       }
       return fixture.db.prepare(sql);
     },
+    batch: fixture.db.batch,
   };
   const executor = makeExecutor();
   try {
@@ -328,7 +375,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
     assert.equal(retry.task.id, accepted.task.id);
     assert.equal(retry.task.state, "expired");
     assert.equal(executor.calls, 0);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
 
     const status = await getDurableTask({
       db: fixture.db, tenantId: "tenant_alpha", taskId: accepted.task.id, now: () => later,
@@ -342,7 +389,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
 });
 
 test("a running task whose executor outlives its lease becomes expired on status read", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   let signalStarted;
   const started = new Promise((resolve) => { signalStarted = resolve; });
   let finishExecution;
@@ -356,6 +403,7 @@ test("a running task whose executor outlives its lease becomes expired on status
     input: makeInput(),
     idempotencyKey: "running-lease-key-0001",
     executeTask,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
     now: () => FIXED_TIME,
     idFactory: () => "task_running_lease_01",
   });
@@ -395,7 +443,7 @@ test("a running task whose executor outlives its lease becomes expired on status
 });
 
 test("oversized results are returned once but not retained beyond the configured D1 row budget", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor({ resultBody: "x".repeat(500) });
   try {
     const completed = await executeDurableTask(runOptions(fixture, executor, { resultMaxBytes: 128 }));
@@ -415,7 +463,7 @@ test("oversized results are returned once but not retained beyond the configured
 });
 
 test("invalid idempotency keys are rejected before D1 acceptance", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   try {
     const invalid = await executeDurableTask(runOptions(fixture, executor, { idempotencyKey: "short" }));
@@ -430,7 +478,7 @@ test("invalid idempotency keys are rejected before D1 acceptance", async () => {
 
 
 test("REST and MCP request shapes share one canonical idempotency fingerprint", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   const restInput = {
     goal: "REST display goal",
@@ -446,11 +494,11 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
   };
   try {
     const first = await executeDurableTask({
-      db: fixture.db, identity, input: restInput, idempotencyKey: "cross-transport-key-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input: restInput, idempotencyKey: "cross-transport-key-01",
       executeTask: executor.executeTask, now: () => FIXED_TIME, idFactory: () => "task_cross_transport_1",
     });
     const retry = await executeDurableTask({
-      db: fixture.db, identity, input: mcpInput, idempotencyKey: "cross-transport-key-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input: mcpInput, idempotencyKey: "cross-transport-key-01",
       executeTask: executor.executeTask, now: () => FIXED_TIME, idFactory: () => "task_cross_transport_2",
     });
     assert.equal(first.ok, true);
@@ -458,14 +506,14 @@ test("REST and MCP request shapes share one canonical idempotency fingerprint", 
     assert.equal(retry.replayed, true);
     assert.equal(retry.task.id, first.task.id);
     assert.equal(executor.calls, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
   } finally {
     fixture.close();
   }
 });
 
 test("unsupported adapter outcomes are persisted as valid terminal task states", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor({ state: "unsupported" });
   try {
     const result = await executeDurableTask(runOptions(fixture, executor));
@@ -480,8 +528,8 @@ test("unsupported adapter outcomes are persisted as valid terminal task states",
   }
 });
 
-test("the task snapshots the quota policy already active in the current usage window", async () => {
-  const fixture = createDurableTaskD1({ requestLimit: 10 });
+test("task acceptance uses legacy storage placeholders and ignores request-balance rows", async () => {
+  const fixture = await createTaskFixture({ requestLimit: 10 });
   const executor = makeExecutor();
   try {
     fixture.sqlite.prepare(
@@ -490,12 +538,13 @@ test("the task snapshots the quota policy already active in the current usage wi
     ).run(FIXED_TIME);
     const first = await executeDurableTask(runOptions(fixture, executor));
     assert.equal(first.ok, true);
-    assert.equal(first.task.quota.limit, 1);
-    assert.equal(first.task.quota.used, 1);
-    assert.equal(first.task.quota.remaining, 0);
-    const stored = fixture.sqlite.prepare("SELECT quota_limit, policy_version FROM tasks WHERE task_id = ?").get(first.task.id);
+    assert.equal("quota" in first.task, false);
+    const stored = fixture.sqlite.prepare("SELECT quota_period, quota_window_id, quota_limit, policy_version FROM tasks WHERE task_id = ?").get(first.task.id);
+    assert.equal(stored.quota_period, "monthly");
+    assert.equal(stored.quota_window_id, "ef-credits-only");
     assert.equal(stored.quota_limit, 1);
-    assert.equal(stored.policy_version, "prior-policy-v0");
+    assert.equal(stored.policy_version, "test-v1");
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id='tenant_alpha'").get().requests_used, 0);
   } finally {
     fixture.close();
   }
@@ -503,7 +552,7 @@ test("the task snapshots the quota policy already active in the current usage wi
 
 
 test("Crawl Task dispatches to its resumable coordinator and replays without inline execution", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const executor = makeExecutor();
   const calls = [];
   const options = runOptions(fixture, executor, {
@@ -535,7 +584,7 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
     assert.equal(calls[1].taskId, first.task.id);
     assert.equal(executor.calls, 0);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
   } finally {
     fixture.close();
   }
@@ -543,7 +592,7 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
 
 
 test("durable output receipt and terminal Task commit roll back atomically on receipt failure", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const sourceDigest = "a".repeat(64);
   const executeTask = async (_input, options) => ({
     id: options.idFactory(),
@@ -605,7 +654,7 @@ test("durable output receipt and terminal Task commit roll back atomically on re
 });
 
 test("successful grounded Search persists one non-billable WebSocket output receipt and replays it", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const input = { goal: "Search two grounded sources", operation: "search", query: "public metering test query", limit: 2 };
   const result = {
     status: "succeeded",
@@ -650,7 +699,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
     };
   };
   const options = {
-    db: fixture.db, identity, input, idempotencyKey: "search-receipt-key-001",
+    db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input, idempotencyKey: "search-receipt-key-001",
     executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0001",
   };
   try {
@@ -690,7 +739,7 @@ test("successful grounded Search persists one non-billable WebSocket output rece
 });
 
 test("Search without matching grounded URL source creates no durable receipt", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createTaskFixture();
   const input = { goal: "Search with invalid evidence", operation: "search", query: "test query", limit: 1 };
   const usage = {
     schemaVersion: 2, requestsAttempted: 1, responseBytes: 200,
@@ -716,7 +765,7 @@ test("Search without matching grounded URL source creates no durable receipt", a
   });
   try {
     const completed = await executeDurableTask({
-      db: fixture.db, identity, input, idempotencyKey: "search-receipt-invalid-01",
+      db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, input, idempotencyKey: "search-receipt-invalid-01",
       executeTask, now: () => FIXED_TIME, idFactory: () => "task_search_0002",
     });
     assert.equal(completed.ok, true);

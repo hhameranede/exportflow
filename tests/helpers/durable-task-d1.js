@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { createCreditLedger } from "../../src/core/credit-ledger.js";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS = [
@@ -27,10 +28,16 @@ const MIGRATIONS = [
   "0021_extract_pdf_page_receipts.sql",
   "0022_canonical_ef_credit_rate_policy_v2.sql",
   "0023_expand_ef_credit_screenshot_operation.sql",
+  "0024_ef_credits_only_task_metering.sql",
+  "0025_expand_ef_credit_research_operation.sql",
+  "0026_research_task_output_receipts.sql",
+  "0027_research_one_ef_credit_policy.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
+  const timestamp = "2026-11-24T10:00:00.000Z";
+  const timestampForMigration = timestamp;
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
     for (const filename of MIGRATIONS.slice(0, 5)) {
@@ -56,9 +63,43 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0009_website_monitoring_api_contracts.sql",
         "0010_monthly_request_plan_policies.sql",
         "0011_canonical_ef_credit_rate_policy_v2.sql",
-        "0014_expand_ef_credit_screenshot_operation.sql",
+        "0012_canonical_ef_credit_rate_policy_v3.sql",
       ]) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      }
+
+      if (customerProductionPolicy) {
+        // Production's v3 activation depends on the approved monthly plan rows
+        // already existing. Seed the same plan policy shape before migration 0013.
+        for (const [planCode, requestLimit] of [["developer", 5000], ["pro", 25000]]) {
+          sqlite.prepare(
+            "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+            "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3) " +
+            "ON CONFLICT(plan_code) DO UPDATE SET quota_period=excluded.quota_period, " +
+            "request_limit=excluded.request_limit, policy_version=excluded.policy_version, " +
+            "status=excluded.status, updated_at=excluded.updated_at",
+          ).run(planCode, requestLimit, timestampForMigration);
+        }
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0013_activate_live_ef_credit_billing.sql"), "utf8"));
+      }
+
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_expand_ef_credit_screenshot_operation.sql"), "utf8"));
+      if (customerFreemiusTopups || !skipResearchMigrations) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0014_freemius_credit_topups.sql"), "utf8"));
+      }
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0015_ef_credits_only_task_metering.sql"), "utf8"));
+      if (customerProductionPolicy) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0015_screenshot_seven_credit_policy_v4.sql"), "utf8"));
+      }
+
+      if (!skipResearchMigrations) {
+        for (const filename of [
+          "0016_expand_ef_credit_research_operation.sql",
+          "0017_research_task_output_receipts.sql",
+          "0018_research_one_ef_credit_policy.sql",
+        ]) {
+          sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+        }
       }
     }
   } else {
@@ -104,8 +145,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
     }
   };
 
-  const timestamp = "2026-11-24T10:00:00.000Z";
-  if (!customerTenantMigrations || planCode !== "free") {
+  if (!customerTenantMigrations || (planCode !== "free" && !customerPdfPageMigrations)) {
     db.prepare(
       "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
       "VALUES (?1, ?2, ?3, ?4, 'active', ?5, ?5) " +
@@ -129,4 +169,35 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       sqlite.close();
     },
   };
+}
+
+export async function createDurableTaskD1WithCredits(options = {}) {
+  const fixture = createDurableTaskD1(options);
+  const now = "2000-01-01T00:00:00.000Z";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('test-ef-credits-v1','draft',?1,?1)",
+  ).run(now);
+  const insertRule = fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES ('test-ef-credits-v1',?1,?2,?3,'exact',0,?4,'active')",
+  );
+  for (const [operation, unitCode, credits, maxUnits] of [
+    ["fetch", "successful_resource", 1, 10000],
+    ["map", "successful_map", 1, 1],
+    ["crawl", "successful_crawl_page", 1, 10000],
+    ["extract", "successful_document", 1, 10000],
+    ["extract", "successful_pdf_page", 1, 10],
+    ["search", "successful_search_request", 2, 1],
+    ["research", "successful_research", 1, 1],
+    ["screenshot", "successful_screenshot", 7, 1],
+  ]) insertRule.run(operation, unitCode, credits, maxUnits);
+  fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='test-ef-credits-v1'").run();
+  const ledger = createCreditLedger({ db: fixture.db, now: () => now });
+  for (const tenantId of options.tenantIds || ["tenant_alpha"]) {
+    await ledger.grant({
+      tenantId, amount: 100000, idempotencyKey: "test-ef-credits-grant-" + tenantId,
+      reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+    });
+  }
+  return fixture;
 }

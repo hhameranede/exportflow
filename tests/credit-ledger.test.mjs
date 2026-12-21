@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { calculateCredits, createCreditLedger } from "../src/core/credit-ledger.js";
+import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 
 function createDb({ policyEffectiveAt, activatePolicy = true, applyActivationTimestampGuardFromMigration9 = false, applyGrantLotMigration = true } = {}) {
   const sqlite = new DatabaseSync(":memory:");
@@ -1366,3 +1367,97 @@ test("grant lot schema rejects identity edits and counter changes that break lot
   }
 });
 
+
+
+test("customer Research migration preserves live Freemius receipts and FK guards", async () => {
+  const fixture = createDurableTaskD1({
+    customerTenantMigrations: true,
+    customerPdfPageMigrations: true,
+    customerProductionPolicy: true,
+    customerFreemiusTopups: true,
+    skipResearchMigrations: true,
+    tenantIds: ["tenant_migration"],
+  });
+  const timestamp = "2026-12-21T18:00:00.000Z";
+  try {
+    const ledger = createCreditLedger({ db: fixture.db, now: () => timestamp });
+    await ledger.grant({
+      tenantId: "tenant_migration",
+      amount: 5000,
+      idempotencyKey: "research-migration-monthly-grant",
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+    });
+    await ledger.grant({
+      tenantId: "tenant_migration",
+      amount: 250,
+      idempotencyKey: "research-migration-topup-grant",
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+    });
+    const grantEntries = fixture.sqlite.prepare(
+      "SELECT entry_id FROM credit_ledger_entries WHERE entry_type='grant' ORDER BY rowid",
+    ).all();
+    assert.equal(grantEntries.length, 2);
+
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_credit_grant_claims " +
+      "(payment_id,subscription_id,license_id,tenant_id,plan_code,billing_cycle,is_renewal,payment_created_at," +
+      "paid_period_ends_at,monthly_allowance,policy_version,idempotency_key,created_at) " +
+      "VALUES ('payment_0001','subscription_0001','license_0001','tenant_migration','developer',1,0,?1,?2,5000," +
+      "'live-target-2026-12-16-v1','monthly-grant-key-0001',?1)",
+    ).run(timestamp, "2027-01-21T18:00:00.000Z");
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_credit_grant_receipts (payment_id,tenant_id,ledger_entry_id,granted_at) " +
+      "VALUES ('payment_0001','tenant_migration',?1,?2)",
+    ).run(grantEntries[0].entry_id, timestamp);
+
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_topup_grant_claims " +
+      "(payment_id,tenant_id,freemius_user_id,product_id,plan_id,pricing_id,credits,gross_cents,currency," +
+      "environment,idempotency_key,created_at) " +
+      "VALUES ('topup_0001','tenant_migration','user_0001','product_0001','plan_0001','price_0001',250,499,'usd',0," +
+      "'topup-grant-key-0001',?1)",
+    ).run(timestamp);
+    fixture.sqlite.prepare(
+      "INSERT INTO freemius_topup_grant_receipts (payment_id,tenant_id,ledger_entry_id,granted_at) " +
+      "VALUES ('topup_0001','tenant_migration',?1,?2)",
+    ).run(grantEntries[1].entry_id, timestamp);
+
+    fixture.sqlite.exec(readFileSync(
+      new URL("../tenant-migrations/0016_expand_ef_credit_research_operation.sql", import.meta.url),
+      "utf8",
+    ));
+    fixture.sqlite.exec(readFileSync(
+      new URL("../tenant-migrations/0017_research_task_output_receipts.sql", import.meta.url),
+      "utf8",
+    ));
+    fixture.sqlite.exec(readFileSync(
+      new URL("../tenant-migrations/0018_research_one_ef_credit_policy.sql", import.meta.url),
+      "utf8",
+    ));
+
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS total FROM freemius_credit_grant_receipts r " +
+      "JOIN credit_ledger_entries l ON l.entry_id=r.ledger_entry_id WHERE r.payment_id='payment_0001'",
+    ).get().total, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS total FROM freemius_topup_grant_receipts r " +
+      "JOIN credit_ledger_entries l ON l.entry_id=r.ledger_entry_id WHERE r.payment_id='topup_0001'",
+    ).get().total, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS total FROM credit_ledger_entries WHERE entry_type='grant'").get().total, 2);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT credits_per_unit FROM credit_rate_rules WHERE policy_version='research-1ef-2026-12-21' AND operation='research'",
+    ).get()?.credits_per_unit, 1);
+    assert.deepEqual(fixture.sqlite.prepare("PRAGMA foreign_key_check").all(), []);
+
+    assert.throws(() => fixture.sqlite.prepare(
+      "UPDATE freemius_credit_grant_receipts SET granted_at=?1 WHERE payment_id='payment_0001'",
+    ).run(timestamp));
+    assert.throws(() => fixture.sqlite.prepare(
+      "DELETE FROM freemius_topup_grant_receipts WHERE payment_id='topup_0001'",
+    ).run());
+  } finally {
+    fixture.close();
+  }
+});

@@ -1,4 +1,4 @@
-const OPERATIONS = new Set(["fetch", "map", "crawl", "extract", "search", "screenshot"]);
+const OPERATIONS = new Set(["fetch", "map", "crawl", "extract", "search", "research", "screenshot"]);
 const ACTORS = new Set(["owner", "admin", "payment", "system"]);
 const REASONS = /^[A-Z][A-Z0-9_]{1,63}$/;
 const MAX = Number.MAX_SAFE_INTEGER;

@@ -286,7 +286,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       <aside class="ef-doc-toc" aria-label="Documentation sections">
         <h2>On this page</h2>
         <nav>
-          <a href="#dev-auth">1. Auth, Quotas &amp; Burst Limits</a>
+          <a href="#dev-auth">1. Auth, EF Credits &amp; Burst Limits</a>
           <a href="#dev-contract">2. Task Request Contract</a>
           <a href="#dev-routing">3. Deterministic Routing</a>
           <a href="#dev-response">4. Result &amp; Provenance</a>
@@ -301,13 +301,13 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
         <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts 1–3 URLs.</p>
 
         <section id="dev-auth" class="ef-doc-section">
-          <h2 id="dev-spec-heading">1. Authentication, Tenant Quotas &amp; Burst Limits</h2>
+          <h2 id="dev-spec-heading">1. Authentication, EF Credits &amp; Burst Limits</h2>
           <p>Task execution in <code>src/core/tenant-task-gateway.js</code> enforces a fail-closed multi-stage gate before any outbound HTTP allocation begins:</p>
           <ul class="ef-spec-list">
             <li><strong>Pre-auth IP rate guard:</strong> Evaluates the connecting client IP before credential hashing.</li>
             <li><strong>Tenant credential verification:</strong> Accepts D1-backed tenant API keys (<code>Authorization: Bearer ef_live_&lt;keyId&gt;_&lt;secret&gt;</code>, verified via SHA-256 constant-time digest) or verified OAuth 2.0 / MCP tenant access claims. Each operation requires its matching scope: <code>tasks:fetch</code>, <code>tasks:map</code>, <code>tasks:crawl</code>, <code>tasks:extract</code>, or <code>tasks:research</code>. The separate <code>tasks:read</code> scope is included in the Production-verified Durable Task lifecycle.</li>
             <li><strong>Shared Durable Object burst limiter:</strong> <code>TenantBurstRateLimiter</code> serializes burst windows across REST and MCP Worker instances.</li>
-            <li><strong>Atomic D1 UTC plan quota:</strong> Reserves quota in <code>tenant_request_usage</code> and emits <code>x-plan-limit</code>, <code>x-plan-remaining</code>, and <code>x-plan-reset</code> headers. Missing D1 or DO bindings fail closed with HTTP <code>503</code>.</li>
+            <li><strong>EF Credits metering:</strong> Reserves the operation cost before execution and settles only verified successful output receipts. Failed operations release their reservation; idempotent retries cannot double-charge.</li>
           </ul>
         </section>
 
@@ -379,12 +379,12 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
 
         <section id="dev-durable" class="ef-doc-section">
           <h2>5. Durable Task Lifecycle — Production Verified</h2>
-          <p><strong>Production verified.</strong> The shared D1-backed task lifecycle is enabled for REST and MCP, with tenant-scoped persistence, idempotency, quota reservation, append-only events, and status reads. The bounded Production smoke workflow exercised synthetic tenant tasks through the real Workers and D1 path and cleaned up its run-scoped data. This is durable task state, not background execution: submissions still run within the request lifecycle.</p>
+          <p><strong>Production verified.</strong> The shared D1-backed task lifecycle is enabled for REST and MCP, with tenant-scoped persistence, idempotency, EF Credit reservation and settlement, append-only events, and status reads. The bounded Production smoke workflow exercised synthetic tenant tasks through the real Workers and D1 path and cleaned up its run-scoped data. This is durable task state, not background execution: submissions still run within the request lifecycle.</p>
           <ul class="ef-spec-list">
-            <li><strong>Idempotent submission:</strong> Optional REST <code>Idempotency-Key</code> values must contain 8–128 visible ASCII characters. The stored value is a tenant-scoped SHA-256 fingerprint, not the raw key. A same-tenant retry with the same effective request replays the original task without reserving quota again; reusing the key for a different request returns HTTP <code>409 IDEMPOTENCY_KEY_REUSED</code>.</li>
+            <li><strong>Idempotent submission:</strong> Optional REST <code>Idempotency-Key</code> values must contain 8–128 visible ASCII characters. The stored value is a tenant-scoped SHA-256 fingerprint, not the raw key. A same-tenant retry with the same effective request replays the original task without reserving EF Credits again; reusing the key for a different request returns HTTP <code>409 IDEMPOTENCY_KEY_REUSED</code>.</li>
             <li><strong>Task status and results:</strong> REST <code>GET /api/v1/tasks/{taskId}</code> and MCP <code>web_task_status({ taskId })</code> require the separate <code>tasks:read</code> scope. Reads are filtered by both tenant and task ID; another tenant receives the same not-found response as an unknown task.</li>
             <li><strong>Lifecycle and retention:</strong> The proposed ledger records accepted, running, partial, succeeded, failed, cancelled, and expired states with ordered events. Results are retained for up to 24 hours, with a 1.5 MB per-task JSON ceiling; the display-only <code>goal</code> is not stored in the retained result JSON.</li>
-            <li><strong>Quota boundary:</strong> The first task-row insert is designed as the single quota acceptance point. A D1 trigger updates the tenant request-usage row and appends the acceptance event atomically; an idempotency conflict must not charge quota a second time.</li>
+            <li><strong>EF Credits boundary:</strong> A task must reserve EF Credits before execution. Verified successful output receipts determine settlement; failed or non-billable tasks release the reservation. Idempotency prevents duplicate reservations or charges.</li>
             <li><strong>Execution limits:</strong> This version remains synchronous and Request-First. It does not add Queues, Workflows, background execution, resumable work, automatic re-run after a Worker crash, or a public cancel endpoint. Expired execution leases are marked expired rather than resumed.</li>
           </ul>
           <div class="ef-notice ef-notice-warn ef-mt-4" role="note">
@@ -483,8 +483,8 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
   if (routePath === "/product") {
     const productLinks = [
       ["/product/web-intelligence", "Web Intelligence", "available", "Bounded Fetch, same-origin Map/Crawl, structured Extract, and URL-first Research.", "web-intelligence"],
-      ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, quota reservation, idempotency, and the durable task lifecycle.", "execution-orchestration"],
-      ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, quota reservation, and 24-hour status and result availability.", "persistent-intelligence"],
+      ["/product/execution-orchestration", "Execution Orchestration", "available", "Tenant authorization, operation scopes, EF Credits metering, idempotency, and the durable task lifecycle.", "execution-orchestration"],
+      ["/product/persistent-intelligence", "Durable Task Lifecycle", "available", "Tenant-scoped task persistence, idempotency, EF Credits metering, and 24-hour status and result availability.", "persistent-intelligence"],
     ];
     return `${pageHero({
 
@@ -522,12 +522,12 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       },
       "/product/execution-orchestration": {
         state: "available",
-        summary: "Validates structured requests, authenticates tenant keys, enforces operation scopes and rate limits, reserves usage quotas, and persists idempotent tenant-scoped task state.",
+        summary: "Validates structured requests, authenticates tenant keys, enforces operation scopes and abuse rate limits, reserves EF Credits, and persists idempotent tenant-scoped task state.",
         details: "Tasks execute within the request lifecycle. Status and results remain available for 24 hours, subject to the documented result-size ceiling. Background queues, resumable execution, streaming progress, and webhooks are outside the current service scope.",
       },
       "/product/persistent-intelligence": {
         state: "available",
-        summary: "Tenant-scoped task persistence, idempotency, quota reservation, lifecycle events, and status reads with 24-hour logical result availability.",
+        summary: "Tenant-scoped task persistence, idempotency, EF Credit reservation and settlement, lifecycle events, and status reads with 24-hour logical result availability.",
         details: "This provides durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks are not part of the current service.",
       },
     }[routePath];
@@ -551,8 +551,8 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
             <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/developers", locale)}">${escapeHtml(t.exploreDocs)} ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
           </div>
           <div class="ef-info-card">
-            <h3>Plans &amp; Quotas</h3>
-            <p>Compare monthly plans, usage allowances, and billing details.</p>
+            <h3>Plans &amp; EF Credits</h3>
+            <p>Compare subscription plans, EF Credits allocations, and billing details.</p>
             <p class="ef-mt-12"><a class="ef-cap-link" href="${hrefFor("/pricing", locale)}">View pricing ${arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a></p>
           </div>
         </div>

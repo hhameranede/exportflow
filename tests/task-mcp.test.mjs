@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createExportFlowPreviewWorker } from "../src/mcp/preview-worker.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 
 const identity = Object.freeze({
   tenantId: "tenant_alpha",
@@ -49,7 +49,7 @@ async function callTool(worker, env, id, name, args) {
 }
 
 test("web_task_status requires tasks:read independently of task execution scopes", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const fetchOnlyGateway = {
     async authenticate(_request, _env, { requiredScope } = {}) {
       const value = { ...identity, scopes: ["tasks:fetch"] };
@@ -72,6 +72,7 @@ test("web_task_status requires tasks:read independently of task execution scopes
   });
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
   };
   try {
@@ -85,7 +86,7 @@ test("web_task_status requires tasks:read independently of task execution scopes
 });
 
 test("MCP task execution and web_task_status share one durable tenant task record", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   let executeCalls = 0;
   const worker = createExportFlowPreviewWorker({
     expectedHost: "mcp.exportflow.me",
@@ -113,6 +114,7 @@ test("MCP task execution and web_task_status share one durable tenant task recor
   });
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
   };
   try {
@@ -138,10 +140,9 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(status.body.result.structuredContent.id, task.id);
     assert.equal(status.body.result.structuredContent.result.data.body, "mcp durable result");
 
-    const quota = fixture.sqlite.prepare(
-      "SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
-    ).get();
-    assert.equal(quota.requests_used, 1);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
+    ).get().count, 0);
 
     const listing = await worker.fetch(new Request("https://mcp.exportflow.me/mcp", {
       method: "POST",
@@ -162,7 +163,7 @@ test("MCP task execution and web_task_status share one durable tenant task recor
 
 
 test("MCP Crawl shares one Task and exposes resumable paginated pages", async () => {
-  const fixture = createDurableTaskD1();
+  const fixture = await createDurableTaskD1WithCredits();
   const calls = [];
   const namespace = {
     idFromName: value => value,
@@ -191,6 +192,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
   });
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     CRAWL_COORDINATOR: namespace,
     MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
   };
@@ -219,7 +221,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     assert.equal(pages.body.result.structuredContent.pages[0].body, "<html>seed</html>");
     assert.deepEqual(calls.map(call => call.path), ["/start", "/start", "/status", "/pages"]);
     assert.ok(calls.every(call => call.tenantId === "tenant_alpha"));
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
 
     const listing = await worker.fetch(new Request("https://mcp.exportflow.me/mcp", {
       method: "POST",

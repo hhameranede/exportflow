@@ -89,26 +89,12 @@ function isAuthConfigured(env) {
   return typeof env?.EXPORTFLOW_AUTH_DB?.prepare === "function";
 }
 
-async function hasQuotaSchema(env) {
-  const db = env?.EXPORTFLOW_AUTH_DB;
-  if (typeof db?.prepare !== "function") return false;
-  try {
-    await db.prepare(
-      "SELECT tenant_id, window_id, plan_code, policy_version, request_limit, requests_used, updated_at FROM tenant_request_usage LIMIT 0",
-    ).first();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 async function hasTaskExecutionSchema(env) {
   const db = env?.EXPORTFLOW_AUTH_DB;
   if (typeof db?.prepare !== "function") return false;
 
   const requiredTriggers = [
-    "guard_task_quota_capacity_before_insert",
-    "reserve_quota_for_new_task",
+    "record_task_acceptance",
     "guard_task_state_transitions",
     "record_task_state_transitions",
     "guard_task_identity_immutable",
@@ -129,8 +115,7 @@ async function hasTaskExecutionSchema(env) {
     ).first();
     const triggerRows = await db.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (" +
-      "'guard_task_quota_capacity_before_insert', 'reserve_quota_for_new_task', " +
-      "'guard_task_state_transitions', 'record_task_state_transitions', " +
+      "'record_task_acceptance', 'guard_task_state_transitions', 'record_task_state_transitions', " +
       "'guard_task_identity_immutable', 'guard_task_events_immutable')",
     ).all();
     const available = new Set((triggerRows?.results || []).map((row) => row.name));
@@ -869,17 +854,6 @@ export function createWorker(options = {}) {
             return json({ error: { code: invalid.code, message: invalid.message } }, invalid.httpStatus);
           }
 
-          let quota;
-          try {
-            quota = await tenantTaskGateway.reserve(env, auth.identity);
-          } catch {
-            return json({ error: { code: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota storage is temporarily unavailable." } }, 503);
-          }
-          if (!quota?.ok) return json({
-            error: { code: quota?.code || "PLAN_QUOTA_EXCEEDED", message: quota?.message || "The plan request allowance has been exhausted." },
-            ...(quota?.quota ? { quota: quota.quota } : {}),
-          }, quota?.httpStatus || 429, quota?.retryAfterSec ? { "retry-after": String(quota.retryAfterSec) } : {});
-
           try {
             const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
             const charged = await executeScreenshotWithCredits({
@@ -897,7 +871,6 @@ export function createWorker(options = {}) {
               }),
             });
             const capture = charged.capture;
-            const planQuota = quota.quota || {};
             return new Response(capture.bytes, {
               status: 200,
               headers: {
@@ -906,9 +879,6 @@ export function createWorker(options = {}) {
                 "x-content-type-options": "nosniff",
                 "content-length": String(capture.bytes.byteLength),
                 ...(typeof capture.browserSessionReused === "boolean" ? { "x-exportflow-browser-session-reused": String(capture.browserSessionReused) } : {}),
-                ...(planQuota.limit ? { "x-plan-limit": String(planQuota.limit) } : {}),
-                ...(Number.isInteger(planQuota.remaining) ? { "x-plan-remaining": String(planQuota.remaining) } : {}),
-                ...(planQuota.resetAt ? { "x-plan-reset": planQuota.resetAt } : {}),
                 "x-exportflow-screenshot-cache": capture.cached ? "HIT" : "MISS",
                 "x-exportflow-screenshot-cache-ttl": "600",
               },
@@ -1002,16 +972,10 @@ export function createWorker(options = {}) {
               outcome.httpStatus,
               {
                 ...(outcome.retryAfterSec ? { "retry-after": String(outcome.retryAfterSec) } : {}),
-                ...(outcome.quota?.limit ? { "x-plan-limit": String(outcome.quota.limit), "x-plan-remaining": "0" } : {}),
-                ...(outcome.quota?.resetAt ? { "x-plan-reset": outcome.quota.resetAt } : {}),
               },
             );
           }
-          const quota = outcome.quota || outcome.task.quota;
           return json(outcome.task, outcome.httpStatus === 202 ? 202 : taskHttpStatus(outcome.task), {
-            ...(quota?.limit ? { "x-plan-limit": String(quota.limit) } : {}),
-            ...(Number.isInteger(quota?.remaining) ? { "x-plan-remaining": String(quota.remaining) } : {}),
-            ...(quota?.resetAt ? { "x-plan-reset": quota.resetAt } : {}),
             ...(outcome.replayed ? { "idempotency-replayed": "true" } : {}),
           });
         }
@@ -1050,8 +1014,8 @@ export function createWorker(options = {}) {
               );
             }
             platformScopes = auth.identity.scopes;
-            authReady = await hasQuotaSchema(env);
-            taskStoreReady = authReady && await hasTaskExecutionSchema(env);
+            authReady = true;
+            taskStoreReady = await hasTaskExecutionSchema(env);
           }
           return json({
             name: "ExportFlow",

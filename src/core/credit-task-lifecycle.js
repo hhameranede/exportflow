@@ -8,6 +8,7 @@ const UNIT_BY_OPERATION = Object.freeze({
   map: "successful_map",
   crawl: "successful_crawl_page",
   search: "successful_search_request",
+  research: "successful_research",
 });
 const DIGEST = /^[a-f0-9]{64}$/;
 const BILLABLE_OPERATIONS = new Set(Object.keys(UNIT_BY_OPERATION));
@@ -152,13 +153,16 @@ async function findTaskReservation(db, tenantId, taskId) {
 }
 
 /**
- * Reserve the maximum bounded output before execution. This is a no-op unless
- * the explicit EF_CREDITS_BILLING_ENABLED flag is true. Request-count quotas
- * remain independent and unchanged.
+ * Reserve the maximum bounded output before execution. Billable task execution
+ * fails closed unless EF_CREDITS_BILLING_ENABLED is explicitly true. EF Credits
+ * are the only commercial usage meter; burst limiting remains a separate abuse guard.
  */
 export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString() } = {}) {
-  if (env.EF_CREDITS_BILLING_ENABLED !== "true" || !BILLABLE_OPERATIONS.has(operation)) {
+  if (!BILLABLE_OPERATIONS.has(operation)) {
     return { enabled: false, reserved: false };
+  }
+  if (env.EF_CREDITS_BILLING_ENABLED !== "true") {
+    throw lifecycleError("CREDIT_BILLING_DISABLED");
   }
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
@@ -234,6 +238,22 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   ).bind(tenantId, taskId).first();
   if (!task) throw lifecycleError("CREDIT_TASK_NOT_FOUND");
   if (reservation.operation !== task.operation) throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
+
+  // Research is priced per completed task, not per partial source. A partial or
+  // failed Research result must release the full reservation even if it contains
+  // one or more valid source receipts.
+  if (task.operation === "research" && task.state !== "succeeded") {
+    if (reservation.status === "settled") {
+      throw lifecycleError("CREDIT_RESEARCH_SETTLED_WITHOUT_SUCCESS");
+    }
+    const ledger = createCreditLedger({ db, now });
+    await ledger.release({
+      tenantId, reservationId: reservation.reservation_id,
+      idempotencyKey: releaseKey(taskId), reasonCode: "RESEARCH_NOT_SUCCESSFUL",
+      metadata: {},
+    });
+    return { enabled: true, settled: false, released: true, reason: "research_not_successful", taskState: task.state };
+  }
   const usage = parseUsage(task.usage_json);
   const candidate = usage?.billableOutput;
   const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
@@ -256,24 +276,25 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   const pdfPageMode = task.operation === "extract" && unitCode === "successful_pdf_page";
   const billableUnits = pdfPageMode ? rows.reduce((total, row) => total + Number(row.page_count), 0) : rows.length;
   if (rows.length > 0) {
-    if (!candidate || candidate.schemaVersion !== 1 ||
-        candidate.billingStatus !== "candidate_not_billable" ||
-        candidate.operation !== task.operation || candidate.unitCode !== unitCode ||
-        candidate.successfulUnits !== billableUnits ||
-        !Array.isArray(candidate.sourceReceiptIds) ||
-        candidate.sourceReceiptIds.length !== rows.length ||
-        typeof candidate.receiptSetSha256 !== "string" ||
-        !DIGEST.test(candidate.receiptSetSha256) ||
-        candidate.receiptCount !== rows.length) {
-      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+    if (!candidate || candidate.schemaVersion !== 1) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_SCHEMA_INVALID");
+    if (candidate.billingStatus !== "candidate_not_billable") throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_STATUS_INVALID");
+    if (candidate.operation !== task.operation) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_OPERATION_MISMATCH");
+    if (candidate.unitCode !== unitCode) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNIT_MISMATCH");
+    if (candidate.successfulUnits !== billableUnits) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNITS_MISMATCH");
+    if (!Array.isArray(candidate.sourceReceiptIds) || candidate.sourceReceiptIds.length !== rows.length) {
+      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_IDS_INVALID");
     }
+    if (typeof candidate.receiptSetSha256 !== "string" || !DIGEST.test(candidate.receiptSetSha256)) {
+      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_DIGEST_INVALID");
+    }
+    if (candidate.receiptCount !== rows.length) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_COUNT_MISMATCH");
     const actualIds = rows.map((row) => row.receipt_id).sort();
     const candidateIds = [...candidate.sourceReceiptIds].sort();
     if (actualIds.some((id, index) => id !== candidateIds[index])) {
-      throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+      throw lifecycleError("CREDIT_TASK_RECEIPT_IDS_MISMATCH");
     }
   } else if (candidate && Number(candidate.successfulUnits) > 0) {
-    throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_MISMATCH");
+    throw lifecycleError("CREDIT_TASK_RECEIPT_MISSING");
   }
 
   const ledger = createCreditLedger({ db, now });

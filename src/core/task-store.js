@@ -1,4 +1,3 @@
-import { getQuotaWindow } from "./plan-quota.js";
 import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
 import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
@@ -91,17 +90,6 @@ async function idempotencyFingerprint(tenantId, key) {
   return sha256("exportflow-task-idempotency-v1:" + tenantId + ":" + key);
 }
 
-function quotaSnapshot(row) {
-  return {
-    period: row.quota_period,
-    limit: Number(row.quota_limit),
-    used: Number(row.quota_used),
-    remaining: Number(row.quota_remaining),
-    resetAt: row.quota_reset_at,
-    windowId: row.quota_window_id,
-  };
-}
-
 function safeJson(value, fallback = null) {
   if (typeof value !== "string" || !value) return fallback;
   try {
@@ -153,7 +141,6 @@ function taskFromRow(row, events = []) {
     }
     return event;
   });
-  task.quota = quotaSnapshot(row);
   task.persistence = {
     resultAvailable: Number(row.result_available) === 1,
     expiresAt: row.expires_at,
@@ -260,7 +247,7 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
-  if (!["fetch", "extract", "map"].includes(operation) || state !== "succeeded" ||
+  if (!["fetch", "extract", "map", "research"].includes(operation) || state !== "succeeded" ||
       result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
 
   if (operation === "fetch") {
@@ -272,6 +259,10 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
         Array.isArray(result.data.fields) ||
         !Array.isArray(result.data.fieldEvidence) || result.data.fieldEvidence.length < 1 ||
         result.data.truncated === true || result.sources.length !== 1) return null;
+  } else if (operation === "research") {
+    if (!result.data?.fields || typeof result.data.fields !== "object" ||
+        Array.isArray(result.data.fields) || typeof result.data.selectedUrl !== "string" ||
+        result.sources.length !== 1 || result.sources[0]?.url !== result.data.selectedUrl) return null;
   }
 
   let source;
@@ -311,7 +302,9 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
     ? "successful_resource"
     : operation === "extract"
       ? (pdfPageMetered ? "successful_pdf_page" : "successful_document")
-      : "successful_map";
+      : operation === "research"
+        ? "successful_research"
+        : "successful_map";
   return Object.freeze({
     receiptId: taskId + ":" + operation + ":source:1",
     tenantId,
@@ -444,29 +437,6 @@ async function verifyTaskSearchOutputReceipt(db, receipt) {
     stored.billing_status === receipt.billingStatus && stored.created_at === receipt.createdAt);
 }
 
-function taskQuotaError(db, identity, windowId, resetAt, timestamp) {
-  return db.prepare(
-    "SELECT request_limit, requests_used FROM tenant_request_usage " +
-    "WHERE tenant_id = ?1 AND window_id = ?2 LIMIT 1",
-  ).bind(identity.tenantId, windowId).first().then((row) => {
-    const retryAfterSec = Math.max(1, Math.ceil((Date.parse(resetAt) - Date.parse(timestamp)) / 1000));
-    return {
-      ok: false,
-      httpStatus: 429,
-      code: "PLAN_QUOTA_EXCEEDED",
-      message: "The plan request allowance for this window has been exhausted.",
-      retryAfterSec,
-      quota: row ? {
-        limit: Number(row.request_limit),
-        used: Number(row.requests_used),
-        remaining: 0,
-        resetAt,
-        windowId,
-      } : undefined,
-    };
-  });
-}
-
 export async function executeDurableTask({
   db,
   identity,
@@ -485,9 +455,7 @@ export async function executeDurableTask({
   try { db = requireDatabase(db); }
   catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
   if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
-      typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string" ||
-      !Number.isSafeInteger(identity.requestLimit) || identity.requestLimit < 1 ||
-      !["daily", "monthly"].includes(identity.quotaPeriod)) {
+      typeof identity.planCode !== "string" || typeof identity.policyVersion !== "string") {
     return { ok: false, httpStatus: 503, code: "AUTH_BACKEND_INVALID_RECORD", message: "Authenticated tenant identity is invalid." };
   }
   if (!input || typeof input !== "object" || Array.isArray(input) ||
@@ -497,12 +465,12 @@ export async function executeDurableTask({
 
   let timestamp;
   let taskId;
-  let quotaWindow;
+  let legacyTaskWindow;
   try {
     timestamp = timestampValue(now);
     taskId = idFactory();
     if (typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId)) throw new TypeError("Task ID is invalid.");
-    quotaWindow = getQuotaWindow(timestamp, identity.quotaPeriod);
+    legacyTaskWindow = { windowId: "ef-credits-only", resetAt: timestamp };
   } catch {
     return { ok: false, httpStatus: 500, code: "TASK_ACCEPTANCE_FAILED", message: "Task acceptance could not be initialized." };
   }
@@ -564,24 +532,17 @@ export async function executeDurableTask({
       keyHash,
       requestHash,
       input.operation || "fetch",
-      identity.quotaPeriod,
-      quotaWindow.windowId,
+      "monthly",
+      legacyTaskWindow.windowId,
       identity.planCode,
       identity.policyVersion,
-      identity.requestLimit,
-      quotaWindow.resetAt,
+      1,
+      legacyTaskWindow.resetAt,
       timestamp,
       leaseExpiresAt,
       expiresAt,
     ).first();
   } catch (error) {
-    if (String(error?.message || error).includes("PLAN_REQUEST_QUOTA_EXCEEDED")) {
-      try {
-        return await taskQuotaError(db, identity, quotaWindow.windowId, quotaWindow.resetAt, timestamp);
-      } catch {
-        return { ok: false, httpStatus: 503, code: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota storage is temporarily unavailable." };
-      }
-    }
     return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task acceptance could not be persisted." };
   }
 
@@ -620,7 +581,7 @@ export async function executeDurableTask({
       await markExpired(db, row, timestamp);
       const expired = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
       return expired.ok
-        ? { ok: true, task: expired.task, quota: expired.task.quota, replayed: true, httpStatus: 200 }
+        ? { ok: true, task: expired.task, replayed: true, httpStatus: 200 }
         : expired;
     } catch {
       return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Expired task acceptance could not be recorded." };
@@ -635,11 +596,11 @@ export async function executeDurableTask({
     }
     const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return saved.ok
-      ? { ok: true, task: saved.task, quota: saved.task.quota, replayed: true, httpStatus: 200 }
+      ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 }
       : saved;
   }
 
-  if (row.state === "accepted" && creditEnv?.EF_CREDITS_BILLING_ENABLED === "true") {
+  if (row.state === "accepted") {
     try {
       await reserveTaskCredits({
         env: creditEnv, db, tenantId: identity.tenantId, taskId: row.task_id,
@@ -667,7 +628,7 @@ export async function executeDurableTask({
         if (!claimed) {
           const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
           if (!latest.ok) return latest;
-          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, quota: latest.task.quota, replayed: true, httpStatus: 200 };
+          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
           if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "CRAWL_TASK_CLAIM_FAILED", message: "Crawl task could not be claimed." };
         }
         row = await readRow(db, identity.tenantId, row.task_id);
@@ -678,7 +639,7 @@ export async function executeDurableTask({
     }
     if (row.state !== "running") {
       const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
-      return latest.ok ? { ok: true, task: latest.task, quota: latest.task.quota, replayed: true, httpStatus: 200 } : latest;
+      return latest.ok ? { ok: true, task: latest.task, replayed: true, httpStatus: 200 } : latest;
     }
     let accepted;
     try {
@@ -691,7 +652,6 @@ export async function executeDurableTask({
     return {
       ok: true,
       task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
-      quota: current.task.quota,
       replayed: wasRunning || !inserted,
       httpStatus: 202,
     };
@@ -703,7 +663,7 @@ export async function executeDurableTask({
         await markExpired(db, row, timestamp);
         const expired = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
         return expired.ok
-          ? { ok: true, task: expired.task, quota: expired.task.quota, replayed: true, httpStatus: 200 }
+          ? { ok: true, task: expired.task, replayed: true, httpStatus: 200 }
           : expired;
       } catch {
         return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Expired task execution could not be recorded." };
@@ -711,7 +671,7 @@ export async function executeDurableTask({
     }
     const running = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return running.ok
-      ? { ok: true, task: running.task, quota: running.task.quota, replayed: true, httpStatus: 202 }
+      ? { ok: true, task: running.task, replayed: true, httpStatus: 202 }
       : running;
   }
 
@@ -729,7 +689,7 @@ export async function executeDurableTask({
   if (!claimed) {
     const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     return current.ok
-      ? { ok: true, task: current.task, quota: current.task.quota, replayed: true, httpStatus: ["accepted", "running"].includes(current.task.state) ? 202 : 200 }
+      ? { ok: true, task: current.task, replayed: true, httpStatus: ["accepted", "running"].includes(current.task.state) ? 202 : 200 }
       : current;
   }
 
@@ -739,7 +699,6 @@ export async function executeDurableTask({
     return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Claimed task could not be read." };
   }
   if (!row) return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Claimed task record is missing." };
-  const quota = quotaSnapshot(row);
   let executed;
   try {
     executed = await executeTask(input, {
@@ -782,31 +741,36 @@ export async function executeDurableTask({
     ...executed,
     id: row.task_id,
     state: finalState,
-    quota,
     persistence: {
       resultAvailable: true,
       expiresAt: persistenceExpiry,
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
-  if (responseTask.usage?.billableOutput) {
-    const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
-    if (persistedOutputReceipt) {
-      const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
-      responseTask.usage = {
-        ...responseTask.usage,
-        billableOutput: {
-          ...responseTask.usage.billableOutput,
-          billingStatus: "candidate_not_billable",
-          sourceReceiptIds: [persistedOutputReceipt.receiptId],
-          receiptCount: 1,
-          receiptSetSha256,
-        },
-      };
-    } else {
-      responseTask.usage = { ...responseTask.usage };
-      delete responseTask.usage.billableOutput;
-    }
+  const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
+  if (persistedOutputReceipt) {
+    const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
+    const successfulUnits = persistedOutputReceipt.unitCode === "successful_pdf_page"
+      ? persistedOutputReceipt.pageCount
+      : persistedOutputReceipt.successfulUnits;
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        ...(responseTask.usage?.billableOutput || {}),
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: persistedOutputReceipt.operation,
+        unitCode: persistedOutputReceipt.unitCode,
+        successfulUnits,
+        sourceReceiptIds: [persistedOutputReceipt.receiptId],
+        receiptCount: 1,
+        receiptSetSha256,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
   }
   const retainedTask = { ...responseTask };
   delete retainedTask.goal;
@@ -872,14 +836,15 @@ export async function executeDurableTask({
         receiptSetSha256: settlement.receiptSetSha256,
       };
     }
-  } catch {
-    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation. Retry with the same Idempotency-Key." };
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Task completed, but its EF Credits settlement is pending safe reconciliation (" + code + "). Retry with the same Idempotency-Key." };
   }
 
   return {
     ok: true,
     task: responseTask,
-    quota,
     replayed: false,
     httpStatus: 200,
   };

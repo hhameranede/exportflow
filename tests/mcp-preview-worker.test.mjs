@@ -5,7 +5,7 @@ import { createAuthServiceJwksFetcher, createExportFlowPreviewWorker } from "../
 import { hashApiKey } from "../src/core/tenant-auth.js";
 import { extractAdapter } from "../src/core/extract.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeWebTask as executeSharedWebTask } from "../src/core/tasks.js";
 import { UNTRUSTED_CONTENT } from "../src/core/content-trust.js";
@@ -69,7 +69,7 @@ function workerRequestForModernNotification() {
   return makeRequest(message, { origin: "https://chatgpt.com" });
 }
 
-function makeWorker(options = {}) {
+async function makeWorker(options = {}) {
   const calls = { tasks: [], limits: [], auth: [], reservations: [] };
   const executeWebTask = async (input, taskOptions) => {
     calls.tasks.push({ input, taskOptions });
@@ -125,10 +125,10 @@ function makeWorker(options = {}) {
   });
   const taskFixture = options.useRealGateway
     ? null
-    : createDurableTaskD1({ requestLimit: options.requestLimit ?? 10, tenantIds: ["tenant_test_001"], planCode: "test" });
+    : await createDurableTaskD1WithCredits({ requestLimit: options.requestLimit ?? 10, tenantIds: ["tenant_test_001"], planCode: "test" });
   if (taskFixture) taskFixture.db.sqlite = taskFixture.sqlite;
   const env = options.env || {
-    ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db } : {}),
+    ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db, EF_CREDITS_BILLING_ENABLED: "true" } : {}),
     EXPORTFLOW_DEPLOYMENT_ENVIRONMENT: options.deploymentEnvironment || "unknown",
     WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
@@ -142,7 +142,7 @@ function makeWorker(options = {}) {
 }
 
 test("Streamable HTTP negotiates media types exactly and accepts valid quality parameters", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const valid = makeRequest(jsonRpc("tools/list"), {
     protocol: "2025-11-25",
     headers: {
@@ -170,7 +170,7 @@ test("Streamable HTTP negotiates media types exactly and accepts valid quality p
 });
 
 test("JSON-RPC rejects malformed params rather than acknowledging a malformed notification", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest({
     jsonrpc: "2.0",
     method: "notifications/initialized",
@@ -222,7 +222,7 @@ test("Auth Service Binding JWKS fetch fails closed on upstream errors or malform
 });
 
 test("health route describes the read-only MCP preview", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(new Request("https://" + HOST + "/health"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -233,7 +233,7 @@ test("health route describes the read-only MCP preview", async () => {
 });
 
 test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
-  const { worker, env } = makeWorker({ env: {
+  const { worker, env } = await makeWorker({ env: {
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
@@ -245,12 +245,11 @@ test("MCP discovery hides Monitoring tools until the feature flag is enabled", a
 test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1 schema", async () => {
   const fixture = createDurableTaskD1({
     customerTenantMigrations: true,
+    customerPdfPageMigrations: true,
     planCode: "free",
     tenantIds: ["tenant_monitor_mcp"],
   });
   try {
-    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
-    fixture.sqlite.exec(readFileSync(new globalThis.URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
     const authScopes = [];
     const identity = {
       tenantId: "tenant_monitor_mcp",
@@ -260,7 +259,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
       requestLimit: 10,
       scopes: ["monitors:read", "monitors:write"],
     };
-    const { worker } = makeWorker({
+    const { worker } = await makeWorker({
       tenantTaskGateway: {
         async authenticate(_request, _env, { requiredScope } = {}) {
           authScopes.push(requiredScope);
@@ -326,21 +325,21 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
 });
 
 test("host guard rejects requests addressed to another hostname", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("initialize"), { url: "https://other.example/mcp" }), env);
   assert.equal(response.status, 421);
   assert.deepEqual(await response.json(), { error: "host_not_allowed" });
 });
 
 test("origin guard rejects untrusted browser origins", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("initialize"), { origin: "https://attacker.example" }), env);
   assert.equal(response.status, 403);
   assert.deepEqual(await response.json(), { error: "origin_not_allowed" });
 });
 
 test("Claude browser origin supports preflight and legacy and modern MCP discovery", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
 
   const preflight = await worker.fetch(makeRequest(undefined, {
     method: "OPTIONS",
@@ -373,7 +372,7 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
 });
 
 test("MCP initialize negotiates a supported protocol version", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("initialize", { protocolVersion: "2025-11-25" }), { protocol: "2025-11-25", origin: "https://chatgpt.com" }), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -388,7 +387,7 @@ test("MCP initialize negotiates a supported protocol version", async () => {
 });
 
 test("tools/list exposes accurate annotations for read-only and task-creating tools", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const body = await response.json();
   const tools = body.result.tools;
@@ -432,7 +431,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
 });
 
 test("2026-07-28 server/discover works without OAuth configuration", async () => {
-  const { worker } = makeWorker({ env: {} });
+  const { worker } = await makeWorker({ env: {} });
   const response = await worker.fetch(makeModernRequest("server/discover"), {});
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -440,7 +439,7 @@ test("2026-07-28 server/discover works without OAuth configuration", async () =>
 });
 
 test("2026-07-28 server/discover advertises the stateless protocol contract", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeModernRequest("server/discover"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -458,7 +457,7 @@ test("2026-07-28 server/discover advertises the stateless protocol contract", as
 });
 
 test("2026-07-28 tools/list returns cache hints and server identity without changing the legacy response", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeModernRequest("tools/list"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -473,7 +472,7 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
 });
 
 test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeModernRequest("tools/call", {
     name: "exportflow_capabilities",
     arguments: {},
@@ -492,7 +491,7 @@ test("2026-07-28 tools/call wraps results in the stateless protocol envelope", a
 });
 
 test("2026-07-28 rejects initialize and acknowledges notification POSTs without a body", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const initialize = await worker.fetch(makeModernRequest("initialize", {
     protocolVersion: "2026-07-28",
   }), env);
@@ -506,7 +505,7 @@ test("2026-07-28 rejects initialize and acknowledges notification POSTs without 
 });
 
 test("2026-07-28 validates per-request metadata and mirrored HTTP headers", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
 
   const missingCapabilities = await worker.fetch(makeModernRequest("tools/list", {}, {
     omitClientCapabilities: true,
@@ -556,7 +555,7 @@ test("2026-07-28 validates per-request metadata and mirrored HTTP headers", asyn
 });
 
 test("web_fetch delegates to shared task execution and applies weighted rate limiting", async () => {
-  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_fetch_123", state: "succeeded" } });
+  const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_fetch_123", state: "succeeded" } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_fetch", arguments: { url: "https://example.com/" },
   }), { headers: {
@@ -572,14 +571,13 @@ test("web_fetch delegates to shared task execution and applies weighted rate lim
   assert.equal(calls.tasks[0].taskOptions.signal.aborted, false);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.42", delta: 1 }]);
   assert.equal(calls.auth[0].requiredScope, "tasks:fetch");
-  assert.equal(body.result.structuredContent.quota.limit, 10);
-  assert.equal(body.result.structuredContent.quota.remaining, 9);
-  assert.equal(calls.reservations.length, 0, "the D1 insert trigger now owns logical quota reservation");
-  assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_test_001'").get().requests_used, 1);
+  assert.equal("quota" in body.result.structuredContent, false);
+  assert.equal(calls.reservations.length, 0);
+  assert.equal(env.EXPORTFLOW_AUTH_DB.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_test_001'").get().count, 0);
 });
 
 test("web_extract forwards CSV column mappings through the shared MCP task path", async () => {
-  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_csv_123", state: "succeeded" } });
+  const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_csv_123", state: "succeeded" } });
   const schema = {
     type: "object",
     properties: {
@@ -616,9 +614,9 @@ test("web_extract forwards CSV column mappings through the shared MCP task path"
   assert.equal(calls.auth[0].requiredScope, "tasks:extract");
 });
 
-test("web_screenshot returns a bounded PNG image using its dedicated scope and quota", async () => {
+test("web_screenshot returns a bounded PNG image without a separate request quota", async () => {
   let captureInput;
-  const { worker, env, calls } = makeWorker({
+  const { worker, env, calls } = await makeWorker({
     captureScreenshot: async (input) => {
       captureInput = input;
       return { bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), viewport: input.viewport, browserSessionReused: true, browserSessionAgeMs: 250, browserSessionBudgetRemainingMs: 569750 };
@@ -643,7 +641,7 @@ test("web_screenshot returns a bounded PNG image using its dedicated scope and q
   assert.equal(captureInput.url, "https://example.com/");
   assert.deepEqual(captureInput.viewport, { width: 1280, height: 720 });
   assert.equal(calls.auth[0].requiredScope, "tasks:screenshot");
-  assert.equal(calls.reservations.length, 1);
+  assert.equal(calls.reservations.length, 0);
   assert.equal(calls.tasks.length, 0);
   assert.deepEqual(calls.limits, [{ key: "203.0.113.43", delta: 5 }]);
 });
@@ -672,7 +670,7 @@ test("web_screenshot returns a replay error for a reused idempotencyKey without 
       WEBSITE_MONITORING_ENABLED: "true",
       MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
     };
-    const { worker } = makeWorker({
+    const { worker } = await makeWorker({
       env,
       captureScreenshot: async (input) => {
         captureCalls += 1;
@@ -703,7 +701,7 @@ test("web_screenshot returns a replay error for a reused idempotencyKey without 
 });
 
 test("web_screenshot denies invalid destinations before rate limiting or quota reservation", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_screenshot", arguments: { url: "http://127.0.0.1/" },
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
@@ -715,7 +713,7 @@ test("web_screenshot denies invalid destinations before rate limiting or quota r
 });
 
 test("invalid tool arguments are rejected before rate limiting or task execution", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_fetch", arguments: { url: "file:///etc/passwd" },
   })), env);
@@ -728,7 +726,7 @@ test("invalid tool arguments are rejected before rate limiting or task execution
 });
 
 test("weighted rate-limit denial returns a tool error and skips execution", async () => {
-  const { worker, env, calls } = makeWorker({ rateAllowed: false });
+  const { worker, env, calls } = await makeWorker({ rateAllowed: false });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_crawl", arguments: { url: "https://example.com/" },
   })), env);
@@ -740,7 +738,7 @@ test("weighted rate-limit denial returns a tool error and skips execution", asyn
 });
 
 test("tool calls fail closed when the rate-limit binding is missing", async () => {
-  const { worker, calls } = makeWorker();
+  const { worker, calls } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_fetch", arguments: { url: "https://example.com/" },
   })), {});
@@ -751,13 +749,13 @@ test("tool calls fail closed when the rate-limit binding is missing", async () =
 });
 
 test("oversized MCP request bodies are rejected", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(undefined, { body: "x".repeat(65_537), headers: { "content-length": "65537" } }), env);
   assert.equal(response.status, 413);
 });
 
 test("chunked request bodies are bounded while streaming even without Content-Length", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode("x".repeat(65_537)));
@@ -780,7 +778,7 @@ test("chunked request bodies are bounded while streaming even without Content-Le
 });
 
 test("MCP request bodies also bound empty stream chunks", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const stream = new ReadableStream({
     start(controller) {
       for (let index = 0; index < 8_193; index += 1) {
@@ -805,7 +803,7 @@ test("MCP request bodies also bound empty stream chunks", async () => {
 });
 
 test("stream cancellation errors do not mask the oversized-body response", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode("x".repeat(65_537)));
@@ -830,7 +828,7 @@ test("stream cancellation errors do not mask the oversized-body response", async
 });
 
 test("oversized-body rejection does not wait for a stalled stream cancellation", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode("x".repeat(65_537)));
@@ -855,7 +853,7 @@ test("oversized-body rejection does not wait for a stalled stream cancellation",
 });
 
 test("malformed Content-Length is rejected before JSON-RPC dispatch", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const malformedLengths = ["1.5", "1e3", "-1", "+1", "NaN"];
 
   for (const contentLength of malformedLengths) {
@@ -872,7 +870,7 @@ test("malformed Content-Length is rejected before JSON-RPC dispatch", async () =
 });
 
 test("MCP endpoint enforces JSON content type and required response media types", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const wrongContentType = await worker.fetch(new Request(URL, {
     method: "POST",
     headers: { "content-type": "text/plain", accept: "application/json, text/event-stream" },
@@ -888,7 +886,7 @@ test("MCP endpoint enforces JSON content type and required response media types"
 });
 
 test("unknown JSON-RPC methods return method-not-found", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/delete")), env);
   const body = await response.json();
   assert.equal(response.status, 404);
@@ -896,7 +894,7 @@ test("unknown JSON-RPC methods return method-not-found", async () => {
 });
 
 test("execution tools fail closed when the tenant D1 binding is missing", async () => {
-  const { worker, env } = makeWorker({ useRealGateway: true });
+  const { worker, env } = await makeWorker({ useRealGateway: true });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_fetch",
     arguments: { url: "https://example.com/" },
@@ -907,7 +905,7 @@ test("execution tools fail closed when the tenant D1 binding is missing", async 
 });
 
 test("tool calls enforce operation-specific scopes before quota reservation", async () => {
-  const { worker, env, calls } = makeWorker({
+  const { worker, env, calls } = await makeWorker({
     authResult: { ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "Scope missing." },
   });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
@@ -921,13 +919,14 @@ test("tool calls enforce operation-specific scopes before quota reservation", as
   assert.equal(calls.tasks.length, 0);
 });
 
-test("MCP rejects exhausted durable task quotas before a second execution", async () => {
-  const fixture = createDurableTaskD1({ requestLimit: 1, tenantIds: ["tenant_test_001"], planCode: "test" });
+test("MCP request allowance does not block a second task execution", async () => {
+  const fixture = await createDurableTaskD1WithCredits({ requestLimit: 1, tenantIds: ["tenant_test_001"], planCode: "test" });
   const mcpEnv = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
-  const { worker, calls } = makeWorker({ env: mcpEnv, requestLimit: 1 });
+  const { worker, calls } = await makeWorker({ env: mcpEnv, requestLimit: 1 });
   const call = () => makeRequest(jsonRpc("tools/call", {
     name: "web_fetch",
     arguments: { url: "https://example.com/" },
@@ -937,9 +936,9 @@ test("MCP rejects exhausted durable task quotas before a second execution", asyn
     assert.equal((await first.json()).result.isError, undefined);
     const second = await worker.fetch(call(), mcpEnv);
     const body = await second.json();
-    assert.equal(body.result.isError, true);
-    assert.equal(body.result.structuredContent.error, "PLAN_QUOTA_EXCEEDED");
-    assert.equal(calls.tasks.length, 1);
+    assert.equal(body.result.isError, undefined);
+    assert.equal(calls.tasks.length, 2);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
   } finally {
     fixture.close();
   }
@@ -948,8 +947,8 @@ test("MCP rejects exhausted durable task quotas before a second execution", asyn
 const TENANT_KEY_ID = "0123456789abcdef";
 const TENANT_TOKEN = "ef_live_" + TENANT_KEY_ID + "_" + "T".repeat(43);
 const TENANT_KEY_HASH = await hashApiKey(TENANT_TOKEN);
-function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
-  const fixture = createDurableTaskD1({
+async function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
+  const fixture = await createDurableTaskD1WithCredits({
     requestLimit,
     tenantIds: ["tenant_mcp_test"],
     planCode: "test",
@@ -968,14 +967,15 @@ function makeTenantD1({ requestLimit = 1, scopes = ["tasks:fetch"] } = {}) {
   return fixture.db;
 }
 
-test("MCP real tenant gateway authorizes, reserves one D1-shaped quota unit, then blocks exhaustion", async () => {
-  const db = makeTenantD1({ requestLimit: 1 });
+test("MCP real tenant gateway authorizes without reserving or enforcing request quota", async () => {
+  const db = await makeTenantD1({ requestLimit: 1 });
   const env = {
     EXPORTFLOW_AUTH_DB: db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     TENANT_BURST_LIMITER: createDurableTenantBurstTestNamespace(),
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
-  const { worker, calls } = makeWorker({
+  const { worker, calls } = await makeWorker({
     useRealGateway: true,
     taskResult: { id: "task_mcp_tenant_01", state: "succeeded" },
     env,
@@ -988,26 +988,25 @@ test("MCP real tenant gateway authorizes, reserves one D1-shaped quota unit, the
   const first = await worker.fetch(makeCall(), env);
   const firstBody = await first.json();
   assert.equal(first.status, 200);
-  assert.equal(firstBody.result.structuredContent.quota.limit, 1);
-  assert.equal(firstBody.result.structuredContent.quota.remaining, 0);
+  assert.equal("quota" in firstBody.result.structuredContent, false);
   assert.equal(calls.tasks.length, 1);
-  assert.equal(db.sqlite.prepare("SELECT requests_used FROM tenant_request_usage WHERE tenant_id = 'tenant_mcp_test'").get().requests_used, 1);
+  assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_mcp_test'").get().count, 0);
 
   const second = await worker.fetch(makeCall(), env);
   const secondBody = await second.json();
-  assert.equal(secondBody.result.isError, true);
-  assert.equal(secondBody.result.structuredContent.error, "PLAN_QUOTA_EXCEEDED");
-  assert.equal(calls.tasks.length, 1);
+  assert.equal(secondBody.result.isError, undefined);
+  assert.equal(calls.tasks.length, 2);
 });
 
 test("MCP real tenant gateway enforces D1-derived operation scope before quota reservation", async () => {
-  const db = makeTenantD1({ requestLimit: 5, scopes: ["tasks:fetch"] });
-  const { worker, calls } = makeWorker({ useRealGateway: true });
+  const db = await makeTenantD1({ requestLimit: 5, scopes: ["tasks:fetch"] });
+  const { worker, calls } = await makeWorker({ useRealGateway: true });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_crawl",
     arguments: { url: "https://example.com/" },
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN, "cf-connecting-ip": "203.0.113.56" } }), {
     EXPORTFLOW_AUTH_DB: db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   });
   const body = await response.json();
@@ -1024,7 +1023,7 @@ test("MCP protected-resource metadata uses configured Auth and MCP origins", asy
     MCP_RESOURCE_URL: "https://mcp-acceptance.hhameranede.workers.dev/mcp",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
-  const { worker } = makeWorker({ env });
+  const { worker } = await makeWorker({ env });
   const response = await worker.fetch(new Request("https://" + HOST + "/.well-known/oauth-protected-resource/mcp"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -1034,7 +1033,7 @@ test("MCP protected-resource metadata uses configured Auth and MCP origins", asy
 });
 
 test("MCP responses include baseline security headers on JSON, empty, and preflight paths", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const required = {
     "strict-transport-security": "max-age=63072000",
     "x-content-type-options": "nosniff",
@@ -1063,7 +1062,7 @@ test("MCP responses include baseline security headers on JSON, empty, and prefli
 });
 
 test("MCP preflight keeps the allowed ChatGPT origin and Vary header while adding security headers", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(undefined, {
     method: "OPTIONS",
     origin: "https://chatgpt.com",
@@ -1081,7 +1080,7 @@ test("protected tool calls return an OAuth challenge scoped to the configured MC
     MCP_RESOURCE_URL: "https://mcp-acceptance.hhameranede.workers.dev/mcp",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
-  const { worker, calls } = makeWorker({ env });
+  const { worker, calls } = await makeWorker({ env });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_fetch",
     arguments: { url: "https://example.com/" },
@@ -1098,7 +1097,7 @@ test("protected tool calls return an OAuth challenge scoped to the configured MC
 });
 
 test("web_search is absent from the public MCP tool surface", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -1107,7 +1106,7 @@ test("web_search is absent from the public MCP tool surface", async () => {
 });
 
 test("web_research requires caller-supplied URLs and forwards them without Search", async () => {
-  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_research_123", state: "succeeded" } });
+  const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_research_123", state: "succeeded" } });
   const urls = ["https://example.org/research"];
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
@@ -1127,7 +1126,7 @@ test("web_research requires caller-supplied URLs and forwards them without Searc
 
 
 test("web_extract publishes and forwards the optional Readability article switch", async () => {
-  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_article_123", state: "succeeded" } });
+  const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_article_123", state: "succeeded" } });
   const listed = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const tools = (await listed.json()).result.tools;
   const extractTool = tools.find((tool) => tool.name === "web_extract");
@@ -1157,7 +1156,7 @@ test("web_extract publishes and forwards the optional Readability article switch
 });
 
 test("web_extract rejects a non-boolean article switch before rate limiting or execution", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_extract",
     arguments: {
@@ -1176,7 +1175,7 @@ test("web_extract rejects a non-boolean article switch before rate limiting or e
 
 
 test("web_extract executes a PDF end-to-end through MCP and the shared Extract task path", { skip: typeof globalThis.Iterator !== "function" }, async () => {
-  const fixture = createDurableTaskD1({
+  const fixture = await createDurableTaskD1WithCredits({
     requestLimit: 10,
     tenantIds: ["tenant_test_001"],
     planCode: "test",
@@ -1224,6 +1223,7 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
   });
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   };
   const schema = {
@@ -1293,7 +1293,7 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
 });
 
 test("web_research accepts Agent-supplied URLs and forwards them without Search arguments", async () => {
-  const { worker, env, calls } = makeWorker({ taskResult: { id: "task_agent_research_123", state: "succeeded" } });
+  const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_agent_research_123", state: "succeeded" } });
   const urls = ["https://example.org/a", "https://example.net/b"];
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const listed = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
@@ -1321,7 +1321,7 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
 });
 
 test("web_research rejects unsafe or mixed Agent URL arguments before rate limiting", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research",
@@ -1349,7 +1349,7 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
 });
 
 test("ExportFlow capabilities expose Browser Sessions reuse for individual screenshots", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "exportflow_capabilities", arguments: {},
   }), { headers: { "cf-connecting-ip": "203.0.113.43", authorization: "Bearer " + TENANT_TOKEN } }), env);
@@ -1370,7 +1370,7 @@ test("ExportFlow capabilities expose Browser Sessions reuse for individual scree
 
 
 test("ExportFlow capabilities distinguish deployment environment from product maturity", async () => {
-  const { worker, env } = makeWorker({ deploymentEnvironment: "production" });
+  const { worker, env } = await makeWorker({ deploymentEnvironment: "production" });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "exportflow_capabilities", arguments: {},
   }), { headers: { "cf-connecting-ip": "203.0.113.44", authorization: "Bearer " + TENANT_TOKEN } }), env);
@@ -1387,7 +1387,7 @@ test("opt-in MCP connection diagnostics record only sanitized request metadata",
   console.log = (...args) => entries.push(args);
   try {
     const secret = "synthetic-never-log-this-secret-value";
-    const { worker, env } = makeWorker({ env: { MCP_DIAGNOSTIC_CAPTURE: "true" } });
+    const { worker, env } = await makeWorker({ env: { MCP_DIAGNOSTIC_CAPTURE: "true" } });
     const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
       origin: "https://chatgpt.com",
       headers: {
@@ -1453,7 +1453,7 @@ test("MCP connection diagnostics remain silent unless explicitly enabled", async
   const entries = [];
   console.log = (...args) => entries.push(args);
   try {
-    const { worker, env } = makeWorker();
+    const { worker, env } = await makeWorker();
     const response = await worker.fetch(makeRequest(jsonRpc("tools/list"), {
       origin: "https://chatgpt.com",
     }), env);

@@ -84,14 +84,14 @@ export const CAPABILITIES = Object.freeze([
   {
     id: "orchestration",
     index: "05",
-    name: "Gateway, Auth & Quotas",
+    name: "Gateway, Auth & EF Credits",
     adapterId: "tenant-task-gateway / Better Auth",
     maturity: "Production Verified",
     maturityKey: "available",
     summary:
-      "Tenant API-key authentication, operation scopes, UTC quota windows, Durable Object burst limits, and D1-backed task lifecycle.",
+      "Tenant API-key authentication, operation scopes, EF Credits metering, Durable Object burst limits, and D1-backed task lifecycle.",
     details:
-      "The REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, atomic quota reservation, idempotency, and tenant-scoped task status and results.",
+      "The REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, EF Credit reservation and settlement, idempotency, and tenant-scoped task status and results.",
     limits: [
       "Tasks execute inline; no background queue, automatic resume, or resumable Crawl",
       "Task result/status availability is logically limited to 24 hours (1.5 MB retained-result ceiling)",
@@ -156,20 +156,20 @@ export const PLATFORM_LAYERS = Object.freeze([
     name: "Task Contract",
     maturity: "Production Verified",
     responsibility:
-      "Schema boundary that validates every incoming payload before quota reservation, routing, or outbound network allocation occurs.",
+      "Schema boundary that validates every incoming payload before EF Credit reservation, routing, or outbound network allocation occurs.",
     howItWorks:
-      "Enforces a 32 KiB JSON body ceiling, fatal UTF-8 decoding, an explicit allowlist of task, URL, operation, and bounded limit fields, and rejects unknown properties before quota reservation or network allocation.",
-    controls: "Unknown properties are rejected before quota reservation or outbound execution; each supported operation requires its dedicated tenant scope.",
+      "Enforces a 32 KiB JSON body ceiling, fatal UTF-8 decoding, an explicit allowlist of task, URL, operation, and bounded limit fields, and rejects unknown properties before EF Credit reservation or network allocation.",
+    controls: "Unknown properties are rejected before EF Credit reservation or outbound execution; each supported operation requires its dedicated tenant scope.",
   },
   {
     id: "auth-policy",
     step: "Layer 03",
-    name: "Authentication, Quotas & Policy",
+    name: "Authentication, EF Credits & Policy",
     maturity: "Production Verified",
     responsibility:
-      "Ensures only authorized tenants execute tasks within burst limits, plan quotas, and safe outbound network boundaries.",
+      "Ensures only authorized tenants execute tasks within burst limits, EF Credit balance limits, and safe outbound network boundaries.",
     howItWorks:
-      "Checks pre-auth client IP burst rate, verifies D1-backed tenant API keys (ef_live_<keyId>_<secret> via SHA-256) or OAuth tenant claims, enforces a shared Durable Object TenantBurstRateLimiter, reserves D1 UTC quota windows, and applies EGRESS_POLICY before and during redirects.",
+      "Checks pre-auth client IP burst rate, verifies D1-backed tenant API keys (ef_live_<keyId>_<secret> via SHA-256) or OAuth tenant claims, enforces a shared Durable Object TenantBurstRateLimiter, reserves EF Credits before execution, and applies EGRESS_POLICY before and during redirects.",
     controls: "Fails closed without D1/DO bindings; rejects IP literals, local/reserved hostnames, ExportFlow origins, embedded credentials, non-default ports.",
   },
   {
@@ -289,7 +289,7 @@ export const USE_CASES = Object.freeze([
     maturity: "Production Verified (inline execution)",
     maturityKey: "available",
     summary:
-      "Tenant-scoped task records, idempotent submission, quota reservation, lifecycle events, and status/result reads.",
+      "Tenant-scoped task records, idempotent submission, EF Credit reservation and settlement, lifecycle events, and status/result reads.",
     problem:
       "Callers need safe retries and a way to inspect task outcomes without treating every request as an untracked one-shot call.",
     agentRole:
@@ -367,7 +367,6 @@ export const DEVELOPER_ERROR_CODES = Object.freeze([
   { code: "UNAUTHORIZED / INVALID_TOKEN", status: 401, cause: "Missing, malformed, revoked, expired, or non-matching ef_live_* Bearer API key.", recovery: "Send an active Authorization: Bearer ef_live_<keyId>_<secret> header." },
   { code: "INSUFFICIENT_SCOPE", status: 403, cause: "The presented tenant key or OAuth token lacks the required tasks:fetch scope.", recovery: "Issue a credential with the tasks:fetch scope." },
   { code: "RATE_LIMITED", status: 429, cause: "Pre-auth client IP ceiling or shared Durable Object tenant burst window exceeded.", recovery: "Honor Retry-After header seconds before retrying." },
-  { code: "QUOTA_EXCEEDED", status: 429, cause: "Tenant UTC daily or monthly plan request quota in D1 is exhausted.", recovery: "Wait for the x-plan-reset UTC boundary or upgrade tenant plan." },
   { code: "UNSUPPORTED_MEDIA_TYPE", status: 415, cause: "Request Content-Type is not application/json.", recovery: "Set Content-Type: application/json." },
   { code: "PAYLOAD_TOO_LARGE", status: 413, cause: "Task JSON request exceeds 32,768 bytes.", recovery: "Trim goal text or unused fields within 32 KiB." },
   { code: "INVALID_TASK / INVALID_GOAL / INVALID_LIMIT", status: 400, cause: "Unknown keys, invalid goal length, or out-of-range limits.", recovery: "Restrict keys to documented contract and integer limits." },
@@ -376,6 +375,9 @@ export const DEVELOPER_ERROR_CODES = Object.freeze([
   { code: "RESPONSE_TOO_LARGE", status: 413, cause: "Upstream content-length or streamed body exceeded maxBytes.", recovery: "Increase limits.maxBytes up to 1,048,576 or target a smaller document." },
   { code: "UPSTREAM_TIMEOUT", status: 504, cause: "Upstream server did not complete within limits.timeoutMs.", recovery: "Retry with backoff or adjust timeoutMs up to 8000." },
   { code: "REDIRECT_NOT_ALLOWED / REDIRECT_DOWNGRADE", status: 502, cause: "Redirect pointed to blocked destination or downgraded HTTPS to HTTP.", recovery: "Inspect target chain; policy intentionally blocks unsafe hops." },
+  { code: "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", status: 402, cause: "The tenant has insufficient available EF Credits for the bounded Task reservation.", recovery: "Add EF Credits or wait for the next plan allocation before retrying." },
+  { code: "CREDIT_BILLING_DISABLED / CREDIT_BILLING_SCHEMA_UNAVAILABLE", status: 503, cause: "EF Credits billing is not explicitly enabled or its ledger schema is unavailable.", recovery: "Contact ExportFlow support; the Task is not executed while billing is unavailable." },
+  { code: "CREDIT_SETTLEMENT_PENDING", status: 503, cause: "A completed Task is awaiting verified EF Credits settlement.", recovery: "Retry with the same Idempotency-Key; settlement is idempotent and will not double-charge." },
 ]);
 
 export const FAQ_ITEMS = Object.freeze([
