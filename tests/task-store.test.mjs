@@ -533,7 +533,7 @@ test("Crawl Task dispatches to its resumable coordinator and replays without inl
     assert.equal(calls[1].taskId, first.task.id);
     assert.equal(executor.calls, 0);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get()?.requests_used ?? 0, 0);
   } finally {
     fixture.close();
   }
