@@ -73,11 +73,13 @@ async function seedAccount(fixture) {
 test("billing flag off leaves task balances and ledger untouched", async () => {
   const fixture = createDurableTaskD1();
   try {
-    const result = await reserveTaskCredits({
-      env: {}, db: fixture.db, tenantId: TENANT, taskId: "task_lifecycle_001",
-      operation: "fetch", input: {}, expiresAt: EXPIRY, now: () => NOW,
-    });
-    assert.deepEqual(result, { enabled: false, reserved: false });
+    await assert.rejects(
+      reserveTaskCredits({
+        env: {}, db: fixture.db, tenantId: TENANT, taskId: "task_lifecycle_001",
+        operation: "fetch", input: {}, expiresAt: EXPIRY, now: () => NOW,
+      }),
+      (error) => error.code === "CREDIT_BILLING_DISABLED",
+    );
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM credit_reservations").get().n, 0);
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS n FROM credit_ledger_entries").get().n, 0);
   } finally { fixture.close(); }
