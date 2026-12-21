@@ -4165,11 +4165,11 @@ html[data-motion="paused"] .ef-timeline-step {
 .ef-auth-resend[hidden],
 [data-auth-gate][hidden],
 [data-auth-workspace-link][hidden],
-[data-auth-header-signout][hidden],
 [data-auth-drawer-workspace][hidden],
-[data-auth-drawer-signout][hidden],
 [data-auth-drawer-signin][hidden],
 [data-auth-drawer-account][hidden],
+[data-auth-header-guest-cta][hidden],
+[data-auth-drawer-guest-actions][hidden],
 [data-ws-key-reveal][hidden],
 [data-two-factor-enable-form][hidden],
 [data-two-factor-enrollment][hidden] {
