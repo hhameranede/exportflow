@@ -34,7 +34,7 @@ const MIGRATIONS = [
   "0027_research_one_ef_credit_policy.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
@@ -61,13 +61,38 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         "0009_website_monitoring_api_contracts.sql",
         "0010_monthly_request_plan_policies.sql",
         "0011_canonical_ef_credit_rate_policy_v2.sql",
-        "0014_expand_ef_credit_screenshot_operation.sql",
-        "0015_ef_credits_only_task_metering.sql",
-        "0016_expand_ef_credit_research_operation.sql",
-        "0017_research_task_output_receipts.sql",
-        "0018_research_one_ef_credit_policy.sql",
+        "0012_canonical_ef_credit_rate_policy_v3.sql",
       ]) {
         sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      }
+
+      // Production's v3 activation depends on the approved monthly plan rows
+      // already existing. Seed the same plan policy shape before migration 0013.
+      for (const [planCode, requestLimit] of [["developer", 5000], ["pro", 25000]]) {
+        sqlite.prepare(
+          "INSERT INTO plan_policies (plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+          "VALUES (?1,'monthly',?2,'production-fixture-v1','active',?3,?3)",
+        ).run(planCode, requestLimit, timestampForMigration);
+      }
+
+      for (const filename of [
+        "0013_activate_live_ef_credit_billing.sql",
+        "0014_expand_ef_credit_screenshot_operation.sql",
+        "0014_freemius_credit_topups.sql",
+        "0015_ef_credits_only_task_metering.sql",
+        "0015_screenshot_seven_credit_policy_v4.sql",
+      ]) {
+        sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+      }
+
+      if (!skipResearchMigrations) {
+        for (const filename of [
+          "0016_expand_ef_credit_research_operation.sql",
+          "0017_research_task_output_receipts.sql",
+          "0018_research_one_ef_credit_policy.sql",
+        ]) {
+          sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
+        }
       }
     }
   } else {
@@ -114,6 +139,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
   };
 
   const timestamp = "2026-11-24T10:00:00.000Z";
+  const timestampForMigration = timestamp;
   if (!customerTenantMigrations || planCode !== "free") {
     db.prepare(
       "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
