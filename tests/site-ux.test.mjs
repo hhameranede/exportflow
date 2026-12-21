@@ -95,7 +95,7 @@ test("unified design system serves canonical product pages with interactive rich
 
   const developersHtml = await fetchHtml("/developers");
   assert.match(developersHtml, /INSUFFICIENT_SCOPE/);
-  assert.match(developersHtml, /QUOTA_EXCEEDED/);
+  assert.match(developersHtml, /CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE/);
   assert.match(developersHtml, /URL_NOT_ALLOWED/);
   assert.doesNotMatch(developersHtml, /BROWSER_UNAVAILABLE|web\\.browser\\.v1|Browser Run/i);
   assert.equal(MARKETING_PATHS.includes("/product/browser-automation"), false);
