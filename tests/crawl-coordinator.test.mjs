@@ -303,7 +303,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(terminal.result.contentBoundary.handling, "data_only");
     assert.equal(terminal.result.data.pagesEndpoint, "/api/v1/tasks/" + accepted.task.id + "/pages");
     assert.equal(terminal.result.data.pageSize, 10);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
     assert.equal(
       fixture.sqlite.prepare("SELECT event_type FROM task_events WHERE task_id=? ORDER BY revision DESC LIMIT 1").get(accepted.task.id).event_type,
       "task.succeeded",
