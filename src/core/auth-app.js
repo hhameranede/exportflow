@@ -88,7 +88,7 @@ const REQUIRED_TENANT_OAUTH_TRIGGERS = Object.freeze([
 const MCP_SCOPES = Object.freeze([
   "openid", "profile", "email", "offline_access",
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
-  "tasks:search", "tasks:research", "tasks:read", "tasks:screenshot",
+  "tasks:research", "tasks:read", "tasks:screenshot",
   "monitors:read", "monitors:write",
 ]);
 

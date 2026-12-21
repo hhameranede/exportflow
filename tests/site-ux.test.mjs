@@ -21,12 +21,10 @@ test("FAQ is included in the marketing routes and renders eight accessible discl
   assert.equal((html.match(/data-faq-item/g) || []).length, 8);
   assert.match(html, /<details[^>]*open/);
   assert.match(html, /aria-label="Frequently asked questions"/);
-  assert.match(html, /Does ExportFlow find or search for websites by itself/i,
-    "the FAQ should state that ExportFlow does not discover websites");
-  assert.match(html, /web_search exposes ExportFlow Search to discover public-web sources/i,
-    "the FAQ should explain that web_search performs public-web discovery");
-  assert.match(html, /URL execution tools still require caller-supplied public URLs/i,
-    "the FAQ should preserve the caller-supplied URL boundary for execution tools");
+  assert.match(html, /Who supplies the source URLs/i,
+    "the FAQ should explain that the connected Agent or caller supplies source URLs");
+  assert.match(html, /connected AI Agent or caller supplies the source URLs/i,
+    "the FAQ should preserve Agent-led source discovery");
 });
 
 test("marketing hierarchy uses semantic kickers, clear headings, and a concise execution story", async () => {

@@ -137,7 +137,7 @@ async function seed() {
   const crawlKey = newApiKey();
   const commonScopes = [
     "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
-    "tasks:search", "tasks:research", "tasks:read",
+    "tasks:research", "tasks:read",
   ];
   const entries = [
     [TENANTS.alpha, alphaKey, commonScopes],
@@ -773,7 +773,6 @@ function verifyMcpToolAnnotations(tools) {
     "web_map",
     "web_crawl",
     "web_extract",
-    "web_search",
     "web_research",
   ]);
   const expectedNames = new Set([...expectedReadOnly, ...expectedTaskCreators]);

@@ -26,7 +26,6 @@ function event(type, at, details = {}) {
 const SAFE_ERROR_MESSAGES = Object.freeze({
   INVALID_TASK: "Task input failed contract validation.",
   INVALID_GOAL: "Task goal is missing or exceeds the allowed length.",
-  INVALID_QUERY: "Search query must contain 1 to 1024 characters.",
   INVALID_LIMIT: "One or more execution limits are outside the supported range.",
   UNSUPPORTED_OPERATION: "Unsupported task operation.",
   URL_NOT_ALLOWED: "Destination URL is not allowed by the egress policy.",
@@ -71,11 +70,6 @@ const SAFE_ERROR_MESSAGES = Object.freeze({
   UPSTREAM_HTTP_ERROR: "Upstream returned a non-2xx HTTP status.",
   TASK_CANCELLED: "Task was cancelled before completion.",
   TASK_TIMEOUT: "Task exceeded its maximum execution time.",
-  SEARCH_UNAVAILABLE: "The selected public search source is not configured.",
-  SEARCH_RATE_LIMITED: "The selected public search source rate-limited this request. Retry later.",
-  SEARCH_UPSTREAM_FAILED: "ExportFlow Search could not complete the query.",
-  SEARCH_RESULT_LIMIT_EXCEEDED: "Search adapter returned more results than the requested limit.",
-  SEARCH_UPSTREAM_INVALID_RESPONSE: "The selected public search source returned invalid data.",
   RESEARCH_UNAVAILABLE: "The static research pipeline is not configured.",
   TASK_EXECUTION_FAILED: "Task execution failed.",
 });

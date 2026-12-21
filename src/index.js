@@ -3,7 +3,6 @@ import { getAdapterCatalog } from "./core/adapters.js";
 import { createTenantTaskGateway } from "./core/tenant-task-gateway.js";
 import { readBoundedJsonBody, TaskContractError, validateTaskRequest } from "./core/task-contract.js";
 import { executeWebTask } from "./core/tasks.js";
-import { createSearchDiagnosticCallback } from "./core/search-diagnostics.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { quoteCreditTask } from "./core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "./core/freemius-sandbox-execution.js";
@@ -68,14 +67,8 @@ const ERROR_CODE_TO_HTTP_STATUS = Object.freeze({
   PDF_RUNTIME_UNSUPPORTED: 503,
   PDF_PARSE_FAILED: 422,
   PDF_STRING_FIELD_REQUIRED: 422,
-  INVALID_QUERY: 400,
   INVALID_SCHEMA: 400,
   INVALID_CACHE_MODE: 400,
-  INVALID_SEARCH_SOURCE: 400,
-  SEARCH_UNAVAILABLE: 503,
-  SEARCH_RATE_LIMITED: 429,
-  SEARCH_UPSTREAM_FAILED: 502,
-  SEARCH_UPSTREAM_INVALID_RESPONSE: 502,
   RESEARCH_UNAVAILABLE: 503,
 });
 
@@ -584,7 +577,7 @@ export function createWorker(options = {}) {
         const taskPath = sandboxTaskLane
           ? url.pathname.replace(/^\/api\/v1\/sandbox(?=\/)/, "/api/v1")
           : url.pathname;
-        const sandboxScopes = ["tasks:read", "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:search", "tasks:research"];
+        const sandboxScopes = ["tasks:read", "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research"];
         const authenticateTaskRequest = async (requiredScope) => {
           if (!sandboxTaskLane) return tenantTaskGateway.authenticate(request, env, { requiredScope });
           const origin = request.headers.get("origin");
@@ -973,7 +966,7 @@ export function createWorker(options = {}) {
           }
           const requiredScope = ({
             fetch: "tasks:fetch", map: "tasks:map", crawl: "tasks:crawl",
-            extract: "tasks:extract", search: "tasks:search", research: "tasks:research",
+            extract: "tasks:extract", research: "tasks:research",
           })[contract.operation];
           if (!sandboxTaskLane) {
             const scopeAuth = tenantTaskGateway.authorizeScope(auth.identity, requiredScope);
@@ -995,13 +988,9 @@ export function createWorker(options = {}) {
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
-              searchAdapter: options.searchAdapter,
-              now: options.now,
+                            now: options.now,
               geminiApiKey: env?.GEMINI_API_KEY,
               geminiModel: env?.GEMINI_LIVE_MODEL,
-              ...(env?.EXPORTFLOW_SEARCH_DIAGNOSTICS === "true"
-                ? { onSearchDiagnostic: createSearchDiagnosticCallback(env) }
-                : {}),
             },
             ...(options.now ? { now: options.now } : {}),
             ...(options.idFactory ? { idFactory: options.idFactory } : {}),
@@ -1069,12 +1058,10 @@ export function createWorker(options = {}) {
             positioning: "Model-agnostic agentic web infrastructure",
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
             discoveryPolicy: {
-              generalWebSearch: true,
               websiteDiscovery: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              searchScope: "General public web via ExportFlow Search with verified source metadata",
-              note: "web_search discovers grounded public-web sources. Fetch, Map, Crawl, Extract, and Research execute against caller-supplied public URLs; Research does not discover websites.",
+              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts 1–3 URLs.",
             },
             executionPaths: ["http"],
             adapterCatalog: getAdapterCatalog(),
@@ -1106,7 +1093,6 @@ export function createWorker(options = {}) {
                 const required = {
                   "http.fetch.v1": "tasks:fetch", "web.map.v1": "tasks:map",
                   "web.crawl.v1": "tasks:crawl", "web.extract.v1": "tasks:extract",
-                  "web.search.v1": "tasks:search",
                 }[adapter.id];
                 return required && (platformScopes.includes(required) || platformScopes.includes("tasks:*") || platformScopes.includes("*"));
               }).map((adapter) => adapter.id),

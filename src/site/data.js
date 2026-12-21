@@ -32,20 +32,19 @@ export const CAPABILITIES = Object.freeze([
     ],
   },
   {
-    id: "web-search",
+    id: "url-research",
     index: "02",
-    name: "ExportFlow Search & Research",
-    adapterId: "web.search.v1 / web.research.v1",
-    maturity: "ExportFlow Search",
-    maturityKey: "development",
+    name: "URL-first Research",
+    adapterId: "web.research.v1",
+    maturity: "Production Verified",
+    maturityKey: "available",
     summary:
-      "ExportFlow Search provides grounded general public-web discovery, plus URL-first Research with bounded retrieval, extraction, and provenance.",
+      "Bounded research over one to three public HTTP(S) source URLs supplied by the connected AI Agent or caller.",
     details:
-      "web_search exposes ExportFlow Search and returns only validated, source-backed public-web URLs. Research remains URL-first: it accepts 1–3 caller-supplied public HTTP(S) URLs for bounded Fetch and deterministic Extract.",
+      "ExportFlow validates each supplied destination, performs bounded Fetch and deterministic Extract, and returns source-linked evidence, missing-field reporting, and warnings.",
     limits: [
-      "Search runs automatically through ExportFlow Search; upstream availability and quotas may apply",
-      "Research accepts 1–3 caller-supplied URLs; use web_search to discover public sources",
-      "No client-side page JavaScript execution or general browser interaction",
+      "One to three caller-supplied public URLs plus a supported JSON Schema",
+      "No automatic source discovery or client-side page JavaScript execution",
     ],
   },
   {
@@ -188,11 +187,11 @@ export const PLATFORM_LAYERS = Object.freeze([
     id: "engine-adapters",
     step: "Layer 05",
     name: "Engine Adapters",
-    maturity: "Production Verified · Search source coverage limited",
+    maturity: "Production Verified",
     responsibility:
       "Encapsulates concrete execution implementations behind versioned, ExportFlow-owned contracts.",
     howItWorks:
-      "The deployed task surface routes Fetch, Map, Crawl, Extract, Search, and URL-first Research through bounded HTTP/source adapters. Search coverage is dataset-limited; Screenshot is a separate screenshot-only capability, not general browser interaction.",
+      "The deployed task surface routes Fetch, Map, Crawl, Extract, and URL-first Research through bounded HTTP/source adapters. Screenshot is a separate screenshot-only capability, not general browser interaction.",
     controls: "Streaming byte cancellation, manual redirect hop checks, zero cookie/credential forwarding.",
   },
   {
@@ -230,9 +229,9 @@ export const USE_CASES = Object.freeze([
     problem:
       "Models frequently blend snippets together without tracking redirect paths, retrieval times, or whether a page failed partway through.",
     agentRole:
-      "Uses its own search/discovery capability to find relevant pages, supplies one to three public URLs, evaluates the retrieved content, and synthesizes the final answer.",
+      "Uses its own source-discovery capabilities to select relevant pages, supplies one to three public URLs, evaluates the retrieved content, and synthesizes the final answer.",
     exportflowRole:
-      "Does not search for or discover websites. It validates caller-supplied URLs, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays. The separate Search tool only queries selected public datasets.",
+      "Validates source URLs supplied by the connected AI Agent, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays.",
     sampleJson: {
       taskId: "ef_example_research_01",
       state: "partial",

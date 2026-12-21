@@ -1515,27 +1515,13 @@ test("task executor explains required-field Extract failures without labelling t
 
 
 
-test("task executor dispatches query-only search operations to an injected Search adapter", async () => {
-  let received;
+test("task executor rejects removed Search operations", async () => {
   const task = await executeWebTask(
-    { goal: "Find official Cloudflare docs", operation: "search", query: "Cloudflare Workers docs", limit: 4 },
-    {
-      idFactory: () => "task-search-0001",
-      searchAdapter: {
-        id: "web.search.v1",
-        execute: async (input) => {
-          received = input;
-          return { status: "succeeded", data: { resultCount: 0 }, sources: [], warnings: [] };
-        },
-      },
-    },
+    { goal: "Find public sources", operation: "search", query: "Cloudflare Workers docs" },
+    { idFactory: () => "task-search-0001" },
   );
-  assert.equal(task.state, "succeeded");
-  assert.equal(task.execution.adapterId, "web.search.v1");
-  assert.equal(received.query, "Cloudflare Workers docs");
-  assert.equal(received.source, undefined);
-  assert.equal(received.limit, 4);
-  assert.ok(received.signal instanceof AbortSignal);
+  assert.equal(task.state, "failed");
+  assert.equal(task.errors[0].code, "UNSUPPORTED_OPERATION");
 });
 
 test("task executor dispatches caller-supplied URL Research to an injected pipeline", async () => {

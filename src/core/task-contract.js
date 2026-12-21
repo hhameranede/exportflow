@@ -8,7 +8,7 @@ export const TASK_REQUEST_LIMITS = Object.freeze({
 });
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
-  "goal", "url", "urls", "operation", "query", "source", "limit",
+  "goal", "url", "urls", "operation",
   "schema", "maxUrls", "maxPages", "maxDepth", "cacheMode", "limits", "includeArticle",
 ]);
 
@@ -23,7 +23,6 @@ const KNOWN_OPERATIONS = new Set([
   "map",
   "crawl",
   "extract",
-  "search",
   "research",
 ]);
 
@@ -170,7 +169,6 @@ export function validateTaskRequest(payload) {
   }
   const operation = payload.operation === undefined ? "fetch" : payload.operation;
   if (typeof operation !== "string" || !KNOWN_OPERATIONS.has(operation)) throw new TaskContractError("UNSUPPORTED_OPERATION", "Unsupported task operation.", 400);
-  const queryOperation = operation === "search";
   const researchOperation = operation === "research";
   if (payload.includeArticle !== undefined && typeof payload.includeArticle !== "boolean") {
     throw new TaskContractError("INVALID_INCLUDE_ARTICLE", "includeArticle must be a boolean.", 400);
@@ -201,21 +199,11 @@ export function validateTaskRequest(payload) {
       seen.add(normalized);
       return normalized;
     });
-  } else if (queryOperation) {
-    if (payload.url !== undefined || payload.urls !== undefined) {
-      throw new TaskContractError("INVALID_TASK", "Search discovers grounded public-web sources; it does not accept destination URLs.", 400);
-    }
-    if (typeof payload.query !== "string" || !payload.query.trim() || payload.query.length > 1024) {
-      throw new TaskContractError("INVALID_QUERY", "Search query must contain 1 to 1024 characters.", 400);
-    }
-    if (payload.source !== undefined) {
-      throw new TaskContractError("INVALID_SEARCH_SOURCE", "ExportFlow Search is automatic; manual source selection is not supported.", 400);
-    }
   } else {
     try { url = validatePublicHttpUrl(payload.url).href; }
     catch (error) { throw new TaskContractError(error?.code || "URL_NOT_ALLOWED", error?.message || "Destination URL is not allowed.", 400); }
-    if (payload.urls !== undefined || payload.query !== undefined || payload.source !== undefined || payload.limit !== undefined) {
-      throw new TaskContractError("INVALID_TASK", "Search properties are not allowed for URL execution operations.", 400);
+    if (payload.urls !== undefined) {
+      throw new TaskContractError("INVALID_TASK", "urls is only supported for Research.", 400);
     }
   }
   const cacheMode = payload.cacheMode === undefined ? "default" : payload.cacheMode;
@@ -227,10 +215,8 @@ export function validateTaskRequest(payload) {
   const maxUrls = bounded("maxUrls", payload.maxUrls, 1, 15);
   const maxPages = bounded("maxPages", payload.maxPages, 1, 10_000);
   const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 3);
-  const limit = bounded("limit", payload.limit, 1, 10) ?? 5;
   if (payload.maxUrls !== undefined && operation !== "map") throw new TaskContractError("INVALID_LIMIT", "maxUrls is only supported for map.", 400);
   if ((payload.maxPages !== undefined || payload.maxDepth !== undefined) && operation !== "crawl") throw new TaskContractError("INVALID_LIMIT", "maxPages and maxDepth are only supported for crawl.", 400);
-  if (payload.limit !== undefined && operation !== "search") throw new TaskContractError("INVALID_LIMIT", "limit is only supported for Search.", 400);
   let schema;
   if (operation === "extract" || operation === "research") {
     try { validateExtractionSchema(payload.schema); schema = payload.schema; }
@@ -256,7 +242,6 @@ export function validateTaskRequest(payload) {
   }
   return {
     goal: payload.goal.trim(), operation, ...(url ? { url } : {}),
-    ...(queryOperation ? { query: payload.query.trim(), limit } : {}),
     ...(researchOperation ? { urls, schema } : {}),
     ...(operation === "extract" ? { schema, ...(payload.includeArticle === true ? { includeArticle: true } : {}) } : {}),
     ...(maxUrls !== undefined ? { maxUrls } : {}),
