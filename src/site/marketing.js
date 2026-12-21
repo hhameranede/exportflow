@@ -283,7 +283,7 @@ function footer(locale, t) {
 
 function homeBody(t, locale) {
   const ld = getLocaleData(locale);
-  const { cards, stepSpecs } = ld;
+  const { cards, featuredSpecs, stepSpecs } = ld;
   const activeCapabilities = cards.filter((card) => card[3] !== "planned");
 
   return `
@@ -292,7 +292,7 @@ function homeBody(t, locale) {
       <div class="ef-container ef-hybrid-hero-grid">
         <div class="ef-hybrid-copy">
           <p class="ef-hybrid-eyebrow"><span class="ef-hybrid-eyebrow-mark" aria-hidden="true"></span>${escapeHtml(t.eyebrow)}</p>
-          <h1 id="hybrid-home-title" class="ef-hybrid-title">${escapeHtml(t.hero)}</h1>
+          <h1 id="hybrid-home-title" class="ef-hero-title">${escapeHtml(t.hero)}</h1>
           <p class="ef-hybrid-lead">${escapeHtml(t.lead)}</p>
           <div class="ef-hybrid-actions">
             <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
@@ -364,7 +364,14 @@ function homeBody(t, locale) {
       </div>
     </section>
 
-    <section class="ef-hybrid-capability-index" aria-label="${escapeHtml(t.platform)}" data-capability-index>
+    <div class="ef-container ef-kpi-strip" aria-label="Execution limits">
+    ${featuredSpecs.map(([num, unit, label]) => `<div class="ef-kpi-cell">
+      <div class="ef-kpi-val"><span class="ef-spec-num">${escapeHtml(num)}</span><span class="ef-spec-unit">${escapeHtml(unit)}</span></div>
+      <span class="ef-kpi-label">${escapeHtml(label)}</span>
+    </div>`).join("")}
+  </div>
+
+  <section class="ef-hybrid-capability-index" aria-label="${escapeHtml(t.platform)}" data-capability-index>
       <div class="ef-container ef-hybrid-capability-inner">
         <span class="ef-hybrid-capability-label">${escapeHtml(t.platform)}</span>
         <div class="ef-hybrid-capability-links">
@@ -383,7 +390,7 @@ function homeBody(t, locale) {
           </div>
           <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
         </div>
-        <div class="ef-hybrid-capability-grid">
+        <div class="ef-bento-grid">
           ${activeCapabilities.map((card, i) => `<a class="ef-hybrid-capability-card ef-cap-card" href="${hrefFor(card[4], locale)}">
             <span class="ef-hybrid-card-index">0${i + 1}</span>
             <div class="ef-cap-top">${renderFeatureIcon(card[6])}</div>
@@ -402,8 +409,8 @@ function homeBody(t, locale) {
           <p class="ef-kicker ef-kicker-light">REST &amp; MCP</p>
           <h2 id="hybrid-process-title" class="ef-section-title">${escapeHtml(t.how)}</h2>
         </div>
-        <ol class="ef-hybrid-execution-rail">
-          ${t.steps.map((step, i) => `<li class="ef-hybrid-stage" data-scene-stage="${i}">
+        <ol class="ef-steps-row">
+          ${t.steps.map((step, i) => `<li class="ef-step-card ef-hybrid-stage" data-execution-stage="${i}">
             <span class="ef-hybrid-stage-number">0${i + 1}</span>
             <span class="ef-hybrid-stage-name">${escapeHtml(stepSpecs[i].phase)}</span>
             <span class="ef-hybrid-stage-copy">${escapeHtml(step)}</span>
