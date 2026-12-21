@@ -36,6 +36,8 @@ const MIGRATIONS = [
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
+  const timestamp = "2026-11-24T10:00:00.000Z";
+  const timestampForMigration = timestamp;
   sqlite.exec("PRAGMA foreign_keys = ON");
   if (customerTenantMigrations) {
     for (const filename of MIGRATIONS.slice(0, 5)) {
@@ -138,8 +140,6 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
     }
   };
 
-  const timestamp = "2026-11-24T10:00:00.000Z";
-  const timestampForMigration = timestamp;
   if (!customerTenantMigrations || planCode !== "free") {
     db.prepare(
       "INSERT INTO plan_policies (plan_code, quota_period, request_limit, policy_version, status, created_at, updated_at) " +
