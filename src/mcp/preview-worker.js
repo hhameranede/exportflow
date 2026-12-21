@@ -782,6 +782,16 @@ export function createExportFlowPreviewWorker({
           message: validationError,
         }, true)));
       }
+      if (name === "web_screenshot") {
+        try {
+          validateScreenshotRequest({ url: args.url, viewport: args.viewport });
+        } catch (error) {
+          return jsonResponse(wrapResult(toolContent({
+            error: error?.code || "URL_NOT_ALLOWED",
+            message: error?.message || "Screenshot destination is not allowed.",
+          }, true)));
+        }
+      }
       const rate = await applyRateLimit(request, env, name);
       if (!rate.ok) {
         const limited = toolContent({
