@@ -390,6 +390,12 @@ export async function executeWebTask(input, options = {}) {
         ...(typeof options.geminiModel === "string" && options.geminiModel.trim()
           ? { geminiModel: options.geminiModel }
           : {}),
+        ...(Number.isSafeInteger(options.geminiMaxAttempts)
+          ? { geminiMaxAttempts: options.geminiMaxAttempts }
+          : {}),
+        ...(Number.isSafeInteger(options.geminiTimeoutMs)
+          ? { geminiTimeoutMs: options.geminiTimeoutMs }
+          : {}),
         ...(typeof options.WebSocketImpl === "function" ? { WebSocketImpl: options.WebSocketImpl } : {}),
         ...(typeof options.onSearchDiagnostic === "function" ? { onDiagnostic: options.onSearchDiagnostic } : {}),
         onUsageReceipt: usageObserverFor("web.search.v1"),
