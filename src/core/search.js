@@ -34,6 +34,7 @@ function classifyLiveProviderDiagnosticText(value) {
   }
   if (/\bPERMISSION DENIED\b/.test(text)) return "PERMISSION_DENIED";
   if (/\bRATE LIMIT|QUOTA EXCEEDED\b/.test(text)) return "RESOURCE_EXHAUSTED";
+  if (/\b(?:OPERATION|METHOD|FEATURE)\b.{0,48}\b(?:NOT IMPLEMENTED|NOT SUPPORTED|NOT ENABLED)\b|\b(?:NOT IMPLEMENTED|NOT SUPPORTED|NOT ENABLED)\b.{0,48}\b(?:OPERATION|METHOD|FEATURE)\b/.test(text)) return "OPERATION_NOT_SUPPORTED";
   return null;
 }
 
@@ -901,6 +902,8 @@ async function runGeminiLiveSearch(query, limit, options = {}) {
           wasClean: event?.wasClean === true,
           setupCompleteReceived,
           searchRequestSent,
+          closeReasonPresent: typeof event?.reason === "string" && event.reason.length > 0,
+          closeReasonLength: typeof event?.reason === "string" ? Math.min(event.reason.length, 4096) : 0,
           closeReasonClass: classifyLiveProviderDiagnosticText(event?.reason),
         });
       } catch {}
