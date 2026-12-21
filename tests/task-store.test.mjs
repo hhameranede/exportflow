@@ -354,6 +354,7 @@ test("an accepted task whose Worker stops before claiming expires when its lease
       }
       return fixture.db.prepare(sql);
     },
+    batch: fixture.db.batch,
   };
   const executor = makeExecutor();
   try {
