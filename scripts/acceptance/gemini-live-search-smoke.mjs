@@ -206,7 +206,8 @@ async function main() {
   process.stdout.write("::add-mask::" + apiKey + "\n");
   writeFileSync(devVarsPath,
     "GEMINI_API_KEY=" + apiKey + "\n" +
-    "GEMINI_LIVE_MODEL=" + model + "\n",
+    "GEMINI_LIVE_MODEL=" + model + "\n" +
+    "EXPORTFLOW_GEMINI_ACCEPTANCE_SINGLE_ATTEMPT=true\n",
     { encoding: "utf8", flag: "wx", mode: 0o600 });
   chmodSync(devVarsPath, 0o600);
   devVarsCreated = true;
