@@ -146,7 +146,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     assert.equal(replay.task.id, accepted.task.id);
     assert.equal(replay.task.progress.state, "seeding");
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
-    assert.equal(fixture.sqlite.prepare("SELECT requests_used FROM tenant_request_usage").get().requests_used, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tenant_request_usage").get().count, 0);
     assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_state").get().count, 1);
 
     // Alarm 1: fetch robots/sitemap/seed and persist the frontier atomically.
