@@ -142,7 +142,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
 
 export async function createDurableTaskD1WithCredits(options = {}) {
   const fixture = createDurableTaskD1(options);
-  const now = "2026-12-21T10:00:00.000Z";
+  const now = "2000-01-01T00:00:00.000Z";
   fixture.sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('test-ef-credits-v1','draft',?1,?1)",
   ).run(now);
