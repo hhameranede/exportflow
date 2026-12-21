@@ -5,7 +5,7 @@ import { createAuthServiceJwksFetcher, createExportFlowPreviewWorker } from "../
 import { hashApiKey } from "../src/core/tenant-auth.js";
 import { extractAdapter } from "../src/core/extract.js";
 import { createDurableTenantBurstTestNamespace } from "./helpers/durable-tenant-burst-test-namespace.js";
-import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
+import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeWebTask as executeSharedWebTask } from "../src/core/tasks.js";
 import { UNTRUSTED_CONTENT } from "../src/core/content-trust.js";
@@ -69,7 +69,7 @@ function workerRequestForModernNotification() {
   return makeRequest(message, { origin: "https://chatgpt.com" });
 }
 
-function makeWorker(options = {}) {
+async function makeWorker(options = {}) {
   const calls = { tasks: [], limits: [], auth: [], reservations: [] };
   const executeWebTask = async (input, taskOptions) => {
     calls.tasks.push({ input, taskOptions });
@@ -125,10 +125,10 @@ function makeWorker(options = {}) {
   });
   const taskFixture = options.useRealGateway
     ? null
-    : createDurableTaskD1({ requestLimit: options.requestLimit ?? 10, tenantIds: ["tenant_test_001"], planCode: "test" });
+    : await createDurableTaskD1WithCredits({ requestLimit: options.requestLimit ?? 10, tenantIds: ["tenant_test_001"], planCode: "test" });
   if (taskFixture) taskFixture.db.sqlite = taskFixture.sqlite;
   const env = options.env || {
-    ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db } : {}),
+    ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db, EF_CREDITS_BILLING_ENABLED: "true" } : {}),
     EXPORTFLOW_DEPLOYMENT_ENVIRONMENT: options.deploymentEnvironment || "unknown",
     WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
@@ -142,7 +142,7 @@ function makeWorker(options = {}) {
 }
 
 test("Streamable HTTP negotiates media types exactly and accepts valid quality parameters", async () => {
-  const { worker, env } = makeWorker();
+  const { worker, env } = await makeWorker();
   const valid = makeRequest(jsonRpc("tools/list"), {
     protocol: "2025-11-25",
     headers: {
@@ -222,7 +222,7 @@ test("Auth Service Binding JWKS fetch fails closed on upstream errors or malform
 });
 
 test("health route describes the read-only MCP preview", async () => {
-  const { worker, env, calls } = makeWorker();
+  const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(new Request("https://" + HOST + "/health"), env);
   const body = await response.json();
   assert.equal(response.status, 200);
