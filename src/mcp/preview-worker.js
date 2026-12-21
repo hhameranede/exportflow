@@ -545,6 +545,7 @@ export function createExportFlowPreviewWorker({
 
     if (name === "web_screenshot") {
       if (sandboxLaneRequested) return toolContent({ error: "SANDBOX_OPERATION_UNSUPPORTED", message: "Screenshots are not part of the EF Credits Sandbox task lane." }, true);
+      const screenshotRequest = validateScreenshotRequest({ url: args.url, viewport: args.viewport });
       if (typeof sharedTenantTaskGateway.reserve !== "function") {
         return toolContent({ error: "QUOTA_BACKEND_UNAVAILABLE", message: "Plan quota reservation is unavailable." }, true);
       }
@@ -567,7 +568,7 @@ export function createExportFlowPreviewWorker({
             sessionPoolNamespace: env?.BROWSER_SESSION_POOL,
             ownerId,
             url: args.url,
-            viewport: validateScreenshotRequest({ url: args.url, viewport: args.viewport }).viewport,
+            viewport: screenshotRequest.viewport,
             cache: env?.SCREENSHOT_CACHE,
           }),
         });
