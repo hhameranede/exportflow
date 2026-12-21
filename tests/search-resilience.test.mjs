@@ -287,6 +287,8 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
     {
       geminiApiKey: "gemini-test-secret-do-not-leak",
       geminiMaxOutputTokens: 1024,
+      // Even if a caller asks for MINIMAL thinking, GA 2.5 Native Audio must omit it.
+      geminiThinkingLevel: "MINIMAL",
       WebSocketImpl: FakeGeminiWebSocket,
       onUsageReceipt: (receipt) => receipts.push(receipt),
       onDiagnostic: (event) => diagnostics.push(event),
@@ -298,6 +300,7 @@ test("web_search exposes ExportFlow Search while keeping its runtime engine inte
   assert.equal(setup?.model, "models/gemini-live-2.5-flash-native-audio");
   assert.deepEqual(setup?.generationConfig?.responseModalities, ["AUDIO"]);
   assert.equal(setup?.generationConfig?.maxOutputTokens, 1024);
+  assert.equal(Object.hasOwn(setup?.generationConfig || {}, "thinkingConfig"), false);
   assert.equal(Object.hasOwn(setup || {}, "outputAudioTranscription"), false);
   assert.deepEqual(setup?.tools, [{ googleSearch: {} }]);
   const promptMessage = socket.sentMessages.find((message) => message.realtimeInput);
