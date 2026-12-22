@@ -216,3 +216,39 @@ test("Site UI Chromium QA uses a supported runner and watches its own workflow c
   assert.equal(workflow.split('- ".github/workflows/site-ui-qa.yml"').length - 1, 2,
     "workflow-only changes must trigger Site UI QA for pull requests and main pushes");
 });
+
+
+test("API reference, FAQ, Contact, and Legal routes keep their redesigned page-family structure", async () => {
+  const api = await fetchHtml("/api-reference");
+  assert.match(api, /class="ef-page-hero"/);
+  assert.match(api, /class="ef-sub-grid"/);
+  assert.match(api, /POST \/api\/v1\/tasks/);
+  const faq = await fetchHtml("/faq");
+  assert.match(faq, /class="ef-faq-list"/);
+  assert.match(faq, /class="ef-faq-summary"/);
+  const contact = await fetchHtml("/contact");
+  assert.match(contact, /class="ef-contact-layout"/);
+  assert.match(contact, /class="ef-contact-form"/);
+  const legal = await fetchHtml("/legal/terms");
+  assert.match(legal, /class="ef-legal-layout"/);
+  assert.match(legal, /class="ef-legal-toc"/);
+  const legalAr = await fetchHtml("/ar/legal/terms");
+  assert.match(legalAr, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
+});
+
+test("public shell, developer documentation, FAQ and legal page styles are composed from the frontend surface module", () => {
+  for (const selector of [
+    ".ef-header.ef-header-new",
+    ".ef-drawer-nav a",
+    ".ef-footer-new",
+    ".ef-doc-toc",
+    ".ef-doc-section",
+    ".ef-faq-list",
+    ".ef-contact-form",
+    ".ef-legal-layout",
+  ]) assert.ok(MARKETING_CSS.includes(selector), "Missing composed frontend style: " + selector);
+  assert.match(MARKETING_CSS, /html\[data-theme="dark"\]/);
+  assert.match(MARKETING_CSS, /@media \(max-width: 959px\)/);
+  assert.match(MARKETING_CSS, /@media \(max-width: 480px\)/);
+  assert.match(MARKETING_CSS, /prefers-reduced-motion: reduce/);
+});
