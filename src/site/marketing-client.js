@@ -1283,12 +1283,17 @@ export const MARKETING_JS = `(function () {
 
   function redirectSignedInAuthPage(user) {
     if (!user || user.emailVerified !== true) return false;
-    var path = window.location.pathname.replace(/^\/(en|ar|fr|es|de|pt|zh|ja)(?=\/)/, "") || "/";
+    var path = window.location.pathname;
+    var localeSlash = path.indexOf("/", 1);
+    var firstSegment = localeSlash >= 0 ? path.slice(1, localeSlash) : "";
+    if (["en", "ar", "fr", "es", "de", "pt", "zh", "ja"].indexOf(firstSegment) >= 0) {
+      path = path.slice(localeSlash) || "/";
+    }
     if (path !== "/signin" && path !== "/signup") return false;
     var oauthQuery = signedOAuthQueryFromLocation();
-    var destination = oauthQuery
-      ? localeHref("/oauth/select-tenant") + "?" + oauthQuery
-      : localeHref("/account");
+    var destination;
+    if (oauthQuery) destination = localeHref("/oauth/select-tenant") + "?" + oauthQuery;
+    else destination = localeHref("/account");
     window.location.replace(destination);
     return true;
   }
