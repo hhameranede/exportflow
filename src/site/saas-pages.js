@@ -41,6 +41,7 @@ function getSaasCopy(locale) {
       pricingLead: "Choisissez le forfait adapté à vos agents IA avec un solde EF Credits unique, une sécurité SSRF intégrée et une facturation transparente par Freemius.",
       pricingKicker: "Abonnements SaaS · Sans engagement",
       monthly: "Mensuel",
+      checkoutCycleLabel: "Abonnement mensuel",
       priceOnCheckout: "Developer : 9,99 $ / mois · Pro : 29,99 $ / mois",
 
       perMonth: "/ mois",
@@ -160,6 +161,7 @@ function getSaasCopy(locale) {
       pricingLead: "اختر الخطة المناسبة لوكلاء الذكاء الاصطناعي لديك. شغّل مهام الذكاء الاصطناعي في الإنتاج بحدود استخدام واضحة وحماية SSRF مدمجة ودفع آمن عبر Freemius.",
       pricingKicker: "اشتراكات SaaS · بدون التزام",
       monthly: "شهري",
+      checkoutCycleLabel: "اشتراك شهري",
       priceOnCheckout: "Developer: ‏9.99$ شهرياً · Pro: ‏29.99$ شهرياً",
 
       perMonth: "/ شهر",
@@ -278,6 +280,7 @@ function getSaasCopy(locale) {
     pricingLead: "Run production AI workflows with one EF Credits balance, fail-closed SSRF guardrails, and secure billing processed by Freemius.",
     pricingKicker: "SaaS Subscriptions · Cancel anytime",
     monthly: "Monthly",
+    checkoutCycleLabel: "Monthly subscription",
     priceOnCheckout: "Developer: $9.99 / month · Pro: $29.99 / month",
 
     perMonth: "/ mo",
@@ -638,7 +641,7 @@ export function renderSaasCheckoutPage({
   return `
     <section class="ef-page-hero ef-checkout-hero">
       <div class="ef-container ef-checkout-heading">
-        <p class="ef-kicker"><span class="ef-checkout-kicker-mark" aria-hidden="true"></span>ExportFlow · Monthly subscription</p>
+        <p class="ef-kicker"><span class="ef-checkout-kicker-mark" aria-hidden="true"></span>ExportFlow · ${escapeHtml(c.checkoutCycleLabel)}</p>
         <h1>${escapeHtml(c.checkoutTitle)}</h1>
         <p class="ef-page-lead">${escapeHtml(c.checkoutLead)}</p>
         <div class="ef-checkout-progress" aria-label="Checkout progress">
