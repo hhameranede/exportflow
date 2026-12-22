@@ -999,6 +999,13 @@ async function checkCheckoutBrowserQA(browser) {
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth
         }));
+        if (width === 1440) {
+          const summaryBox = await page.locator(".ef-checkout-summary").boundingBox();
+          assert.ok(summaryBox, "Checkout summary card must have a visible desktop box");
+          assert.ok(summaryBox.width <= 800, "Legacy single-card Checkout must stay in a readable centered column");
+          assert.ok(Math.abs(summaryBox.x - (layout.clientWidth - summaryBox.width) / 2) <= 2,
+            "Legacy Checkout summary must be centered on desktop");
+        }
         if (item.locale === "ar") assert.equal(layout.direction, "rtl", "Arabic checkout must set RTL document direction");
         assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
           "Checkout must not overflow horizontally at " + width + "px: " + JSON.stringify(layout));
