@@ -2838,28 +2838,28 @@ body { line-height: 1.58; letter-spacing: -0.006em; }
 .ef-hybrid-home .ef-hybrid-stage-name { margin-top: 30px; font-size: 1.06rem; line-height: 1.32; }
 .ef-hybrid-home .ef-hybrid-stage-copy { max-width: 26ch; font-size: 0.86rem; line-height: 1.64; }
 
-.ef-hybrid-home .ef-bento-grid.ef-execution-capability-list {
+.ef-hybrid-home .ef-bento-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 52px; border-top: 1px solid var(--border);
 }
-.ef-hybrid-home .ef-execution-capability-list .ef-cap-card {
+.ef-hybrid-home .ef-bento-grid .ef-cap-card {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start;
   gap: 8px 18px; min-height: 0; padding: 26px 30px 26px 0;
   border: 0; border-bottom: 1px solid var(--border); border-radius: 0;
   background: transparent; box-shadow: none; transform: none;
 }
-.ef-hybrid-home .ef-execution-capability-list .ef-cap-card:hover { background: transparent; box-shadow: none; transform: none; }
-.ef-hybrid-home .ef-execution-capability-list .ef-hybrid-card-index { align-self: center; color: var(--accent-text); }
-.ef-hybrid-home .ef-execution-capability-list .ef-cap-top { justify-self: end; grid-column: 2; grid-row: 1; margin: 0; }
-.ef-hybrid-home .ef-execution-capability-list .ef-cap-card h3 {
+.ef-hybrid-home .ef-bento-grid .ef-cap-card:hover { background: transparent; box-shadow: none; transform: none; }
+.ef-hybrid-home .ef-bento-grid .ef-hybrid-card-index { align-self: center; color: var(--accent-text); }
+.ef-hybrid-home .ef-bento-grid .ef-cap-top { justify-self: end; grid-column: 2; grid-row: 1; margin: 0; }
+.ef-hybrid-home .ef-bento-grid .ef-cap-card h3 {
   grid-column: 1 / -1; margin: 8px 0 0; font-size: clamp(1.15rem, 1.45vw, 1.38rem);
 }
-.ef-hybrid-home .ef-execution-capability-list .ef-hybrid-card-description,
-.ef-hybrid-home .ef-execution-capability-list .ef-hybrid-card-meta { grid-column: 1 / -1; max-width: 48ch; }
-.ef-hybrid-home .ef-execution-capability-list .ef-hybrid-card-arrow { position: absolute; inset-inline-end: 0; inset-block-end: 28px; }
+.ef-hybrid-home .ef-bento-grid .ef-hybrid-card-description,
+.ef-hybrid-home .ef-bento-grid .ef-hybrid-card-meta { grid-column: 1 / -1; max-width: 48ch; }
+.ef-hybrid-home .ef-bento-grid .ef-hybrid-card-arrow { position: absolute; inset-inline-end: 0; inset-block-end: 28px; }
 
 @media (max-width: 760px) {
-  .ef-hybrid-home .ef-bento-grid.ef-execution-capability-list { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ef-hybrid-home .ef-bento-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .ef-hybrid-home .ef-hybrid-stage { min-height: 0; padding: 18px 18px 20px; }
   .ef-hybrid-home .ef-hybrid-stage-name { margin-top: 12px; }
   .ef-hybrid-home .ef-hybrid-stage-copy { max-width: 48ch; }
