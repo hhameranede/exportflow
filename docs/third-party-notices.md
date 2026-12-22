@@ -239,7 +239,7 @@ Apache License
 
 ## BSD 2-Clause License
 
-Applies to: `css-select@7.0.0`, `css-what@8.1.0`, `domelementtype@3.0.0`, `domelementtype@2.3.0`, `domhandler@6.0.1`, `domhandler@5.0.3`, `domutils@4.1.2`, `domutils@3.2.2`, `entities@8.1.0`, `entities@7.0.1`, `entities@4.5.0`, and `nth-check@3.0.1`.
+Applies to: `css-select@7.0.0`, `css-what@8.1.0`, `domelementtype@3.0.0`, `domelementtype@2.3.0`, `domhandler@6.0.1`, `domhandler@5.0.3`, `domutils@4.1.2`, `entities@8.1.0`, `entities@7.0.1`, `entities@4.5.0`, and `nth-check@3.0.1`.
 
 The following identical upstream notice is used by the listed `fb55` packages:
 
@@ -286,7 +286,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### htmlparser2@10.1.0
+### htmlparser2@12.0.0
 
 Source: `fb55/htmlparser2/LICENSE`.
 
