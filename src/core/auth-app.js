@@ -963,6 +963,16 @@ const OAUTH_BROWSER_HEADERS = Object.freeze({
   "content-security-policy": "default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; script-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'",
 });
 
+export function isSupportedOAuthAuthorizationProfile(searchParams, expectedResource) {
+  if (!(searchParams instanceof URLSearchParams)) return false;
+  const resources = searchParams.getAll("resource");
+  return searchParams.getAll("sig").length === 1 &&
+    searchParams.get("response_type") === "code" &&
+    searchParams.get("code_challenge_method") === "S256" &&
+    resources.length <= 1 &&
+    (resources.length === 0 || resources[0] === expectedResource);
+}
+
 function getSignedOAuthQuery(searchParams) {
   const signedNames = searchParams.getAll("ba_param");
   if (!searchParams.has("sig") || !signedNames.length) return null;
@@ -1026,11 +1036,10 @@ export async function handleOAuthBrowserPage(request, env = {}) {
   }
 
   const signedParams = new URLSearchParams(oauthQuery);
-  if (signedParams.getAll("sig").length !== 1 ||
-      signedParams.get("response_type") !== "code" ||
-      signedParams.get("code_challenge_method") !== "S256" ||
-      signedParams.getAll("resource").length !== 1 ||
-      signedParams.get("resource") !== oauthEndpoints.resource) {
+  // RFC 8707 resource indicators are optional. If a client supplies one,
+  // accept only the single ExportFlow MCP resource configured for this server.
+  // Better Auth still verifies the signed request and processes the actual grant.
+  if (!isSupportedOAuthAuthorizationProfile(signedParams, oauthEndpoints.resource)) {
     return fail(400, "Unsupported authorization request", "This request does not match the ExportFlow OAuth authorization profile.");
   }
 
