@@ -730,4 +730,377 @@ export const FRONTEND_SURFACES_CSS = String.raw`
     min-height: 44px;
   }
 }
+
+/* Shared public shell — navigation, mobile drawer and footer */
+.ef-header.ef-header-new {
+  min-height: 72px;
+  border-bottom-color: color-mix(in srgb, var(--border) 76%, transparent);
+}
+.ef-header-new .ef-header-inner {
+  width: min(100% - 40px, 1320px);
+  gap: clamp(12px, 2vw, 28px);
+}
+.ef-header-new .ef-brand {
+  font-size: 1.04rem;
+  font-weight: 750;
+  letter-spacing: -.04em;
+}
+.ef-header-new .ef-nav {
+  gap: clamp(15px, 2vw, 28px);
+}
+.ef-header-new .ef-nav a {
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  font-size: .82rem;
+  font-weight: 580;
+  letter-spacing: -.015em;
+}
+.ef-header-new .ef-nav a::after {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.ef-header-new .ef-nav a[aria-current="page"] {
+  color: var(--accent-text);
+}
+.ef-header-new .ef-header-actions {
+  gap: clamp(4px, .8vw, 12px);
+}
+.ef-header-new .ef-signin-link {
+  font-weight: 600;
+}
+.ef-header-new .ef-header-cta {
+  min-height: 42px;
+  padding-inline: 17px;
+  border-radius: 10px;
+}
+.ef-header-new :is(.ef-lang-trigger, .ef-theme-toggle, .ef-menu-toggle) {
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+}
+.ef-mobile-drawer {
+  width: min(400px, calc(100vw - 28px));
+  padding: clamp(20px, 4vw, 30px);
+  border-radius: 0;
+  background: var(--surface-1);
+}
+.ef-drawer-head {
+  min-height: 48px;
+  padding-bottom: 18px;
+}
+.ef-drawer-nav {
+  gap: 5px;
+  margin-top: 12px;
+}
+.ef-drawer-nav a {
+  min-height: 48px;
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.ef-drawer-nav a:hover,
+.ef-drawer-nav a[aria-current="page"] {
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.ef-drawer-actions {
+  margin-top: auto;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+.ef-drawer-guest-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.ef-footer-new {
+  margin-top: 0;
+  padding-block: clamp(44px, 6vw, 76px) 22px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.ef-footer-new .ef-footer-grid {
+  gap: clamp(24px, 4vw, 56px);
+  padding-bottom: clamp(28px, 4vw, 48px);
+  border-bottom-color: var(--border-strong);
+}
+.ef-footer-new .ef-footer-brand-col {
+  max-width: 34ch;
+}
+.ef-footer-new .ef-footer-brand-desc {
+  max-width: 32ch;
+  margin-top: 18px;
+  color: var(--text-muted);
+  font-size: .9rem;
+  line-height: 1.75;
+}
+.ef-footer-new .ef-footer-col h2 {
+  margin-bottom: 16px;
+  color: var(--text);
+  font-size: .78rem;
+  font-weight: 800;
+  letter-spacing: .035em;
+}
+.ef-footer-new .ef-footer-col ul {
+  gap: 11px;
+}
+.ef-footer-new .ef-footer-col a {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  font-size: .84rem;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.ef-footer-new .ef-footer-col a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.ef-footer-new .ef-footer-bottom {
+  padding-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+:where(.ef-header-new, .ef-mobile-drawer, .ef-footer-new)
+  :where(a, button, input, select):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 62%, transparent);
+  outline-offset: 3px;
+}
+
+/* Developer experience — readable documentation and API reference */
+.ef-dev-doc-layout {
+  grid-template-columns: minmax(210px, .29fr) minmax(0, 1fr);
+  gap: clamp(26px, 4vw, 56px);
+}
+.ef-doc-toc {
+  max-height: calc(100svh - var(--header-h) - 40px);
+  overflow: auto;
+  padding: 18px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--text) 5%, transparent);
+  scrollbar-width: thin;
+}
+.ef-doc-toc h2 {
+  margin: 0 10px 12px;
+  color: var(--text);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+}
+.ef-doc-toc nav {
+  gap: 3px;
+}
+.ef-doc-toc nav a {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  padding: 8px 10px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: .79rem;
+  line-height: 1.45;
+  text-decoration: none;
+}
+.ef-doc-toc nav a:hover,
+.ef-doc-toc nav a:focus-visible {
+  border-inline-start-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.ef-doc-body {
+  max-width: 100%;
+  min-width: 0;
+}
+.ef-doc-body > .ef-page-lead {
+  max-width: 76ch;
+  margin: 0 0 22px;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 12px 12px 0;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: .96rem;
+  line-height: 1.75;
+}
+html[dir="rtl"] .ef-doc-body > .ef-page-lead {
+  border-radius: 12px 0 0 12px;
+}
+.ef-doc-section {
+  padding-block: clamp(24px, 3.5vw, 40px);
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.ef-doc-section:last-child {
+  border-bottom: 0;
+}
+.ef-doc-section :is(h2, h3) {
+  color: var(--text);
+  text-wrap: balance;
+}
+.ef-doc-section h2 {
+  margin-bottom: 16px;
+  font-size: clamp(1.24rem, 2vw, 1.65rem);
+  line-height: 1.3;
+  letter-spacing: -.035em;
+}
+.ef-doc-section p,
+.ef-doc-section li {
+  max-width: 78ch;
+  color: var(--text-muted);
+  font-size: .91rem;
+  line-height: 1.8;
+}
+.ef-doc-section code,
+.ef-doc-body code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.ef-doc-section pre,
+.ef-doc-body pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #26364d;
+  border-radius: 12px;
+  background: #0c1423;
+  color: #dbe8fb;
+  tab-size: 2;
+  scrollbar-width: thin;
+}
+.ef-doc-section pre code,
+.ef-doc-body pre code {
+  display: block;
+  padding: 18px;
+  color: inherit;
+  background: transparent;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  font-size: .8rem;
+  line-height: 1.75;
+}
+.ef-doc-body .ef-code-card {
+  border-radius: 13px;
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.ef-doc-body .ef-code-head {
+  min-height: 48px;
+  padding-inline: 16px;
+}
+.ef-table-wrap {
+  margin-block: 18px;
+  border-radius: 13px;
+  background: var(--surface-1);
+  box-shadow: 0 8px 26px color-mix(in srgb, var(--text) 4%, transparent);
+}
+.ef-spec-table {
+  min-width: 620px;
+}
+.ef-spec-table :is(th, td) {
+  padding: 13px 15px;
+  line-height: 1.6;
+}
+.ef-spec-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.ef-spec-list {
+  padding-inline-start: 22px;
+}
+@media (max-width: 959px) {
+  .ef-dev-doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ef-doc-toc {
+    position: static;
+    max-height: none;
+  }
+  .ef-doc-toc nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .ef-header-new .ef-header-inner {
+    width: min(100% - 28px, 1320px);
+  }
+  .ef-header-new .ef-header-actions {
+    gap: 4px;
+  }
+  .ef-header-new .ef-lang-trigger {
+    min-width: 34px;
+    padding-inline: 6px;
+  }
+  .ef-footer-new .ef-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 18px;
+  }
+  .ef-footer-new .ef-footer-brand-col {
+    grid-column: 1 / -1;
+  }
+  .ef-footer-new .ef-footer-bottom {
+    flex-direction: column;
+    gap: 7px;
+  }
+  .ef-doc-toc nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ef-doc-body > .ef-page-lead {
+    padding: 15px;
+    font-size: .88rem;
+  }
+  .ef-doc-section {
+    padding-block: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-header-new,
+  .ef-header-new *,
+  .ef-mobile-drawer,
+  .ef-mobile-drawer *,
+  .ef-footer-new *,
+  .ef-doc-toc nav a {
+    scroll-behavior: auto;
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Dark mode for the authenticated execution console. */
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) {
+  background: var(--canvas);
+}
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-workspace-bar,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-workspace-stats .ef-stat-card,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-form input,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-form select,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-session-row {
+  border-color: var(--border);
+  background: var(--surface-1);
+  color: var(--text);
+  box-shadow: none;
+}
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-workspace-stats .ef-stat-card > strong,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card :is(h2, h3, label, strong) {
+  color: var(--text);
+}
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-form :is(input, select) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-code-card,
+html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-code-pre {
+  border-color: #26364d;
+  background: #0c1423;
+  color: #dbe8fb;
+}
 `;
