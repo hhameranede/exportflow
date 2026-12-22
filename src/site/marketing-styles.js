@@ -1,4 +1,5 @@
 import { HYBRID_HOME_CSS } from "./hybrid-home.css.js";
+import { FRONTEND_SURFACES_CSS } from "./frontend-surfaces.css.js";
 
 export const MARKETING_CSS = `/* ==========================================================================
    ExportFlow — Midnight Ink & Royal Cobalt Design System
@@ -6372,6 +6373,8 @@ html[data-theme="dark"] .ef-split-hero {
   .ef-card-link, .ef-page-hero-visual { transition: none; }
   .ef-card-link:hover, .ef-page-hero-visual:hover { transform: none; }
 }
+
+${FRONTEND_SURFACES_CSS}
 
 ${HYBRID_HOME_CSS}
 `;
