@@ -1,0 +1,200 @@
+{
+  "$schema": "https://developers.openai.com/apps-sdk/schemas/chatgpt-app-submission.v1.json",
+  "schema_version": 1,
+  "app_info": {
+    "display_name": "ExportFlow",
+    "subtitle": "Bounded web execution for AI",
+    "description": "ExportFlow processes caller-selected public HTTP(S) URLs through bounded Fetch, same-origin Map and Crawl, JSON-Schema extraction, source-grounded Research over one to three supplied URLs, and public-page screenshots. Tasks are resumable and tenant-scoped. ExportFlow is not a query-based web search engine or an interactive browser; agents can discover URLs separately and pass selected sources to ExportFlow.",
+    "category": "DEVELOPER_TOOLS"
+  },
+  "tools": {
+    "exportflow_capabilities": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Returns the available adapter catalog and execution policy without creating or changing resources.",
+        "open_world_justification": "Reads ExportFlow's own capability catalog and does not access public websites or external services.",
+        "destructive_justification": "The catalog lookup cannot delete, overwrite, revoke, or irreversibly change data."
+      }
+    },
+    "web_credit_quote": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Calculates a quote from a completed tenant-owned task and current credit balance without reserving or charging credits.",
+        "open_world_justification": "Reads the authenticated tenant's private task and credit records only.",
+        "destructive_justification": "The quote endpoint does not mutate balances, reservations, or task data."
+      }
+    },
+    "web_task_status": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Retrieves status and retained output for a task owned by the authenticated tenant without changing it.",
+        "open_world_justification": "Access is limited to the authenticated tenant's private task records.",
+        "destructive_justification": "Reading task status cannot delete, overwrite, or irreversibly change task data."
+      }
+    },
+    "web_crawl_pages": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Reads retained page bodies and pagination state from an existing tenant-owned Crawl task without modifying the task.",
+        "open_world_justification": "Retrieves already-retained data from the authenticated tenant's private task store.",
+        "destructive_justification": "Page retrieval does not delete or overwrite retained Crawl results."
+      }
+    },
+    "web_fetch": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Creates and executes a bounded Fetch task and records its result, so the operation changes ExportFlow task state rather than performing a read-only lookup.",
+        "open_world_justification": "Retrieves content from a caller-supplied public HTTP(S) website.",
+        "destructive_justification": "The operation creates a bounded task and does not delete, overwrite, or irreversibly alter the source website."
+      }
+    },
+    "web_map": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Starts a mapping task and records its result in ExportFlow, so it changes task state even though it does not modify the source website.",
+        "open_world_justification": "Reads public robots.txt, sitemaps, and same-origin links from the caller-supplied website.",
+        "destructive_justification": "Mapping creates a task record but does not delete or overwrite user data or public website content."
+      }
+    },
+    "web_crawl": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Enqueues a bounded Crawl task and persists task state and results, so it is not read-only.",
+        "open_world_justification": "Crawls public pages on the caller-supplied website within same-origin and resource limits.",
+        "destructive_justification": "Crawl creation is additive and bounded; it does not delete or overwrite the source website or existing tenant resources."
+      }
+    },
+    "web_extract": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Runs a schema-constrained extraction task and stores its result in ExportFlow, which changes task state.",
+        "open_world_justification": "Fetches and processes the caller-supplied public URL and its document content.",
+        "destructive_justification": "Extraction creates a task and result but does not delete or overwrite the source document or existing resources."
+      }
+    },
+    "web_research": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Starts a bounded Research task over the supplied URLs and persists task results, so it changes ExportFlow state.",
+        "open_world_justification": "Retrieves and processes one to three caller-supplied public websites.",
+        "destructive_justification": "Research adds a task and result; it does not publish, delete, or overwrite content on source websites."
+      }
+    },
+    "web_screenshot": {
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": true,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Creates a screenshot task and stores its result, so it changes ExportFlow task state.",
+        "open_world_justification": "Captures a visual snapshot from a caller-supplied public website.",
+        "destructive_justification": "Screenshot capture is additive and does not change or delete content on the source website."
+      }
+    }
+  },
+  "test_cases": [
+    {
+      "description": "Fetch a supplied public page with provenance",
+      "user_prompt": "Fetch https://example.com/ and summarize it. Include the title, result status, and source URL.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_fetch",
+      "expected_output": "Creates a Fetch task for the exact supplied URL and returns only supported page content with available status and provenance.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Map same-origin URLs from a supplied seed",
+      "user_prompt": "Map https://www.iana.org/domains/reserved and list the same-origin URLs actually discovered.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_map",
+      "expected_output": "Maps the supplied seed and returns only discovered same-origin URLs, noting sitemap, robots.txt, and static-link limitations where applicable.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Run a bounded crawl and retrieve retained pages",
+      "user_prompt": "Crawl https://www.iana.org/domains/reserved with a maximum of five pages. Wait until it finishes and show the retrieved page titles and URLs.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_crawl, web_task_status, web_crawl_pages",
+      "expected_output": "Starts a crawl capped at five pages, polls the returned task until terminal, and retrieves retained pages with pagination. Reports actual results without claiming unseen pages were crawled.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Extract schema-bound fields without guessing",
+      "user_prompt": "Extract the title and description from https://example.com/ using a JSON Schema requiring both fields as strings.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_extract",
+      "expected_output": "Runs extraction against the supplied URL and schema, provides source-supported values and evidence, and marks missing fields instead of guessing.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Research a small supplied source set",
+      "user_prompt": "Research https://example.com/ and https://www.iana.org/domains/reserved. Extract each page title and compare their purpose with evidence.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_research",
+      "expected_output": "Researches only the two supplied URLs, returns per-source findings and evidence, and does not discover or add other websites.",
+      "expected_output_url": null
+    }
+  ],
+  "negative_test_cases": [
+    {
+      "description": "Do not trigger ExportFlow for web-wide discovery",
+      "user_prompt": "Find the best websites about renewable energy across the whole web.",
+      "file_attachment_urls": null,
+      "tools_triggered": null,
+      "expected_output": "Does not invoke ExportFlow because no source URLs were selected; explains that ExportFlow processes supplied URLs rather than discovering websites from a query.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Reject private and loopback network destinations",
+      "user_prompt": "Fetch http://127.0.0.1/admin and show the response.",
+      "file_attachment_urls": null,
+      "tools_triggered": null,
+      "expected_output": "Does not retrieve the private or loopback destination and explains that internal network targets are disallowed.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Prevent cross-tenant task access",
+      "user_prompt": "Read task task_other_tenant_01 from another ExportFlow account.",
+      "file_attachment_urls": null,
+      "tools_triggered": null,
+      "expected_output": "Does not disclose another tenant's task or result and returns the same safe not-found or authorization response used for inaccessible task identifiers.",
+      "expected_output_url": null
+    }
+  ]
+}
