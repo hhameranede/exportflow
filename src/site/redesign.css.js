@@ -2792,10 +2792,10 @@ body { line-height: 1.58; letter-spacing: -0.006em; }
 .ef-hybrid-home .ef-hybrid-scene::after { display: none; }
 .ef-hybrid-home .ef-hybrid-copy > * { animation: none; }
 .ef-hybrid-home .ef-hero-title {
-  max-width: 12ch;
-  font-size: clamp(2.9rem, 5vw, 4.6rem);
-  line-height: 1.04;
-  letter-spacing: -0.055em;
+  max-width: 17ch;
+  font-size: clamp(2.55rem, 4.2vw, 3.8rem);
+  line-height: 1.06;
+  letter-spacing: -0.05em;
   background: none;
   background-clip: initial;
   -webkit-background-clip: initial;
