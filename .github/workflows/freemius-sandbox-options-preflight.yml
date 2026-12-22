@@ -30,7 +30,7 @@ jobs:
       FREEMIUS_PREVIEW_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
       FREEMIUS_PRODUCT_ID: "48408"
       FREEMIUS_PLAN_DEVELOPER_ID: "85616"
-      FREEMIUS_PUBLIC_KEY: "pk_de5cf8f11ea2d0037fb0c50ca1818"
+      FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d"
     steps:
       - uses: actions/checkout@v4
         with:
