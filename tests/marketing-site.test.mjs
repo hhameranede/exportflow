@@ -702,3 +702,69 @@ test("Freemius subscription checkout passes the selected plan ID to checkout.ope
     assert.match(openOptions, /plan_id:\s*checkoutData\.planId/);
   }
 });
+
+
+test("hybrid homepage renders the five-stage execution story across all supported locales", async () => {
+  for (const locale of ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"]) {
+    const path = locale === "en" ? "/" : `/${locale}/`;
+    const response = getWebsiteResponse(path);
+    assert.ok(response, `${path} should resolve`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /data-hybrid-hero/);
+    assert.match(html, /data-hybrid-execution-rail/);
+    assert.equal((html.match(/data-execution-stage=/g) || []).length, 5, `${locale} should render five execution stages`);
+    assert.match(html, /data-capability-index/);
+    assert.match(html, /data-hybrid-trace-label/);
+    assert.doesNotMatch(html, /142ms|99\.99% uptime|trusted by [0-9,]+/i);
+    if (locale === "ar") assert.match(html, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
+  }
+});
+
+test("hybrid homepage styling keeps the scene responsive and motion-safe", () => {
+  assert.match(MARKETING_CSS, /\.ef-hybrid-home/);
+  assert.match(MARKETING_CSS, /\.ef-hybrid-process \.ef-steps-row/);
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*640px\)|@media\(max-width:640px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(MARKETING_CSS, /html\[dir="rtl"\].*ef-hybrid/s);
+});
+
+
+test("public subpages share the editorial execution hero across page families and locales", async () => {
+  for (const path of ["/platform", "/use-cases", "/developers", "/product", "/ar/platform"]) {
+    const response = getWebsiteResponse(path);
+    assert.ok(response, path + " should resolve");
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('class="ef-container ef-page-hero-grid"'), path + " should use the shared editorial hero grid");
+    assert.match(html, /data-page-hero-rail/, path + " should explain the execution path visually");
+    assert.match(html, /Request/);
+    assert.match(html, /Evidence/);
+  }
+});
+
+test("homepage illustrative response status remains addressable by the execution interaction", async () => {
+  const html = await getWebsiteResponse("/").text();
+  assert.match(html, /class="ef-code-result-status" data-code-status><span>Example result/);
+  assert.match(html, /data-hybrid-trace-label/);
+});
+
+
+test("shared page system covers pricing, documentation, legal, contact and responsive interaction states", () => {
+  for (const selector of [
+    ".ef-page-hero-grid",
+    ".ef-page-hero-stages",
+    ".ef-pricing-grid",
+    ".ef-plan-card.is-featured",
+    ".ef-dev-doc-layout",
+    ".ef-legal-layout",
+    ".ef-contact-form",
+    ".ef-uc-stack",
+  ]) {
+    assert.ok(MARKETING_CSS.includes(selector), "Missing shared page treatment: " + selector);
+  }
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*760px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*480px\)/);
+  assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+  assert.match(MARKETING_CSS, /:focus-visible/);
+});

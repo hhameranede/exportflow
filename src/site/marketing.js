@@ -284,136 +284,160 @@ function footer(locale, t) {
 function homeBody(t, locale) {
   const ld = getLocaleData(locale);
   const { cards, featuredSpecs, stepSpecs } = ld;
+  const activeCapabilities = cards.filter((card) => card[3] !== "planned");
 
   return `
-  <!-- 1. ASYMMETRIC SPLIT HERO + LIVE API REQUEST/RESPONSE SHEET -->
-  <section class="ef-hero ef-split-hero" data-hero-section>
-    <div class="ef-container ef-split-hero-grid">
-      <div class="ef-hero-copy">
-        <p class="ef-kicker">${escapeHtml(t.eyebrow)}</p>
-        <h1 class="ef-hero-title">${escapeHtml(t.hero)}</h1>
-        <p class="ef-hero-lead">${escapeHtml(t.lead)}</p>
-
-        <div class="ef-hero-actions">
-          <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
-            <span>${escapeHtml(t.start)}</span>
-            ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-          </a>
-          <a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">
-            <span>${escapeHtml(t.exploreDocs)}</span>
-          </a>
-        </div>
-      </div>
-
-      <div class="ef-hero-terminal" data-parallax-target>
-        <div class="ef-code-card ef-code-card-hero" data-typewriter-card>
-          <div class="ef-code-head">
-            <div class="ef-code-tabs" role="tablist" aria-label="API Request and Response">
-              <button type="button" class="ef-code-tab" role="tab" data-code-tab="request" aria-selected="true">POST /v1/tasks</button>
-              <button type="button" class="ef-code-tab" role="tab" data-code-tab="response" aria-selected="false">200 Response</button>
-            </div>
-            <div class="ef-code-tools">
-              <button type="button" class="ef-code-btn" data-copy-code aria-label="${escapeHtml(ld.copyLabel)}">
-                <svg data-icon-copy class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <svg data-icon-check class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><polyline points="20 6 9 17 4 12"/></svg>
-                <span data-copy-label>${escapeHtml(ld.copyLabel)}</span>
-              </button>
-            </div>
+  <div class="ef-hybrid-home" data-hybrid-hero>
+    <section class="ef-hybrid-hero" id="hybrid-home-title" aria-label="${escapeHtml(t.eyebrow)}">
+      <div class="ef-container ef-hybrid-hero-grid">
+        <div class="ef-hybrid-copy">
+          <p class="ef-hybrid-eyebrow"><span class="ef-hybrid-eyebrow-mark" aria-hidden="true"></span>${escapeHtml(t.eyebrow)}</p>
+          <h1 class="ef-hero-title">${escapeHtml(t.hero)}</h1>
+          <p class="ef-hybrid-lead">${escapeHtml(t.lead)}</p>
+          <div class="ef-hybrid-actions">
+            <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
+              <span>${escapeHtml(t.start)}</span>
+              ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
+            </a>
+            <a class="ef-hybrid-text-link" href="${hrefFor("/developers", locale)}">
+              <span>${escapeHtml(t.exploreDocs)}</span>
+              ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
+            </a>
           </div>
-
-          <pre class="ef-code-pre" dir="ltr"><code><span data-typewriter-target></span><span class="ef-type-cursor" data-type-cursor aria-hidden="true"></span></code></pre>
-
-          <div class="ef-code-result" data-typewriter-result aria-live="polite">
-            <div class="ef-code-result-bar">
-              <span class="ef-code-result-status" data-code-status>
-                <span>200 OK · 142ms · structured evidence attached</span>
-              </span>
-              <span class="ef-code-result-note" data-code-adapter dir="ltr">POST /v1/tasks</span>
-            </div>
+          <div class="ef-hybrid-proofline">
+            <span class="ef-hybrid-proof-dot" aria-hidden="true"></span>
+            <span>${escapeHtml(t.trust)}</span>
+            <span class="ef-hybrid-proof-separator" aria-hidden="true"></span>
+            <span>REST · MCP · API</span>
           </div>
         </div>
+
+        <div class="ef-hybrid-scene" data-parallax-target>
+          <div class="ef-hybrid-scene-orbit ef-hybrid-scene-orbit-a" aria-hidden="true"></div>
+          <div class="ef-hybrid-scene-orbit ef-hybrid-scene-orbit-b" aria-hidden="true"></div>
+          <div class="ef-hybrid-scene-header">
+            <div>
+              <span class="ef-hybrid-scene-kicker">EXPORTFLOW / EXECUTION LAYER</span>
+              <span class="ef-hybrid-scene-title">${escapeHtml(t.illustrative)}</span>
+            </div>
+            <span class="ef-hybrid-scene-state"><i aria-hidden="true"></i> EXAMPLE</span>
+          </div>
+
+          <div class="ef-hybrid-route" aria-label="Request to evidence execution flow">
+            ${stepSpecs.map((step, i) => `<div class="ef-hybrid-route-node" data-scene-stage="${i}">
+              <span class="ef-hybrid-route-index">0${i + 1}</span>
+              <span class="ef-hybrid-route-name">${escapeHtml(step.phase)}</span>
+              <span class="ef-hybrid-route-indicator" aria-hidden="true"></span>
+            </div>`).join("")}
+          </div>
+
+          <div class="ef-hybrid-terminal-wrap">
+            <div class="ef-hybrid-terminal-label">
+              <span class="ef-hybrid-terminal-led" aria-hidden="true"></span>
+              <span data-hybrid-trace-label>ILLUSTRATIVE EXECUTION TRACE · NOT LIVE TELEMETRY</span>
+            </div>
+            <div class="ef-code-card ef-code-card-hero" data-typewriter-card>
+              <div class="ef-code-head">
+                <div class="ef-code-tabs" role="tablist" aria-label="API Request and Response">
+                  <button type="button" class="ef-code-tab" role="tab" data-code-tab="request" aria-selected="true">POST /v1/tasks</button>
+                  <button type="button" class="ef-code-tab" role="tab" data-code-tab="response" aria-selected="false">200 Response</button>
+                </div>
+                <div class="ef-code-tools">
+                  <button type="button" class="ef-code-btn" data-copy-code aria-label="${escapeHtml(ld.copyLabel)}">
+                    <svg data-icon-copy class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <svg data-icon-check class="ef-icon ef-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><polyline points="20 6 9 17 4 12"/></svg>
+                    <span data-copy-label>${escapeHtml(ld.copyLabel)}</span>
+                  </button>
+                </div>
+              </div>
+              <pre class="ef-code-pre" dir="ltr"><code><span data-typewriter-target></span><span class="ef-type-cursor" data-type-cursor aria-hidden="true"></span></code></pre>
+              <div class="ef-code-result" data-typewriter-result aria-live="polite">
+                <div class="ef-code-result-bar">
+                  <span class="ef-code-result-status" data-code-status><span>Example result · structured evidence attached</span></span>
+                  <span class="ef-code-result-note" data-code-adapter dir="ltr">POST /v1/tasks</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="ef-hybrid-scene-footnote">A conceptual view of bounded execution. Actual output depends on the requested operation and its policy.</p>
+        </div>
       </div>
-    </div>
+    </section>
 
     <div class="ef-container ef-kpi-strip" aria-label="Execution limits">
-      ${featuredSpecs.map(([num, unit, label]) => `<div class="ef-kpi-cell">
-        <div class="ef-kpi-val"><span class="ef-spec-num">${escapeHtml(num)}</span><span class="ef-spec-unit">${escapeHtml(unit)}</span></div>
-        <span class="ef-kpi-label">${escapeHtml(label)}</span>
-      </div>`).join("")}
-    </div>
-  </section>
+    ${featuredSpecs.map(([num, unit, label]) => `<div class="ef-kpi-cell">
+      <div class="ef-kpi-val"><span class="ef-spec-num">${escapeHtml(num)}</span><span class="ef-spec-unit">${escapeHtml(unit)}</span></div>
+      <span class="ef-kpi-label">${escapeHtml(label)}</span>
+    </div>`).join("")}
+  </div>
 
-  <!-- 2. CORE CAPABILITIES BENTO GRID -->
-  <section class="ef-section ef-section-tinted" aria-labelledby="cap-heading">
-    <div class="ef-container">
-      <div class="ef-section-head ef-reveal" data-reveal>
-        <p class="ef-kicker">${escapeHtml(t.platform)}</p>
-        <h2 id="cap-heading" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
-        <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
+  <section class="ef-hybrid-capability-index" aria-label="${escapeHtml(t.platform)}" data-capability-index>
+      <div class="ef-container ef-hybrid-capability-inner">
+        <span class="ef-hybrid-capability-label">${escapeHtml(t.platform)}</span>
+        <div class="ef-hybrid-capability-links">
+          ${activeCapabilities.map((card) => `<a href="${hrefFor(card[4], locale)}"><span class="ef-hybrid-capability-dot" aria-hidden="true"></span>${escapeHtml(card[1])}</a>`).join("")}
+        </div>
+        <a class="ef-hybrid-capability-all" href="${hrefFor("/platform", locale)}">${escapeHtml(t.learn)} ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
       </div>
+    </section>
 
-      <div class="ef-bento-grid">
-        ${cards.filter((card) => card[3] !== "planned").map(([_num, title, desc, state, href, meta, iconName], i) => `<a class="ef-cap-card${i === 0 ? " ef-bento-wide" : ""} ef-reveal" href="${hrefFor(href, locale)}" data-reveal data-reveal-delay="${i * 45}" data-glow-card>
-          <div class="ef-cap-top">
-            ${renderFeatureIcon(iconName)}
-            
+    <section class="ef-hybrid-story ef-section" aria-labelledby="hybrid-story-title">
+      <div class="ef-container">
+        <div class="ef-hybrid-story-heading">
+          <div>
+            <p class="ef-kicker">${escapeHtml(t.platform)}</p>
+            <h2 id="cap-heading" class="ef-section-title">${escapeHtml(t.capabilities)}</h2>
           </div>
-          <h3>${escapeHtml(title)}</h3>
-          <p>${escapeHtml(desc)}</p>
-          <div class="ef-cap-bottom">
-            <span class="ef-cap-meta-inline">${meta.slice(0, 2).map((m) => escapeHtml(m)).join(" · ")}</span>
-            <span class="ef-cap-link">
-              <span>${escapeHtml(t.learn)}</span>
-              ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-            </span>
-          </div>
-        </a>`).join("")}
+          <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
+        </div>
+        <div class="ef-bento-grid">
+          ${activeCapabilities.map((card, i) => `<a class="ef-cap-card ef-hybrid-capability-card" href="${hrefFor(card[4], locale)}">
+            <span class="ef-hybrid-card-index">0${i + 1}</span>
+            <div class="ef-cap-top">${renderFeatureIcon(card[6])}</div>
+            <h3>${escapeHtml(card[1])}</h3>
+            <span class="ef-hybrid-card-description">${escapeHtml(card[2])}</span>
+            <span class="ef-hybrid-card-meta">${card[5].slice(0, 2).map((item) => escapeHtml(item)).join(" · ")}</span>
+            <span class="ef-hybrid-card-arrow" aria-hidden="true">${arrowRightIcon("ef-icon ef-icon-sm ef-dir-arrow")}</span>
+          </a>`).join("")}
+        </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-  <!-- 3. HORIZONTAL 5-STEP EXECUTION FLOW (MIDNIGHT INK BAND) -->
-  <section class="ef-section ef-section-midnight" aria-labelledby="exec-heading">
-    <div class="ef-container">
-      <div class="ef-section-head ef-reveal" data-reveal>
-        <p class="ef-kicker ef-kicker-light">REST &amp; MCP</p>
-        <h2 id="exec-heading" class="ef-section-title">${escapeHtml(t.how)}</h2>
+    <section class="ef-hybrid-process" aria-labelledby="hybrid-process-title" data-hybrid-execution-rail>
+      <div class="ef-container">
+        <div class="ef-hybrid-process-heading">
+          <p class="ef-kicker ef-kicker-light">REST &amp; MCP</p>
+          <h2 id="hybrid-process-title" class="ef-section-title">${escapeHtml(t.how)}</h2>
+        </div>
+        <ol class="ef-steps-row">
+          ${t.steps.map((step, i) => `<li class="ef-step-card ef-hybrid-stage" data-execution-stage="${i}">
+            <span class="ef-hybrid-stage-number">0${i + 1}</span>
+            <span class="ef-hybrid-stage-name">${escapeHtml(stepSpecs[i].phase)}</span>
+            <span class="ef-hybrid-stage-copy">${escapeHtml(step)}</span>
+          </li>`).join("")}
+        </ol>
       </div>
+    </section>
 
-      <ol class="ef-steps-row">
-        ${t.steps.map((step, i) => `<li class="ef-step-card ef-reveal" data-reveal data-reveal-delay="${i * 40}">
-          <div class="ef-step-card-head">
-            <span class="ef-step-index">0${i + 1}</span>
-            ${renderFeatureIcon(stepSpecs[i].icon)}
-          </div>
-          <h3>${escapeHtml(stepSpecs[i].phase)}</h3>
-          <p>${escapeHtml(step)}</p>
-        </li>`).join("")}
-      </ol>
-    </div>
-  </section>
+    <section class="ef-section ef-hybrid-pricing">
+      <div class="ef-container">${renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRightIcon })}</div>
+    </section>
 
-  <!-- 4. PRICING SUMMARY -->
-  ${renderPricingPreviewStrip({ locale, hrefFor, escapeHtml, arrowRightIcon })}
-
-  <!-- 5. FINAL CTA -->
-  <section class="ef-final-cta" aria-labelledby="final-cta-heading">
-    <div class="ef-container ef-final-cta-box">
-      <h2 id="final-cta-heading">${escapeHtml(t.finalTitle)}</h2>
-      <p class="ef-final-cta-sub">${escapeHtml(t.lead)}</p>
-      <div class="ef-hero-actions">
-        <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}">
-          <span>${escapeHtml(t.finalCta)}</span>
-          ${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}
-        </a>
-        <a class="ef-btn ef-btn-secondary" href="${hrefFor("/developers", locale)}">
-          <span>${escapeHtml(t.exploreDocs)}</span>
-        </a>
+    <section class="ef-hybrid-close" aria-labelledby="hybrid-close-title">
+      <div class="ef-container ef-hybrid-close-inner">
+        <div>
+          <p class="ef-kicker ef-kicker-light">EXPORTFLOW / BUILD</p>
+          <h2 id="hybrid-close-title">${escapeHtml(t.finalTitle)}</h2>
+          <p>${escapeHtml(t.lead)}</p>
+        </div>
+        <div class="ef-hybrid-actions">
+          <a class="ef-btn ef-btn-primary" href="${hrefFor("/pricing", locale)}"><span>${escapeHtml(t.finalCta)}</span>${arrowRightIcon("ef-icon ef-icon-xs ef-dir-arrow")}</a>
+          <a class="ef-hybrid-close-link" href="${hrefFor("/developers", locale)}">${escapeHtml(t.exploreDocs)}</a>
+        </div>
       </div>
-    </div>
-  </section>`;
+    </section>
+  </div>`;
 }
-
 function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "", runtimeEnv = {}) {
   const [url, title, description, type] = route;
   const isLegal = path.startsWith("/legal/");
