@@ -629,29 +629,85 @@ export function renderSaasCheckoutPage({
       ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-sandbox-plan="${planId}">${escapeHtml(selected.ctaSandbox || selected.cta)}</button>`
       : `<p class="ef-pricing-disclaimer">${escapeHtml(c.previewNote)}</p>`;
 
+  const featureRows = (selected.features || []).slice(0, 4).map((feature) =>
+    `<li>${checkIcon()}<span>${escapeHtml(feature)}</span></li>`,
+  ).join("");
+
   return `
     <section class="ef-page-hero ef-checkout-hero">
-      <div class="ef-container">
-        <p class="ef-kicker">ExportFlow · ${escapeHtml(c.monthly)} subscription</p>
-        <h1>${escapeHtml(c.checkoutTitle)} — ${escapeHtml(selected.name)}</h1>
+      <div class="ef-container ef-checkout-heading">
+        <p class="ef-kicker"><span class="ef-checkout-kicker-mark" aria-hidden="true"></span>ExportFlow · Secure monthly subscription</p>
+        <h1>${escapeHtml(c.checkoutTitle)}</h1>
         <p class="ef-page-lead">${escapeHtml(c.checkoutLead)}</p>
+        <div class="ef-checkout-progress" aria-label="Checkout progress">
+          <span class="is-current"><i>1</i><b>${escapeHtml(selected.name)}</b></span>
+          <span><i>2</i><b>${escapeHtml(locale === "ar" ? "الدفع الآمن" : locale === "fr" ? "Paiement sécurisé" : "Secure payment")}</b></span>
+          <span><i>3</i><b>${escapeHtml(locale === "ar" ? "التأكيد" : locale === "fr" ? "Confirmation" : "Confirmation")}</b></span>
+        </div>
       </div>
     </section>
-    <section class="ef-section ef-section-tinted" aria-label="Secure subscription checkout">
-      <div class="ef-container ef-checkout-layout">
-        <article class="ef-checkout-summary">
-          <h2>${escapeHtml(selected.name)}</h2>
-          <p class="ef-plan-tagline">${escapeHtml(selected.tagline)}</p>
-          <p class="ef-plan-price"><strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)} ${escapeHtml(c.perMonth)}</strong></p>
-          <p class="ef-plan-quota"><strong>${escapeHtml(credits)}</strong> ${escapeHtml(c.creditsUnit)}</p>
-          <p class="ef-pricing-disclaimer">${escapeHtml(c.liveNote)}</p>
-          <div class="ef-hero-actions">
-            ${checkoutButton}
-            <a class="ef-btn ef-btn-secondary" href="${hrefFor("/pricing", locale)}">${escapeHtml(c.backToPricing)}</a>
+    <section class="ef-section ef-section-tinted ef-checkout-section" aria-label="Secure subscription checkout">
+      <div class="ef-container ef-checkout-shell">
+        <main class="ef-checkout-main">
+          <article class="ef-checkout-plan-card" aria-labelledby="checkout-plan-title">
+            <div class="ef-checkout-plan-topline">
+              <span class="ef-checkout-eyebrow">${escapeHtml(locale === "ar" ? "خطتك المختارة" : locale === "fr" ? "VOTRE FORMULE" : "YOUR SELECTED PLAN")}</span>
+              <span class="ef-checkout-cycle"><span aria-hidden="true"></span>${escapeHtml(locale === "ar" ? "اشتراك شهري" : locale === "fr" ? "ABONNEMENT MENSUEL" : "MONTHLY SUBSCRIPTION")}</span>
+            </div>
+            <div class="ef-checkout-plan-heading">
+              <div>
+                <h2 id="checkout-plan-title">${escapeHtml(selected.name)}</h2>
+                <p>${escapeHtml(selected.tagline)}</p>
+              </div>
+              <div class="ef-checkout-price">
+                <strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)}</strong>
+                <span>${escapeHtml(c.perMonth)}</span>
+              </div>
+            </div>
+            <div class="ef-checkout-credit-band">
+              <span class="ef-checkout-credit-icon" aria-hidden="true">EF</span>
+              <span><strong>${escapeHtml(credits)}</strong><small>${escapeHtml(c.creditsUnit)}</small></span>
+              <span class="ef-checkout-credit-note">${escapeHtml(locale === "ar" ? "تتجدد شهرياً" : locale === "fr" ? "Renouvellement mensuel" : "Renews monthly")}</span>
+            </div>
+            <div class="ef-checkout-includes">
+              <h3>${escapeHtml(locale === "ar" ? "ماذا تتضمن خطتك" : locale === "fr" ? "INCLUS DANS VOTRE FORMULE" : "WHAT'S INCLUDED")}</h3>
+              <ul class="ef-checkout-feature-list">${featureRows}</ul>
+            </div>
+          </article>
+          <div class="ef-checkout-action-panel">
+            <div class="ef-checkout-action-copy">
+              <span class="ef-checkout-secure-icon" aria-hidden="true">✓</span>
+              <span><strong>${escapeHtml(locale === "ar" ? "الدفع الآمن عبر Freemius" : locale === "fr" ? "Paiement sécurisé par Freemius" : "Secure checkout by Freemius")}</strong><small>${escapeHtml(locale === "ar" ? "ستفتح نافذة دفع آمنة داخل هذه الصفحة." : locale === "fr" ? "Une fenêtre de paiement sécurisée s’ouvrira sur cette page." : "A secure payment window opens right here.")}</small></span>
+            </div>
+            <div class="ef-checkout-action-controls">
+              ${checkoutButton}
+              <a class="ef-checkout-back-link" href="${hrefFor("/pricing", locale)}">${escapeHtml(c.backToPricing)}</a>
+            </div>
+            <p class="ef-plan-status ef-checkout-status" data-freemius-production-status aria-live="polite" role="status"></p>
           </div>
-          <p class="ef-plan-status" data-freemius-production-status aria-live="polite"></p>
+        </main>
+        <aside class="ef-checkout-summary" aria-labelledby="checkout-summary-title">
+          <div class="ef-checkout-summary-header">
+            <span class="ef-checkout-summary-icon" aria-hidden="true">↗</span>
+            <span class="ef-checkout-eyebrow">${escapeHtml(locale === "ar" ? "ملخص الطلب" : locale === "fr" ? "RÉCAPITULATIF" : "ORDER SUMMARY")}</span>
+          </div>
+          <h2 id="checkout-summary-title">${escapeHtml(c.summaryTitle)}</h2>
+          <dl class="ef-checkout-summary-rows">
+            <div><dt>${escapeHtml(locale === "ar" ? "الخطة" : locale === "fr" ? "Formule" : "Plan")}</dt><dd>${escapeHtml(selected.name)}</dd></div>
+            <div><dt>${escapeHtml(locale === "ar" ? "الفوترة" : locale === "fr" ? "Facturation" : "Billing")}</dt><dd>${escapeHtml(locale === "ar" ? "شهري" : locale === "fr" ? "Mensuelle" : "Monthly")}</dd></div>
+            <div><dt>${escapeHtml(c.creditsUnit)}</dt><dd>${escapeHtml(credits)}</dd></div>
+          </dl>
+          <div class="ef-checkout-total">
+            <span>${escapeHtml(locale === "ar" ? "السعر الشهري" : locale === "fr" ? "Prix mensuel" : "Monthly price")}</span>
+            <strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)}<small>${escapeHtml(c.perMonth)}</small></strong>
+          </div>
+          <p class="ef-checkout-tax-note">${escapeHtml(c.liveNote)}</p>
+          <div class="ef-checkout-provider-note">
+            <span aria-hidden="true">▣</span>
+            <p>${escapeHtml(locale === "ar" ? "Freemius يعالج الدفع والضرائب والفواتير. لا تخزن ExportFlow بيانات بطاقتك." : locale === "fr" ? "Freemius traite le paiement, les taxes et les factures. ExportFlow ne stocke pas les données de votre carte." : "Freemius handles payment processing, applicable taxes and receipts. ExportFlow never stores your card details.")}</p>
+          </div>
           <p class="ef-summary-trust">${escapeHtml(c.trustLine)}</p>
-        </article>
+        </aside>
       </div>
     </section>`;
 }
