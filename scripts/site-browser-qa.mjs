@@ -116,6 +116,45 @@ async function evaluateStablePage(page, evaluator) {
   throw new Error("Page navigation did not settle before browser diagnostics.");
 }
 
+async function preparePageForScreenshot(page) {
+  const metrics = await page.evaluate(() => ({
+    viewportHeight: window.innerHeight,
+    documentHeight: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight)
+  }));
+  const stride = Math.max(240, Math.floor(metrics.viewportHeight * 0.7));
+  for (let top = 0; top < metrics.documentHeight; top += stride) {
+    await page.evaluate((scrollTop) => {
+      window.scrollTo({ top: scrollTop, behavior: "instant" });
+    }, top);
+    await page.evaluate(() => new Promise((resolvePromise) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolvePromise));
+    }));
+    await page.waitForTimeout(75);
+  }
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await page.waitForTimeout(250);
+
+  const revealState = await page.evaluate(() => {
+    const pending = [...document.querySelectorAll("[data-reveal]")].filter((element) => {
+      if (!element.getClientRects().length || element.closest("[hidden], details:not([open])")) return false;
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" &&
+        !element.classList.contains("is-visible");
+    });
+    return {
+      pendingRevealCount: pending.length,
+      pendingRevealSamples: pending.slice(0, 5).map((element) => ({
+        tag: element.tagName.toLowerCase(),
+        className: typeof element.className === "string" ? element.className.slice(0, 100) : ""
+      }))
+    };
+  });
+  assert.equal(revealState.pendingRevealCount, 0,
+    "Full-page screenshot has visible scroll-reveal content that was never activated: " +
+    JSON.stringify(revealState.pendingRevealSamples));
+  return revealState;
+}
+
 async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = false) {
   const context = await browser.newContext({
     viewport: { width, height: width <= 390 ? 844 : 960 },
@@ -352,13 +391,16 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
     } catch {}
   }
 
+  let screenshotReveal = null;
   if (screenshot) {
+    screenshotReveal = await preparePageForScreenshot(page);
     await page.screenshot({ path: resolve(screenshotDir, routeSlug(route) + "-" + width + ".png"), fullPage: true, animations: "disabled" });
   }
 
   return {
     route, width, title: diagnostics.title, svgCount: diagnostics.visibleSvgCount,
-    documentWidth: diagnostics.documentWidth, viewportWidth: diagnostics.viewportWidth
+    documentWidth: diagnostics.documentWidth, viewportWidth: diagnostics.viewportWidth,
+    screenshotReveal
   };
   } finally {
     await context.close();
