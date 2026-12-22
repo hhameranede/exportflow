@@ -1,8 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint } from "../src/core/auth-app.js";
+import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint, isSupportedOAuthAuthorizationRequest } from "../src/core/auth-app.js";
 import { createWorker } from "../src/index.js";
 import { getOAuthRuntimeConfig } from "../src/core/oauth-config.js";
+
+test("OAuth authorization accepts optional RFC 8707 resource while binding supplied resources exactly", () => {
+  const base = new URLSearchParams({
+    sig: "signed",
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: "pkce-challenge",
+  });
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), true);
+  base.set("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), true);
+  base.set("resource", "https://attacker.example/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+  base.append("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+  base.delete("resource");
+  base.set("code_challenge_method", "plain");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+});
 
 function createD1BindingStub(tableNames = []) {
   return {
