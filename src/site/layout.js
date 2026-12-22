@@ -32,7 +32,7 @@ export function renderDocument({
   ogImage = null,
   includeAlternates = false,
   robots = null,
-  themeColor = "#FAFAFC",
+  themeColor = "#F3F6F8",
   skipLabel = "Skip to content",
 }) {
   const navLinksHtml = NAV_ITEMS.map((item) => {
@@ -83,12 +83,12 @@ export function renderDocument({
   const stylesheetsHtml = marketingDetected
     ? `<link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/assets/marketing.css?v=16">`
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/assets/marketing.css?v=17">`
     : `<link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="/assets/site.css?v=5">`;
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Sora:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/assets/site.css?v=6">`;
 
   const scriptHtml = marketingDetected
     ? `<div class="ef-toast-region" data-toast-region aria-live="polite" aria-atomic="true"></div>
@@ -118,7 +118,7 @@ export function renderDocument({
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 ${seoHeadTags}
-  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg?v=2">
+  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg?v=3">
   ${stylesheetsHtml}
   ${extraHeadHtml}
 </head>
