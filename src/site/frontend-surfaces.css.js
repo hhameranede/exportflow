@@ -721,4 +721,13 @@ export const FRONTEND_SURFACES_CSS = String.raw`
   }
 }
 
+
+/* Coarse-pointer controls retain comfortable touch targets across account, workspace and checkout. */
+@media (pointer: coarse) {
+  .ef-auth-section-wide:has([data-account-workspace]) .ef-account-settings-nav a,
+  .ef-auth-section-wide:has([data-workspace-shell]) :is(button, a),
+  .ef-checkout-action-controls :is(button, a) {
+    min-height: 44px;
+  }
+}
 `;
