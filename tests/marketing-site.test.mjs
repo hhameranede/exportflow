@@ -687,7 +687,7 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
 
 test("Redesigned checkout keeps the matching Freemius status hook inside the button parent", async () => {
   const sandboxEnv = {
-    FREMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
     FREMIUS_PRODUCTION_ENABLED: "false",
     FREMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
     EF_CREDITS_BILLING_ENABLED: "false",
