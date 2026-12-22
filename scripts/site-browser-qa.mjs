@@ -931,7 +931,7 @@ async function checkCheckoutBrowserQA(browser) {
         await page.locator(".ef-checkout-plan-card").waitFor({ state: "visible" });
         assert.equal(await page.locator(".ef-checkout-summary").count(), 1, "Order summary must render");
         assert.equal(await page.locator(".ef-checkout-price strong").innerText(), item.locale === "fr" ? "$29.99" : "$9.99");
-        const creditDigits = (await page.locator(".ef-checkout-credit-band").innerText()).replace(/\\D/g, "");
+        const creditDigits = (await page.locator(".ef-checkout-credit-band").innerText()).replace(/\D/g, "");
         assert.ok(creditDigits.includes(item.locale === "fr" ? "25000" : "5000"),
           "Selected plan EF Credits must be visible");
         assert.ok((await page.locator(".ef-kicker").innerText()).includes(item.cycle), "Checkout cycle label must be localized");
