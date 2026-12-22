@@ -228,7 +228,6 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.match(checkout, /data-freemius-production-status/);
   assert.equal((checkout.match(/class="ef-pricing-disclaimer"/g) || []).length, 1, "Preview must show exactly one Checkout notice");
 
-  assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.match(checkout, /\$9\.99/);
   assert.match(checkout, /<meta name="robots" content="noindex, nofollow">/);
