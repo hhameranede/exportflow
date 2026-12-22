@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleWebsiteRequest } from "../src/site/router.js";
-import { MARKETING_PATHS, renderMarketingNotFoundPage } from "../src/site/marketing.js";
+import { MARKETING_PATHS, renderMarketingNotFoundPage, renderMarketingPage, isFreemiusProductionSandboxHost } from "../src/site/marketing.js";
 import { SEOManager } from "../src/site/seo-manager.js";
 import { MARKETING_JS } from "../src/site/marketing-client.js";
 import { MARKETING_CSS } from "../src/site/marketing-styles.js";
@@ -767,4 +767,93 @@ test("shared page system covers pricing, documentation, legal, contact and respo
   assert.match(MARKETING_CSS, /@media\s*\(max-width:\s*480px\)/);
   assert.match(MARKETING_CSS, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(MARKETING_CSS, /:focus-visible/);
+});
+
+test("Redesigned checkout keeps the matching Freemius status hook inside the button parent", async () => {
+  const sandboxEnv = {
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  assert.deepEqual(sandboxEnv, {
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(new URL("https://exportflow.me/checkout?plan=developer&billing=monthly").origin, "https://exportflow.me");
+  assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me", sandboxEnv), true, "Sandbox guard must accept the exact origin before query/path handling");
+  assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me/checkout?plan=developer&billing=monthly", sandboxEnv), true, "Sandbox host guard should accept the exact configured production origin");
+  const directSandboxCheckout = renderMarketingPage(
+    "https://exportflow.me/checkout?plan=developer&billing=monthly",
+    "/checkout",
+    "en",
+    {},
+    sandboxEnv,
+  );
+  assert.match(directSandboxCheckout, /data-freemius-production-sandbox-plan="developer"/, "direct marketing renderer should emit the Sandbox plan hook");
+  const sandboxCheckout = await getWebsiteResponse(
+    "/checkout?plan=developer&billing=monthly",
+    sandboxEnv,
+    "https://exportflow.me",
+  ).text();
+  assert.match(sandboxCheckout, /data-freemius-production-sandbox-plan="developer"/);
+  assert.match(sandboxCheckout, /data-freemius-production-sandbox-status/);
+  assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-sandbox-status/);
+
+  const liveEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const liveCheckout = await getWebsiteResponse(
+    "/checkout?plan=developer&billing=monthly",
+    liveEnv,
+    "https://exportflow.me",
+  ).text();
+  assert.match(liveCheckout, /data-freemius-production-plan="developer"/);
+  assert.match(liveCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-status/);
+});
+
+test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
+  for (const route of [
+    'authRequest("freemius/checkout-options"',
+    'authRequest("freemius/production-checkout-options"',
+  ]) {
+    const routeStart = MARKETING_JS.indexOf(route);
+    assert.notEqual(routeStart, -1, route + " route must be present");
+    const constructorStart = MARKETING_JS.indexOf("new window.FS.Checkout({", routeStart);
+    assert.notEqual(constructorStart, -1);
+    const constructorEnd = MARKETING_JS.indexOf("});", constructorStart);
+    assert.notEqual(constructorEnd, -1);
+    const constructor = MARKETING_JS.slice(constructorStart, constructorEnd);
+    assert.doesNotMatch(constructor, /plan_id:/);
+    const openStart = MARKETING_JS.indexOf(
+      "await checkout.open(Object.assign({}, checkoutData.checkoutOptions, {",
+      constructorEnd,
+    );
+    assert.notEqual(openStart, -1);
+    const callbackStart = MARKETING_JS.indexOf("purchaseCompleted:", openStart);
+    assert.notEqual(callbackStart, -1);
+    const openOptions = MARKETING_JS.slice(openStart, callbackStart);
+    assert.match(openOptions, /plan_id:\s*checkoutData\.planId/);
+  }
+});
+
+test("localized checkout uses the selected plan and translated subscription cycle", async () => {
+  const en = await getWebsiteResponse("/checkout?plan=developer&billing=monthly").text();
+  const fr = await getWebsiteResponse("/fr/checkout?plan=pro&billing=monthly").text();
+  const ar = await getWebsiteResponse("/ar/checkout?plan=developer&billing=monthly").text();
+  assert.match(en, /Monthly subscription/);
+  assert.match(fr, /Abonnement mensuel/);
+  assert.match(ar, /اشتراك شهري/);
+  assert.match(fr, /\$29\.99/);
+  assert.match(fr, /25,000/);
+  assert.match(ar, /\$9\.99/);
+  assert.match(ar, /5,000/);
+  assert.match(ar, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
 });
