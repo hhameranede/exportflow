@@ -252,3 +252,13 @@ test("public shell, developer documentation, FAQ and legal page styles are compo
   assert.match(MARKETING_CSS, /@media \(max-width: 480px\)/);
   assert.match(MARKETING_CSS, /prefers-reduced-motion: reduce/);
 });
+
+
+test("OAuth context survives ordinary internal navigation and signed-in users are routed away from auth forms", () => {
+  assert.match(MARKETING_JS, /function preserveOAuthAcrossInternalLinks\(\)/);
+  assert.match(MARKETING_JS, /document\.querySelectorAll\("a\[href\]"\)\.forEach\(carryAuthorization\)/);
+  assert.match(MARKETING_JS, /document\.addEventListener\("click",[\s\S]*?carryAuthorization\(link\)/);
+  assert.match(MARKETING_JS, /currentPath === "\/signin" \|\| currentPath === "\/signup"/);
+  assert.match(MARKETING_JS, /window\.location\.replace\(authenticatedDestination\)/);
+  assert.match(MARKETING_JS, /signedOAuthQueryFromLocation\(\)[\s\S]*?getSafeNextPath\(localeHref\("\/account"\)\)/);
+});
