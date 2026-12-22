@@ -4,35 +4,35 @@ import { EF_REDESIGN_CSS } from "./redesign.css.js";
 
 export const MARKETING_CSS = `/* ==========================================================================
    ExportFlow — Midnight Ink & Royal Cobalt Design System
-   #FAFAFC Crisp Chalk + #0B1220 Midnight Ink + #1D4ED8 Royal Cobalt
+   #F3F6F8 Crisp Chalk + #142332 Midnight Ink + #2D6F9B Royal Cobalt
    ========================================================================== */
 
 :root {
   color-scheme: light;
 
   /* Core Surfaces */
-  --bg: #FAFAFC;
-  --canvas: #FAFAFC;
-  --bg-tinted: #F1F4F9;
+  --bg: #F3F6F8;
+  --canvas: #F3F6F8;
+  --bg-tinted: #EAF0F3;
   --surface-1: #FFFFFF;
   --surface-2: #E8EDF5;
-  --surface-glass: rgba(250, 250, 252, 0.90);
-  --border: #E1E7F0;
-  --border-strong: #CBD5E1;
+  --surface-glass: rgba(243, 246, 248, 0.90);
+  --border: #D9E3E8;
+  --border-strong: #BCCBD3;
 
   /* Typography */
-  --text: #0B1220;
-  --text-muted: #475569;
-  --text-dim: #64748B;
+  --text: #142332;
+  --text-muted: #526879;
+  --text-dim: #718493;
 
   /* Signature Royal Cobalt & Sky Accents */
-  --accent: #1D4ED8;
-  --accent-hover: #1E40AF;
-  --accent-2: #0EA5E9;
+  --accent: #2D6F9B;
+  --accent-hover: #245B80;
+  --accent-2: #58A6A8;
   --accent-ink: #FFFFFF;
-  --accent-tint: rgba(29, 78, 216, 0.08);
-  --accent-border: rgba(29, 78, 216, 0.28);
-  --accent-text: #1E40AF;
+  --accent-tint: rgba(45, 111, 155, 0.08);
+  --accent-border: rgba(45, 111, 155, 0.24);
+  --accent-text: #245B80;
 
   /* Semantic Status Tokens (WCAG AA >= 4.5:1) */
   --status-available: #059669;
@@ -45,8 +45,8 @@ export const MARKETING_CSS = `/* ===============================================
   --status-dev-bg: rgba(217, 119, 6, 0.10);
   --status-dev-border: rgba(217, 119, 6, 0.28);
 
-  --status-planned: #64748B;
-  --status-planned-text: #475569;
+  --status-planned: #718493;
+  --status-planned-text: #526879;
   --status-planned-bg: rgba(100, 116, 139, 0.09);
   --status-planned-border: rgba(100, 116, 139, 0.24);
 
@@ -55,13 +55,13 @@ export const MARKETING_CSS = `/* ===============================================
   --danger-border: rgba(220, 38, 38, 0.26);
 
   /* Code Document Tokens (Dark Console Sheet) */
-  --code-bg: #0B1220;
+  --code-bg: #142332;
   --code-head: #111A2C;
   --code-key: #7DD3FC;
   --code-str: #6EE7B7;
   --code-num: #FCD34D;
   --code-dim: #94A3B8;
-  --code-punc: #CBD5E1;
+  --code-punc: #BCCBD3;
   --code-result-bg: #0F172A;
   --code-result-border: rgba(148, 163, 184, 0.18);
   --code-result-text: #6EE7B7;
@@ -121,22 +121,22 @@ export const MARKETING_CSS = `/* ===============================================
 /* Manual Dark Theme Override (Deep Midnight Ink + Electric Cobalt) */
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #080C14;
-  --canvas: #080C14;
-  --bg-tinted: #0D1321;
-  --surface-1: #11192A;
-  --surface-2: #19243A;
-  --surface-glass: rgba(8, 12, 20, 0.88);
+  --bg: #0B1722;
+  --canvas: #0B1722;
+  --bg-tinted: #10202D;
+  --surface-1: #132431;
+  --surface-2: #1B303E;
+  --surface-glass: rgba(11, 23, 34, 0.88);
   --border: rgba(148, 163, 184, 0.16);
   --border-strong: rgba(148, 163, 184, 0.28);
 
   --text: #F8FAFC;
-  --text-muted: #CBD5E1;
+  --text-muted: #BCCBD3;
   --text-dim: #94A3B8;
 
-  --accent: #3B82F6;
-  --accent-hover: #60A5FA;
-  --accent-2: #38BDF8;
+  --accent: #78AFC4;
+  --accent-hover: #9CCAD5;
+  --accent-2: #65BDB4;
   --accent-ink: #FFFFFF;
   --accent-tint: rgba(59, 130, 246, 0.14);
   --accent-border: rgba(59, 130, 246, 0.42);
@@ -153,7 +153,7 @@ html[data-theme="dark"] {
   --status-dev-border: rgba(251, 191, 36, 0.30);
 
   --status-planned: #94A3B8;
-  --status-planned-text: #CBD5E1;
+  --status-planned-text: #BCCBD3;
   --status-planned-bg: rgba(148, 163, 184, 0.12);
   --status-planned-border: rgba(148, 163, 184, 0.24);
 
@@ -161,13 +161,13 @@ html[data-theme="dark"] {
   --danger-bg: rgba(248, 113, 113, 0.12);
   --danger-border: rgba(248, 113, 113, 0.32);
 
-  --code-bg: #0B1220;
+  --code-bg: #142332;
   --code-head: #111A2C;
   --code-key: #7DD3FC;
   --code-str: #6EE7B7;
   --code-num: #FCD34D;
   --code-dim: #94A3B8;
-  --code-punc: #CBD5E1;
+  --code-punc: #BCCBD3;
   --code-result-bg: #0F172A;
   --code-result-border: rgba(148, 163, 184, 0.18);
   --code-result-text: #6EE7B7;
@@ -1012,7 +1012,7 @@ html[dir="rtl"] .ef-hero-title {
 }
 
 .ef-g-path-active {
-  stroke: #3B82F6;
+  stroke: #78AFC4;
 }
 
 .ef-g-path-available {
@@ -1042,7 +1042,7 @@ html[dir="rtl"] .ef-hero-title {
 
 /* Signal Squares aligned with redesigned 840x310 stepped circuit SVG paths */
 .ef-packet {
-  fill: #3B82F6;
+  fill: #78AFC4;
   opacity: 0;
 }
 
@@ -1058,7 +1058,7 @@ html[dir="rtl"] .ef-hero-title {
 }
 
 .ef-packet-3 {
-  fill: #38BDF8;
+  fill: #65BDB4;
   offset-path: path("M626 62 L652 62 L652 136 L676 136");
   animation: ef-packet-leg3 4.2s linear infinite;
 }
@@ -1099,13 +1099,13 @@ html[dir="rtl"] .ef-hero-title {
 
 .ef-g-node:hover .ef-g-box,
 .ef-g-node:focus-visible .ef-g-box {
-  stroke: #3B82F6;
-  fill: #19243A;
+  stroke: #78AFC4;
+  fill: #1B303E;
 }
 
 .ef-g-box-core {
   fill: #12203B;
-  stroke: #3B82F6;
+  stroke: #78AFC4;
   stroke-width: 1.6;
 }
 
@@ -1208,12 +1208,12 @@ html[dir="rtl"] .ef-hero-title {
 }
 
 .ef-m-node[aria-pressed="true"] {
-  border-color: #3B82F6;
+  border-color: #78AFC4;
 }
 
 .ef-m-node-core {
   background: #12203B;
-  border-color: #3B82F6;
+  border-color: #78AFC4;
 }
 
 .ef-m-role {
@@ -1242,7 +1242,7 @@ html[dir="rtl"] .ef-hero-title {
   inset-inline: 0;
   top: -8px;
   height: 8px;
-  background: #3B82F6;
+  background: #78AFC4;
   animation: ef-m-flow 2s linear infinite;
 }
 
@@ -1274,7 +1274,7 @@ html[dir="rtl"] .ef-hero-title {
 }
 
 .ef-m-engine[aria-pressed="true"] {
-  border-color: #3B82F6;
+  border-color: #78AFC4;
 }
 
 .ef-m-engine-available { border-color: rgba(52, 211, 153, 0.45); }
@@ -1324,7 +1324,7 @@ html[dir="rtl"] .ef-hero-title {
 .ef-graph-tooltip-status {
   font-size: 0.8125rem;
   font-weight: 600;
-  color: #38BDF8;
+  color: #65BDB4;
 }
 
 .ef-graph-tooltip p {
@@ -1350,17 +1350,17 @@ html[dir="rtl"] .ef-hero-title {
 }
 
 .ef-section-obsidian {
-  background: #0B1220;
+  background: #142332;
   color: #F8FAFC;
   border-bottom-color: rgba(148, 163, 184, 0.16);
   --text: #F8FAFC;
-  --text-muted: #CBD5E1;
+  --text-muted: #BCCBD3;
   --text-dim: #94A3B8;
   --border: rgba(148, 163, 184, 0.16);
   --border-strong: rgba(148, 163, 184, 0.28);
-  --surface-1: #11192A;
-  --surface-2: #19243A;
-  --accent: #3B82F6;
+  --surface-1: #132431;
+  --surface-2: #1B303E;
+  --accent: #78AFC4;
 }
 
 .ef-section-head {
@@ -1897,7 +1897,7 @@ html[dir="rtl"] .ef-cap-card:hover .ef-cap-link svg {
 }
 
 .ef-timeline-trigger[aria-pressed="true"] .ef-timeline-dot {
-  color: #3B82F6;
+  color: #78AFC4;
 }
 
 .ef-timeline-card {
@@ -1922,7 +1922,7 @@ html[dir="rtl"] .ef-cap-card:hover .ef-cap-link svg {
 .ef-step-inspector {
   padding: clamp(24px, 3vw, 34px);
   border-radius: 14px;
-  background: #11192A;
+  background: #132431;
   border: 1px solid rgba(148, 163, 184, 0.18);
 }
 
@@ -1952,7 +1952,7 @@ html[dir="rtl"] .ef-cap-card:hover .ef-cap-link svg {
 
 .ef-step-insp-idx {
   font-weight: 600;
-  color: #38BDF8;
+  color: #65BDB4;
   font-variant-numeric: tabular-nums;
 }
 
@@ -4834,7 +4834,7 @@ html[dir="rtl"] .ef-legal-progress span {
   position: relative;
   padding-block: clamp(52px, 7vw, 92px) clamp(48px, 6vw, 76px);
   background-color: var(--canvas);
-  background-image: radial-gradient(820px 360px at 82% 8%, rgba(29, 78, 216, 0.08), transparent 65%);
+  background-image: radial-gradient(820px 360px at 82% 8%, rgba(45, 111, 155, 0.08), transparent 65%);
   border-bottom: 1px solid var(--border);
 }
 
@@ -4930,7 +4930,7 @@ html[data-theme="dark"] .ef-saas-home-hero {
 .ef-saas-hero {
   padding-block: clamp(52px, 6vw, 84px) clamp(40px, 5vw, 60px);
   background-color: var(--canvas);
-  background-image: radial-gradient(760px 320px at 50% 0%, rgba(29, 78, 216, 0.08), transparent 68%);
+  background-image: radial-gradient(760px 320px at 50% 0%, rgba(45, 111, 155, 0.08), transparent 68%);
   border-bottom: 1px solid var(--border);
 }
 
@@ -5079,7 +5079,7 @@ html[data-theme="dark"] .ef-plan-card.is-featured {
   padding: 3px 9px;
   border-radius: 6px;
   background: rgba(29, 78, 216, 0.10);
-  color: #1E40AF;
+  color: #245B80;
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.01em;
@@ -5865,7 +5865,7 @@ html[data-theme="dark"] .ef-split-hero {
 
 .ef-code-card-hero .ef-code-tab[aria-selected="true"] {
   color: #F8FAFC;
-  border-bottom-color: #38BDF8;
+  border-bottom-color: #65BDB4;
 }
 
 .ef-code-card-hero .ef-code-btn {
@@ -5987,19 +5987,19 @@ html[data-theme="dark"] .ef-split-hero {
 
 /* Midnight Ink Horizontal 5-Step Flow */
 .ef-section-midnight {
-  background: #0B1220;
+  background: #142332;
   color: #F8FAFC;
   border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   --text: #F8FAFC;
-  --text-muted: #CBD5E1;
+  --text-muted: #BCCBD3;
   --text-dim: #94A3B8;
   --border: rgba(148, 163, 184, 0.16);
-  --accent: #38BDF8;
+  --accent: #65BDB4;
   --accent-tint: rgba(56, 189, 248, 0.12);
 }
 
 .ef-kicker-light {
-  color: #38BDF8;
+  color: #65BDB4;
 }
 
 .ef-steps-row {
@@ -6029,7 +6029,7 @@ html[data-theme="dark"] .ef-split-hero {
   gap: 10px;
   padding: 22px 20px;
   border-radius: 14px;
-  background: #11192A;
+  background: #132431;
   border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
@@ -6045,7 +6045,7 @@ html[data-theme="dark"] .ef-split-hero {
   font-family: var(--font-mono);
   font-size: 0.8rem;
   font-weight: 600;
-  color: #38BDF8;
+  color: #65BDB4;
   font-variant-numeric: tabular-nums;
 }
 
@@ -6061,13 +6061,13 @@ html[data-theme="dark"] .ef-split-hero {
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.55;
-  color: #CBD5E1;
+  color: #BCCBD3;
 }
 
 /* Final CTA Card */
 .ef-final-cta-box {
   position: relative;
-  background-color: #0B1220;
+  background-color: #142332;
   background-image:
     radial-gradient(640px 260px at 50% 0%, rgba(29, 78, 216, 0.34), transparent 70%),
     radial-gradient(480px 220px at 90% 100%, rgba(14, 165, 233, 0.18), transparent 70%);
@@ -6082,7 +6082,7 @@ html[data-theme="dark"] .ef-split-hero {
 }
 
 .ef-final-cta-box .ef-final-cta-sub {
-  color: #CBD5E1;
+  color: #BCCBD3;
 }
 
 .ef-final-cta-box .ef-btn-secondary {
