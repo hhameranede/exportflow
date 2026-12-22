@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getAuthCopy, renderAuthPage } from "../src/site/auth-pages.js";
+import { renderAuthPage } from "../src/site/auth-pages.js";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (character) => ({
