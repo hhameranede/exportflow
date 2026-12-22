@@ -15,7 +15,8 @@ test("portable plugin manifest declares ExportFlow listing and review metadata",
   }
   assert.equal(openai.review.test_cases.positive.length, 5);
   assert.equal(openai.review.test_cases.negative.length, 3);
-  assert.equal(openai.review.commerce, true);
+  assert.equal(openai.review.commerce, false);
+  assert.equal(openai.review.commerce_description, undefined);
   assert.equal(openai.review.demo_recording_url, undefined);
 });
 
