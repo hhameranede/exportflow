@@ -980,7 +980,7 @@ async function checkCheckoutBrowserQA(browser) {
         assert.ok((await page.locator(".ef-plan-quota").innerText()).includes(item.credits),
           "Selected plan EF Credits must be visible");
         const renderedCycle = (await page.locator(".ef-checkout-hero .ef-kicker").innerText())
-          .replace(/\\s+/g, " ").trim().toLocaleUpperCase();
+          .replace(/\s+/g, " ").trim().toLocaleUpperCase();
         assert.ok(renderedCycle.includes(item.cycle), "Legacy checkout cycle label must be present");
         const notice = (await page.locator(".ef-checkout-summary .ef-pricing-disclaimer").innerText()).trim();
         assert.ok(notice.length > 0, "Checkout notice must be visible");
