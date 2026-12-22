@@ -610,6 +610,7 @@ export function renderSaasCheckoutPage({
   const planId = plan === "pro" ? "pro" : plan === "free" ? "free" : "developer";
   const selected = c.plans[planId];
   const credits = SAAS_PLANS[planId].creditsPerMonth;
+  const checkoutNotice = productionCheckout ? c.liveNote : productionSandboxCheckout ? c.sandboxNote : c.previewNote;
 
   if (planId === "free") {
     return `
@@ -701,7 +702,7 @@ export function renderSaasCheckoutPage({
             <span>${escapeHtml(locale === "ar" ? "السعر الشهري" : locale === "fr" ? "Prix mensuel" : "Monthly price")}</span>
             <strong>${escapeHtml(SAAS_PLANS[planId].monthlyPrice)}<small>${escapeHtml(c.perMonth)}</small></strong>
           </div>
-          <p class="ef-checkout-tax-note">${escapeHtml(c.liveNote)}</p>
+          <p class="ef-checkout-tax-note">${escapeHtml(checkoutNotice)}</p>
           <div class="ef-checkout-provider-note">
             <span aria-hidden="true">▣</span>
             <p>${escapeHtml(locale === "ar" ? "Freemius يعالج الدفع والضرائب والفواتير. لا تخزن ExportFlow بيانات بطاقتك." : locale === "fr" ? "Freemius traite le paiement, les taxes et les factures. ExportFlow ne stocke pas les données de votre carte." : "Freemius handles payment processing, applicable taxes and receipts. ExportFlow never stores your card details.")}</p>
