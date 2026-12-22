@@ -982,6 +982,8 @@ async function checkCheckoutBrowserQA(browser) {
         const renderedCycle = (await page.locator(".ef-checkout-hero .ef-kicker").innerText())
           .replace(/\s+/g, " ").trim().toLocaleUpperCase();
         assert.ok(renderedCycle.includes(item.cycle), "Legacy checkout cycle label must be present");
+        assert.equal(await page.locator(".ef-checkout-summary .ef-pricing-disclaimer").count(), 1,
+          "Exactly one mode-specific Checkout notice must render");
         const notice = (await page.locator(".ef-checkout-summary .ef-pricing-disclaimer").innerText()).trim();
         assert.ok(notice.length > 0, "Checkout notice must be visible");
         const status = page.locator(".ef-hero-actions [data-freemius-production-status]");
