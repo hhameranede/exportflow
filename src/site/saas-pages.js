@@ -611,6 +611,7 @@ export function renderSaasCheckoutPage({
   const selected = c.plans[planId];
   const credits = SAAS_PLANS[planId].creditsPerMonth;
   const checkoutNotice = productionCheckout ? c.liveNote : productionSandboxCheckout ? c.sandboxNote : c.previewNote;
+  const checkoutStatusAttribute = productionSandboxCheckout ? "data-freemius-production-sandbox-status" : "data-freemius-production-status";
 
   if (planId === "free") {
     return `
@@ -683,8 +684,8 @@ export function renderSaasCheckoutPage({
             <div class="ef-checkout-action-controls">
               ${checkoutButton}
               <a class="ef-checkout-back-link" href="${hrefFor("/pricing", locale)}">${escapeHtml(c.backToPricing)}</a>
+              <p class="ef-plan-status ef-checkout-status" ${checkoutStatusAttribute} aria-live="polite" role="status"></p>
             </div>
-            <p class="ef-plan-status ef-checkout-status" data-freemius-production-status aria-live="polite" role="status"></p>
           </div>
         </main>
         <aside class="ef-checkout-summary" aria-labelledby="checkout-summary-title">
