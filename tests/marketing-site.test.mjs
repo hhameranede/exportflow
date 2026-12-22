@@ -219,7 +219,7 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
-  assert.match(checkout, /class="[^"]*\\bef-checkout-shell\\b[^"]*"/);
+  assert.match(checkout, /class="[^"]*ef-checkout-shell[^"]*"/);
   assert.match(checkout, /class="ef-checkout-plan-card"/);
   assert.match(checkout, /class="ef-checkout-summary"/);
   assert.match(checkout, /Secure checkout by Freemius/);
@@ -693,6 +693,15 @@ test("Redesigned checkout keeps the matching Freemius status hook inside the but
     EF_CREDITS_BILLING_ENABLED: "false",
     BETTER_AUTH_URL: "https://exportflow.me",
   };
+  assert.deepEqual(sandboxEnv, {
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(new URL("https://exportflow.me/checkout?plan=developer&billing=monthly").origin, "https://exportflow.me");
+  assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me", sandboxEnv), true, "Sandbox guard must accept the exact origin before query/path handling");
   assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me/checkout?plan=developer&billing=monthly", sandboxEnv), true, "Sandbox host guard should accept the exact configured production origin");
   const directSandboxCheckout = renderMarketingPage(
     "https://exportflow.me/checkout?plan=developer&billing=monthly",
