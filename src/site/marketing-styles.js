@@ -6117,9 +6117,6 @@ html[data-theme="dark"] .ef-split-hero {
   }
 }
 
-`;
-
-
 /* Freemius checkout — focused purchase flow */
 .ef-checkout-heading { max-width: 900px; }
 .ef-checkout-heading .ef-page-lead { max-width: 680px; }
@@ -6186,3 +6183,6 @@ html[data-theme="dark"] .ef-split-hero {
 @media (max-width:900px) { .ef-checkout-shell { grid-template-columns:minmax(0,1fr); } .ef-checkout-summary { position:static; } }
 @media (max-width:560px) { .ef-checkout-progress { gap:10px; justify-content:space-between; } .ef-checkout-progress > span { gap:6px; font-size:.68rem; } .ef-checkout-progress i { width:22px; height:22px; } .ef-checkout-plan-heading { flex-direction:column; gap:14px; } .ef-checkout-feature-list { grid-template-columns:1fr; } .ef-checkout-credit-note { display:none; } .ef-checkout-action-controls { align-items:stretch; flex-direction:column; } .ef-checkout-action-controls .ef-checkout-submit { width:100%; } .ef-checkout-back-link { text-align:center; } .ef-checkout-summary { padding:20px; } }
 @media (prefers-reduced-motion:reduce) { .ef-checkout-action-controls .ef-checkout-submit { transition:none; } }
+
+
+`;
