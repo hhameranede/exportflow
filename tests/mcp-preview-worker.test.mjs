@@ -246,7 +246,7 @@ test("OpenAI app domain challenge fails closed when its token is not configured"
   assert.match(await response.text(), /not configured/);
 });
 
-testNeedle
+test("health route describes the read-only MCP preview", async () => {
   const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(new Request("https://" + HOST + "/health"), env);
   const body = await response.json();
