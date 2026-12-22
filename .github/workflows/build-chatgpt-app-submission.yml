@@ -86,7 +86,7 @@ jobs:
 
           rm -rf dist
           mkdir -p dist/assets dist/skills/exportflow-agent-execution
-          cp plugin.json mcp.json dist/
+          cp plugin.json mcp.json chatgpt-app-submission.json dist/
           cp submission/README.md dist/README.md
           cp assets/exportflow-mark.svg dist/assets/exportflow-mark.svg
           cp skills/exportflow-agent-execution/SKILL.md dist/skills/exportflow-agent-execution/SKILL.md
