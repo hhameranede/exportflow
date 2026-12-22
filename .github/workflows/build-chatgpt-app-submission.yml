@@ -19,7 +19,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate and assemble submission directory
+      - name: Validate manifests, onboarding skill, and review cases
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -29,17 +29,28 @@ jobs:
           const plugin = JSON.parse(await readFile('plugin.json', 'utf8'));
           const mcp = JSON.parse(await readFile('mcp.json', 'utf8'));
           const ui = plugin.extensions?.['com.openai']?.interface;
-          const review = plugin.extensions?.['com.openai']?.review;
+          const openai = plugin.extensions?.['com.openai'];
+          const review = openai?.review;
           const server = mcp.mcpServers?.exportflow;
           const auth = server?.extensions?.['com.openai']?.auth;
+          const skillPath = openai?.onboardingSkill?.replace(/^\.\//, '');
 
           assert.equal(plugin.name, 'exportflow');
           assert.equal(ui?.displayName, 'ExportFlow');
+          assert.ok(ui?.shortDescription?.length > 0 && ui.shortDescription.length <= 30);
+          assert.ok(ui?.longDescription?.length > 0 && ui.longDescription.length <= 4000);
           for (const key of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL']) {
             assert.match(ui?.[key] ?? '', /^https:\/\//, key + ' must be HTTPS');
           }
           assert.equal(review?.test_cases?.positive?.length, 5, 'Expected exactly 5 positive test cases');
           assert.equal(review?.test_cases?.negative?.length, 3, 'Expected exactly 3 negative test cases');
+          for (const test of review.test_cases.positive) {
+            assert.ok(test.description && test.prompt && test.tools_triggered && test.expected_behavior);
+          }
+          for (const test of review.test_cases.negative) {
+            assert.ok(test.description && test.prompt && test.expected_behavior);
+          }
+          assert.ok(review.prompts?.length <= 20);
           assert.equal(server?.type, 'streamable-http');
           assert.equal(server?.url, 'https://mcp.exportflow.me/mcp');
           assert.equal(auth?.type, 'oauth');
@@ -48,18 +59,23 @@ jobs:
           assert.equal(auth?.registrationUrl, 'https://exportflow.me/api/auth/oauth2/register');
           assert.equal(auth?.client?.mode, 'dcr');
           assert.equal(JSON.stringify(mcp).includes('client_secret'), false, 'Package must not contain OAuth client secrets');
+          assert.ok(skillPath, 'Expected onboardingSkill path');
+          await access(skillPath);
+          const skill = await readFile(skillPath, 'utf8');
+          assert.match(skill, /^---\nname: exportflow-agent-execution\ndescription: .+\n---\n/);
           await access('assets/exportflow-mark.svg');
           await access('submission/README.md');
           assert.equal(ui.composerIcon, './assets/exportflow-mark.svg');
           assert.equal(ui.logo, './assets/exportflow-mark.svg');
-          console.log('PASS: manifests, Production OAuth DCR endpoints, 5 positive + 3 negative cases, icon paths, and package guide verified.');
+          console.log('PASS: listing limits, Production OAuth DCR, 5 positive + 3 negative cases, onboarding skill, icon paths, and package guide verified.');
           NODE
 
           rm -rf dist
-          mkdir -p dist/assets
+          mkdir -p dist/assets dist/skills/exportflow-agent-execution
           cp plugin.json mcp.json dist/
           cp submission/README.md dist/README.md
           cp assets/exportflow-mark.svg dist/assets/exportflow-mark.svg
+          cp skills/exportflow-agent-execution/SKILL.md dist/skills/exportflow-agent-execution/SKILL.md
 
       - name: Upload submission ZIP artifact
         uses: actions/upload-artifact@v4
