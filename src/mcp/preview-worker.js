@@ -324,11 +324,14 @@ function isJsonRpcRequest(value) {
 
 function validateOrigin(request) {
   const origin = request.headers.get("origin");
+  // Native clients may omit Origin. Browser clients may use any canonical HTTPS
+  // origin; the request Host is still pinned independently to the MCP hostname.
+  // OAuth bearer tokens and tenant scopes, not an Origin allowlist, authorize tools.
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
     return parsed.origin === origin && parsed.protocol === "https:" &&
-      ["chatgpt.com", "chat.openai.com", "claude.ai"].includes(parsed.hostname);
+      !parsed.username && !parsed.password;
   } catch {
     return false;
   }
