@@ -12,6 +12,7 @@ keep_vars = true
 # Sandbox execution is wired but remains disabled until the candidate rate policy is reviewed.
 [vars]
 EXPORTFLOW_DEPLOYMENT_ENVIRONMENT = "production"
+OPENAI_APPS_CHALLENGE_TOKEN = "VkdkilbjEnASmNjl78LxMVKWFZwdEYxvvtzlt7V75rQ"
 BETTER_AUTH_URL = "https://exportflow.me"
 FREEMIUS_PRODUCTION_SANDBOX_ENABLED = "true"
 FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"
