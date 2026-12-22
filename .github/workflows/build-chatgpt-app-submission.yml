@@ -31,6 +31,20 @@ jobs:
           const ui = plugin.extensions?.['com.openai']?.interface;
           const openai = plugin.extensions?.['com.openai'];
           const review = openai?.review;
+          const submission = JSON.parse(await readFile('chatgpt-app-submission.json', 'utf8'));
+          assert.equal(submission.schema_version, 1);
+          assert.equal(submission.app_info?.display_name, 'ExportFlow');
+          assert.equal(Object.keys(submission.tools ?? {}).length, 10, 'Expected 10 core tools in the submission snapshot; feature-gated monitoring tools are documented separately');
+          for (const [name, tool] of Object.entries(submission.tools)) {
+            for (const hint of ['readOnlyHint', 'openWorldHint', 'destructiveHint']) {
+              assert.equal(typeof tool.annotations?.[hint], 'boolean', name + ' must declare ' + hint);
+            }
+            for (const justification of ['read_only_justification', 'open_world_justification', 'destructive_justification']) {
+              assert.ok(tool.justifications?.[justification]?.length > 0, name + ' must explain ' + justification);
+            }
+          }
+          assert.equal(submission.test_cases?.length, 5, 'Expected exactly 5 submission positive test cases');
+          assert.equal(submission.negative_test_cases?.length, 3, 'Expected exactly 3 submission negative test cases');
           const server = mcp.mcpServers?.exportflow;
           const auth = server?.extensions?.['com.openai']?.auth;
           const skillPath = openai?.onboardingSkill?.replace(/^\.\//, '');
@@ -67,7 +81,7 @@ jobs:
           await access('submission/README.md');
           assert.equal(ui.composerIcon, './assets/exportflow-mark.svg');
           assert.equal(ui.logo, './assets/exportflow-mark.svg');
-          console.log('PASS: listing limits, Production OAuth DCR, 5 positive + 3 negative cases, onboarding skill, icon paths, and package guide verified.');
+          console.log('PASS: listing limits, Production OAuth DCR, 5 positive + 3 negative cases, 10 core-tool annotations and justifications, onboarding skill, icon paths, and package guide verified.');
           NODE
 
           rm -rf dist
