@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { FRONTEND_SURFACES_CSS } from "../src/site/frontend-surfaces.css.js";
 import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 
-const styles = MARKETING_CSS;
+const styles = FRONTEND_SURFACES_CSS;
 const pages = await readFile(new URL("../src/site/auth-pages.js", import.meta.url), "utf8");
 
 test("account settings redesign styles the existing account workspace without changing its hooks", () => {
@@ -29,6 +30,10 @@ test("account settings redesign styles the existing account workspace without ch
     "data-freemius-account-summary",
     "data-auth-revoke-all",
   ]) assert.ok(pages.includes(hook), `missing existing account behavior hook: ${hook}`);
+});
+
+test("authenticated and checkout surface styles are composed into the public stylesheet", () => {
+  assert.ok(MARKETING_CSS.includes(FRONTEND_SURFACES_CSS), "surface styles must be included in the delivered site CSS");
 });
 
 test("account settings layout includes narrow-screen, RTL-safe logical spacing and reduced-motion treatment", () => {
