@@ -688,8 +688,8 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
 test("Redesigned checkout keeps the matching Freemius status hook inside the button parent", async () => {
   const sandboxEnv = {
     FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
-    FREMIUS_PRODUCTION_ENABLED: "false",
-    FREMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
     EF_CREDITS_BILLING_ENABLED: "false",
     BETTER_AUTH_URL: "https://exportflow.me",
   };
@@ -721,8 +721,8 @@ test("Redesigned checkout keeps the matching Freemius status hook inside the but
   assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-sandbox-status/);
 
   const liveEnv = {
-    FREMIUS_PRODUCTION_ENABLED: "true",
-    FREMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
     EF_CREDITS_BILLING_ENABLED: "true",
     BETTER_AUTH_URL: "https://exportflow.me",
   };
