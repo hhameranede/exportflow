@@ -6118,3 +6118,113 @@ html[data-theme="dark"] .ef-split-hero {
 }
 
 `;
+
+
+/* Account settings — editorial identity and security console */
+.ef-auth-section-wide:has([data-account-workspace]) {
+  background:
+    radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
+    var(--surface-0);
+}
+.ef-auth-section-wide:has([data-account-workspace]) .ef-auth-page-head {
+  max-width: 860px;
+  margin-inline: auto;
+  padding-block: clamp(28px, 5vw, 64px) 24px;
+}
+.ef-account-workspace {
+  width: min(1120px, 100%);
+  margin-inline: auto;
+}
+.ef-account-settings-nav {
+  position: sticky;
+  top: calc(var(--header-h) + 10px);
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px;
+  margin-block: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  backdrop-filter: blur(14px);
+  scrollbar-width: thin;
+}
+.ef-account-settings-nav a {
+  flex: 0 0 auto;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: .88rem;
+  font-weight: 600;
+  transition: background .18s ease, color .18s ease;
+}
+.ef-account-settings-nav a:hover,
+.ef-account-settings-nav a[aria-current="location"] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.ef-account-hero-row {
+  align-items: center;
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 28px);
+  background: linear-gradient(115deg, var(--surface-1), color-mix(in srgb, var(--accent) 7%, var(--surface-1)));
+}
+.ef-account-identity { min-width: 0; }
+.ef-account-hero-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.ef-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.ef-account-col { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.ef-account-card {
+  min-width: 0;
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--border) 78%, var(--text-muted));
+  background: var(--surface-1);
+  box-shadow: 0 8px 28px color-mix(in srgb, #000 4%, transparent);
+}
+.ef-account-card-head { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.ef-account-card-head h2 { letter-spacing: -.025em; }
+.ef-account-card .ef-field { margin-block: 14px; }
+.ef-account-card .ef-field input,
+.ef-account-card .ef-field select {
+  min-height: 46px;
+  border-radius: 10px;
+  background: var(--surface-0);
+}
+.ef-account-card :is(input, select, button, a):focus-visible,
+.ef-account-settings-nav a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+.ef-account-card [role="status"]:not(:empty) { border-radius: 10px; }
+.ef-account-card .ef-session-list { display: grid; gap: 8px; }
+.ef-account-card .ef-session-list > li {
+  border-radius: 10px;
+  background: var(--surface-0);
+}
+#account-profile, #account-connected, #account-security, #account-billing, #account-sessions {
+  scroll-margin-top: calc(var(--header-h) + 88px);
+}
+@media (max-width: 760px) {
+  .ef-account-grid { grid-template-columns: minmax(0, 1fr); }
+  .ef-account-settings-nav { top: calc(var(--header-h) + 4px); }
+  .ef-account-hero-row { align-items: flex-start; gap: 16px; }
+}
+@media (max-width: 420px) {
+  .ef-account-hero-actions { width: 100%; }
+  .ef-account-hero-actions > * { flex: 1 1 auto; }
+  .ef-account-card { padding: 18px; }
+  .ef-account-settings-nav a { padding-inline: 11px; font-size: .82rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-account-settings-nav a { transition: none; }
+}
