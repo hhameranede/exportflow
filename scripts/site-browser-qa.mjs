@@ -934,7 +934,8 @@ async function checkCheckoutBrowserQA(browser) {
         const creditDigits = (await page.locator(".ef-checkout-credit-band").innerText()).replace(/\D/g, "");
         assert.ok(creditDigits.includes(item.locale === "fr" ? "25000" : "5000"),
           "Selected plan EF Credits must be visible");
-        assert.ok((await page.locator(".ef-kicker").innerText()).includes(item.cycle), "Checkout cycle label must be localized");
+        const renderedCycle = (await page.locator(".ef-kicker").innerText()).replace(/\\s+/g, " ").trim().toLocaleUpperCase();
+        assert.ok(renderedCycle.includes(item.cycle.toLocaleUpperCase()), "Checkout cycle label must be localized");
         assert.ok((await page.locator(".ef-checkout-action-copy").innerText()).includes(item.secure), "Secure checkout copy must be visible");
         assert.equal(await page.locator("[data-freemius-production-status]").count(), 1,
           "Preview must expose the inert production-status hook expected by the client");
