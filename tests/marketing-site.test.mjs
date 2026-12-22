@@ -514,9 +514,9 @@ test("current marketing design system serves accessible product interactions", a
   assert.ok(home);
   const html = await home.text();
 
-  assert.match(html, /<meta name="theme-color" content="#FAFAFC">/);
-  assert.match(html, /family=.*Plus\+Jakarta\+Sans/);
-  assert.match(html, /family=.*Bricolage\+Grotesque/);
+  assert.match(html, /<meta name="theme-color" content="#F3F6F8">/);
+  assert.match(html, /family=.*Manrope/);
+  assert.match(html, /family=.*Sora/);
   assert.match(html, /data-code-tab="request"/);
   assert.match(html, /data-code-tab="response"/);
   assert.match(html, /class="ef-bento-grid"/);
@@ -527,7 +527,7 @@ test("current marketing design system serves accessible product interactions", a
   const cssRes = getWebsiteResponse("/assets/marketing.css");
   const css = await cssRes.text();
   assert.match(css, /:root\s*\{\s*color-scheme:\s*light;/);
-  assert.match(css, /--bg:\s*#FAFAFC;/);
+  assert.match(css, /--bg:\s*#F3F6F8;/);
   assert.match(css, /\.ef-bento-grid\b/);
   assert.match(css, /\.ef-steps-row\b/);
   assert.match(css, /\.ef-code-tabs\b/);
