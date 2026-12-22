@@ -685,6 +685,38 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 });
 
+test("Redesigned checkout keeps the matching Freemius status hook inside the button parent", async () => {
+  const sandboxEnv = {
+    FREMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREMIUS_PRODUCTION_ENABLED: "false",
+    FREMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const sandboxCheckout = await getWebsiteResponse(
+    "/checkout?plan=developer&billing=monthly",
+    sandboxEnv,
+    "https://exportflow.me",
+  ).text();
+  assert.match(sandboxCheckout, /data-freemius-production-sandbox-plan="developer"/);
+  assert.match(sandboxCheckout, /data-freemius-production-sandbox-status/);
+  assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\\s\\S]*data-freemius-production-sandbox-status/);
+
+  const liveEnv = {
+    FREMIUS_PRODUCTION_ENABLED: "true",
+    FREMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const liveCheckout = await getWebsiteResponse(
+    "/checkout?plan=developer&billing=monthly",
+    liveEnv,
+    "https://exportflow.me",
+  ).text();
+  assert.match(liveCheckout, /data-freemius-production-plan="developer"/);
+  assert.match(liveCheckout, /class="ef-checkout-action-controls"[\\s\\S]*data-freemius-production-status/);
+});
+
 test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
   for (const route of [
     'authRequest("freemius/checkout-options"',
