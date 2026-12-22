@@ -1,0 +1,58 @@
+name: Freemius Sandbox Options Preflight
+
+on:
+  push:
+    branches:
+      - feat/freemius-sandbox-options-preflight-20261222
+    paths:
+      - .github/workflows/freemius-sandbox-options-preflight.yml
+      - scripts/acceptance/freemius-sandbox-options-preflight.mjs
+      - src/core/freemius-checkout.js
+      - package.json
+      - package-lock.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freemius-sandbox-options-preflight
+  cancel-in-progress: false
+
+jobs:
+  sandbox-options-preflight:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/feat/freemius-sandbox-options-preflight-20261222' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      FREEMIUS_PREVIEW_API_KEY: ${{ secrets.FREEMIUS_PREVIEW_API_KEY }}
+      FREEMIUS_PREVIEW_SECRET_KEY: ${{ secrets.FREEMIUS_PREVIEW_SECRET_KEY }}
+      FREEMIUS_PRODUCT_ID: "48408"
+      FREEMIUS_PLAN_DEVELOPER_ID: "85616"
+      FREEMIUS_PUBLIC_KEY: "pk_b1775069258c362dfe6550f191b4d"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install pinned dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify secret presence without exposing values
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$FREEMIUS_PREVIEW_API_KEY" || {
+            echo "::error::FREEMIUS_PREVIEW_API_KEY is missing."
+            exit 1
+          }
+          test -n "$FREEMIUS_PREVIEW_SECRET_KEY" || {
+            echo "::error::FREEMIUS_PREVIEW_SECRET_KEY is missing."
+            exit 1
+          }
+          echo "Both Preview-only Freemius credentials are present; values were not printed."
+      - name: Run read-only Freemius plan lookup and local SDK Sandbox option generation
+        run: node scripts/acceptance/freemius-sandbox-options-preflight.mjs
