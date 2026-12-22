@@ -1202,6 +1202,37 @@ export const MARKETING_JS = `(function () {
     });
   }
 
+  function preserveOAuthAcrossInternalLinks() {
+    var oauthQuery = signedOAuthQueryFromLocation();
+    if (!oauthQuery) return;
+    var signedParams = new URLSearchParams(oauthQuery);
+
+    function carryAuthorization(link) {
+      if (!link || !link.getAttribute("href") || link.hasAttribute("download")) return;
+      try {
+        var rawHref = link.getAttribute("href");
+        if (!rawHref || rawHref.charAt(0) === "#" ||
+            /^(?:mailto:|tel:|javascript:)/i.test(rawHref)) return;
+        var destination = new URL(rawHref, window.location.origin);
+        if (destination.origin !== window.location.origin ||
+            destination.pathname.indexOf("/api/") === 0) return;
+        destination.searchParams.delete("sig");
+        destination.searchParams.delete("ba_param");
+        signedParams.forEach(function (value, key) {
+          destination.searchParams.append(key, value);
+        });
+        link.setAttribute("href", destination.pathname + destination.search + destination.hash);
+      } catch (_e) {}
+    }
+
+    document.querySelectorAll("a[href]").forEach(carryAuthorization);
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      var link = target && typeof target.closest === "function" ? target.closest("a[href]") : null;
+      carryAuthorization(link);
+    }, true);
+  }
+
   function applyAuthGateState(user) {
     var unlocked = Boolean(user && user.id);
     document.querySelectorAll('[data-requires-auth="true"]').forEach(function (shell) {
@@ -3415,6 +3446,7 @@ export const MARKETING_JS = `(function () {
 
   async function initializeAccountSystem() {
     preserveNextLinks();
+    preserveOAuthAcrossInternalLinks();
     bindPasswordToggles();
     bindStrengthMeters();
     bindAuthForms();
@@ -3424,6 +3456,13 @@ export const MARKETING_JS = `(function () {
     bindAccountControls();
     bindCommandPalette();
     await refreshAuthHeader();
+    if ((currentPath === "/signin" || currentPath === "/signup") && currentAuthUser && currentAuthUser.id) {
+      var authenticatedDestination = signedOAuthQueryFromLocation()
+        ? getSafeNextPath(localeHref("/account"))
+        : localeHref("/account");
+      window.location.replace(authenticatedDestination);
+      return;
+    }
     bindFreemiusSandboxCheckout();
     bindFreemiusProductionSandboxCheckout();
     bindFreemiusProductionCheckout();
