@@ -152,6 +152,18 @@ const EN_COPY = {
   workspaceLabel: "ExportFlow workspace",
   loadingWorkspaces: "Loading workspaces…",
   oauthSelectNote: "The selected workspace determines which account data and usage allowance this connection can access.",
+  oauthProgressLabel: "Connection setup",
+  oauthWorkspaceStep: "Workspace",
+  oauthWorkspaceStepHint: "Choose where this connection can work.",
+  oauthPermissionsStep: "Permissions",
+  oauthPermissionsStepHint: "Review access before approving.",
+  oauthClientLabel: "OAuth client",
+  oauthClientDesc: "This client is requesting access to your ExportFlow identity.",
+  oauthSecurityTitle: "Your access stays scoped",
+  oauthSecurityDesc: "The connection receives only the permissions listed here and is tied to the workspace you select. You can revoke its authorization later.",
+  oauthWorkspaceScopeTitle: "Workspace boundary",
+  oauthWorkspaceScopeDesc: "This connection will act within one selected workspace. Its membership and permissions are checked again when access is used.",
+  oauthSelectPlaceholder: "Choose a workspace",
   continueBtn: "Continue",
   backupCodesLabel: "One-time backup codes",
 };
@@ -301,6 +313,18 @@ const COPY = {
     workspaceLabel: "مساحة عمل ExportFlow",
     loadingWorkspaces: "جارٍ تحميل مساحات العمل…",
     oauthSelectNote: "تحدد المساحة المختارة البيانات وحدود الاستخدام المتاحة لهذا الربط.",
+    oauthProgressLabel: "إعداد الاتصال",
+    oauthWorkspaceStep: "مساحة العمل",
+    oauthWorkspaceStepHint: "اختر المساحة التي سيعمل ضمنها هذا الاتصال.",
+    oauthPermissionsStep: "الصلاحيات",
+    oauthPermissionsStepHint: "راجع الوصول قبل الموافقة.",
+    oauthClientLabel: "عميل OAuth",
+    oauthClientDesc: "يطلب هذا العميل الوصول إلى هويتك في ExportFlow.",
+    oauthSecurityTitle: "الوصول يبقى ضمن الحدود المحددة",
+    oauthSecurityDesc: "يحصل الاتصال على الصلاحيات المعروضة فقط ويرتبط بمساحة العمل التي تختارها. يمكنك إلغاء تفويضه لاحقاً.",
+    oauthWorkspaceScopeTitle: "حدود مساحة العمل",
+    oauthWorkspaceScopeDesc: "سيعمل هذا الاتصال ضمن مساحة عمل واحدة. ويُعاد التحقق من العضوية والصلاحيات عند استخدام الوصول.",
+    oauthSelectPlaceholder: "اختر مساحة عمل",
     continueBtn: "متابعة",
     backupCodesLabel: "رموز الاسترداد لمرة واحدة",
   },
@@ -664,6 +688,23 @@ export function getAuthCopy(locale = "en") {
   return COPY[locale] || COPY.en;
 }
 
+function oauthProgress(activeStep, c, escapeHtml) {
+  const steps = [
+    { key: "workspace", title: c.oauthWorkspaceStep, hint: c.oauthWorkspaceStepHint },
+    { key: "permissions", title: c.oauthPermissionsStep, hint: c.oauthPermissionsStepHint },
+  ];
+  return '<nav class="ef-oauth-progress" aria-label="' + escapeHtml(c.oauthProgressLabel) + '">' +
+    '<ol>' + steps.map(function (step, index) {
+      const active = step.key === activeStep;
+      const complete = activeStep === "permissions" && index === 0;
+      return '<li class="ef-oauth-progress-step' + (active ? ' is-current' : '') + (complete ? ' is-complete' : '') + '"' +
+        (active ? ' aria-current="step"' : '') + '>' +
+        '<span class="ef-oauth-progress-index" aria-hidden="true">' + (complete ? '✓' : String(index + 1).padStart(2, "0")) + '</span>' +
+        '<span class="ef-oauth-progress-copy"><strong>' + escapeHtml(step.title) + '</strong><small>' + escapeHtml(step.hint) + '</small></span>' +
+      '</li>';
+    }).join("") + '</ol></nav>';
+}
+
 export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, oauthDetails = {}) {
   const c = getAuthCopy(locale);
   const configStatus = '<p class="ef-form-banner" data-auth-config-status role="status" aria-live="polite">' + escapeHtml(c.checking) + '</p>';
@@ -698,35 +739,61 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           "tasks:screenshot": "Capture one PNG screenshot of a public page using Browser Run within usage limits.",
         };
     const scopeRows = requestedScopes.map(function (scope) {
-      return '<li class="ef-session-row"><div><strong>' + escapeHtml(scope) + '</strong><p>' +
-        escapeHtml(descriptions[scope] || scope) + '</p></div></li>';
+      return '<li class="ef-oauth-scope">' +
+        '<span class="ef-oauth-scope-mark" aria-hidden="true">✓</span>' +
+        '<div class="ef-oauth-scope-copy"><strong>' + escapeHtml(scope) + '</strong><p>' +
+        escapeHtml(descriptions[scope] || scope) + '</p></div>' +
+      '</li>';
     }).join("");
     const content =
-      '<div class="ef-account-stack">' +
-        '<p class="ef-acc-card-desc">' + escapeHtml(c.oauthConsentDesc) + '</p>' +
-        '<p><strong>' + escapeHtml(c.clientIdLabel) + '</strong><br><code dir="ltr">' + escapeHtml(oauthDetails.clientId || c.unknownApp) + '</code></p>' +
-        '<h2>' + escapeHtml(c.requestedPermissions) + '</h2>' +
-        '<ul class="ef-session-list">' + scopeRows + '</ul>' +
-        '<p class="ef-acc-card-desc">' + escapeHtml(c.oauthConsentNote) + '</p>' +
-        '<div class="ef-hero-actions">' +
-          '<button type="button" class="ef-btn ef-btn-primary" data-oauth-consent-accept>' + escapeHtml(c.authorizeBtn) + '</button>' +
-          '<button type="button" class="ef-btn ef-btn-secondary" data-oauth-consent-deny>' + escapeHtml(c.cancelBtn) + '</button>' +
-        '</div>' +
-        '<p class="ef-form-banner" data-oauth-flow-status role="status" aria-live="polite"></p>' +
+      '<div class="ef-oauth-shell">' +
+        oauthProgress("permissions", c, escapeHtml) +
+        '<section class="ef-oauth-panel" aria-labelledby="oauth-client-heading">' +
+          '<div class="ef-oauth-client">' +
+            '<span class="ef-oauth-app-mark" aria-hidden="true">EF</span>' +
+            '<div class="ef-oauth-client-copy"><p>' + escapeHtml(c.oauthClientLabel) + '</p>' +
+              '<h2 id="oauth-client-heading">' + escapeHtml(c.oauthConsentDesc) + '</h2>' +
+              '<code dir="ltr">' + escapeHtml(oauthDetails.clientId || c.unknownApp) + '</code>' +
+            '</div>' +
+          '</div>' +
+          '<div class="ef-oauth-section-head"><div><h2>' + escapeHtml(c.requestedPermissions) + '</h2>' +
+            '<p>' + escapeHtml(c.oauthClientDesc) + '</p></div>' +
+            '<span class="ef-oauth-count">' + String(requestedScopes.length) + '</span></div>' +
+          '<ul class="ef-oauth-scope-list">' + scopeRows + '</ul>' +
+          '<aside class="ef-oauth-security-note" aria-label="' + escapeHtml(c.oauthSecurityTitle) + '">' +
+            '<span class="ef-oauth-security-mark" aria-hidden="true">✓</span>' +
+            '<div><strong>' + escapeHtml(c.oauthSecurityTitle) + '</strong><p>' + escapeHtml(c.oauthSecurityDesc) + '</p></div>' +
+          '</aside>' +
+          '<div class="ef-oauth-actions">' +
+            '<button type="button" class="ef-btn ef-btn-primary" data-oauth-consent-accept>' + escapeHtml(c.authorizeBtn) + '</button>' +
+            '<button type="button" class="ef-btn ef-btn-secondary" data-oauth-consent-deny>' + escapeHtml(c.cancelBtn) + '</button>' +
+          '</div>' +
+          '<p class="ef-form-banner" data-oauth-flow-status role="status" aria-live="polite"></p>' +
+        '</section>' +
       '</div>';
     return authFrame(escapeHtml(c.oauthConsentKicker), escapeHtml(c.oauthConsentTitle), escapeHtml(c.oauthConsentLead), content);
   }
 
   if (type === "auth-oauth-select-tenant") {
     const content =
-      '<form class="ef-auth-form" data-oauth-tenant-form>' +
-        '<div class="ef-field"><label for="oauth-tenant-choice">' + escapeHtml(c.workspaceLabel) + '</label>' +
-          '<select id="oauth-tenant-choice" name="tenantId" required><option value="">' + escapeHtml(c.loadingWorkspaces) + '</option></select>' +
-        '</div>' +
-        '<p class="ef-acc-card-desc">' + escapeHtml(c.oauthSelectNote) + '</p>' +
-        '<button type="submit" class="ef-btn ef-btn-primary ef-btn-full" disabled data-oauth-tenant-submit>' + escapeHtml(c.continueBtn) + '</button>' +
-        '<p class="ef-form-banner" data-oauth-flow-status role="status" aria-live="polite"></p>' +
-      '</form>';
+      '<div class="ef-oauth-shell">' +
+        oauthProgress("workspace", c, escapeHtml) +
+        '<section class="ef-oauth-panel" aria-labelledby="oauth-workspace-heading">' +
+          '<div class="ef-oauth-section-head"><div><h2 id="oauth-workspace-heading">' + escapeHtml(c.oauthWorkspaceScopeTitle) + '</h2>' +
+            '<p>' + escapeHtml(c.oauthWorkspaceScopeDesc) + '</p></div>' +
+            '<span class="ef-oauth-step-tag">01 / 02</span></div>' +
+          '<form class="ef-auth-form ef-oauth-tenant-form" data-oauth-tenant-form>' +
+            '<div class="ef-field ef-oauth-tenant-field"><label for="oauth-tenant-choice">' + escapeHtml(c.workspaceLabel) + '</label>' +
+              '<select id="oauth-tenant-choice" name="tenantId" required aria-describedby="oauth-workspace-note"><option value="">' + escapeHtml(c.loadingWorkspaces) + '</option></select>' +
+            '</div>' +
+            '<p class="ef-acc-card-desc" id="oauth-workspace-note">' + escapeHtml(c.oauthSelectNote) + '</p>' +
+            '<div class="ef-oauth-actions">' +
+              '<button type="submit" class="ef-btn ef-btn-primary ef-btn-full" disabled data-oauth-tenant-submit>' + escapeHtml(c.continueBtn) + '</button>' +
+            '</div>' +
+            '<p class="ef-form-banner" data-oauth-flow-status role="status" aria-live="polite"></p>' +
+          '</form>' +
+        '</section>' +
+      '</div>';
     return authFrame(escapeHtml(c.oauthSelectKicker), escapeHtml(c.oauthSelectTitle), escapeHtml(c.oauthSelectLead), content);
   }
 
