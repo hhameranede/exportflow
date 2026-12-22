@@ -6117,4 +6117,274 @@ html[data-theme="dark"] .ef-split-hero {
   }
 }
 
+
+/* OAuth consent and tenant-selection flow */
+.ef-oauth-shell {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  display: grid;
+  gap: clamp(18px, 3vw, 26px);
+}
+.ef-oauth-progress ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ef-oauth-progress-step {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-dim);
+}
+.ef-oauth-progress-step.is-current {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+.ef-oauth-progress-step.is-complete .ef-oauth-progress-index {
+  border-color: var(--status-available-border);
+  background: var(--status-available-bg);
+  color: var(--status-available-text, var(--accent));
+}
+.ef-oauth-progress-index {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font: 600 0.72rem/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ef-oauth-progress-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.ef-oauth-progress-copy strong {
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+.ef-oauth-progress-copy small {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+.ef-oauth-panel {
+  min-width: 0;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md, var(--shadow-sm));
+}
+.ef-oauth-client {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.ef-oauth-app-mark {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font: 700 0.95rem/1 var(--font-mono);
+  letter-spacing: -0.08em;
+}
+.ef-oauth-client-copy {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.ef-oauth-client-copy > p,
+.ef-oauth-client-copy > h2 {
+  margin: 0;
+}
+.ef-oauth-client-copy > p {
+  color: var(--text-dim);
+  font-size: 0.76rem;
+}
+.ef-oauth-client-copy > h2 {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.ef-oauth-client-copy code {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+.ef-oauth-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-block: 22px 14px;
+}
+.ef-oauth-section-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+}
+.ef-oauth-section-head p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+.ef-oauth-count,
+.ef-oauth-step-tag {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font: 600 0.72rem/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ef-oauth-scope-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ef-oauth-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.ef-oauth-scope-mark,
+.ef-oauth-security-mark {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.ef-oauth-scope-copy {
+  min-width: 0;
+}
+.ef-oauth-scope-copy strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 600 0.8rem/1.4 var(--font-mono);
+}
+.ef-oauth-scope-copy p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.ef-oauth-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 15px;
+  border: 1px solid var(--status-available-border);
+  border-radius: var(--radius-md);
+  background: var(--status-available-bg);
+}
+.ef-oauth-security-note strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.ef-oauth-security-note p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.ef-oauth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+.ef-oauth-actions .ef-btn {
+  min-width: 150px;
+}
+.ef-oauth-tenant-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+.ef-oauth-tenant-field select {
+  min-height: 52px;
+}
+.ef-oauth-tenant-form .ef-oauth-actions {
+  margin-top: 2px;
+}
+@media (max-width: 520px) {
+  .ef-oauth-progress ol {
+    grid-template-columns: 1fr;
+  }
+  .ef-oauth-progress-step {
+    padding: 10px 12px;
+  }
+  .ef-oauth-progress-copy small {
+    font-size: 0.7rem;
+  }
+  .ef-oauth-panel {
+    padding: 18px;
+  }
+  .ef-oauth-client {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .ef-oauth-app-mark {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .ef-oauth-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .ef-oauth-actions .ef-btn {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-oauth-progress-step,
+  .ef-oauth-panel,
+  .ef-oauth-scope {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
 `;
