@@ -219,6 +219,14 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
+  assert.match(checkout, /class="ef-checkout-layout"/);
+  assert.match(checkout, /class="ef-checkout-summary"/);
+  assert.match(checkout, /class="ef-plan-price"/);
+  assert.match(checkout, /class="ef-plan-quota"/);
+  assert.doesNotMatch(checkout, /ef-checkout-plan-card|ef-checkout-progress|ef-checkout-action-panel/);
+  assert.match(checkout, /data-freemius-production-plan="developer"/);
+  assert.match(checkout, /data-freemius-production-status/);
+
   assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.match(checkout, /\$9\.99/);
@@ -661,6 +669,11 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   const productionHtml = await production.text();
   assert.match(productionHtml, /data-freemius-production-plan="developer"/);
   assert.match(productionHtml, /data-freemius-production-plan="pro"/);
+  const checkoutLive = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", productionEnv, "https://exportflow.me").text();
+  assert.match(checkoutLive, /data-freemius-production-plan="developer"/);
+  assert.match(checkoutLive, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-status/);
+  assert.doesNotMatch(checkoutLive, /data-freemius-production-sandbox-status/);
+
   assert.match(production.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
 
   const defaultPage = getWebsiteResponse("/pricing", {}, "https://exportflow.me");
@@ -676,6 +689,39 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
   const aliasHtml = await workerAlias.text();
   assert.doesNotMatch(aliasHtml, /data-freemius-production-plan=/);
   assert.doesNotMatch(workerAlias.headers.get("content-security-policy") || "", /checkout[.]freemius[.]com/);
+});
+
+test("Legacy checkout exposes the matching Freemius status target in Preview, Sandbox and Production", async () => {
+  const preview = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", {}, "https://exportflow.me").text();
+  assert.match(preview, /data-freemius-production-status/);
+  assert.match(preview, /Developer is \\$9\\.99\\/month and Pro is \\$29\\.99\\/month/);
+  assert.doesNotMatch(preview, /data-freemius-production-sandbox-status|data-freemius-production-plan=/);
+  assert.match(preview, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-status/);
+
+  const sandboxEnv = {
+    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
+    FREEMIUS_PRODUCTION_ENABLED: "false",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
+    EF_CREDITS_BILLING_ENABLED: "false",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const sandbox = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", sandboxEnv, "https://exportflow.me").text();
+  assert.match(sandbox, /Sandbox lane active: test embedded checkout/);
+  assert.match(sandbox, /data-freemius-production-sandbox-plan="developer"/);
+  assert.match(sandbox, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-sandbox-status/);
+  assert.doesNotMatch(sandbox, /data-freemius-production-status(?=[^"]|")/);
+
+  const liveEnv = {
+    FREEMIUS_PRODUCTION_ENABLED: "true",
+    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
+    EF_CREDITS_BILLING_ENABLED: "true",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  };
+  const live = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", liveEnv, "https://exportflow.me").text();
+  assert.match(live, /Published monthly prices: Developer \\$9\\.99 and Pro \\$29\\.99/);
+  assert.match(live, /data-freemius-production-plan="developer"/);
+  assert.match(live, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-status/);
+  assert.doesNotMatch(live, /data-freemius-production-sandbox-status/);
 });
 
 test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
@@ -769,56 +815,6 @@ test("shared page system covers pricing, documentation, legal, contact and respo
   assert.match(MARKETING_CSS, /:focus-visible/);
 });
 
-test("Redesigned checkout keeps the matching Freemius status hook inside the button parent", async () => {
-  const sandboxEnv = {
-    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
-    FREEMIUS_PRODUCTION_ENABLED: "false",
-    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
-    EF_CREDITS_BILLING_ENABLED: "false",
-    BETTER_AUTH_URL: "https://exportflow.me",
-  };
-  assert.deepEqual(sandboxEnv, {
-    FREEMIUS_PRODUCTION_SANDBOX_ENABLED: "true",
-    FREEMIUS_PRODUCTION_ENABLED: "false",
-    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "false",
-    EF_CREDITS_BILLING_ENABLED: "false",
-    BETTER_AUTH_URL: "https://exportflow.me",
-  });
-  assert.equal(new URL("https://exportflow.me/checkout?plan=developer&billing=monthly").origin, "https://exportflow.me");
-  assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me", sandboxEnv), true, "Sandbox guard must accept the exact origin before query/path handling");
-  assert.equal(isFreemiusProductionSandboxHost("https://exportflow.me/checkout?plan=developer&billing=monthly", sandboxEnv), true, "Sandbox host guard should accept the exact configured production origin");
-  const directSandboxCheckout = renderMarketingPage(
-    "https://exportflow.me/checkout?plan=developer&billing=monthly",
-    "/checkout",
-    "en",
-    {},
-    sandboxEnv,
-  );
-  assert.match(directSandboxCheckout, /data-freemius-production-sandbox-plan="developer"/, "direct marketing renderer should emit the Sandbox plan hook");
-  const sandboxCheckout = await getWebsiteResponse(
-    "/checkout?plan=developer&billing=monthly",
-    sandboxEnv,
-    "https://exportflow.me",
-  ).text();
-  assert.match(sandboxCheckout, /data-freemius-production-sandbox-plan="developer"/);
-  assert.match(sandboxCheckout, /data-freemius-production-sandbox-status/);
-  assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-sandbox-status/);
-
-  const liveEnv = {
-    FREEMIUS_PRODUCTION_ENABLED: "true",
-    FREEMIUS_PRODUCTION_CHECKOUT_ENABLED: "true",
-    EF_CREDITS_BILLING_ENABLED: "true",
-    BETTER_AUTH_URL: "https://exportflow.me",
-  };
-  const liveCheckout = await getWebsiteResponse(
-    "/checkout?plan=developer&billing=monthly",
-    liveEnv,
-    "https://exportflow.me",
-  ).text();
-  assert.match(liveCheckout, /data-freemius-production-plan="developer"/);
-  assert.match(liveCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-status/);
-});
-
 test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
   for (const route of [
     'authRequest("freemius/checkout-options"',
@@ -844,13 +840,19 @@ test("Freemius subscription checkout passes the selected plan ID to checkout.ope
   }
 });
 
-test("localized checkout uses the selected plan and translated subscription cycle", async () => {
+test("localized checkout preserves the legacy subscription summary in EN/FR/AR", async () => {
   const en = await getWebsiteResponse("/checkout?plan=developer&billing=monthly").text();
   const fr = await getWebsiteResponse("/fr/checkout?plan=pro&billing=monthly").text();
   const ar = await getWebsiteResponse("/ar/checkout?plan=developer&billing=monthly").text();
+  for (const html of [en, fr, ar]) {
+    assert.match(html, /class="ef-checkout-layout"/);
+    assert.match(html, /class="ef-checkout-summary"/);
+    assert.doesNotMatch(html, /ef-checkout-plan-card|ef-checkout-progress|ef-checkout-action-panel/);
+    assert.match(html, /data-freemius-production-status/);
+  }
   assert.match(en, /Monthly subscription/);
-  assert.match(fr, /Abonnement mensuel/);
-  assert.match(ar, /اشتراك شهري/);
+  assert.match(fr, /Mensuel/);
+  assert.match(ar, /شهري/);
   assert.match(fr, /\$29\.99/);
   assert.match(fr, /25,000/);
   assert.match(ar, /\$9\.99/);
