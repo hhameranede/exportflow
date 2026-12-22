@@ -75,7 +75,7 @@ await mkdir(screenshotDir, { recursive: true });
 
 const server = spawn(process.execPath, ["src/server.js"], {
   cwd: process.cwd(),
-  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port) },
+  env: { ...process.env, HOST: "127.0.0.1", PORT: String(port), FREEMIUS_SANDBOX_ENABLED: "false" },
   stdio: ["ignore", "pipe", "pipe"]
 });
 let serverOutput = "";
@@ -909,6 +909,62 @@ async function checkLocalAccountLifecycle(browser) {
   await context.close();
 }
 
+async function checkCheckoutBrowserQA(browser) {
+  const cases = [
+    { route: "/checkout?plan=developer&billing=monthly", locale: "en", cycle: "Monthly subscription", secure: "Secure checkout by Freemius" },
+    { route: "/fr/checkout?plan=pro&billing=monthly", locale: "fr", cycle: "Abonnement mensuel", secure: "Paiement sécurisé par Freemius" },
+    { route: "/ar/checkout?plan=developer&billing=monthly", locale: "ar", cycle: "اشتراك شهري", secure: "الدفع الآمن عبر Freemius" }
+  ];
+  for (const width of [320, 390, 1440]) {
+    for (const item of cases) {
+      const context = await browser.newContext({ viewport: { width, height: width <= 390 ? 844 : 960 } });
+      await isolateLocalBrowserClient(context);
+      const page = await context.newPage();
+      const providerRequests = [];
+      await page.route("https://**/*freemius.com/**", async (route) => {
+        providerRequests.push(route.request().url());
+        await route.abort();
+      });
+      try {
+        const response = await page.goto(baseUrl + item.route, { waitUntil: "domcontentloaded", timeout: 20000 });
+        assert.equal(response?.status(), 200, "Checkout should render locally for " + item.locale);
+        await page.locator(".ef-checkout-plan-card").waitFor({ state: "visible" });
+        assert.equal(await page.locator(".ef-checkout-summary").count(), 1, "Order summary must render");
+        assert.equal(await page.locator(".ef-checkout-price strong").innerText(), item.locale === "fr" ? "$29.99" : "$9.99");
+        const creditDigits = (await page.locator(".ef-checkout-credit-band").innerText()).replace(/\D/g, "");
+        assert.ok(creditDigits.includes(item.locale === "fr" ? "25000" : "5000"),
+          "Selected plan EF Credits must be visible");
+        const renderedCycle = (await page.locator(".ef-kicker").innerText()).replace(/\s+/g, " ").trim().toLocaleUpperCase();
+        assert.ok(renderedCycle.includes(item.cycle.toLocaleUpperCase()), "Checkout cycle label must be localized");
+        assert.ok((await page.locator(".ef-checkout-action-copy").innerText()).includes(item.secure), "Secure checkout copy must be visible");
+        assert.equal(await page.locator("[data-freemius-production-status]").count(), 1,
+          "Preview must expose the inert production-status hook expected by the client");
+        assert.equal(await page.locator("[data-freemius-production-plan]").count(), 0,
+          "Local browser QA must never expose an actionable Live checkout control");
+        assert.equal(await page.locator("[data-freemius-production-sandbox-plan]").count(), 0,
+          "Local browser QA must never expose an actionable Production Sandbox checkout control");
+        const layout = await page.evaluate(() => ({
+          direction: document.documentElement.dir || "ltr",
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth
+        }));
+        if (item.locale === "ar") assert.equal(layout.direction, "rtl", "Arabic checkout must set RTL document direction");
+        assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
+          "Checkout must not overflow horizontally at " + width + "px: " + JSON.stringify(layout));
+        if (width === 1440 && item.locale === "en") {
+          await page.screenshot({ path: resolve(screenshotDir, "checkout-desktop-en.png"), fullPage: true });
+        }
+        if (width === 320 && item.locale === "ar") {
+          await page.screenshot({ path: resolve(screenshotDir, "checkout-mobile-ar-320.png"), fullPage: true });
+        }
+        assert.deepEqual(providerRequests, [], "Checkout QA must not contact Freemius or load provider resources");
+      } finally {
+        await context.close();
+      }
+    }
+  }
+}
+
 async function checkApiAndPublicAssets() {
   const endpoints = [
     ["/api/v1/health", 200],
@@ -1019,6 +1075,7 @@ try {
   await attempt("feature tabs, use-case actions, FAQ and demo interactions", () => checkFeaturePages(browser));
   await attempt("auth and contact form controls", () => checkAuthAndContactPages(browser));
   await attempt("synthetic local account lifecycle (verification, reset, TOTP, workspace)", () => checkLocalAccountLifecycle(browser));
+  await attempt("checkout browser QA (EN/FR/AR, desktop/mobile 320px, inert preview only)", () => checkCheckoutBrowserQA(browser));
   await attempt("public API endpoints and unauthenticated workspace fail-closed behavior", () => checkApiAndPublicAssets());
   await attempt("same-origin navigation targets", () => verifyInternalLinks(links));
 
