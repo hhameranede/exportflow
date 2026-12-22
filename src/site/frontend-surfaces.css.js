@@ -1103,4 +1103,298 @@ html[data-theme="dark"] .ef-auth-section-wide:has([data-workspace-shell]) .ef-co
   background: #0c1423;
   color: #dbe8fb;
 }
+
+/* Public page families — about, product overview, API reference and trust pages */
+.ef-page-hero + .ef-section .ef-sub-grid {
+  align-items: stretch;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--border);
+}
+.ef-page-hero + .ef-section .ef-sub-grid > .ef-info-card {
+  min-width: 0;
+  height: 100%;
+  padding: clamp(22px, 3vw, 34px);
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-1);
+  box-shadow: none;
+}
+.ef-page-hero + .ef-section .ef-sub-grid > .ef-info-card h2 {
+  margin-block: 0 12px;
+  color: var(--text);
+  font-size: clamp(1.08rem, 1.7vw, 1.28rem);
+  letter-spacing: -.025em;
+  line-height: 1.3;
+}
+.ef-page-hero + .ef-section .ef-sub-grid > .ef-info-card p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: .9rem;
+  line-height: 1.8;
+}
+.ef-page-hero + .ef-section .ef-status-banner {
+  padding: 17px 20px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.ef-page-hero + .ef-section .ef-status-banner .ef-badge {
+  flex: 0 0 auto;
+}
+
+/* FAQ — clear disclosure hierarchy and accessible open/closed states */
+.ef-faq-list {
+  display: grid;
+  gap: 0;
+  max-width: 940px;
+  margin-inline: auto;
+  border-top: 1px solid var(--border-strong);
+}
+.ef-faq-item {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.ef-faq-summary {
+  position: relative;
+  display: flex;
+  min-height: 66px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 17px 4px;
+  color: var(--text);
+  font-size: clamp(.98rem, 1.5vw, 1.13rem);
+  font-weight: 650;
+  line-height: 1.5;
+  list-style: none;
+  cursor: pointer;
+}
+.ef-faq-summary::-webkit-details-marker {
+  display: none;
+}
+.ef-faq-summary::after {
+  content: "+";
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--accent-text);
+  font-size: 1.1rem;
+  font-weight: 500;
+  line-height: 1;
+}
+.ef-faq-item[open] .ef-faq-summary::after {
+  content: "−";
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+}
+.ef-faq-summary:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 4px;
+}
+.ef-faq-answer {
+  max-width: 76ch;
+  padding: 0 44px 24px 4px;
+}
+html[dir="rtl"] .ef-faq-answer {
+  padding-inline: 4px 44px;
+}
+.ef-faq-answer p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: .92rem;
+  line-height: 1.85;
+}
+
+/* Contact — a clear route to support beside a focused message form */
+.ef-contact-layout {
+  align-items: start;
+  gap: clamp(26px, 5vw, 76px);
+}
+.ef-contact-layout > div > .ef-section-title {
+  margin: 0 0 18px;
+  color: var(--text);
+  font-size: clamp(1.3rem, 2.4vw, 1.85rem);
+  letter-spacing: -.035em;
+}
+.ef-channel-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding-block: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.ef-channel-item h3 {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: .98rem;
+}
+.ef-channel-item p {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: .88rem;
+  line-height: 1.7;
+}
+.ef-channel-item p a {
+  color: var(--accent-text);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.ef-contact-form {
+  min-width: 0;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-1);
+  box-shadow: 0 18px 44px color-mix(in srgb, var(--text) 6%, transparent);
+}
+.ef-contact-form .ef-field {
+  margin-bottom: 16px;
+}
+.ef-contact-form :is(input, select, textarea) {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface-0);
+  color: var(--text);
+}
+.ef-contact-form textarea {
+  min-height: 144px;
+  resize: vertical;
+}
+.ef-contact-form .ef-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-muted);
+  font-size: .8rem;
+  line-height: 1.65;
+}
+.ef-contact-form .ef-consent input {
+  flex: 0 0 18px;
+  width: 18px;
+  min-height: 18px;
+  margin-top: 3px;
+}
+.ef-contact-form [data-form-status] {
+  margin-top: 14px;
+  line-height: 1.65;
+}
+
+/* Legal and security documents — calm reading column with practical navigation */
+.ef-legal-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, .28fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 4vw, 58px);
+}
+.ef-legal-toc {
+  position: sticky;
+  top: calc(var(--header-h) + 18px);
+  max-height: calc(100svh - var(--header-h) - 34px);
+  overflow: auto;
+  padding: 16px 12px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-1);
+  scrollbar-width: thin;
+}
+.ef-legal-toc h2 {
+  margin: 0 10px 12px;
+  color: var(--text);
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.ef-legal-toc nav {
+  display: grid;
+  gap: 3px;
+}
+.ef-legal-toc nav a {
+  display: block;
+  padding: 9px 10px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 7px;
+  color: var(--text-muted);
+  font-size: .78rem;
+  line-height: 1.5;
+  text-decoration: none;
+}
+.ef-legal-toc nav a:hover,
+.ef-legal-toc nav a[aria-current="location"] {
+  border-inline-start-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+.ef-legal-body {
+  min-width: 0;
+  max-width: 82ch;
+}
+.ef-legal-body :is(h2, h3) {
+  color: var(--text);
+  line-height: 1.35;
+  letter-spacing: -.025em;
+}
+.ef-legal-body h2 {
+  margin-block: 2.1em .7em;
+  padding-top: .3em;
+  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  scroll-margin-top: calc(var(--header-h) + 24px);
+}
+.ef-legal-body :is(p, li) {
+  color: var(--text-muted);
+  font-size: .9rem;
+  line-height: 1.85;
+}
+.ef-legal-body a {
+  color: var(--accent-text);
+  text-underline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .ef-legal-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ef-legal-toc {
+    position: static;
+    max-height: none;
+  }
+  .ef-legal-toc nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ef-channel-item {
+    flex-direction: column;
+    gap: 10px;
+  }
+}
+@media (max-width: 480px) {
+  .ef-page-hero + .ef-section .ef-sub-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ef-faq-summary {
+    min-height: 58px;
+    font-size: .94rem;
+  }
+  .ef-faq-answer,
+  html[dir="rtl"] .ef-faq-answer {
+    padding-inline: 4px;
+  }
+  .ef-contact-form {
+    padding: 18px;
+  }
+  .ef-legal-toc nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 `;
