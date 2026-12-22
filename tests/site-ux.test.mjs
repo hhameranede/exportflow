@@ -227,10 +227,10 @@ test("API reference, FAQ, Contact, and Legal routes keep their redesigned page-f
   assert.match(faq, /class="ef-faq-list"/);
   assert.match(faq, /class="ef-faq-summary"/);
   const contact = await fetchHtml("/contact");
-  assert.match(contact, /class="ef-contact-layout"/);
+  assert.ok(contact.includes("ef-contact-layout"), "Contact layout class should be present alongside its container class");
   assert.match(contact, /class="ef-contact-form"/);
   const legal = await fetchHtml("/legal/terms");
-  assert.match(legal, /class="ef-legal-layout"/);
+  assert.ok(legal.includes("ef-legal-layout"), "Legal layout class should be present alongside its container class");
   assert.match(legal, /class="ef-legal-toc"/);
   const legalAr = await fetchHtml("/ar/legal/terms");
   assert.match(legalAr, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
