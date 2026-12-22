@@ -454,6 +454,106 @@ export const MARKETING_JS = `(function () {
   });
 
   /* ========================================================================
+     8b. Motion Orchestration — auto reveals, pipeline pulse, KPI count-up, spotlight
+     ======================================================================== */
+  if (!isMotionReduced() && "IntersectionObserver" in window) {
+    root.classList.add("ef-motion-ready");
+    var autoRevealSelectors = [
+      ".ef-hybrid-story-heading",
+      ".ef-hybrid-capability-card",
+      ".ef-hybrid-stage",
+      ".ef-hybrid-pricing .ef-section-head",
+      ".ef-hybrid-close-inner",
+      ".ef-section-head",
+      ".ef-info-card",
+      ".ef-uc-card",
+      ".ef-layer-explorer",
+      ".ef-plan-card",
+      ".ef-benefit-item",
+      ".ef-faq-item",
+      ".ef-channel-item",
+      ".ef-contact-form",
+      ".ef-doc-section",
+      ".ef-doc-toc",
+      ".ef-checkout-plan-card",
+      ".ef-checkout-action-panel",
+      ".ef-kpi-cell"
+    ];
+    autoRevealSelectors.forEach(function (selector) {
+      var nodes = document.querySelectorAll(selector);
+      Array.prototype.forEach.call(nodes, function (el) {
+        if (el.hasAttribute("data-reveal")) return;
+        var parent = el.parentNode;
+        if (!parent) return;
+        var count = parent.__efRevealCount || 0;
+        parent.__efRevealCount = count + 1;
+        el.setAttribute("data-reveal", "");
+        el.setAttribute("data-reveal-delay", String(Math.min(count, 6) * 70));
+      });
+    });
+  }
+
+  var sceneStages = Array.prototype.slice.call(document.querySelectorAll("[data-scene-stage]"));
+  if (sceneStages.length) {
+    var sceneIndex = 0;
+    var paintSceneStage = function (activeIndex) {
+      sceneStages.forEach(function (stage, index) {
+        stage.classList.toggle("is-active", index === activeIndex);
+        stage.classList.toggle("is-done", index < activeIndex);
+      });
+    };
+    paintSceneStage(0);
+    if (!isMotionReduced()) {
+      window.setInterval(function () {
+        if (isMotionReduced() || document.hidden) return;
+        sceneIndex = (sceneIndex + 1) % sceneStages.length;
+        paintSceneStage(sceneIndex);
+      }, 1600);
+    }
+  }
+
+  var kpiStrip = document.querySelector(".ef-kpi-strip");
+  if (kpiStrip && !isMotionReduced() && "IntersectionObserver" in window) {
+    var kpiNumbers = Array.prototype.slice.call(kpiStrip.querySelectorAll(".ef-spec-num"));
+    var countUp = function (el) {
+      var target = parseInt((el.textContent || "").replace(/[^0-9]/g, ""), 10);
+      if (!target || target < 2) return;
+      var startedAt = null;
+      var duration = 1100;
+      var step = function (now) {
+        if (startedAt === null) startedAt = now;
+        var progress = Math.min(1, (now - startedAt) / duration);
+        var eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = String(Math.round(target * eased));
+        if (progress < 1) requestAnimationFrame(step);
+        else el.textContent = String(target);
+      };
+      el.textContent = "0";
+      requestAnimationFrame(step);
+    };
+    var kpiObserver = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        kpiNumbers.forEach(countUp);
+        kpiObserver.disconnect();
+      });
+    }, { threshold: 0.35 });
+    kpiObserver.observe(kpiStrip);
+  }
+
+  if (!isMotionReduced() && window.matchMedia("(pointer: fine)").matches) {
+    var spotlightSelector = ".ef-hybrid-capability-card, .ef-info-card, .ef-plan-card, .ef-uc-card, .ef-benefit-item";
+    Array.prototype.forEach.call(document.querySelectorAll(spotlightSelector), function (card) {
+      card.setAttribute("data-spotlight", "");
+      card.addEventListener("pointermove", function (e) {
+        var rect = card.getBoundingClientRect();
+        card.style.setProperty("--spot-x", (e.clientX - rect.left).toFixed(1) + "px");
+        card.style.setProperty("--spot-y", (e.clientY - rect.top).toFixed(1) + "px");
+      });
+    });
+  }
+
+  /* ========================================================================
      9. Scroll-Driven Reveals & Trust Checkmark Draw
      ======================================================================== */
   var revealEls = document.querySelectorAll("[data-reveal]");

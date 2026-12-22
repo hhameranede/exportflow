@@ -507,8 +507,8 @@ test("current marketing design system serves accessible product interactions", a
   const html = await home.text();
 
   assert.match(html, /<meta name="theme-color" content="#FAFAFC">/);
-  assert.match(html, /family=.*Manrope/);
-  assert.match(html, /family=.*Sora/);
+  assert.match(html, /family=.*Plus\+Jakarta\+Sans/);
+  assert.match(html, /family=.*Bricolage\+Grotesque/);
   assert.match(html, /data-code-tab="request"/);
   assert.match(html, /data-code-tab="response"/);
   assert.match(html, /class="ef-bento-grid"/);

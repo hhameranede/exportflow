@@ -1,5 +1,6 @@
 import { HYBRID_HOME_CSS } from "./hybrid-home.css.js";
 import { FRONTEND_SURFACES_CSS } from "./frontend-surfaces.css.js";
+import { EF_REDESIGN_CSS } from "./redesign.css.js";
 
 export const MARKETING_CSS = `/* ==========================================================================
    ExportFlow — Midnight Ink & Royal Cobalt Design System
@@ -6377,4 +6378,6 @@ html[data-theme="dark"] .ef-split-hero {
 ${FRONTEND_SURFACES_CSS}
 
 ${HYBRID_HOME_CSS}
+
+${EF_REDESIGN_CSS}
 `;
