@@ -1,4 +1,5 @@
 import { SITE_META } from "./data.js";
+import { BRAND_CAT_MARK_PATHS } from "./icons.js";
 
 export const SUPPORTED_LOCALES = Object.freeze(["en", "ar", "fr", "es", "de", "pt", "zh", "ja"]);
 
@@ -363,17 +364,16 @@ export class SEOManager {
   <rect width="1200" height="630" fill="url(#og-cobalt)"/>
   <rect width="1200" height="630" fill="url(#og-sky)"/>
   <rect x="56" y="56" width="1088" height="518" rx="20" fill="#11192A" stroke="rgba(148,163,184,0.22)" stroke-width="1.5"/>
-  <rect x="96" y="122" width="48" height="48" rx="12" fill="#1D4ED8"/>
-  <path d="M107 137L117 131L127 137L117 143L107 137Z" fill="#FFFFFF" opacity="0.5"/>
-  <path d="M107 137V147L117 153V143L107 137Z" fill="#FFFFFF"/>
-  <path d="M115 147L125 141L135 147L125 153L115 147Z" fill="#FFFFFF"/>
-  <path d="M115 147V157L125 163V153L115 147Z" fill="#7DD3FC"/>
-  <text x="160" y="156" fill="#F8FAFC" font-family="Bricolage Grotesque,system-ui,sans-serif" font-size="29" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
+  <rect x="96" y="122" width="48" height="48" rx="12" fill="#101820"/>
+  <g transform="translate(96,122) scale(0.75)" style="color:#F4F6F8" fill="#F4F6F8">
+    ${BRAND_CAT_MARK_PATHS}
+  </g>
+  <text x="160" y="156" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="29" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
   <text x="1104" y="155" text-anchor="end" fill="#94A3B8" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16">${escapeXml(pathText)}</text>
 
   <text x="96" y="232" fill="#38BDF8" font-family="JetBrains Mono,ui-monospace,monospace" font-size="16" font-weight="600" letter-spacing="1.2">${escapeXml(eyebrowText)}</text>
-  <text x="96" y="308" fill="#F8FAFC" font-family="Bricolage Grotesque,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.6">${escapeXml(titleText)}</text>
-  <text x="96" y="362" fill="#CBD5E1" font-family="Plus Jakarta Sans,system-ui,sans-serif" font-size="23" font-weight="500">${escapeXml(descText)}</text>
+  <text x="96" y="308" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="52" font-weight="700" letter-spacing="-1.6">${escapeXml(titleText)}</text>
+  <text x="96" y="362" fill="#CBD5E1" font-family="Manrope,system-ui,sans-serif" font-size="23" font-weight="500">${escapeXml(descText)}</text>
 
   <g transform="translate(96,434)">
     <rect width="210" height="58" rx="12" fill="#19243A" stroke="rgba(148,163,184,0.26)"/>

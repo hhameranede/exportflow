@@ -77,7 +77,7 @@ export const MARKETING_JS = `(function () {
     root.setAttribute("data-theme", resolvedTheme);
     root.setAttribute("data-theme-preference", theme);
     if (themeMeta) {
-      themeMeta.setAttribute("content", resolvedTheme === "dark" ? "#080C14" : "#FAFAFC");
+      themeMeta.setAttribute("content", resolvedTheme === "dark" ? "#0B1722" : "#F3F6F8");
     }
     if (persist) {
       try { localStorage.setItem("ef_theme", theme); } catch (_e) {}
