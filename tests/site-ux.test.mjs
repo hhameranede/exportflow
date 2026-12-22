@@ -274,4 +274,9 @@ test("OAuth context survives ordinary internal navigation and signed-in users ar
   assert.match(MARKETING_JS, /currentPath === "\/signin" \|\| currentPath === "\/signup"/);
   assert.match(MARKETING_JS, /window\.location\.replace\(authenticatedDestination\)/);
   assert.match(MARKETING_JS, /signedOAuthQueryFromLocation\(\)[\s\S]*?getSafeNextPath\(localeHref\("\/account"\)\)/);
+  assert.match(
+    MARKETING_JS,
+    /signedParams\.forEach\(function \(_value, key\) \{\s*destination\.searchParams\.delete\(key\);/,
+    "internal navigation must replace all signed query fields rather than duplicate client_id/state/PKCE",
+  );
 });
