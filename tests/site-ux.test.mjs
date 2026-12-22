@@ -220,7 +220,7 @@ test("Site UI Chromium QA uses a supported runner and watches its own workflow c
 
 test("Site UI full-page screenshots activate scroll-reveal content before capture", async () => {
   const runner = await readFile(new URL("../scripts/site-browser-qa.mjs", import.meta.url), "utf8");
-  assert.match(runner, /async function preparePageForScreenshot\\(page\\)/u);
-  assert.match(runner, /await preparePageForScreenshot\\(page\\)/u);
+  assert.match(runner, /async function preparePageForScreenshot\(page\)/u);
+  assert.match(runner, /await preparePageForScreenshot\(page\)/u);
   assert.match(runner, /pendingRevealCount/u);
 });
