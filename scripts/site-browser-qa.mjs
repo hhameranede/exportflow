@@ -197,7 +197,7 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
     // final sign-in document before asserting its stylesheet and responsive header.
     const locale = expectedLocale(route);
     const expectedSignInPath = locale === "en" ? "/signin" : "/" + locale + "/signin";
-    await page.waitForURL((url) => url.pathname === expectedSignInPath, { timeout: 12000 });
+    await page.waitForURL((url) => url.pathname === expectedSignInPath, { waitUntil: "domcontentloaded", timeout: 12000 });
     const redirect = new URL(page.url());
     assert.equal(redirect.searchParams.get("next"), route,
       "Signed-out " + route + " access must preserve its locale-aware post-sign-in destination");
@@ -954,9 +954,9 @@ async function checkLocalAccountLifecycle(browser) {
 
 async function checkCheckoutBrowserQA(browser) {
   const cases = [
-    { route: "/checkout?plan=developer&billing=monthly", locale: "en", cycle: "Monthly subscription", secure: "Secure checkout by Freemius" },
-    { route: "/fr/checkout?plan=pro&billing=monthly", locale: "fr", cycle: "Abonnement mensuel", secure: "Paiement sécurisé par Freemius" },
-    { route: "/ar/checkout?plan=developer&billing=monthly", locale: "ar", cycle: "اشتراك شهري", secure: "الدفع الآمن عبر Freemius" }
+    { route: "/checkout?plan=developer&billing=monthly", locale: "en", cycle: "MONTHLY SUBSCRIPTION", price: "$9.99", credits: "5,000" },
+    { route: "/fr/checkout?plan=pro&billing=monthly", locale: "fr", cycle: "MENSUEL", price: "$29.99", credits: "25,000" },
+    { route: "/ar/checkout?plan=developer&billing=monthly", locale: "ar", cycle: "شهري", price: "$9.99", credits: "5,000" }
   ];
   for (const width of [320, 390, 1440]) {
     for (const item of cases) {
@@ -971,17 +971,25 @@ async function checkCheckoutBrowserQA(browser) {
       try {
         const response = await page.goto(baseUrl + item.route, { waitUntil: "domcontentloaded", timeout: 20000 });
         assert.equal(response?.status(), 200, "Checkout should render locally for " + item.locale);
-        await page.locator(".ef-checkout-plan-card").waitFor({ state: "visible" });
-        assert.equal(await page.locator(".ef-checkout-summary").count(), 1, "Order summary must render");
-        assert.equal(await page.locator(".ef-checkout-price strong").innerText(), item.locale === "fr" ? "$29.99" : "$9.99");
-        const creditDigits = (await page.locator(".ef-checkout-credit-band").innerText()).replace(/\D/g, "");
-        assert.ok(creditDigits.includes(item.locale === "fr" ? "25000" : "5000"),
+        await page.locator(".ef-checkout-layout .ef-checkout-summary").waitFor({ state: "visible" });
+        assert.equal(await page.locator(".ef-checkout-layout").count(), 1, "Legacy checkout layout must render");
+        assert.equal(await page.locator(".ef-checkout-plan-card, .ef-checkout-progress, .ef-checkout-action-panel").count(), 0,
+          "Redesigned checkout components must remain absent");
+        assert.ok((await page.locator(".ef-plan-price strong").innerText()).includes(item.price),
+          "Selected plan price must be visible");
+        assert.ok((await page.locator(".ef-plan-quota").innerText()).includes(item.credits),
           "Selected plan EF Credits must be visible");
-        const renderedCycle = (await page.locator(".ef-kicker").innerText()).replace(/\s+/g, " ").trim().toLocaleUpperCase();
-        assert.ok(renderedCycle.includes(item.cycle.toLocaleUpperCase()), "Checkout cycle label must be localized");
-        assert.ok((await page.locator(".ef-checkout-action-copy").innerText()).includes(item.secure), "Secure checkout copy must be visible");
-        assert.equal(await page.locator("[data-freemius-production-status]").count(), 1,
-          "Preview must expose the inert production-status hook expected by the client");
+        const renderedCycle = (await page.locator(".ef-checkout-hero .ef-kicker").innerText())
+          .replace(/\s+/g, " ").trim().toLocaleUpperCase();
+        assert.ok(renderedCycle.includes(item.cycle), "Legacy checkout cycle label must be present");
+        assert.equal(await page.locator(".ef-checkout-summary .ef-pricing-disclaimer").count(), 1,
+          "Exactly one mode-specific Checkout notice must render");
+        const notice = (await page.locator(".ef-checkout-summary .ef-pricing-disclaimer").innerText()).trim();
+        assert.ok(notice.length > 0, "Checkout notice must be visible");
+        const status = page.locator(".ef-hero-actions [data-freemius-production-status]");
+        assert.equal(await status.count(), 1, "Preview must expose the production status hook");
+        assert.equal(await status.evaluate((element) => element.parentElement.classList.contains("ef-hero-actions")), true,
+          "Status hook must remain in the purchase action parent for the client handler");
         assert.equal(await page.locator("[data-freemius-production-plan]").count(), 0,
           "Local browser QA must never expose an actionable Live checkout control");
         assert.equal(await page.locator("[data-freemius-production-sandbox-plan]").count(), 0,
@@ -991,6 +999,13 @@ async function checkCheckoutBrowserQA(browser) {
           scrollWidth: document.documentElement.scrollWidth,
           clientWidth: document.documentElement.clientWidth
         }));
+        if (width === 1440) {
+          const summaryBox = await page.locator(".ef-checkout-summary").boundingBox();
+          assert.ok(summaryBox, "Checkout summary card must have a visible desktop box");
+          assert.ok(summaryBox.width <= 800, "Legacy single-card Checkout must stay in a readable centered column");
+          assert.ok(Math.abs(summaryBox.x - (layout.clientWidth - summaryBox.width) / 2) <= 2,
+            "Legacy Checkout summary must be centered on desktop");
+        }
         if (item.locale === "ar") assert.equal(layout.direction, "rtl", "Arabic checkout must set RTL document direction");
         assert.ok(layout.scrollWidth <= layout.clientWidth + 1,
           "Checkout must not overflow horizontally at " + width + "px: " + JSON.stringify(layout));

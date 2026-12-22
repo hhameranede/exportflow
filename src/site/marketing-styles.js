@@ -1,5 +1,6 @@
 import { HYBRID_HOME_CSS } from "./hybrid-home.css.js";
 import { FRONTEND_SURFACES_CSS } from "./frontend-surfaces.css.js";
+import { EF_REDESIGN_CSS } from "./redesign.css.js";
 
 export const MARKETING_CSS = `/* ==========================================================================
    ExportFlow — Midnight Ink & Royal Cobalt Design System
@@ -5414,14 +5415,16 @@ html[data-theme="dark"] .ef-plan-tag {
 
 .ef-checkout-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 760px;
+  margin-inline: auto;
   gap: 28px;
   align-items: start;
 }
 
 @media (min-width: 960px) {
   .ef-checkout-layout {
-    grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.82fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
 }
@@ -6377,4 +6380,6 @@ html[data-theme="dark"] .ef-split-hero {
 ${FRONTEND_SURFACES_CSS}
 
 ${HYBRID_HOME_CSS}
+
+${EF_REDESIGN_CSS}
 `;
