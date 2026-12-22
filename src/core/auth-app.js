@@ -992,7 +992,9 @@ export function isSupportedOAuthAuthorizationRequest(searchParams, expectedResou
     responseTypes.length === 1 && responseTypes[0] === "code" &&
     challengeMethods.length === 1 && challengeMethods[0] === "S256" &&
     challenges.length === 1 && isNonEmptyString(challenges[0]) &&
-    resources.length >= 1 && resources.every((resource) => resource === expectedResource);
+    // RFC 8707 Resource Indicators are optional. If supplied, every value
+    // must still bind to ExportFlow's exact protected resource.
+    (resources.length === 0 || resources.every((resource) => resource === expectedResource));
 }
 
 export async function handleOAuthBrowserPage(request, env = {}) {
