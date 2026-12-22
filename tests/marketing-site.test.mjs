@@ -694,7 +694,7 @@ test("Production Freemius Checkout UI is visible only on the exact enabled Expor
 test("Legacy checkout exposes the matching Freemius status target in Preview, Sandbox and Production", async () => {
   const preview = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", {}, "https://exportflow.me").text();
   assert.match(preview, /data-freemius-production-status/);
-  assert.match(preview, /Developer is \\$9\\.99\\/month and Pro is \\$29\\.99\\/month/);
+  assert.ok(preview.includes("Developer is $9.99/month and Pro is $29.99/month"), "Preview notice must describe the plan prices");
   assert.doesNotMatch(preview, /data-freemius-production-sandbox-status|data-freemius-production-plan=/);
   assert.match(preview, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-status/);
 
@@ -706,7 +706,7 @@ test("Legacy checkout exposes the matching Freemius status target in Preview, Sa
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const sandbox = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", sandboxEnv, "https://exportflow.me").text();
-  assert.match(sandbox, /Sandbox lane active: test embedded checkout/);
+  assert.ok(sandbox.includes("Sandbox lane active: test embedded checkout"), "Sandbox notice must identify the non-live checkout lane");
   assert.match(sandbox, /data-freemius-production-sandbox-plan="developer"/);
   assert.match(sandbox, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-sandbox-status/);
   assert.doesNotMatch(sandbox, /data-freemius-production-status(?=[^"]|")/);
@@ -718,7 +718,7 @@ test("Legacy checkout exposes the matching Freemius status target in Preview, Sa
     BETTER_AUTH_URL: "https://exportflow.me",
   };
   const live = await getWebsiteResponse("/checkout?plan=developer&billing=monthly", liveEnv, "https://exportflow.me").text();
-  assert.match(live, /Published monthly prices: Developer \\$9\\.99 and Pro \\$29\\.99/);
+  assert.ok(live.includes("Published monthly prices: Developer $9.99 and Pro $29.99"), "Production notice must show published prices");
   assert.match(live, /data-freemius-production-plan="developer"/);
   assert.match(live, /class="ef-hero-actions"[\\s\\S]*data-freemius-production-status/);
   assert.doesNotMatch(live, /data-freemius-production-sandbox-status/);
