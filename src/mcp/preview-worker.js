@@ -984,6 +984,31 @@ export function createExportFlowPreviewWorker({
       if (expectedHost && url.hostname !== expectedHost) {
         return respond(jsonResponse({ error: "host_not_allowed" }, 421), { errorCategory: "host_not_allowed" });
       }
+      if (url.pathname === "/.well-known/openai-apps-challenge") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+          return new Response("Method Not Allowed", {
+            status: 405,
+            headers: { "allow": "GET, HEAD", "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+          });
+        }
+        const token = typeof env?.OPENAI_APPS_CHALLENGE_TOKEN === "string"
+          ? env.OPENAI_APPS_CHALLENGE_TOKEN.trim()
+          : "";
+        if (!token) {
+          return new Response("Verification token is not configured.", {
+            status: 503,
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+          });
+        }
+        return new Response(request.method === "HEAD" ? null : token, {
+          status: 200,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }
       if (url.pathname === "/health" || url.pathname === "/") {
         if (request.method !== "GET" && request.method !== "HEAD") return jsonResponse({ error: "method_not_allowed" }, 405);
         return jsonResponse({
