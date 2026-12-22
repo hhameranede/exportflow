@@ -5415,14 +5415,16 @@ html[data-theme="dark"] .ef-plan-tag {
 
 .ef-checkout-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 760px;
+  margin-inline: auto;
   gap: 28px;
   align-items: start;
 }
 
 @media (min-width: 960px) {
   .ef-checkout-layout {
-    grid-template-columns: minmax(0, 1.38fr) minmax(300px, 0.82fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 32px;
   }
 }
