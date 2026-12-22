@@ -700,7 +700,7 @@ test("Redesigned checkout keeps the matching Freemius status hook inside the but
   ).text();
   assert.match(sandboxCheckout, /data-freemius-production-sandbox-plan="developer"/);
   assert.match(sandboxCheckout, /data-freemius-production-sandbox-status/);
-  assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\\s\\S]*data-freemius-production-sandbox-status/);
+  assert.match(sandboxCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-sandbox-status/);
 
   const liveEnv = {
     FREMIUS_PRODUCTION_ENABLED: "true",
@@ -714,7 +714,7 @@ test("Redesigned checkout keeps the matching Freemius status hook inside the but
     "https://exportflow.me",
   ).text();
   assert.match(liveCheckout, /data-freemius-production-plan="developer"/);
-  assert.match(liveCheckout, /class="ef-checkout-action-controls"[\\s\\S]*data-freemius-production-status/);
+  assert.match(liveCheckout, /class="ef-checkout-action-controls"[\s\S]*data-freemius-production-status/);
 });
 
 test("Freemius subscription checkout passes the selected plan ID to checkout.open in Sandbox and Production", () => {
