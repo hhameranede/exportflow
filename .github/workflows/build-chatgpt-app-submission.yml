@@ -19,7 +19,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate submission package
+      - name: Validate and assemble submission directory
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -49,20 +49,22 @@ jobs:
           assert.equal(auth?.client?.mode, 'dcr');
           assert.equal(JSON.stringify(mcp).includes('client_secret'), false, 'Package must not contain OAuth client secrets');
           await access('assets/exportflow-mark.svg');
-          await access('README.md');
+          await access('submission/README.md');
           assert.equal(ui.composerIcon, './assets/exportflow-mark.svg');
           assert.equal(ui.logo, './assets/exportflow-mark.svg');
-          console.log('PASS: manifests, production OAuth DCR endpoints, 5 positive + 3 negative cases, icon paths, and README verified.');
+          console.log('PASS: manifests, Production OAuth DCR endpoints, 5 positive + 3 negative cases, icon paths, and package guide verified.');
           NODE
+
+          rm -rf dist
+          mkdir -p dist/assets
+          cp plugin.json mcp.json dist/
+          cp submission/README.md dist/README.md
+          cp assets/exportflow-mark.svg dist/assets/exportflow-mark.svg
 
       - name: Upload submission ZIP artifact
         uses: actions/upload-artifact@v4
         with:
           name: exportflow-chatgpt-app-submission
-          path: |
-            plugin.json
-            mcp.json
-            README.md
-            assets/exportflow-mark.svg
+          path: dist/
           if-no-files-found: error
           retention-days: 14
