@@ -613,7 +613,7 @@ export function renderSaasCheckoutPage({
   const planId = plan === "pro" ? "pro" : plan === "free" ? "free" : "developer";
   const selected = c.plans[planId];
   const credits = SAAS_PLANS[planId].creditsPerMonth;
-  const checkoutNotice = productionCheckout ? c.liveNote : productionSandboxCheckout ? c.sandboxNote : c.previewNote;
+  const checkoutNotice = c.liveNote;
   const checkoutStatusAttribute = productionSandboxCheckout
     ? "data-freemius-production-sandbox-status"
     : "data-freemius-production-status";
