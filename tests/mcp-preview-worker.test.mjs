@@ -221,7 +221,32 @@ test("Auth Service Binding JWKS fetch fails closed on upstream errors or malform
   await assert.rejects(empty(), /invalid or empty JWKS document/);
 });
 
-test("health route describes the read-only MCP preview", async () => {
+test("OpenAI app domain challenge is served as exact plain text without authentication", async () => {
+  const { worker, env } = await makeWorker();
+  env.OPENAI_APPS_CHALLENGE_TOKEN = "VkdkilbjEnASmNjl78LxMVKWFZwdEYxvvtzlt7V75rQ";
+
+  const response = await worker.fetch(new Request("https://" + HOST + "/.well-known/openai-apps-challenge"), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "text/plain; charset=utf-8");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(await response.text(), "VkdkilbjEnASmNjl78LxMVKWFZwdEYxvvtzlt7V75rQ");
+
+  const head = await worker.fetch(new Request("https://" + HOST + "/.well-known/openai-apps-challenge", { method: "HEAD" }), env);
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+
+  const post = await worker.fetch(new Request("https://" + HOST + "/.well-known/openai-apps-challenge", { method: "POST" }), env);
+  assert.equal(post.status, 405);
+});
+
+test("OpenAI app domain challenge fails closed when its token is not configured", async () => {
+  const { worker, env } = await makeWorker();
+  const response = await worker.fetch(new Request("https://" + HOST + "/.well-known/openai-apps-challenge"), env);
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /not configured/);
+});
+
+testNeedle
   const { worker, env, calls } = await makeWorker();
   const response = await worker.fetch(new Request("https://" + HOST + "/health"), env);
   const body = await response.json();
