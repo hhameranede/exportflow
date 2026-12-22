@@ -219,6 +219,13 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
+  assert.match(checkout, /class="ef-checkout-shell"/);
+  assert.match(checkout, /class="ef-checkout-plan-card"/);
+  assert.match(checkout, /class="ef-checkout-summary"/);
+  assert.match(checkout, /Secure checkout by Freemius/);
+  assert.match(checkout, /data-freemius-production-plan="developer"/);
+  assert.match(checkout, /data-freemius-production-status/);
+  assert.match(checkout, /aria-labelledby="checkout-summary-title"/);
   assert.match(checkout, /data-freemius-production-plan="developer"/);
   assert.doesNotMatch(checkout, /annual|annually|topup|EF Credits Top-Up Packs|data-checkout-form|co-name|co-company|co-country|co-vat/i);
   assert.match(checkout, /\$9\.99/);
