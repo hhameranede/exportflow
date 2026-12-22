@@ -2,7 +2,7 @@
 
 This notice covers only the pinned parser runtime dependency closure recorded in [`docs/sbom/exportflow-parser-runtime.spdx.json`](./sbom/exportflow-parser-runtime.spdx.json). It is not a complete notice file for every dependency in ExportFlow.
 
-The package names, versions and declared SPDX identifiers below come from the PR's committed `package-lock.json` and scoped SPDX 2.3 SBOM. The upstream license texts were checked against the corresponding projects' published source repositories on 28 November 2026. This is an engineering attribution record, not legal advice; retain these notices with any source or object-code distribution and recheck the exact release artifacts before a commercial release.
+The package names, versions and declared SPDX identifiers below come from the PR's committed `package-lock.json` and scoped SPDX 2.3 SBOM. The upstream license texts were checked against the corresponding projects' published source repositories on 22 December 2026. This is an engineering attribution record, not legal advice; retain these notices with any source or object-code distribution and recheck the exact release artifacts before a commercial release.
 
 ## Package inventory
 
