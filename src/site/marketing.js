@@ -390,7 +390,7 @@ function homeBody(t, locale) {
           </div>
           <p class="ef-section-lead">${escapeHtml(t.capabilitiesLead)}</p>
         </div>
-        <div class="ef-bento-grid">
+        <div class="ef-bento-grid ef-execution-capability-list">
           ${activeCapabilities.map((card, i) => `<a class="ef-cap-card ef-hybrid-capability-card" href="${hrefFor(card[4], locale)}">
             <span class="ef-hybrid-card-index">0${i + 1}</span>
             <div class="ef-cap-top">${renderFeatureIcon(card[6])}</div>
