@@ -634,7 +634,7 @@ export function renderSaasCheckoutPage({
     ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-plan="${planId}">${escapeHtml(selected.ctaLive || selected.cta)}</button>`
     : productionSandboxCheckout
       ? `<button type="button" class="ef-btn ef-btn-primary ef-checkout-submit" data-freemius-production-sandbox-plan="${planId}">${escapeHtml(selected.ctaSandbox || selected.cta)}</button>`
-      : `<p class="ef-pricing-disclaimer">${escapeHtml(c.previewNote)}</p>`;
+      : "";
 
   return `
     <section class="ef-page-hero ef-checkout-hero">
