@@ -45,6 +45,19 @@ test("marketing hierarchy uses semantic kickers, clear headings, and a concise e
   const platformHtml = await fetchHtml("/platform");
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
 });
+test("authenticated visitors are redirected from sign-in and sign-up to the correct destination", () => {
+  assert.match(
+    MARKETING_JS,
+    /if \(\(currentPath === "\/signin" \|\| currentPath === "\/signup"\) && currentAuthUser && currentAuthUser\.id\) \{[\s\S]*?getSafeNextPath\(localeHref\("\/account"\)\)[\s\S]*?window\.location\.replace\(authenticatedDestination\);/,
+    "authenticated users must bypass auth forms and resume OAuth or account",
+  );
+  assert.match(
+    MARKETING_JS,
+    /var signupResult = await authRequest\("sign-up\/email",[\s\S]*?if \(signupSession && signupSession\.emailVerified === true\) \{[\s\S]*?window\.location\.replace\(nextDest\);/,
+    "a newly verified signup session must resume the original destination",
+  );
+});
+
 test("MCP OAuth sign-in preserves the signed authorization return across every account entry path", () => {
   assert.match(
     MARKETING_JS,
