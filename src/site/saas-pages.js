@@ -636,7 +636,7 @@ export function renderSaasCheckoutPage({
   return `
     <section class="ef-page-hero ef-checkout-hero">
       <div class="ef-container ef-checkout-heading">
-        <p class="ef-kicker"><span class="ef-checkout-kicker-mark" aria-hidden="true"></span>ExportFlow · Secure monthly subscription</p>
+        <p class="ef-kicker"><span class="ef-checkout-kicker-mark" aria-hidden="true"></span>ExportFlow · Monthly subscription</p>
         <h1>${escapeHtml(c.checkoutTitle)}</h1>
         <p class="ef-page-lead">${escapeHtml(c.checkoutLead)}</p>
         <div class="ef-checkout-progress" aria-label="Checkout progress">
