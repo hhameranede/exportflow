@@ -356,11 +356,34 @@ test("host guard rejects requests addressed to another hostname", async () => {
   assert.deepEqual(await response.json(), { error: "host_not_allowed" });
 });
 
-test("origin guard rejects untrusted browser origins", async () => {
+test("MCP accepts canonical HTTPS origins from third-party clients and reflects CORS safely", async () => {
   const { worker, env } = await makeWorker();
-  const response = await worker.fetch(makeRequest(jsonRpc("initialize"), { origin: "https://attacker.example" }), env);
-  assert.equal(response.status, 403);
-  assert.deepEqual(await response.json(), { error: "origin_not_allowed" });
+  const origin = "https://independent-mcp-client.example";
+  const preflight = await worker.fetch(makeRequest(undefined, { method: "OPTIONS", origin }), env);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.match(preflight.headers.get("vary") || "", /origin/i);
+
+  const discovery = await worker.fetch(makeRequest(jsonRpc("initialize", { protocolVersion: "2025-11-25" }), {
+    protocol: "2025-11-25",
+    origin,
+  }), env);
+  assert.equal(discovery.status, 200);
+  assert.equal(discovery.headers.get("access-control-allow-origin"), origin);
+
+  const customPortOrigin = "https://mcp-client.example:8443";
+  const customPort = await worker.fetch(makeRequest(jsonRpc("initialize", { protocolVersion: "2025-11-25" }), {
+    protocol: "2025-11-25",
+    origin: customPortOrigin,
+  }), env);
+  assert.equal(customPort.status, 200);
+  assert.equal(customPort.headers.get("access-control-allow-origin"), customPortOrigin);
+
+  for (const invalidOrigin of ["http://independent-mcp-client.example", "null", "https://user:pass@example.com"]) {
+    const rejected = await worker.fetch(makeRequest(jsonRpc("initialize"), { origin: invalidOrigin }), env);
+    assert.equal(rejected.status, 403, invalidOrigin);
+    assert.deepEqual(await rejected.json(), { error: "origin_not_allowed" });
+  }
 });
 
 test("Claude browser origin supports preflight and legacy and modern MCP discovery", async () => {
