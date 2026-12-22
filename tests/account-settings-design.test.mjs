@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { MARKETING_CSS } from "../src/site/marketing-styles.js";
 
-const styles = await readFile(new URL("../src/site/marketing-styles.js", import.meta.url), "utf8");
+const styles = MARKETING_CSS;
 const pages = await readFile(new URL("../src/site/auth-pages.js", import.meta.url), "utf8");
 
 test("account settings redesign styles the existing account workspace without changing its hooks", () => {
