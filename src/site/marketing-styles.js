@@ -6117,8 +6117,6 @@ html[data-theme="dark"] .ef-split-hero {
   }
 }
 
-`;
-
 
 /* Account settings — editorial identity and security console */
 .ef-auth-section-wide:has([data-account-workspace]) {
@@ -6228,3 +6226,4 @@ html[data-theme="dark"] .ef-split-hero {
 @media (prefers-reduced-motion: reduce) {
   .ef-account-settings-nav a { transition: none; }
 }
+`;
