@@ -862,6 +862,6 @@ test("OAuth browser authorization accepts only the configured resource while tol
   valid.append("resource", "https://other.example/mcp");
   assert.equal(isSupportedOAuthAuthorizationRequest(valid, "https://mcp.exportflow.me/mcp"), false,
     "a different resource must remain rejected");
-  assert.equal(isSupportedOAuthAuthorizationRequest(new URLSearchParams("sig=x&response_type=code&code_challenge_method=S256&code_challenge=abc"), "https://mcp.exportflow.me/mcp"), false,
-    "resource omission must fail closed");
+  assert.equal(isSupportedOAuthAuthorizationRequest(new URLSearchParams("sig=x&response_type=code&code_challenge_method=S256&code_challenge=abc"), "https://mcp.exportflow.me/mcp"), true,
+    "resource omission is valid under RFC 8707");
 });
