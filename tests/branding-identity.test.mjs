@@ -39,7 +39,7 @@ test("the document loads font families used by the new design tokens", async () 
 
 test("homepage execution stages remain present and editorial capabilities are enabled", async () => {
   const marketing = await readFile(new URL("../src/site/marketing.js", import.meta.url), "utf8");
-  assert.match(marketing, /ef-bento-grid ef-execution-capability-list/);
+  assert.match(marketing, /class="ef-bento-grid"/);
   assert.match(marketing, /t\.steps\.map/);
   assert.match(marketing, /hybrid-process-title/);
 });
