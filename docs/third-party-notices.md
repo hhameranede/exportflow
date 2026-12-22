@@ -13,18 +13,18 @@ The package names, versions and declared SPDX identifiers below come from the PR
 | `unpdf` | `2.2.3` | MIT |
 | `cssomnom` | `0.1.12` | Apache-2.0 |
 | `papaparse` | `5.7.1` | MIT |
-| `htmlparser2` | `10.1.0` | MIT |
-| `dom-serializer` | `3.1.1`, `2.0.0` | MIT |
+| `htmlparser2` | `12.0.0` | MIT |
+| `dom-serializer` | `3.2.0` | MIT |
 | `html-escaper` | `3.0.3` | MIT |
 | `linkedom` | `0.18.15` | ISC |
 | `boolbase` | `2.0.0` | ISC |
 | `uhyphen` | `0.2.0` | ISC |
 | `css-select` | `7.0.0` | BSD-2-Clause |
-| `css-what` | `8.0.0` | BSD-2-Clause |
-| `domelementtype` | `3.0.0`, `2.3.0` | BSD-2-Clause |
-| `domhandler` | `6.0.1`, `5.0.3` | BSD-2-Clause |
-| `domutils` | `4.0.2`, `3.2.2` | BSD-2-Clause |
-| `entities` | `8.1.0`, `7.0.1`, `4.5.0` | BSD-2-Clause |
+| `css-what` | `8.1.0` | BSD-2-Clause |
+| `domelementtype` | `3.0.0` | BSD-2-Clause |
+| `domhandler` | `6.0.1` | BSD-2-Clause |
+| `domutils` | `4.1.2` | BSD-2-Clause |
+| `entities` | `9.0.0`, `8.1.0` | BSD-2-Clause |
 | `nth-check` | `3.0.1` | BSD-2-Clause |
 
 The repository metadata is the canonical source of the corresponding copyright and attribution notices. Where a license text is shared byte-for-byte across packages, it is reproduced once and the complete package set is listed above.
