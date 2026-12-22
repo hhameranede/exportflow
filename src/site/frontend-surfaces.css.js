@@ -1,4 +1,5 @@
-export const FRONTEND_SURFACES_CSS = String.raw`\n/* ExportFlow authenticated and checkout surface styles. Kept separate from public marketing CSS for reviewability. */
+export const FRONTEND_SURFACES_CSS = String.raw`
+/* ExportFlow authenticated and checkout surface styles. Kept separate from public marketing CSS for reviewability. */
 
 /* Authenticated workspace — execution console */
 .ef-auth-section-wide:has([data-workspace-shell]) {
@@ -626,4 +627,98 @@ export const FRONTEND_SURFACES_CSS = String.raw`\n/* ExportFlow authenticated an
 @media (max-width:900px) { .ef-checkout-shell { grid-template-columns:minmax(0,1fr); } .ef-checkout-summary { position:static; } }
 @media (max-width:560px) { .ef-checkout-progress { gap:10px; justify-content:space-between; } .ef-checkout-progress > span { gap:6px; font-size:.68rem; } .ef-checkout-progress i { width:22px; height:22px; } .ef-checkout-plan-heading { flex-direction:column; gap:14px; } .ef-checkout-feature-list { grid-template-columns:1fr; } .ef-checkout-credit-note { display:none; } .ef-checkout-action-controls { align-items:stretch; flex-direction:column; } .ef-checkout-action-controls .ef-checkout-submit { width:100%; } .ef-checkout-back-link { text-align:center; } .ef-checkout-summary { padding:20px; } }
 @media (prefers-reduced-motion:reduce) { .ef-checkout-action-controls .ef-checkout-submit { transition:none; } }
-\n`;\n
+
+/* Authentication entry — sign-in, registration and account recovery */
+.ef-auth-section:has(.ef-auth-single-wrap) {
+  position: relative;
+  isolation: isolate;
+  min-height: min(760px, calc(100svh - var(--header-h)));
+  display: grid;
+  align-items: center;
+  padding-block: clamp(44px, 7vw, 84px);
+  background:
+    radial-gradient(ellipse at 12% 12%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 34rem),
+    radial-gradient(ellipse at 92% 84%, color-mix(in srgb, var(--accent-2) 8%, transparent), transparent 28rem),
+    var(--canvas);
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-card {
+  position: relative;
+  width: 100%;
+  padding: clamp(24px, 5vw, 42px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md, var(--shadow-sm));
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-card-title {
+  max-width: 14ch;
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.8rem, 4vw, 2.55rem);
+  line-height: 1.06;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-card-lead {
+  max-width: 48ch;
+  margin-block: 12px 26px;
+  color: var(--text-muted);
+  font-size: .94rem;
+  line-height: 1.75;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-form {
+  display: grid;
+  gap: 16px;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-field label {
+  color: var(--text);
+  font-size: .82rem;
+  font-weight: 650;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-field input {
+  min-height: 49px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-0);
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-field input:focus-visible {
+  border-color: var(--accent);
+  outline: 3px solid var(--accent-tint);
+  outline-offset: 2px;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-form .ef-btn-full {
+  min-height: 49px;
+  margin-top: 3px;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-google-btn {
+  min-height: 48px;
+  border-radius: 10px;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) .ef-form-banner {
+  margin-block: 4px 0;
+  line-height: 1.6;
+}
+.ef-auth-section:has(.ef-auth-single-wrap) :where(a,button,input):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+@media (max-width: 520px) {
+  .ef-auth-section:has(.ef-auth-single-wrap) {
+    min-height: 0;
+    padding-block: 34px;
+  }
+  .ef-auth-section:has(.ef-auth-single-wrap) .ef-auth-card {
+    padding: 22px;
+    border-radius: var(--radius-md);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-auth-section:has(.ef-auth-single-wrap) * {
+    scroll-behavior: auto;
+    transition-duration: 0s;
+    animation-duration: 0s;
+    animation-iteration-count: 1;
+  }
+}
+
+`;
