@@ -2,7 +2,7 @@
 
 This notice covers only the pinned parser runtime dependency closure recorded in [`docs/sbom/exportflow-parser-runtime.spdx.json`](./sbom/exportflow-parser-runtime.spdx.json). It is not a complete notice file for every dependency in ExportFlow.
 
-The package names, versions and declared SPDX identifiers below come from the PR's committed `package-lock.json` and scoped SPDX 2.3 SBOM. The upstream license texts were checked against the corresponding projects' published source repositories on 28 November 2026. This is an engineering attribution record, not legal advice; retain these notices with any source or object-code distribution and recheck the exact release artifacts before a commercial release.
+The package names, versions and declared SPDX identifiers below come from the PR's committed `package-lock.json` and scoped SPDX 2.3 SBOM. The upstream license texts were checked against the corresponding projects' published source repositories on 22 December 2026. This is an engineering attribution record, not legal advice; retain these notices with any source or object-code distribution and recheck the exact release artifacts before a commercial release.
 
 ## Package inventory
 
@@ -13,18 +13,18 @@ The package names, versions and declared SPDX identifiers below come from the PR
 | `unpdf` | `2.2.3` | MIT |
 | `cssomnom` | `0.1.12` | Apache-2.0 |
 | `papaparse` | `5.7.1` | MIT |
-| `htmlparser2` | `10.1.0` | MIT |
-| `dom-serializer` | `3.1.1`, `2.0.0` | MIT |
+| `htmlparser2` | `12.0.0` | MIT |
+| `dom-serializer` | `3.2.0` | MIT |
 | `html-escaper` | `3.0.3` | MIT |
 | `linkedom` | `0.18.15` | ISC |
 | `boolbase` | `2.0.0` | ISC |
 | `uhyphen` | `0.2.0` | ISC |
 | `css-select` | `7.0.0` | BSD-2-Clause |
-| `css-what` | `8.0.0` | BSD-2-Clause |
-| `domelementtype` | `3.0.0`, `2.3.0` | BSD-2-Clause |
-| `domhandler` | `6.0.1`, `5.0.3` | BSD-2-Clause |
-| `domutils` | `4.0.2`, `3.2.2` | BSD-2-Clause |
-| `entities` | `8.1.0`, `7.0.1`, `4.5.0` | BSD-2-Clause |
+| `css-what` | `8.1.0` | BSD-2-Clause |
+| `domelementtype` | `3.0.0` | BSD-2-Clause |
+| `domhandler` | `6.0.1` | BSD-2-Clause |
+| `domutils` | `4.1.2` | BSD-2-Clause |
+| `entities` | `9.0.0`, `8.1.0` | BSD-2-Clause |
 | `nth-check` | `3.0.1` | BSD-2-Clause |
 
 The repository metadata is the canonical source of the corresponding copyright and attribution notices. Where a license text is shared byte-for-byte across packages, it is reproduced once and the complete package set is listed above.
@@ -239,7 +239,7 @@ Apache License
 
 ## BSD 2-Clause License
 
-Applies to: `css-select@7.0.0`, `css-what@8.0.0`, `domelementtype@3.0.0`, `domelementtype@2.3.0`, `domhandler@6.0.1`, `domhandler@5.0.3`, `domutils@4.0.2`, `domutils@3.2.2`, `entities@8.1.0`, `entities@7.0.1`, `entities@4.5.0`, and `nth-check@3.0.1`.
+Applies to: `css-select@7.0.0`, `css-what@8.1.0`, `domelementtype@3.0.0`, `domhandler@6.0.1`, `domutils@4.1.2`, `entities@9.0.0`, `entities@8.1.0`, and `nth-check@3.0.1`.
 
 The following identical upstream notice is used by the listed `fb55` packages:
 
@@ -286,7 +286,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### htmlparser2@10.1.0
+### htmlparser2@12.0.0
 
 Source: `fb55/htmlparser2/LICENSE`.
 
@@ -311,7 +311,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### dom-serializer@3.1.1 and dom-serializer@2.0.0
+### dom-serializer@3.2.0
 
 Source: `cheeriojs/dom-serializer/LICENSE`.
 
