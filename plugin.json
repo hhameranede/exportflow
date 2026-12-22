@@ -109,8 +109,7 @@
             }
           ]
         },
-        "commerce": true,
-        "commerce_description": "Subscriptions and EF Credit top-ups are purchased on the ExportFlow website through Freemius. The MCP tools do not initiate purchases or process payment-card details."
+        "commerce": false
       },
       "publication": {
         "release_notes": "Strengthen the ChatGPT package with an ExportFlow onboarding skill, clearer URL-first positioning, evidence and task-handling guidance, and more reproducible reviewer scenarios. No Production service behavior is changed by this package update."
