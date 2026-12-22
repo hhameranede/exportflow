@@ -850,9 +850,9 @@ test("localized checkout preserves the legacy subscription summary in EN/FR/AR",
   assert.match(en, /Monthly subscription/);
   assert.match(fr, /Mensuel/);
   assert.match(ar, /شهري/);
-  assert.match(fr, /\\$29\\.99/);
+  assert.match(fr, /\$29\.99/);
   assert.match(fr, /25,000/);
-  assert.match(ar, /\\$9\\.99/);
+  assert.match(ar, /\$9\.99/);
   assert.match(ar, /5,000/);
   assert.match(ar, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
 });
