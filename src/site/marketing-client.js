@@ -1281,11 +1281,30 @@ export const MARKETING_JS = `(function () {
     applyAuthGateState(user);
   }
 
+  function redirectSignedInAuthPage(user) {
+    if (!user || user.emailVerified !== true) return false;
+    var path = window.location.pathname;
+    var localeSlash = path.indexOf("/", 1);
+    var firstSegment = localeSlash >= 0 ? path.slice(1, localeSlash) : "";
+    if (["en", "ar", "fr", "es", "de", "pt", "zh", "ja"].indexOf(firstSegment) >= 0) {
+      path = path.slice(localeSlash) || "/";
+    }
+    if (path !== "/signin" && path !== "/signup") return false;
+    var oauthQuery = signedOAuthQueryFromLocation();
+    var destination;
+    if (oauthQuery) destination = localeHref("/oauth/select-tenant") + "?" + oauthQuery;
+    else destination = localeHref("/account");
+    window.location.replace(destination);
+    return true;
+  }
+
   async function refreshAuthHeader() {
     try {
       var response = await authRequest("get-session");
-      updateAuthHeader(response && response.user ? response.user : null);
-      return response && response.user ? response.user : null;
+      var user = response && response.user ? response.user : null;
+      updateAuthHeader(user);
+      if (redirectSignedInAuthPage(user)) return user;
+      return user;
     } catch (_e) {
       updateAuthHeader(null);
       return null;

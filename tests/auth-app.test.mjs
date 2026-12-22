@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint } from "../src/core/auth-app.js";
+import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint, isSupportedOAuthAuthorizationProfile } from "../src/core/auth-app.js";
 import { createWorker } from "../src/index.js";
 import { getOAuthRuntimeConfig } from "../src/core/oauth-config.js";
 
@@ -17,6 +17,16 @@ function createD1BindingStub(tableNames = []) {
     batch() {},
   };
 }
+
+test("OAuth authorization profile accepts an omitted optional resource but rejects mismatched or duplicate resources", () => {
+  const base = "sig=valid&response_type=code&code_challenge_method=S256";
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams(base), "https://mcp.exportflow.me/mcp"), true);
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams(base + "&resource=https%3A%2F%2Fmcp.exportflow.me%2Fmcp"), "https://mcp.exportflow.me/mcp"), true);
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams(base + "&resource=https%3A%2F%2Fother.example%2Fmcp"), "https://mcp.exportflow.me/mcp"), false);
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams(base + "&resource=https%3A%2F%2Fmcp.exportflow.me%2Fmcp&resource=https%3A%2F%2Fmcp.exportflow.me%2Fmcp"), "https://mcp.exportflow.me/mcp"), false);
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams("sig=valid&response_type=token&code_challenge_method=S256"), "https://mcp.exportflow.me/mcp"), false);
+  assert.equal(isSupportedOAuthAuthorizationProfile(new URLSearchParams("sig=valid&response_type=code&code_challenge_method=plain"), "https://mcp.exportflow.me/mcp"), false);
+});
 
 test("verified platform owners cannot bypass step-up through Better Auth TOTP re-verification or disable", async () => {
   const db = {

@@ -805,7 +805,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
     const metaRow =
       '<div class="ef-auth-meta-row">' +
         '<label class="ef-consent"><input type="checkbox" name="rememberMe" checked><span>' + escapeHtml(c.rememberDevice) + '</span></label>' +
-        '<a class="ef-auth-inline-link" href="' + hrefFor("/forgot-password", locale) + '">' + escapeHtml(c.forgotPasswordLink) + '</a>' +
+        '<a class="ef-auth-inline-link" href="' + hrefFor("/forgot-password", locale) + '" data-auth-preserve-next>' + escapeHtml(c.forgotPasswordLink) + '</a>' +
       '</div>';
     const form = emailForm("signin", c.signIn, fields, c.signIn, escapeHtml, metaRow);
     const resendVerify =
@@ -846,7 +846,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
     const content = form +
       devMailboxBox(c, escapeHtml) +
       '<p class="ef-form-banner" data-auth-email-disabled hidden>' + escapeHtml(c.emailOnly) + '</p>' +
-      '<p class="ef-auth-switch"><a href="' + hrefFor("/signin", locale) + '">' + escapeHtml(c.backToSignIn) + '</a></p>' +
+      '<p class="ef-auth-switch"><a href="' + hrefFor("/signin", locale) + '" data-auth-preserve-next>' + escapeHtml(c.backToSignIn) + '</a></p>' +
       configStatus;
     return authFrame(escapeHtml(c.forgotKicker), escapeHtml(c.forgotTitle), escapeHtml(c.forgotLead), content);
   }
