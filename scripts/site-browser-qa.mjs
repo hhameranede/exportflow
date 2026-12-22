@@ -197,7 +197,7 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
     // final sign-in document before asserting its stylesheet and responsive header.
     const locale = expectedLocale(route);
     const expectedSignInPath = locale === "en" ? "/signin" : "/" + locale + "/signin";
-    await page.waitForURL((url) => url.pathname === expectedSignInPath, { timeout: 12000 });
+    await page.waitForURL((url) => url.pathname === expectedSignInPath, { waitUntil: "domcontentloaded", timeout: 12000 });
     const redirect = new URL(page.url());
     assert.equal(redirect.searchParams.get("next"), route,
       "Signed-out " + route + " access must preserve its locale-aware post-sign-in destination");
