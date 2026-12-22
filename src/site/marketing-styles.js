@@ -6117,4 +6117,187 @@ html[data-theme="dark"] .ef-split-hero {
   }
 }
 
+
+
+/* Authenticated workspace — execution console */
+.ef-auth-section-wide:has([data-workspace-shell]) {
+  padding-block: clamp(2.5rem, 6vw, 5.5rem);
+  background:
+    radial-gradient(ellipse at 82% 0%, rgba(29,78,216,.075), transparent 34rem),
+    linear-gradient(180deg, #f6f8fc 0%, #fafafc 24rem);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-page-head {
+  max-width: 760px;
+  margin: 0 auto 2.25rem;
+  text-align: start;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-title {
+  max-width: 13ch;
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  line-height: .99;
+  letter-spacing: -.055em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-lead {
+  max-width: 62ch;
+  font-size: clamp(.98rem, 1.5vw, 1.12rem);
+  line-height: 1.75;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) [data-workspace-shell] {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.ef-workspace-bar {
+  align-items: center;
+  padding: clamp(1.15rem, 3vw, 1.8rem);
+  border: 1px solid #dce4f0;
+  border-radius: 18px;
+  background: rgba(255,255,255,.88);
+  box-shadow: 0 14px 42px rgba(15,23,42,.045);
+}
+.ef-workspace-bar .ef-avatar-circle {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: #101a2d;
+  color: #fff;
+  font-family: var(--font-display);
+  letter-spacing: -.06em;
+}
+.ef-workspace-user-name {
+  font-size: clamp(1.15rem, 2vw, 1.45rem);
+  letter-spacing: -.035em;
+}
+.ef-workspace-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 14px 20px;
+}
+.ef-workspace-stats .ef-stat-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid #e1e7f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(15,23,42,.025);
+}
+.ef-workspace-stats .ef-stat-card > span {
+  display: block;
+  margin-bottom: 9px;
+  color: #64748b;
+  font-size: .72rem;
+  font-weight: 650;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.ef-workspace-stats .ef-stat-card > strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #101a2d;
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 2vw, 1.38rem);
+  letter-spacing: -.045em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: 16px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-col {
+  gap: 16px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {
+  padding: clamp(18px, 2.4vw, 26px);
+  border: 1px solid #dfe6f0;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(15,23,42,.035);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head {
+  align-items: center;
+  margin-bottom: 22px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head h2 {
+  font-size: 1.05rem;
+  letter-spacing: -.025em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head .ef-acc-card-desc {
+  max-width: 48ch;
+  margin-top: 5px;
+  line-height: 1.65;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field label {
+  color: #34445d;
+  font-size: .78rem;
+  font-weight: 650;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select {
+  min-height: 46px;
+  border-color: #d8e0eb;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input:focus,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select:focus {
+  border-color: #3565d4;
+  outline: 3px solid rgba(53,101,212,.14);
+  outline-offset: 1px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-card {
+  overflow: hidden;
+  border: 1px solid #1e2b42;
+  border-radius: 13px;
+  background: #0c1423;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-bottom: 1px solid rgba(148,163,184,.16);
+  background: #111d30;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head .ef-code-caption,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head [data-copy-label] {
+  color: #b8c6dc;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-pre {
+  min-height: 230px;
+  padding: 20px;
+  color: #d8e5f7;
+  background: #0c1423;
+  font-size: .78rem;
+  line-height: 1.8;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-session-row {
+  padding: 13px 14px;
+  border-color: #e6ebf2;
+  border-radius: 11px;
+  background: #fbfcfe;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-btn-primary {
+  box-shadow: 0 5px 14px rgba(29,78,216,.16);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) :is(button,a,input,select):focus-visible {
+  outline: 3px solid rgba(53,101,212,.45);
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .ef-workspace-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid { grid-template-columns: minmax(0,1fr); }
+  .ef-workspace-bar { align-items: flex-start; }
+}
+@media (max-width: 390px) {
+  .ef-workspace-stats { gap: 7px; }
+  .ef-workspace-stats .ef-stat-card { padding: 12px; }
+  .ef-workspace-bar { padding: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card:hover {
+    border-color: #cbd7e8;
+    box-shadow: 0 13px 32px rgba(15,23,42,.06);
+    transform: translateY(-1px);
+  }
+}
 `;
