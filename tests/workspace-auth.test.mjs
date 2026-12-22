@@ -237,8 +237,8 @@ test("brand mark, SVG favicon, execution metrics, feature icons, and theme contr
   assert.match(favRes.headers.get("content-type") || "", /image\/svg\+xml/);
   const favSvg = await favRes.text();
   assert.match(favSvg, /viewBox="0 0 64 64"/);
-  assert.match(favSvg, /M32 3\.5 57 18v28L32 60\.5/);
-  assert.match(favSvg, /M28\.5 22v20L45\.5 32/);
+  assert.match(favSvg, /M44\.5 56\.5H20\.5/);
+  assert.match(favSvg, /M53\.8 29\.8/);
 
   const markRes = await worker.fetch(new Request("http://127.0.0.1:3000/assets/mark.svg"), env);
   assert.equal(markRes.status, 200);
@@ -249,7 +249,7 @@ test("brand mark, SVG favicon, execution metrics, feature icons, and theme contr
     assert.equal(home.status, 200);
     const html = await home.text();
     assert.match(html, /ef-mark ef-mark-cat/);
-    assert.match(html, /href="\/assets\/mark\.svg\?v=2"/);
+    assert.match(html, /href="\/assets\/mark\.svg\?v=3"/);
     assert.doesNotMatch(html, /assets\/aistudio\//);
     assert.match(html, /<span class="ef-spec-num">8<\/span><span class="ef-spec-unit">sec<\/span>/);
     assert.doesNotMatch(html, /ef-section-glyph/);
