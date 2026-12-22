@@ -371,6 +371,14 @@ test("MCP accepts canonical HTTPS origins from third-party clients and reflects 
   assert.equal(discovery.status, 200);
   assert.equal(discovery.headers.get("access-control-allow-origin"), origin);
 
+  const customPortOrigin = "https://mcp-client.example:8443";
+  const customPort = await worker.fetch(makeRequest(jsonRpc("initialize", { protocolVersion: "2025-11-25" }), {
+    protocol: "2025-11-25",
+    origin: customPortOrigin,
+  }), env);
+  assert.equal(customPort.status, 200);
+  assert.equal(customPort.headers.get("access-control-allow-origin"), customPortOrigin);
+
   for (const invalidOrigin of ["http://independent-mcp-client.example", "null", "https://user:pass@example.com"]) {
     const rejected = await worker.fetch(makeRequest(jsonRpc("initialize"), { origin: invalidOrigin }), env);
     assert.equal(rejected.status, 403, invalidOrigin);
