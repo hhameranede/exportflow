@@ -1,19 +1,11 @@
 import { BRAND_CAT_MARK_PATHS } from "./icons.js";
 
 export const BRAND_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <defs>
-    <linearGradient id="ef-mark-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#2563EB"/>
-      <stop offset="1" stop-color="#172554"/>
-    </linearGradient>
-  </defs>
-  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#ef-mark-bg)"/>
-  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" stroke="rgba(255,255,255,0.24)" stroke-width="1.5"/>
-  <g transform="translate(6,6) scale(0.8125)" color="#FFFFFF">
+  <rect width="64" height="64" rx="14" fill="#101820"/>
+  <g style="color:#F4F6F8" fill="#F4F6F8">
     ${BRAND_CAT_MARK_PATHS}
   </g>
 </svg>`;
-
 export const OG_CARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
   <defs>
     <radialGradient id="og-cobalt" cx="85%" cy="18%" r="55%">
@@ -29,13 +21,13 @@ export const OG_CARD_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
   <rect width="1200" height="630" fill="url(#og-cobalt)"/>
   <rect width="1200" height="630" fill="url(#og-sky)"/>
   <rect x="56" y="56" width="1088" height="518" rx="20" fill="#11192A" stroke="rgba(148,163,184,0.22)" stroke-width="1.5"/>
-  <rect x="112" y="128" width="58" height="58" rx="14" fill="#1D4ED8"/>
-  <g transform="translate(119,135) scale(0.69)" style="--accent:#FFFFFF;--accent-2:#7DD3FC;color:#FFFFFF">
+  <rect x="112" y="128" width="58" height="58" rx="14" fill="#101820"/>
+  <g transform="translate(112,128) scale(0.90625)" style="color:#F4F6F8" fill="#F4F6F8">
     ${BRAND_CAT_MARK_PATHS}
   </g>
-  <text x="190" y="168" fill="#F8FAFC" font-family="Bricolage Grotesque,system-ui,sans-serif" font-size="32" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
-  <text x="112" y="286" fill="#F8FAFC" font-family="Bricolage Grotesque,system-ui,sans-serif" font-size="56" font-weight="700" letter-spacing="-1.8">Give AI the Power to Execute.</text>
-  <text x="112" y="344" fill="#CBD5E1" font-family="Plus Jakarta Sans,system-ui,sans-serif" font-size="24" font-weight="500">One execution layer. Bounded engines. Verifiable results.</text>
+  <text x="190" y="168" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="32" font-weight="700" letter-spacing="-0.8">ExportFlow</text>
+  <text x="112" y="286" fill="#F8FAFC" font-family="Sora,system-ui,sans-serif" font-size="56" font-weight="700" letter-spacing="-1.8">Give AI the Power to Execute.</text>
+  <text x="112" y="344" fill="#CBD5E1" font-family="Manrope,system-ui,sans-serif" font-size="24" font-weight="500">One execution layer. Bounded engines. Verifiable results.</text>
   <g transform="translate(112,414)">
     <rect width="212" height="58" rx="12" fill="#19243A" stroke="rgba(148,163,184,0.26)"/>
     <text x="26" y="36" fill="#F8FAFC" font-family="JetBrains Mono,monospace" font-size="16" font-weight="600">AI Agent</text>
