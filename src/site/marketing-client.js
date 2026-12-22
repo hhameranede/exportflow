@@ -1191,9 +1191,11 @@ export const MARKETING_JS = `(function () {
         if (nextParam) url.searchParams.set("next", nextParam);
         if (oauthQuery) {
           // Replace any stale signed parameters rather than duplicating them.
-          url.searchParams.delete("sig");
-          url.searchParams.delete("ba_param");
-          new URLSearchParams(oauthQuery).forEach(function (value, key) {
+          var signedParams = new URLSearchParams(oauthQuery);
+          signedParams.forEach(function (_value, key) {
+            url.searchParams.delete(key);
+          });
+          signedParams.forEach(function (value, key) {
             url.searchParams.append(key, value);
           });
         }
@@ -1216,8 +1218,12 @@ export const MARKETING_JS = `(function () {
         var destination = new URL(rawHref, window.location.origin);
         if (destination.origin !== window.location.origin ||
             destination.pathname.indexOf("/api/") === 0) return;
-        destination.searchParams.delete("sig");
-        destination.searchParams.delete("ba_param");
+        // Remove every signed parameter name first, not just sig/ba_param.
+        // This prevents duplicate client_id, redirect_uri, state, or PKCE values
+        // when a destination link already contains part of an OAuth request.
+        signedParams.forEach(function (_value, key) {
+          destination.searchParams.delete(key);
+        });
         signedParams.forEach(function (value, key) {
           destination.searchParams.append(key, value);
         });
