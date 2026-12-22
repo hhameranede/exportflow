@@ -5,6 +5,7 @@ This package connects ChatGPT to ExportFlow's public Production MCP service and 
 ## Package contents
 
 - `plugin.json` — listing metadata, onboarding skill reference, review prompts, and exactly five positive / three negative reviewer test cases.
+- `chatgpt-app-submission.json` — Apps submission import metadata with explicit tool annotations, per-hint justifications, and five positive / three negative test cases.
 - `mcp.json` — Production Streamable HTTP MCP endpoint and OAuth Dynamic Client Registration configuration.
 - `skills/exportflow-agent-execution/SKILL.md` — agent operating guide for URL-first execution, Fetch, Map, Crawl, Extract, Research, Screenshot, optional Monitoring, task retrieval, and safe handling.
 - `assets/exportflow-mark.svg` — ExportFlow app icon.
