@@ -219,6 +219,12 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.match(checkoutResponse.headers.get("content-type") || "", /text\/html/i);
   const checkout = await checkoutResponse.text();
   assert.match(checkout, /Monthly subscription/);
+  const checkoutFr = await getWebsiteResponse("/fr/checkout?plan=developer&billing=monthly").text();
+  assert.match(checkoutFr, /Abonnement mensuel/);
+  assert.doesNotMatch(checkoutFr, /ExportFlow · Monthly subscription/);
+  const checkoutAr = await getWebsiteResponse("/ar/checkout?plan=developer&billing=monthly").text();
+  assert.match(checkoutAr, /اشتراك شهري/);
+  assert.doesNotMatch(checkoutAr, /ExportFlow · Monthly subscription/);
   assert.match(checkout, /class="[^"]*ef-checkout-shell[^"]*"/);
   assert.match(checkout, /class="ef-checkout-plan-card"/);
   assert.match(checkout, /class="ef-checkout-summary"/);
