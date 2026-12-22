@@ -1,1 +1,629 @@
-export const FRONTEND_SURFACES_CSS = "/* ExportFlow authenticated and checkout surface styles. Kept separate from public marketing CSS for reviewability. */\n\n/* Authenticated workspace — execution console */\n.ef-auth-section-wide:has([data-workspace-shell]) {\n  padding-block: clamp(2.5rem, 6vw, 5.5rem);\n  background:\n    radial-gradient(ellipse at 82% 0%, rgba(29,78,216,.075), transparent 34rem),\n    linear-gradient(180deg, #f6f8fc 0%, #fafafc 24rem);\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-page-head {\n  max-width: 760px;\n  margin: 0 auto 2.25rem;\n  text-align: start;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-title {\n  max-width: 13ch;\n  font-size: clamp(2.25rem, 5vw, 4.25rem);\n  line-height: .99;\n  letter-spacing: -.055em;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-lead {\n  max-width: 62ch;\n  font-size: clamp(.98rem, 1.5vw, 1.12rem);\n  line-height: 1.75;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) [data-workspace-shell] {\n  max-width: 1120px;\n  margin-inline: auto;\n}\n.ef-workspace-bar {\n  align-items: center;\n  padding: clamp(1.15rem, 3vw, 1.8rem);\n  border: 1px solid #dce4f0;\n  border-radius: 18px;\n  background: rgba(255,255,255,.88);\n  box-shadow: 0 14px 42px rgba(15,23,42,.045);\n}\n.ef-workspace-bar .ef-avatar-circle {\n  width: 54px;\n  height: 54px;\n  border-radius: 15px;\n  background: #101a2d;\n  color: #fff;\n  font-family: var(--font-display);\n  letter-spacing: -.06em;\n}\n.ef-workspace-user-name {\n  font-size: clamp(1.15rem, 2vw, 1.45rem);\n  letter-spacing: -.035em;\n}\n.ef-workspace-stats {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 10px;\n  margin-block: 14px 20px;\n}\n.ef-workspace-stats .ef-stat-card {\n  min-width: 0;\n  padding: 16px 18px;\n  border: 1px solid #e1e7f0;\n  border-radius: 14px;\n  background: #fff;\n  box-shadow: 0 5px 18px rgba(15,23,42,.025);\n}\n.ef-workspace-stats .ef-stat-card > span {\n  display: block;\n  margin-bottom: 9px;\n  color: #64748b;\n  font-size: .72rem;\n  font-weight: 650;\n  letter-spacing: .055em;\n  text-transform: uppercase;\n}\n.ef-workspace-stats .ef-stat-card > strong {\n  display: block;\n  overflow-wrap: anywhere;\n  color: #101a2d;\n  font-family: var(--font-display);\n  font-size: clamp(1rem, 2vw, 1.38rem);\n  letter-spacing: -.045em;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid {\n  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);\n  gap: 16px;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-col {\n  gap: 16px;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {\n  padding: clamp(18px, 2.4vw, 26px);\n  border: 1px solid #dfe6f0;\n  border-radius: 17px;\n  background: #fff;\n  box-shadow: 0 8px 28px rgba(15,23,42,.035);\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head {\n  align-items: center;\n  margin-bottom: 22px;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head h2 {\n  font-size: 1.05rem;\n  letter-spacing: -.025em;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head .ef-acc-card-desc {\n  max-width: 48ch;\n  margin-top: 5px;\n  line-height: 1.65;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-field label {\n  color: #34445d;\n  font-size: .78rem;\n  font-weight: 650;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input,\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select {\n  min-height: 46px;\n  border-color: #d8e0eb;\n  border-radius: 10px;\n  background: #fbfcfe;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input:focus,\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select:focus {\n  border-color: #3565d4;\n  outline: 3px solid rgba(53,101,212,.14);\n  outline-offset: 1px;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-card {\n  overflow: hidden;\n  border: 1px solid #1e2b42;\n  border-radius: 13px;\n  background: #0c1423;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head {\n  min-height: 44px;\n  padding-inline: 14px;\n  border-bottom: 1px solid rgba(148,163,184,.16);\n  background: #111d30;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head .ef-code-caption,\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head [data-copy-label] {\n  color: #b8c6dc;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-pre {\n  min-height: 230px;\n  padding: 20px;\n  color: #d8e5f7;\n  background: #0c1423;\n  font-size: .78rem;\n  line-height: 1.8;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-session-row {\n  padding: 13px 14px;\n  border-color: #e6ebf2;\n  border-radius: 11px;\n  background: #fbfcfe;\n}\n.ef-auth-section-wide:has([data-workspace-shell]) .ef-btn-primary {\n  box-shadow: 0 5px 14px rgba(29,78,216,.16);\n}\n.ef-auth-section-wide:has([data-workspace-shell]) :is(button,a,input,select):focus-visible {\n  outline: 3px solid rgba(53,101,212,.45);\n  outline-offset: 3px;\n}\n@media (max-width: 760px) {\n  .ef-workspace-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }\n  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid { grid-template-columns: minmax(0,1fr); }\n  .ef-workspace-bar { align-items: flex-start; }\n}\n@media (max-width: 390px) {\n  .ef-workspace-stats { gap: 7px; }\n  .ef-workspace-stats .ef-stat-card { padding: 12px; }\n  .ef-workspace-bar { padding: 14px; }\n}\n@media (prefers-reduced-motion: no-preference) {\n  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {\n    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;\n  }\n  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card:hover {\n    border-color: #cbd7e8;\n    box-shadow: 0 13px 32px rgba(15,23,42,.06);\n    transform: translateY(-1px);\n  }\n}\n\n/* Account settings — editorial identity and security console */\n.ef-auth-section-wide:has([data-account-workspace]) {\n  background:\n    radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),\n    var(--surface-0);\n}\n.ef-auth-section-wide:has([data-account-workspace]) .ef-auth-page-head {\n  max-width: 860px;\n  margin-inline: auto;\n  padding-block: clamp(28px, 5vw, 64px) 24px;\n}\n.ef-account-workspace {\n  width: min(1120px, 100%);\n  margin-inline: auto;\n}\n.ef-account-settings-nav {\n  position: sticky;\n  top: calc(var(--header-h) + 10px);\n  z-index: 5;\n  display: flex;\n  gap: 6px;\n  overflow-x: auto;\n  padding: 8px;\n  margin-block: 0 18px;\n  border: 1px solid var(--border);\n  border-radius: 14px;\n  background: color-mix(in srgb, var(--surface-1) 92%, transparent);\n  backdrop-filter: blur(14px);\n  scrollbar-width: thin;\n}\n.ef-account-settings-nav a {\n  flex: 0 0 auto;\n  min-height: 40px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  padding: 8px 14px;\n  border-radius: 9px;\n  color: var(--text-muted);\n  text-decoration: none;\n  font-size: .88rem;\n  font-weight: 600;\n  transition: background .18s ease, color .18s ease;\n}\n.ef-account-settings-nav a:hover,\n.ef-account-settings-nav a[aria-current=\"location\"] {\n  color: var(--text);\n  background: var(--surface-2);\n}\n.ef-account-hero-row {\n  align-items: center;\n  border-radius: 18px;\n  padding: clamp(18px, 3vw, 28px);\n  background: linear-gradient(115deg, var(--surface-1), color-mix(in srgb, var(--accent) 7%, var(--surface-1)));\n}\n.ef-account-identity { min-width: 0; }\n.ef-account-hero-actions { display: flex; flex-wrap: wrap; gap: 9px; }\n.ef-account-grid {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  align-items: start;\n  gap: 16px;\n}\n.ef-account-col { display: grid; align-content: start; gap: 16px; min-width: 0; }\n.ef-account-card {\n  min-width: 0;\n  border-radius: 16px;\n  border-color: color-mix(in srgb, var(--border) 78%, var(--text-muted));\n  background: var(--surface-1);\n  box-shadow: 0 8px 28px color-mix(in srgb, #000 4%, transparent);\n}\n.ef-account-card-head { padding-bottom: 14px; border-bottom: 1px solid var(--border); }\n.ef-account-card-head h2 { letter-spacing: -.025em; }\n.ef-account-card .ef-field { margin-block: 14px; }\n.ef-account-card .ef-field input,\n.ef-account-card .ef-field select {\n  min-height: 46px;\n  border-radius: 10px;\n  background: var(--surface-0);\n}\n.ef-account-card :is(input, select, button, a):focus-visible,\n.ef-account-settings-nav a:focus-visible {\n  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);\n  outline-offset: 3px;\n}\n.ef-account-card [role=\"status\"]:not(:empty) { border-radius: 10px; }\n.ef-account-card .ef-session-list { display: grid; gap: 8px; }\n.ef-account-card .ef-session-list > li {\n  border-radius: 10px;\n  background: var(--surface-0);\n}\n#account-profile, #account-connected, #account-security, #account-billing, #account-sessions {\n  scroll-margin-top: calc(var(--header-h) + 88px);\n}\n@media (max-width: 760px) {\n  .ef-account-grid { grid-template-columns: minmax(0, 1fr); }\n  .ef-account-settings-nav { top: calc(var(--header-h) + 4px); }\n  .ef-account-hero-row { align-items: flex-start; gap: 16px; }\n}\n@media (max-width: 420px) {\n  .ef-account-hero-actions { width: 100%; }\n  .ef-account-hero-actions > * { flex: 1 1 auto; }\n  .ef-account-card { padding: 18px; }\n  .ef-account-settings-nav a { padding-inline: 11px; font-size: .82rem; }\n}\n@media (prefers-reduced-motion: reduce) {\n  .ef-account-settings-nav a { transition: none; }\n}\n\n/* OAuth consent and tenant-selection flow */\n.ef-oauth-shell {\n  width: min(100%, 760px);\n  margin-inline: auto;\n  display: grid;\n  gap: clamp(18px, 3vw, 26px);\n}\n.ef-oauth-progress ol {\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 10px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n.ef-oauth-progress-step {\n  min-width: 0;\n  display: flex;\n  align-items: flex-start;\n  gap: 10px;\n  padding: 12px 14px;\n  border: 1px solid var(--border);\n  border-radius: var(--radius-md);\n  background: var(--surface-1);\n  color: var(--text-dim);\n}\n.ef-oauth-progress-step.is-current {\n  border-color: var(--accent);\n  background: var(--accent-tint);\n  color: var(--text);\n}\n.ef-oauth-progress-step.is-complete .ef-oauth-progress-index {\n  border-color: var(--status-available-border);\n  background: var(--status-available-bg);\n  color: var(--status-available-text, var(--accent));\n}\n.ef-oauth-progress-index {\n  flex: 0 0 30px;\n  width: 30px;\n  height: 30px;\n  display: grid;\n  place-items: center;\n  border: 1px solid var(--border-strong);\n  border-radius: 50%;\n  font: 600 0.72rem/1 var(--font-mono);\n  font-variant-numeric: tabular-nums;\n}\n.ef-oauth-progress-copy {\n  min-width: 0;\n  display: grid;\n  gap: 3px;\n}\n.ef-oauth-progress-copy strong {\n  font-size: 0.84rem;\n  line-height: 1.25;\n}\n.ef-oauth-progress-copy small {\n  color: var(--text-dim);\n  font-size: 0.72rem;\n  line-height: 1.4;\n}\n.ef-oauth-panel {\n  min-width: 0;\n  padding: clamp(20px, 4vw, 32px);\n  border: 1px solid var(--border);\n  border-radius: var(--radius-lg);\n  background: var(--surface-1);\n  box-shadow: var(--shadow-md, var(--shadow-sm));\n}\n.ef-oauth-client {\n  display: flex;\n  align-items: center;\n  gap: 16px;\n  min-width: 0;\n  padding-bottom: 22px;\n  border-bottom: 1px solid var(--border);\n}\n.ef-oauth-app-mark {\n  flex: 0 0 52px;\n  width: 52px;\n  height: 52px;\n  display: grid;\n  place-items: center;\n  border-radius: 15px;\n  background: var(--surface-2);\n  border: 1px solid var(--border-strong);\n  color: var(--text);\n  font: 700 0.95rem/1 var(--font-mono);\n  letter-spacing: -0.08em;\n}\n.ef-oauth-client-copy {\n  min-width: 0;\n  display: grid;\n  gap: 5px;\n}\n.ef-oauth-client-copy > p,\n.ef-oauth-client-copy > h2 {\n  margin: 0;\n}\n.ef-oauth-client-copy > p {\n  color: var(--text-dim);\n  font-size: 0.76rem;\n}\n.ef-oauth-client-copy > h2 {\n  font-size: 1rem;\n  line-height: 1.4;\n}\n.ef-oauth-client-copy code {\n  display: block;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  color: var(--text-muted);\n  font-size: 0.74rem;\n}\n.ef-oauth-section-head {\n  display: flex;\n  align-items: flex-start;\n  justify-content: space-between;\n  gap: 16px;\n  margin-block: 22px 14px;\n}\n.ef-oauth-section-head h2 {\n  margin: 0;\n  font-size: 1.08rem;\n  letter-spacing: -0.02em;\n}\n.ef-oauth-section-head p {\n  margin: 5px 0 0;\n  color: var(--text-muted);\n  font-size: 0.84rem;\n  line-height: 1.6;\n}\n.ef-oauth-count,\n.ef-oauth-step-tag {\n  flex: 0 0 auto;\n  padding: 6px 9px;\n  border: 1px solid var(--border);\n  border-radius: var(--radius-full);\n  background: var(--surface-2);\n  color: var(--text-muted);\n  font: 600 0.72rem/1.2 var(--font-mono);\n  font-variant-numeric: tabular-nums;\n}\n.ef-oauth-scope-list {\n  display: grid;\n  gap: 8px;\n  margin: 0;\n  padding: 0;\n  list-style: none;\n}\n.ef-oauth-scope {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  min-width: 0;\n  padding: 13px 14px;\n  border: 1px solid var(--border);\n  border-radius: var(--radius-md);\n  background: var(--surface-2);\n}\n.ef-oauth-scope-mark,\n.ef-oauth-security-mark {\n  flex: 0 0 24px;\n  width: 24px;\n  height: 24px;\n  display: grid;\n  place-items: center;\n  border-radius: 50%;\n  background: var(--accent-tint);\n  color: var(--accent);\n  font-size: 0.78rem;\n  font-weight: 700;\n}\n.ef-oauth-scope-copy {\n  min-width: 0;\n}\n.ef-oauth-scope-copy strong {\n  display: block;\n  overflow-wrap: anywhere;\n  color: var(--text);\n  font: 600 0.8rem/1.4 var(--font-mono);\n}\n.ef-oauth-scope-copy p {\n  margin: 4px 0 0;\n  color: var(--text-muted);\n  font-size: 0.82rem;\n  line-height: 1.55;\n}\n.ef-oauth-security-note {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  margin-top: 18px;\n  padding: 15px;\n  border: 1px solid var(--status-available-border);\n  border-radius: var(--radius-md);\n  background: var(--status-available-bg);\n}\n.ef-oauth-security-note strong {\n  display: block;\n  color: var(--text);\n  font-size: 0.84rem;\n}\n.ef-oauth-security-note p {\n  margin: 4px 0 0;\n  color: var(--text-muted);\n  font-size: 0.8rem;\n  line-height: 1.55;\n}\n.ef-oauth-actions {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 10px;\n  margin-top: 22px;\n}\n.ef-oauth-actions .ef-btn {\n  min-width: 150px;\n}\n.ef-oauth-tenant-form {\n  display: grid;\n  gap: 16px;\n  margin-top: 18px;\n}\n.ef-oauth-tenant-field select {\n  min-height: 52px;\n}\n.ef-oauth-tenant-form .ef-oauth-actions {\n  margin-top: 2px;\n}\n@media (max-width: 520px) {\n  .ef-oauth-progress ol {\n    grid-template-columns: 1fr;\n  }\n  .ef-oauth-progress-step {\n    padding: 10px 12px;\n  }\n  .ef-oauth-progress-copy small {\n    font-size: 0.7rem;\n  }\n  .ef-oauth-panel {\n    padding: 18px;\n  }\n  .ef-oauth-client {\n    align-items: flex-start;\n    gap: 12px;\n  }\n  .ef-oauth-app-mark {\n    flex-basis: 44px;\n    width: 44px;\n    height: 44px;\n  }\n  .ef-oauth-actions {\n    display: grid;\n    grid-template-columns: 1fr;\n  }\n  .ef-oauth-actions .ef-btn {\n    width: 100%;\n    min-width: 0;\n  }\n}\n@media (prefers-reduced-motion: reduce) {\n  .ef-oauth-progress-step,\n  .ef-oauth-panel,\n  .ef-oauth-scope {\n    transition: none !important;\n    animation: none !important;\n  }\n}\n\n/* Freemius checkout — focused purchase flow */\n.ef-checkout-heading { max-width: 900px; }\n.ef-checkout-heading .ef-page-lead { max-width: 680px; }\n.ef-checkout-kicker-mark { display:inline-block; width:8px; height:8px; margin-inline-end:9px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 4px var(--accent-tint); }\n.ef-checkout-progress { display:flex; align-items:center; gap:clamp(12px,3vw,32px); margin-top:28px; color:var(--text-dim); }\n.ef-checkout-progress > span { display:inline-flex; align-items:center; gap:9px; font-size:.78rem; }\n.ef-checkout-progress i { display:grid; place-items:center; width:25px; height:25px; border:1px solid var(--border-strong); border-radius:50%; font-style:normal; font-size:.72rem; }\n.ef-checkout-progress .is-current { color:var(--text); }\n.ef-checkout-progress .is-current i { color:white; background:var(--accent); border-color:var(--accent); }\n.ef-checkout-section { padding-block:clamp(28px,5vw,58px) clamp(56px,7vw,88px); }\n.ef-checkout-shell { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,.75fr); gap:clamp(20px,3vw,36px); align-items:start; }\n.ef-checkout-main { display:flex; flex-direction:column; gap:18px; min-width:0; }\n.ef-checkout-plan-card { padding:clamp(22px,3.5vw,36px); border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); box-shadow:var(--shadow-md); }\n.ef-checkout-plan-topline,.ef-checkout-plan-heading,.ef-checkout-credit-band,.ef-checkout-summary-header { display:flex; align-items:center; justify-content:space-between; gap:16px; }\n.ef-checkout-eyebrow { color:var(--text-dim); font-size:.68rem; font-weight:800; letter-spacing:.13em; }\n.ef-checkout-cycle { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border:1px solid var(--status-available-border); border-radius:99px; color:var(--status-available-text); font-size:.66rem; font-weight:750; letter-spacing:.05em; }\n.ef-checkout-cycle > span { width:6px; height:6px; border-radius:50%; background:var(--status-available-text); }\n.ef-checkout-plan-heading { align-items:flex-start; margin-top:28px; }\n.ef-checkout-plan-heading h2 { margin:0; color:var(--text); font-size:clamp(1.7rem,3vw,2.25rem); letter-spacing:-.045em; }\n.ef-checkout-plan-heading p { max-width:440px; margin:8px 0 0; color:var(--text-muted); line-height:1.65; font-size:.9rem; }\n.ef-checkout-price { display:flex; align-items:baseline; gap:5px; white-space:nowrap; color:var(--text); }\n.ef-checkout-price strong { font-size:clamp(1.65rem,3vw,2.15rem); letter-spacing:-.055em; font-variant-numeric:tabular-nums; }\n.ef-checkout-price span { color:var(--text-dim); font-size:.8rem; }\n.ef-checkout-credit-band { justify-content:flex-start; margin-top:26px; padding:16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-2); }\n.ef-checkout-credit-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:11px; background:var(--accent-tint); color:var(--accent); font-size:.76rem; font-weight:850; }\n.ef-checkout-credit-band > span:nth-child(2) { display:flex; flex-direction:column; gap:2px; }\n.ef-checkout-credit-band strong { color:var(--text); font-size:1rem; font-variant-numeric:tabular-nums; }\n.ef-checkout-credit-band small { color:var(--text-dim); font-size:.72rem; }\n.ef-checkout-credit-note { margin-inline-start:auto; color:var(--text-dim); font-size:.72rem; }\n.ef-checkout-includes { margin-top:28px; }\n.ef-checkout-includes h3 { margin:0 0 14px; color:var(--text-dim); font-size:.68rem; letter-spacing:.12em; }\n.ef-checkout-feature-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 18px; margin:0; padding:0; list-style:none; }\n.ef-checkout-feature-list li { display:flex; align-items:flex-start; gap:9px; color:var(--text-muted); font-size:.82rem; line-height:1.5; }\n.ef-checkout-feature-list .ef-check-icon { flex:none; margin-top:1px; }\n.ef-checkout-action-panel { padding:20px 22px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); }\n.ef-checkout-action-copy { display:flex; align-items:center; gap:12px; margin-bottom:18px; }\n.ef-checkout-secure-icon { display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%; background:var(--status-available-bg); color:var(--status-available-text); font-weight:800; }\n.ef-checkout-action-copy > span:last-child { display:flex; flex-direction:column; gap:3px; }\n.ef-checkout-action-copy strong { color:var(--text); font-size:.86rem; }\n.ef-checkout-action-copy small { color:var(--text-dim); font-size:.76rem; line-height:1.5; }\n.ef-checkout-action-controls { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }\n.ef-checkout-action-controls .ef-checkout-submit { width:auto; min-width:min(100%,260px); padding-inline:24px; }\n.ef-checkout-back-link { color:var(--text-muted); font-size:.82rem; text-decoration:none; }\n.ef-checkout-back-link:hover { color:var(--text); text-decoration:underline; }\n.ef-checkout-status:empty { display:none; }\n.ef-checkout-status { margin:12px 0 0; }\n.ef-checkout-summary { position:sticky; top:calc(var(--header-h) + 22px); padding:24px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); box-shadow:var(--shadow-md); }\n.ef-checkout-summary-header { justify-content:flex-start; }\n.ef-checkout-summary-icon { display:grid; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--accent-tint); color:var(--accent); }\n.ef-checkout-summary h2 { margin:16px 0 20px; color:var(--text); font-size:1.1rem; }\n.ef-checkout-summary-rows { display:grid; gap:13px; margin:0; }\n.ef-checkout-summary-rows > div { display:flex; align-items:baseline; justify-content:space-between; gap:14px; }\n.ef-checkout-summary-rows dt { color:var(--text-dim); font-size:.8rem; }\n.ef-checkout-summary-rows dd { margin:0; color:var(--text); font-size:.82rem; font-weight:700; text-align:end; }\n.ef-checkout-total { display:flex; flex-direction:column; gap:7px; margin-top:22px; padding-top:20px; border-top:1px solid var(--border); }\n.ef-checkout-total > span { color:var(--text-dim); font-size:.78rem; }\n.ef-checkout-total strong { color:var(--text); font-size:2rem; letter-spacing:-.05em; font-variant-numeric:tabular-nums; }\n.ef-checkout-total small { margin-inline-start:5px; color:var(--text-dim); font-size:.8rem; font-weight:500; letter-spacing:0; }\n.ef-checkout-tax-note { margin:10px 0 0; color:var(--text-dim); font-size:.73rem; line-height:1.6; }\n.ef-checkout-provider-note { display:flex; align-items:flex-start; gap:10px; margin-top:20px; padding:13px; border-radius:var(--radius-md); background:var(--surface-2); color:var(--text-muted); }\n.ef-checkout-provider-note > span { color:var(--accent); }\n.ef-checkout-provider-note p { margin:0; font-size:.73rem; line-height:1.55; }\n.ef-checkout-summary .ef-summary-trust { margin:16px 0 0; padding-top:14px; border-top:1px solid var(--border); color:var(--text-dim); font-size:.7rem; line-height:1.55; }\n@media (max-width:900px) { .ef-checkout-shell { grid-template-columns:minmax(0,1fr); } .ef-checkout-summary { position:static; } }\n@media (max-width:560px) { .ef-checkout-progress { gap:10px; justify-content:space-between; } .ef-checkout-progress > span { gap:6px; font-size:.68rem; } .ef-checkout-progress i { width:22px; height:22px; } .ef-checkout-plan-heading { flex-direction:column; gap:14px; } .ef-checkout-feature-list { grid-template-columns:1fr; } .ef-checkout-credit-note { display:none; } .ef-checkout-action-controls { align-items:stretch; flex-direction:column; } .ef-checkout-action-controls .ef-checkout-submit { width:100%; } .ef-checkout-back-link { text-align:center; } .ef-checkout-summary { padding:20px; } }\n@media (prefers-reduced-motion:reduce) { .ef-checkout-action-controls .ef-checkout-submit { transition:none; } }\n";
+export const FRONTEND_SURFACES_CSS = String.raw`\n/* ExportFlow authenticated and checkout surface styles. Kept separate from public marketing CSS for reviewability. */
+
+/* Authenticated workspace — execution console */
+.ef-auth-section-wide:has([data-workspace-shell]) {
+  padding-block: clamp(2.5rem, 6vw, 5.5rem);
+  background:
+    radial-gradient(ellipse at 82% 0%, rgba(29,78,216,.075), transparent 34rem),
+    linear-gradient(180deg, #f6f8fc 0%, #fafafc 24rem);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-page-head {
+  max-width: 760px;
+  margin: 0 auto 2.25rem;
+  text-align: start;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-title {
+  max-width: 13ch;
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  line-height: .99;
+  letter-spacing: -.055em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-auth-lead {
+  max-width: 62ch;
+  font-size: clamp(.98rem, 1.5vw, 1.12rem);
+  line-height: 1.75;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) [data-workspace-shell] {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.ef-workspace-bar {
+  align-items: center;
+  padding: clamp(1.15rem, 3vw, 1.8rem);
+  border: 1px solid #dce4f0;
+  border-radius: 18px;
+  background: rgba(255,255,255,.88);
+  box-shadow: 0 14px 42px rgba(15,23,42,.045);
+}
+.ef-workspace-bar .ef-avatar-circle {
+  width: 54px;
+  height: 54px;
+  border-radius: 15px;
+  background: #101a2d;
+  color: #fff;
+  font-family: var(--font-display);
+  letter-spacing: -.06em;
+}
+.ef-workspace-user-name {
+  font-size: clamp(1.15rem, 2vw, 1.45rem);
+  letter-spacing: -.035em;
+}
+.ef-workspace-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-block: 14px 20px;
+}
+.ef-workspace-stats .ef-stat-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid #e1e7f0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(15,23,42,.025);
+}
+.ef-workspace-stats .ef-stat-card > span {
+  display: block;
+  margin-bottom: 9px;
+  color: #64748b;
+  font-size: .72rem;
+  font-weight: 650;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+.ef-workspace-stats .ef-stat-card > strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #101a2d;
+  font-family: var(--font-display);
+  font-size: clamp(1rem, 2vw, 1.38rem);
+  letter-spacing: -.045em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid {
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+  gap: 16px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-col {
+  gap: 16px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {
+  padding: clamp(18px, 2.4vw, 26px);
+  border: 1px solid #dfe6f0;
+  border-radius: 17px;
+  background: #fff;
+  box-shadow: 0 8px 28px rgba(15,23,42,.035);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head {
+  align-items: center;
+  margin-bottom: 22px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head h2 {
+  font-size: 1.05rem;
+  letter-spacing: -.025em;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card-head .ef-acc-card-desc {
+  max-width: 48ch;
+  margin-top: 5px;
+  line-height: 1.65;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field label {
+  color: #34445d;
+  font-size: .78rem;
+  font-weight: 650;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select {
+  min-height: 46px;
+  border-color: #d8e0eb;
+  border-radius: 10px;
+  background: #fbfcfe;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field input:focus,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-field select:focus {
+  border-color: #3565d4;
+  outline: 3px solid rgba(53,101,212,.14);
+  outline-offset: 1px;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-card {
+  overflow: hidden;
+  border: 1px solid #1e2b42;
+  border-radius: 13px;
+  background: #0c1423;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head {
+  min-height: 44px;
+  padding-inline: 14px;
+  border-bottom: 1px solid rgba(148,163,184,.16);
+  background: #111d30;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head .ef-code-caption,
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-head [data-copy-label] {
+  color: #b8c6dc;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-code-pre {
+  min-height: 230px;
+  padding: 20px;
+  color: #d8e5f7;
+  background: #0c1423;
+  font-size: .78rem;
+  line-height: 1.8;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-session-row {
+  padding: 13px 14px;
+  border-color: #e6ebf2;
+  border-radius: 11px;
+  background: #fbfcfe;
+}
+.ef-auth-section-wide:has([data-workspace-shell]) .ef-btn-primary {
+  box-shadow: 0 5px 14px rgba(29,78,216,.16);
+}
+.ef-auth-section-wide:has([data-workspace-shell]) :is(button,a,input,select):focus-visible {
+  outline: 3px solid rgba(53,101,212,.45);
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .ef-workspace-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-grid { grid-template-columns: minmax(0,1fr); }
+  .ef-workspace-bar { align-items: flex-start; }
+}
+@media (max-width: 390px) {
+  .ef-workspace-stats { gap: 7px; }
+  .ef-workspace-stats .ef-stat-card { padding: 12px; }
+  .ef-workspace-bar { padding: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card {
+    transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+  }
+  .ef-auth-section-wide:has([data-workspace-shell]) .ef-account-card:hover {
+    border-color: #cbd7e8;
+    box-shadow: 0 13px 32px rgba(15,23,42,.06);
+    transform: translateY(-1px);
+  }
+}
+
+/* Account settings — editorial identity and security console */
+.ef-auth-section-wide:has([data-account-workspace]) {
+  background:
+    radial-gradient(ellipse at 8% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
+    var(--surface-0);
+}
+.ef-auth-section-wide:has([data-account-workspace]) .ef-auth-page-head {
+  max-width: 860px;
+  margin-inline: auto;
+  padding-block: clamp(28px, 5vw, 64px) 24px;
+}
+.ef-account-workspace {
+  width: min(1120px, 100%);
+  margin-inline: auto;
+}
+.ef-account-settings-nav {
+  position: sticky;
+  top: calc(var(--header-h) + 10px);
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px;
+  margin-block: 0 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  backdrop-filter: blur(14px);
+  scrollbar-width: thin;
+}
+.ef-account-settings-nav a {
+  flex: 0 0 auto;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: 9px;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: .88rem;
+  font-weight: 600;
+  transition: background .18s ease, color .18s ease;
+}
+.ef-account-settings-nav a:hover,
+.ef-account-settings-nav a[aria-current="location"] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.ef-account-hero-row {
+  align-items: center;
+  border-radius: 18px;
+  padding: clamp(18px, 3vw, 28px);
+  background: linear-gradient(115deg, var(--surface-1), color-mix(in srgb, var(--accent) 7%, var(--surface-1)));
+}
+.ef-account-identity { min-width: 0; }
+.ef-account-hero-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.ef-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.ef-account-col { display: grid; align-content: start; gap: 16px; min-width: 0; }
+.ef-account-card {
+  min-width: 0;
+  border-radius: 16px;
+  border-color: color-mix(in srgb, var(--border) 78%, var(--text-muted));
+  background: var(--surface-1);
+  box-shadow: 0 8px 28px color-mix(in srgb, #000 4%, transparent);
+}
+.ef-account-card-head { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.ef-account-card-head h2 { letter-spacing: -.025em; }
+.ef-account-card .ef-field { margin-block: 14px; }
+.ef-account-card .ef-field input,
+.ef-account-card .ef-field select {
+  min-height: 46px;
+  border-radius: 10px;
+  background: var(--surface-0);
+}
+.ef-account-card :is(input, select, button, a):focus-visible,
+.ef-account-settings-nav a:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 3px;
+}
+.ef-account-card [role="status"]:not(:empty) { border-radius: 10px; }
+.ef-account-card .ef-session-list { display: grid; gap: 8px; }
+.ef-account-card .ef-session-list > li {
+  border-radius: 10px;
+  background: var(--surface-0);
+}
+#account-profile, #account-connected, #account-security, #account-billing, #account-sessions {
+  scroll-margin-top: calc(var(--header-h) + 88px);
+}
+@media (max-width: 760px) {
+  .ef-account-grid { grid-template-columns: minmax(0, 1fr); }
+  .ef-account-settings-nav { top: calc(var(--header-h) + 4px); }
+  .ef-account-hero-row { align-items: flex-start; gap: 16px; }
+}
+@media (max-width: 420px) {
+  .ef-account-hero-actions { width: 100%; }
+  .ef-account-hero-actions > * { flex: 1 1 auto; }
+  .ef-account-card { padding: 18px; }
+  .ef-account-settings-nav a { padding-inline: 11px; font-size: .82rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-account-settings-nav a { transition: none; }
+}
+
+/* OAuth consent and tenant-selection flow */
+.ef-oauth-shell {
+  width: min(100%, 760px);
+  margin-inline: auto;
+  display: grid;
+  gap: clamp(18px, 3vw, 26px);
+}
+.ef-oauth-progress ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ef-oauth-progress-step {
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-dim);
+}
+.ef-oauth-progress-step.is-current {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+  color: var(--text);
+}
+.ef-oauth-progress-step.is-complete .ef-oauth-progress-index {
+  border-color: var(--status-available-border);
+  background: var(--status-available-bg);
+  color: var(--status-available-text, var(--accent));
+}
+.ef-oauth-progress-index {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  font: 600 0.72rem/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ef-oauth-progress-copy {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.ef-oauth-progress-copy strong {
+  font-size: 0.84rem;
+  line-height: 1.25;
+}
+.ef-oauth-progress-copy small {
+  color: var(--text-dim);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+.ef-oauth-panel {
+  min-width: 0;
+  padding: clamp(20px, 4vw, 32px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-md, var(--shadow-sm));
+}
+.ef-oauth-client {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--border);
+}
+.ef-oauth-app-mark {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 15px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font: 700 0.95rem/1 var(--font-mono);
+  letter-spacing: -0.08em;
+}
+.ef-oauth-client-copy {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.ef-oauth-client-copy > p,
+.ef-oauth-client-copy > h2 {
+  margin: 0;
+}
+.ef-oauth-client-copy > p {
+  color: var(--text-dim);
+  font-size: 0.76rem;
+}
+.ef-oauth-client-copy > h2 {
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.ef-oauth-client-copy code {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+.ef-oauth-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-block: 22px 14px;
+}
+.ef-oauth-section-head h2 {
+  margin: 0;
+  font-size: 1.08rem;
+  letter-spacing: -0.02em;
+}
+.ef-oauth-section-head p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+.ef-oauth-count,
+.ef-oauth-step-tag {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font: 600 0.72rem/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ef-oauth-scope-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ef-oauth-scope {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+.ef-oauth-scope-mark,
+.ef-oauth-security-mark {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.ef-oauth-scope-copy {
+  min-width: 0;
+}
+.ef-oauth-scope-copy strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font: 600 0.8rem/1.4 var(--font-mono);
+}
+.ef-oauth-scope-copy p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.ef-oauth-security-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 15px;
+  border: 1px solid var(--status-available-border);
+  border-radius: var(--radius-md);
+  background: var(--status-available-bg);
+}
+.ef-oauth-security-note strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.84rem;
+}
+.ef-oauth-security-note p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+.ef-oauth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+.ef-oauth-actions .ef-btn {
+  min-width: 150px;
+}
+.ef-oauth-tenant-form {
+  display: grid;
+  gap: 16px;
+  margin-top: 18px;
+}
+.ef-oauth-tenant-field select {
+  min-height: 52px;
+}
+.ef-oauth-tenant-form .ef-oauth-actions {
+  margin-top: 2px;
+}
+@media (max-width: 520px) {
+  .ef-oauth-progress ol {
+    grid-template-columns: 1fr;
+  }
+  .ef-oauth-progress-step {
+    padding: 10px 12px;
+  }
+  .ef-oauth-progress-copy small {
+    font-size: 0.7rem;
+  }
+  .ef-oauth-panel {
+    padding: 18px;
+  }
+  .ef-oauth-client {
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .ef-oauth-app-mark {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
+  .ef-oauth-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+  .ef-oauth-actions .ef-btn {
+    width: 100%;
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ef-oauth-progress-step,
+  .ef-oauth-panel,
+  .ef-oauth-scope {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* Freemius checkout — focused purchase flow */
+.ef-checkout-heading { max-width: 900px; }
+.ef-checkout-heading .ef-page-lead { max-width: 680px; }
+.ef-checkout-kicker-mark { display:inline-block; width:8px; height:8px; margin-inline-end:9px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 4px var(--accent-tint); }
+.ef-checkout-progress { display:flex; align-items:center; gap:clamp(12px,3vw,32px); margin-top:28px; color:var(--text-dim); }
+.ef-checkout-progress > span { display:inline-flex; align-items:center; gap:9px; font-size:.78rem; }
+.ef-checkout-progress i { display:grid; place-items:center; width:25px; height:25px; border:1px solid var(--border-strong); border-radius:50%; font-style:normal; font-size:.72rem; }
+.ef-checkout-progress .is-current { color:var(--text); }
+.ef-checkout-progress .is-current i { color:white; background:var(--accent); border-color:var(--accent); }
+.ef-checkout-section { padding-block:clamp(28px,5vw,58px) clamp(56px,7vw,88px); }
+.ef-checkout-shell { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(280px,.75fr); gap:clamp(20px,3vw,36px); align-items:start; }
+.ef-checkout-main { display:flex; flex-direction:column; gap:18px; min-width:0; }
+.ef-checkout-plan-card { padding:clamp(22px,3.5vw,36px); border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); box-shadow:var(--shadow-md); }
+.ef-checkout-plan-topline,.ef-checkout-plan-heading,.ef-checkout-credit-band,.ef-checkout-summary-header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.ef-checkout-eyebrow { color:var(--text-dim); font-size:.68rem; font-weight:800; letter-spacing:.13em; }
+.ef-checkout-cycle { display:inline-flex; align-items:center; gap:7px; padding:6px 10px; border:1px solid var(--status-available-border); border-radius:99px; color:var(--status-available-text); font-size:.66rem; font-weight:750; letter-spacing:.05em; }
+.ef-checkout-cycle > span { width:6px; height:6px; border-radius:50%; background:var(--status-available-text); }
+.ef-checkout-plan-heading { align-items:flex-start; margin-top:28px; }
+.ef-checkout-plan-heading h2 { margin:0; color:var(--text); font-size:clamp(1.7rem,3vw,2.25rem); letter-spacing:-.045em; }
+.ef-checkout-plan-heading p { max-width:440px; margin:8px 0 0; color:var(--text-muted); line-height:1.65; font-size:.9rem; }
+.ef-checkout-price { display:flex; align-items:baseline; gap:5px; white-space:nowrap; color:var(--text); }
+.ef-checkout-price strong { font-size:clamp(1.65rem,3vw,2.15rem); letter-spacing:-.055em; font-variant-numeric:tabular-nums; }
+.ef-checkout-price span { color:var(--text-dim); font-size:.8rem; }
+.ef-checkout-credit-band { justify-content:flex-start; margin-top:26px; padding:16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-2); }
+.ef-checkout-credit-icon { display:grid; place-items:center; width:38px; height:38px; border-radius:11px; background:var(--accent-tint); color:var(--accent); font-size:.76rem; font-weight:850; }
+.ef-checkout-credit-band > span:nth-child(2) { display:flex; flex-direction:column; gap:2px; }
+.ef-checkout-credit-band strong { color:var(--text); font-size:1rem; font-variant-numeric:tabular-nums; }
+.ef-checkout-credit-band small { color:var(--text-dim); font-size:.72rem; }
+.ef-checkout-credit-note { margin-inline-start:auto; color:var(--text-dim); font-size:.72rem; }
+.ef-checkout-includes { margin-top:28px; }
+.ef-checkout-includes h3 { margin:0 0 14px; color:var(--text-dim); font-size:.68rem; letter-spacing:.12em; }
+.ef-checkout-feature-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 18px; margin:0; padding:0; list-style:none; }
+.ef-checkout-feature-list li { display:flex; align-items:flex-start; gap:9px; color:var(--text-muted); font-size:.82rem; line-height:1.5; }
+.ef-checkout-feature-list .ef-check-icon { flex:none; margin-top:1px; }
+.ef-checkout-action-panel { padding:20px 22px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); }
+.ef-checkout-action-copy { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+.ef-checkout-secure-icon { display:grid; place-items:center; flex:none; width:34px; height:34px; border-radius:50%; background:var(--status-available-bg); color:var(--status-available-text); font-weight:800; }
+.ef-checkout-action-copy > span:last-child { display:flex; flex-direction:column; gap:3px; }
+.ef-checkout-action-copy strong { color:var(--text); font-size:.86rem; }
+.ef-checkout-action-copy small { color:var(--text-dim); font-size:.76rem; line-height:1.5; }
+.ef-checkout-action-controls { display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+.ef-checkout-action-controls .ef-checkout-submit { width:auto; min-width:min(100%,260px); padding-inline:24px; }
+.ef-checkout-back-link { color:var(--text-muted); font-size:.82rem; text-decoration:none; }
+.ef-checkout-back-link:hover { color:var(--text); text-decoration:underline; }
+.ef-checkout-status:empty { display:none; }
+.ef-checkout-status { margin:12px 0 0; }
+.ef-checkout-summary { position:sticky; top:calc(var(--header-h) + 22px); padding:24px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface-1); box-shadow:var(--shadow-md); }
+.ef-checkout-summary-header { justify-content:flex-start; }
+.ef-checkout-summary-icon { display:grid; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--accent-tint); color:var(--accent); }
+.ef-checkout-summary h2 { margin:16px 0 20px; color:var(--text); font-size:1.1rem; }
+.ef-checkout-summary-rows { display:grid; gap:13px; margin:0; }
+.ef-checkout-summary-rows > div { display:flex; align-items:baseline; justify-content:space-between; gap:14px; }
+.ef-checkout-summary-rows dt { color:var(--text-dim); font-size:.8rem; }
+.ef-checkout-summary-rows dd { margin:0; color:var(--text); font-size:.82rem; font-weight:700; text-align:end; }
+.ef-checkout-total { display:flex; flex-direction:column; gap:7px; margin-top:22px; padding-top:20px; border-top:1px solid var(--border); }
+.ef-checkout-total > span { color:var(--text-dim); font-size:.78rem; }
+.ef-checkout-total strong { color:var(--text); font-size:2rem; letter-spacing:-.05em; font-variant-numeric:tabular-nums; }
+.ef-checkout-total small { margin-inline-start:5px; color:var(--text-dim); font-size:.8rem; font-weight:500; letter-spacing:0; }
+.ef-checkout-tax-note { margin:10px 0 0; color:var(--text-dim); font-size:.73rem; line-height:1.6; }
+.ef-checkout-provider-note { display:flex; align-items:flex-start; gap:10px; margin-top:20px; padding:13px; border-radius:var(--radius-md); background:var(--surface-2); color:var(--text-muted); }
+.ef-checkout-provider-note > span { color:var(--accent); }
+.ef-checkout-provider-note p { margin:0; font-size:.73rem; line-height:1.55; }
+.ef-checkout-summary .ef-summary-trust { margin:16px 0 0; padding-top:14px; border-top:1px solid var(--border); color:var(--text-dim); font-size:.7rem; line-height:1.55; }
+@media (max-width:900px) { .ef-checkout-shell { grid-template-columns:minmax(0,1fr); } .ef-checkout-summary { position:static; } }
+@media (max-width:560px) { .ef-checkout-progress { gap:10px; justify-content:space-between; } .ef-checkout-progress > span { gap:6px; font-size:.68rem; } .ef-checkout-progress i { width:22px; height:22px; } .ef-checkout-plan-heading { flex-direction:column; gap:14px; } .ef-checkout-feature-list { grid-template-columns:1fr; } .ef-checkout-credit-note { display:none; } .ef-checkout-action-controls { align-items:stretch; flex-direction:column; } .ef-checkout-action-controls .ef-checkout-submit { width:100%; } .ef-checkout-back-link { text-align:center; } .ef-checkout-summary { padding:20px; } }
+@media (prefers-reduced-motion:reduce) { .ef-checkout-action-controls .ef-checkout-submit { transition:none; } }
+\n`;\n
