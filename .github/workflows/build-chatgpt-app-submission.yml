@@ -1,0 +1,70 @@
+name: Build ChatGPT App Submission ZIP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chatgpt-app-submission-zip
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Validate and package ExportFlow app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate and assemble submission directory
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFile, access } from 'node:fs/promises';
+
+          const plugin = JSON.parse(await readFile('plugin.json', 'utf8'));
+          const mcp = JSON.parse(await readFile('mcp.json', 'utf8'));
+          const ui = plugin.extensions?.['com.openai']?.interface;
+          const review = plugin.extensions?.['com.openai']?.review;
+          const server = mcp.mcpServers?.exportflow;
+          const auth = server?.extensions?.['com.openai']?.auth;
+
+          assert.equal(plugin.name, 'exportflow');
+          assert.equal(ui?.displayName, 'ExportFlow');
+          for (const key of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL']) {
+            assert.match(ui?.[key] ?? '', /^https:\/\//, key + ' must be HTTPS');
+          }
+          assert.equal(review?.test_cases?.positive?.length, 5, 'Expected exactly 5 positive test cases');
+          assert.equal(review?.test_cases?.negative?.length, 3, 'Expected exactly 3 negative test cases');
+          assert.equal(server?.type, 'streamable-http');
+          assert.equal(server?.url, 'https://mcp.exportflow.me/mcp');
+          assert.equal(auth?.type, 'oauth');
+          assert.equal(auth?.authorizationUrl, 'https://exportflow.me/api/auth/oauth2/authorize');
+          assert.equal(auth?.tokenUrl, 'https://exportflow.me/api/auth/oauth2/token');
+          assert.equal(auth?.registrationUrl, 'https://exportflow.me/api/auth/oauth2/register');
+          assert.equal(auth?.client?.mode, 'dcr');
+          assert.equal(JSON.stringify(mcp).includes('client_secret'), false, 'Package must not contain OAuth client secrets');
+          await access('assets/exportflow-mark.svg');
+          await access('submission/README.md');
+          assert.equal(ui.composerIcon, './assets/exportflow-mark.svg');
+          assert.equal(ui.logo, './assets/exportflow-mark.svg');
+          console.log('PASS: manifests, Production OAuth DCR endpoints, 5 positive + 3 negative cases, icon paths, and package guide verified.');
+          NODE
+
+          rm -rf dist
+          mkdir -p dist/assets
+          cp plugin.json mcp.json dist/
+          cp submission/README.md dist/README.md
+          cp assets/exportflow-mark.svg dist/assets/exportflow-mark.svg
+
+      - name: Upload submission ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: exportflow-chatgpt-app-submission
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
