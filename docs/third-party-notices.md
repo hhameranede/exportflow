@@ -311,7 +311,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 IN THE SOFTWARE.
 ```
 
-### dom-serializer@3.2.0 and dom-serializer@2.0.0
+### dom-serializer@3.2.0
 
 Source: `cheeriojs/dom-serializer/LICENSE`.
 
