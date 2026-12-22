@@ -2088,12 +2088,21 @@ export const MARKETING_JS = `(function () {
             return;
           }
           if (mode === "signup") {
-            await authRequest("sign-up/email", "POST", {
+            var signupResult = await authRequest("sign-up/email", "POST", {
               name: values.name,
               email: values.email,
               password: values.password,
               callbackURL: window.location.origin + nextDest
             });
+            // If signup immediately establishes a verified session, continue
+            // to the original destination instead of leaving the user on signup.
+            var signupSession = signupResult && signupResult.token
+              ? await refreshAuthHeader()
+              : null;
+            if (signupSession && signupSession.emailVerified === true) {
+              window.location.replace(nextDest);
+              return;
+            }
             var delivered = await checkDevMailbox(values.email, "verify");
             authMessage(
               banner,
