@@ -15,19 +15,21 @@ test("all six policy routes render English and Arabic content", () => {
   }
 });
 
-test("Terms describe the current monthly service and support model", () => {
+test("Terms describe the current monthly service and published contact channels", () => {
   const en = renderLegalDocument("/legal/terms", false, String).html;
   const ar = renderLegalDocument("/legal/terms", true, String).html;
   assert.match(en, /Subscriptions offered through the Pricing page are monthly/i);
   assert.match(en, /Freemius/);
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
+  assert.doesNotMatch(en, /received and answered|we reply to reports|we will review the request and reply/i);
   assert.match(en, /not a general-purpose browser/i);
   assert.match(en, /not stated as settled legal conclusions/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
+  assert.doesNotMatch(ar, /تصل الرسائل.*ويتم الرد عليها|سنراجع الطلب ونرد عليك|يستقبل الدعم تقارير الأمان.*ويرد عليها/);
   assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
@@ -48,7 +50,7 @@ test("Cookie and Privacy policies disclose the shared Google Fonts requests accu
   assert.match(privacyAr, /fonts\.gstatic\.com/i);
 });
 
-test("Privacy describes data use, retention, payment processing, and active support", () => {
+test("Privacy describes data use, retention, payment processing, and contact channels", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
   assert.match(en, /caller-supplied URLs, execution goals and request parameters/i);
@@ -96,6 +98,7 @@ test("Legal policy bodies avoid obsolete preview claims and provide clickable su
     const html = renderLegalDocument(route, isArabic, String).html;
     assert.doesNotMatch(html, /preview|معاينة|تجريبية|قيد التطوير/i, route);
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
+    assert.doesNotMatch(html, /received and answered|we reply to reports|we will review the request and reply|تصل الرسائل.*ويتم الرد عليها|سنراجع الطلب ونرد عليك|يستقبل الدعم تقارير الأمان.*ويرد عليها/i, route + " must not promise unverified support handling");
   }
 });
 
@@ -118,11 +121,13 @@ test("Terms and Privacy identify the confirmed individual operator without inven
 test("Privacy explains verified account deletion and the time-bounded anti-abuse fingerprint", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
-  assert.match(en, /request deletion from Account settings/i);
+  assert.match(en, /Account deletion is available from Account settings/i);
+  assert.doesNotMatch(en, /when self-service account deletion is enabled|when the control is enabled/i);
   assert.match(en, /keyed, one-way fingerprint of the normalized email/i);
   assert.match(en, /For a Free account, the marker expires at the end of the current UTC monthly grant period. For a paid account, it expires at the end of the verified current subscription period./i);
   assert.match(en, /automated retention sweep deletes the marker after expiry/i);
-  assert.match(ar, /طلب الحذف من إعدادات الحساب/);
+  assert.match(ar, /تتوفر ميزة حذف الحساب من إعدادات الحساب/);
+  assert.doesNotMatch(ar, /عند تفعيل الحذف الذاتي|عندما يكون خيار الحذف مفعلاً/);
   assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
   assert.match(ar, /بالنسبة إلى حساب Free، تنتهي صلاحية البصمة عند نهاية دورة المنحة الشهرية الحالية حسب UTC. وبالنسبة إلى الحساب المدفوع، تنتهي عند نهاية فترة الاشتراك الحالية المؤكدة./);
   assert.match(ar, /مهمة تنظيف آلية السجل بعد انتهاء صلاحيته/);

@@ -643,11 +643,16 @@ test("each legal route renders its substantive English policy with active suppor
     assert.match(html, /DRAFT — under review/);
   }
 
+  const privacyEn = await getWebsiteResponse("/legal/privacy").text();
+  assert.match(privacyEn, /Account deletion is available from Account settings/);
+  assert.doesNotMatch(privacyEn, /when self-service account deletion is enabled|when the control is enabled/);
+
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
   assert.match(privacyAr, /WEUR/);
-  assert.match(privacyAr, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
+  assert.match(privacyAr, /تتوفر ميزة حذف الحساب من إعدادات الحساب/);
+  assert.doesNotMatch(privacyAr, /عند تفعيل الحذف الذاتي|عندما يكون خيار الحذف مفعلاً/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
