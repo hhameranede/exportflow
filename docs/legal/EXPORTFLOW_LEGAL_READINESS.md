@@ -46,7 +46,7 @@ A direct read of all six public legal routes confirmed that the served pages are
 - The legal copy is being aligned with the verified account, MFA, OAuth, task, monitoring, EF Credits, payment-event, Resend, Google, Cloudflare, Freemius, and caller-supplied URL data flows.
 - The privacy copy must not imply a completed legal-basis assessment, complete deletion workflow, complete retention schedule, or data-residency guarantee.
 - All six legal pages must visibly say that they are drafts, remain `noindex, nofollow`, and stay unpublished as final/binding policies until the release gates below are completed.
-- No personal name or home address is inserted into public copy by default. The contracting operator's legal identity/capacity and any mandatory public disclosures require a verified legal decision.
+- The owner has explicitly selected and confirmed the individual operator identity for the draft Terms and Privacy pages. Do not add a home address, government identifier, date of birth, or other private details. Whether a public address, registration detail, or additional notice is legally mandatory remains subject to jurisdiction-specific review.
 
 ## 1. What governs these policies
 
@@ -117,8 +117,8 @@ This is a commercial policy, not a payment-provider standard. It must reflect wh
 
 ## 5. Verification work still required
 
-- Confirm the real operator's legal capacity and the jurisdictions that apply; assess Law 18-07 as amended by Law 25-11 and the potential scope of Law 18-05.
-- Obtain qualified legal review of the final public identity/notice requirements. Keep ExportFlow as the public brand; do not insert personal details without an explicit owner decision and a verified legal requirement.
+- Confirm the legal consequences of the selected individual-operator capacity and the jurisdictions that apply; assess Law 18-07 as amended by Law 25-11 and the potential scope of Law 18-05.
+- Obtain qualified legal review of the selected individual-operator disclosure, governing law, and any mandatory public address/registration notices. Keep ExportFlow as the public brand; do not add further personal details without a verified legal requirement.
 - Verify current Production bindings and enabled optional providers without reading or exposing secret values.
 - Confirm Cloudflare and any other processor/subprocessor entities, processing regions, contractual terms, logs/analytics retention, backup behavior and provider-side deletion.
 - Inspect live Set-Cookie headers and browser storage on authenticated and unauthenticated flows; enumerate all third-party requests.
@@ -130,7 +130,7 @@ This is a commercial policy, not a payment-provider standard. It must reflect wh
 ## 6. Release gates
 
 - [ ] Product facts and every public claim match the current Production behavior.
-- [ ] Legal operator identity and public notice requirements are verified; public brand remains ExportFlow.
+- [ ] The selected individual operator identity is reflected accurately; legal capacity, governing law, and any mandatory public notice requirements are verified; public brand remains ExportFlow.
 - [ ] Applicable jurisdictions and any required registrations/notifications/authorizations are reviewed.
 - [ ] Privacy data map, processor list, locations, retention and rights workflow are verified.
 - [ ] Cookie/browser-storage inventory is verified in Production.
