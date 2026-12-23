@@ -627,7 +627,7 @@ async function checkLocalAccountLifecycle(browser) {
     // straight to /account, so the lifecycle test must support both paths.
     await page.waitForFunction(() =>
       Boolean(document.querySelector('[data-auth-form="signin"]')) ||
-      window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+      window.location.pathname.endsWith("/account"),
     null, { timeout: 10000 });
     if (await form.isVisible().catch(() => false)) {
       await form.locator("#auth-email").fill(email);
@@ -635,13 +635,13 @@ async function checkLocalAccountLifecycle(browser) {
       await form.locator('button[type="submit"]').click();
     } else {
       assert.ok(
-        window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+        window.location.pathname.endsWith("/account"),
         "An authenticated sign-in visit must redirect to Account",
       );
     }
     await page.waitForFunction(() =>
       Boolean(document.querySelector("[data-signin-totp-form]")) ||
-      window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+      window.location.pathname.endsWith("/account"),
     null, { timeout: 12000 });
   }
 
