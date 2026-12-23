@@ -325,6 +325,8 @@ test("retired marketing routes redirect to their canonical destinations and pres
     ["/solutions?source=nav", "/use-cases?source=nav"],
     ["/ar/solutions?source=nav", "/ar/use-cases?source=nav"],
     ["/docs", "/developers"],
+    ["/docs/api?source=legacy", "/api-reference?source=legacy"],
+    ["/ar/docs/api?source=legacy", "/ar/api-reference?source=legacy"],
     ["/fr/integrations", "/fr/developers"],
     ["/resources", "/developers"],
     ["/blog", "/platform"],
