@@ -23,12 +23,12 @@ test("Terms describe the current monthly service and support model", () => {
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(en, /not a general-purpose browser/i);
-  assert.match(en, /not finalized in this draft/i);
+  assert.match(en, /not stated as settled legal conclusions/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.match(ar, /لم تُحسم في هذه المسودة/);
+  assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
 
@@ -105,6 +105,10 @@ test("Terms and Privacy identify the confirmed individual operator without inven
     const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
     assert.match(terms, /ABDELLAH SEREIR/);
     assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /ليس شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
+    assert.match(privacy, isArabic ? /ليسا شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
+    assert.match(terms, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
+    assert.match(privacy, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
     assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
     assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
   }

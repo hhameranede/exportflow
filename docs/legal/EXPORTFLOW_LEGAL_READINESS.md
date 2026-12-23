@@ -2,7 +2,7 @@
 
 **Purpose:** product-first legal and privacy readiness. This document is independent of any payment provider.  
 **Status:** internal working document; not legal advice and not a declaration of compliance.  
-**Brand:** ExportFlow. The owner has explicitly confirmed that the contracting operator is ABDELLAH SEREIR acting in an individual capacity. This authorizes including the supplied name in the draft Terms and Privacy pages; it does not authorize publication or Production deployment.
+**Brand and operator:** ExportFlow is a project/service name, not a company or separate legal entity. The operator is ABDELLAH SEREIR acting in an individual capacity. Do not describe ExportFlow as an incorporated company or invent a company registration, business address, or corporate contracting party. This identity statement does not settle jurisdiction-specific disclosure or registration duties.
 
 ## Operator identity confirmation — 23 December 2026
 
@@ -10,7 +10,7 @@
 - Updated the draft Terms and Privacy pages in English and Arabic to identify ABDELLAH SEREIR as the individual operator.
 - No residential address, national ID, date of birth, or other private identifier was added.
 - Applicable governing law, controller/processor roles, and any mandatory public address/registration disclosures remain unresolved and require jurisdiction-specific review.
-- This is authorization to include the supplied name in the reviewable draft only; PR #513 remains Draft and no merge, deployment, Production publication, or OpenAI submission is authorized.
+- The owner confirms that the project is not a company. The public legal copy must explicitly describe an individually operated service, not a company. The operator name is included because it was explicitly confirmed; no home address or government identifier is to be invented or exposed.
 
 ## Production and source re-verification — 23 December 2026
 
@@ -94,7 +94,7 @@ The following are source-inspected engineering facts, not a complete runtime/leg
 - The MCP OAuth flow uses 10-minute access tokens and 30-day refresh tokens.
 - Tenant D1 stores task metadata, operation/state/timestamps, usage/quota snapshots, task events and bounded serialized task results.
 - Task results have a 24-hour logical availability window and a 1.5 MB result ceiling. Expired task rows are deleted only when later task acceptance triggers bounded cleanup (up to 100 expired rows per tenant per acceptance); related `task_events` rows are configured to cascade-delete with their task. This is not a scheduled deletion guarantee or proof of immediate removal from backups, logs or provider infrastructure.
-- Account deletion is now implemented on the isolated, unmerged PR [#515](https://github.com/hhameranede/exportflow/pull/515): Account settings requests Better Auth email confirmation; the confirmed `beforeDelete` hook writes a keyed HMAC email fingerprint before identity deletion, closes personal workspaces/revokes their API keys, revokes shared-workspace membership, and blocks deletion if the user is the only active owner of a shared workspace with other members. `afterDelete` removes account-owned workspace API keys/execution history and clears the marker's internal user ID. The existing every-minute Worker Cron purges expired markers and retries pending cleanup in bounded batches. This is branch implementation, not live Production capability: AUTH_DB migration `0002_account_deletion_retention.sql` must be applied before the UI reports readiness. The marker expires at the current UTC monthly grant boundary for Free accounts, or the verified current paid subscription period end for paid accounts. Exact-head CI and authenticated Production runtime acceptance remain separate gates.
+- Account deletion was implemented and merged to `main` by [PR #515](https://github.com/hhameranede/exportflow/pull/515) in commit `f560653c1c22d3fb26f8c8f3b9614765e7518215`: Account settings requests Better Auth email confirmation; the confirmed `beforeDelete` hook writes a keyed HMAC email fingerprint before identity deletion, closes personal workspaces/revokes their API keys, revokes shared-workspace membership, and blocks deletion if the user is the only active owner of a shared workspace with other members. `afterDelete` removes account-owned workspace API keys/execution history and clears the marker's internal user ID. The existing every-minute Worker Cron purges expired markers and retries pending cleanup in bounded batches. This is merged source implementation, not proof of live Production capability: AUTH_DB migration `0002_account_deletion_retention.sql` must be applied before the UI reports readiness. The merge commit's Worker CI and Site UI Chromium QA both completed successfully; no Production deployment or authenticated runtime acceptance is established by those CI results. The marker expires at the current UTC monthly grant boundary for Free accounts, or the verified current paid subscription period end for paid accounts. Exact-head CI and authenticated Production runtime acceptance remain separate gates.
 - The Website Monitoring retention helper requires explicit positive retention-day values and is not connected to a Cron schedule in the inspected source. No approved Production monitoring-history retention duration has been verified.
 - Freemius payment-event intake records are described as immutable in the integration design; their retention/deletion schedule has not been verified. Account/task expiry must not be described as deleting billing, EF Credits ledger, or provider records.
 - Request payloads and idempotency keys are not stored in plaintext in the task store; hashes are used for matching/idempotency.
@@ -150,4 +150,13 @@ This is a commercial policy, not a payment-provider standard. Production offers 
 
 ## 7. Current disposition
 
-The six legal routes have substantive English and Arabic draft content, but they are not final legal instruments. They must remain visibly marked as drafts and noindex until the factual and jurisdictional review is complete. No production publication, merge or deployment is authorized by this document.
+The six legal routes have substantive English and Arabic draft content, but they are not final legal instruments. They must remain visibly marked as drafts and noindex until the factual and jurisdictional review is complete. PR #515 is already merged to `main`; this document does not authorize a Production deployment. The next isolated legal-copy change explicitly states that ExportFlow is not a company or separate legal entity and is operated by an individual. Production publication remains gated on runtime verification and qualified jurisdiction-specific legal review.
+
+
+## Individual-operator clarification — 23 December 2026
+
+- The owner explicitly clarified that ExportFlow is not a company. Public copy must describe ExportFlow as a project/service name operated by an individual, not as a company, corporation, or separate legal person.
+- Terms and Privacy (English and Arabic) now state this distinction and identify ABDELLAH SEREIR as the individual operator. No residential address, government identifier, or invented registration detail is added.
+- The existing six-page draft notice and `noindex, nofollow` safeguards remain in place. The copy is not represented as legally certified or as resolving the applicable law, controller/processor allocation, mandatory address/registration disclosures, cross-border transfer requirements, or any filing duties.
+- PR #515 is already merged to `main` at `f560653c1c22d3fb26f8c8f3b9614765e7518215`; exact-commit Worker CI and Site UI Chromium QA both succeeded. This does not prove deployment. No Production migration, deployment, or live account deletion was performed in this work.
+- The current legal-copy follow-up is isolated on `legal/individual-operator-policy-finalization-20261223`; keep it in one reviewable PR. Do not merge or deploy without separate explicit approval.
