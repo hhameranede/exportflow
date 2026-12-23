@@ -635,7 +635,7 @@ async function checkLocalAccountLifecycle(browser) {
       await form.locator('button[type="submit"]').click();
     } else {
       assert.ok(
-        window.location.pathname.endsWith("/account"),
+        new URL(page.url()).pathname.endsWith("/account"),
         "An authenticated sign-in visit must redirect to Account",
       );
     }
