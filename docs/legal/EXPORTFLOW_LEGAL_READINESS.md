@@ -22,6 +22,16 @@ This read-only checkpoint was performed against GitHub `main` at `4a6cf2d883d59d
 - Source and runtime settings identify Cloudflare infrastructure, Resend for account email, Google OAuth, Google Fonts on selected localized pages, Freemius for checkout/payment, and Cloudflare Email Routing for inbound contact aliases. Destination websites selected by users receive the actual outbound Fetch requests.
 - Cloudflare Worker settings report `logpush=false`; this does not establish the retention behavior of all Cloudflare platform logs, backups, or other provider-side records.
 
+### Live Production legal-page audit — 23 December 2026
+
+A direct read of all six public legal routes confirmed that the served pages are not consistent with the current source or current Production billing configuration:
+
+- `/legal/privacy` and `/legal/terms` still serve older copy without a visible draft notice. The Privacy page omits the currently verified Resend, Google OAuth/Fonts, MFA, monitoring, workspace, and payment-event disclosures.
+- `/legal/cookies`, `/legal/acceptable-use`, and `/legal/security` still display the older “Review required before publication” / “draft framework for review” banner.
+- `/legal/refund-policy` still says ExportFlow is in controlled preview and that no public paid plan or checkout is available. This conflicts with the current Production Platform configuration, where Freemius Live checkout and billing flags are enabled.
+- The fetched page body did not expose the document head, so this direct content check does not independently verify the deployed `robots` meta tag. The current source still sets legal routes to `noindex, nofollow`; confirm the live response header/head before removing or relying on that control.
+- This confirms a Production/source drift. The new PR corrects the current source and tests, but does not change the served Production pages. Do not claim the live pages are fixed until a separately approved deployment is verified.
+
 ### Legal-document corrections prepared
 
 - The public legal routes were still `noindex, nofollow`, but the site tests actively prohibited visible draft warnings. This contradicted the release gate below.
