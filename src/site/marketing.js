@@ -74,6 +74,7 @@ const ROUTES = [
   ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
   ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
+  ["/compare", "Compare Pricing", "Compare published web-intelligence pricing and usage units across ExportFlow and other providers."],
   ["/checkout", "Checkout", "Continue with a monthly Developer or Pro subscription through Freemius."],
   ["/about", "About ExportFlow", "An individually operated project building model-agnostic agent execution infrastructure."],
   ["/contact", "Contact", "Contact the ExportFlow project.", "contact"],
@@ -183,6 +184,7 @@ function header(path, locale, t) {
     ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
+    ["/compare", locale === "ar" ? "مقارنة الأسعار" : "Compare"],
   ];
 
   const drawerNav = [
@@ -191,6 +193,7 @@ function header(path, locale, t) {
     ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
+    ["/compare", locale === "ar" ? "مقارنة الأسعار" : "Compare"],
   ];
 
   return `<header class="ef-header ef-header-new" data-site-header>
