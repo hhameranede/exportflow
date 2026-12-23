@@ -353,16 +353,29 @@ test("short legal aliases redirect to canonical localized legal routes and prese
   }
 });
 
-test("legal routes render customer-facing policies while remaining excluded from indexing", async () => {
+test("legal routes remain visibly marked as drafts and excluded from indexing", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
-    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
+    assert.match(html, /class="ef-legal-review" role="note"/);
+    assert.match(html, /DRAFT — under review/);
     assert.doesNotMatch(html, /publication-ready structure/i);
   }
 
-  const arabic = await getWebsiteResponse("/ar/legal/privacy").text();
-  assert.doesNotMatch(arabic, /مسودة أولية للمراجعة|مراجعة قبل النشر/);
+  const localizedDrafts = [
+    ["/ar/legal/privacy", /مسودة قيد المراجعة/],
+    ["/fr/legal/privacy", /BROUILLON/],
+    ["/es/legal/privacy", /BORRADOR/],
+    ["/de/legal/privacy", /ENTWURF/],
+    ["/pt/legal/privacy", /RASCUNHO/],
+    ["/zh/legal/privacy", /草案/],
+    ["/ja/legal/privacy", /草案/],
+  ];
+  for (const [path, expected] of localizedDrafts) {
+    const html = await getWebsiteResponse(path).text();
+    assert.match(html, expected, path + " should display its localized legal-draft notice");
+    assert.match(html, /noindex, nofollow/);
+  }
 });
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
   const paths = [...new Set(MARKETING_PATHS)];
@@ -624,12 +637,15 @@ test("each legal route renders its substantive English policy with active suppor
     assert.match(html, second, path + " should disclose relevant policy details");
     assert.match(html, /noindex, nofollow/);
     assert.match(html, /support@exportflow\.me/);
-    assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/i);
+    assert.match(html, /class="ef-legal-review" role="note"/);
+    assert.match(html, /DRAFT — under review/);
   }
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
+  assert.match(privacyAr, /WEUR/);
+  assert.match(privacyAr, /لم يتم بعد التحقق الكامل/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
