@@ -73,6 +73,15 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
   assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
   assert.match(ar, /لم يتم بعد التحقق الكامل من إجراءات استقبال الطلبات/);
+  assert.match(en, /up to 100 expired rows per tenant per acceptance/i);
+  assert.match(ar, /حتى 100 سجل منتهٍ لكل مستأجر/);
+  assert.match(en, /There is currently no self-service account-deletion control/i);
+  assert.match(en, /Account → Connected accounts/);
+  assert.match(en, /ChatGPT’s connected-app settings/);
+  assert.match(ar, /لا يتوفر حالياً خيار ذاتي لحذف الحساب/);
+  assert.match(ar, /إعدادات التطبيقات المتصلة في ChatGPT/);
+  assert.doesNotMatch(en, /final runtime verification/i);
+  assert.doesNotMatch(ar, /التحقق النهائي من Production/);
 });
 
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
