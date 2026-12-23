@@ -65,6 +65,16 @@ const EN_COPY = {
   connectedDesc: "Manage identity providers linked to this account.",
   sessions: "Active sessions",
   sessionsDesc: "Review devices signed into your account and revoke access anytime.",
+  deleteAccount: "Delete account",
+  deleteAccountDesc: "Permanently remove your ExportFlow sign-in identity and close or revoke its workspace access. Active sessions and account-owned API keys are removed.",
+  deleteAccountRetention: "To prevent deleting and recreating an account for another Free grant, a one-way email fingerprint is retained until the end of the current Free monthly period or verified paid subscription period. It is automatically deleted when that period ends. Billing and security audit records may remain in pseudonymized form.",
+  deleteAccountButton: "Request account deletion",
+  deleteAccountConfirm: "Request permanent deletion of your ExportFlow account? We will send a confirmation link to your verified email. Nothing is deleted until you confirm from that email.",
+  deleteAccountRequesting: "Sending a secure confirmation link…",
+  deleteAccountSent: "A confirmation link has been sent to your verified email. Your account will be deleted only after you open that link.",
+  deleteAccountNotReady: "Account deletion is temporarily unavailable while its storage migration is pending.",
+  deleteAccountFailed: "Could not request account deletion. Please try again or contact support.",
+  deleteAccountDanger: "Danger zone",
   revokeAll: "Sign out other sessions",
   sessionReauth: "Your session needs a fresh sign-in before you can view or manage other sessions.",
   sessionUnavailable: "Sessions could not be loaded right now. Your profile and security settings remain available.",
@@ -226,6 +236,16 @@ const COPY = {
     connectedDesc: "أدر مزودي الهوية المرتبطين بهذا الحساب.",
     sessions: "الجلسات النشطة",
     sessionsDesc: "راجع الأجهزة المتصلة بحسابك وأنهِ أي جلسة فوراً.",
+    deleteAccount: "حذف الحساب",
+    deleteAccountDesc: "حذف هوية تسجيل الدخول في ExportFlow وإغلاق مساحة العمل أو إلغاء عضويتك فيها. تُنهى الجلسات النشطة وتُلغى مفاتيح API التابعة للحساب.",
+    deleteAccountRetention: "لمنع حذف الحساب وإعادة إنشائه للحصول على منحة Free جديدة، نحتفظ ببصمة بريد إلكتروني أحادية الاتجاه حتى نهاية دورة Free الشهرية الحالية أو فترة الاشتراك المدفوعة المؤكدة. تُحذف البصمة تلقائياً عند انتهاء تلك الفترة. قد تبقى سجلات الدفع والأمان بصيغة مستعارة الهوية.",
+    deleteAccountButton: "طلب حذف الحساب",
+    deleteAccountConfirm: "هل تريد طلب حذف حساب ExportFlow نهائياً؟ سنرسل رابط تأكيد إلى بريدك المؤكد. لن يُحذف شيء حتى تفتح الرابط من البريد.",
+    deleteAccountRequesting: "جارٍ إرسال رابط التأكيد الآمن…",
+    deleteAccountSent: "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط.",
+    deleteAccountNotReady: "حذف الحساب غير متاح مؤقتاً إلى حين تطبيق Migration التخزين.",
+    deleteAccountFailed: "تعذر طلب حذف الحساب. حاول مجدداً أو تواصل مع الدعم.",
+    deleteAccountDanger: "منطقة الخطر",
     revokeAll: "إنهاء الجلسات الأخرى",
     sessionReauth: "يلزم تسجيل الدخول مجدداً لإدارة الجلسات الأخرى.",
     sessionUnavailable: "تعذر تحميل الجلسات حالياً، وتبقى إعدادات ملفك الشخصي متاحة.",
@@ -960,6 +980,7 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '<a href="#account-security" data-account-section-link>' + escapeHtml(c.security) + '</a>' +
         '<a href="#account-billing" data-account-section-link data-account-billing-nav hidden>' + (locale === "ar" ? "الخطة والرصيد" : "Plan & Credits") + '</a>' +
         '<a href="#account-sessions" data-account-section-link>' + escapeHtml(c.sessions) + '</a>' +
+        '<a href="#account-delete" data-account-section-link>' + escapeHtml(c.deleteAccount) + '</a>' +
       '</nav>' +
       '<div class="ef-account-hero-row ef-workspace-bar ef-mb-20">' +
         '<div class="ef-account-identity">' +
@@ -1072,6 +1093,12 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           '</article>' +
         '</div>' +
       '</div>' +
+      '<article id="account-delete" class="ef-account-card ef-account-danger" tabindex="-1">' +
+        '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.deleteAccountDanger) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.deleteAccountDesc) + '</p></div></div>' +
+        '<p class="ef-acc-card-desc">' + escapeHtml(c.deleteAccountRetention) + '</p>' +
+        '<div class="ef-profile-actions"><button type="button" class="ef-btn ef-btn-danger ef-btn-sm" data-account-delete disabled>' + escapeHtml(c.deleteAccountButton) + '</button></div>' +
+        '<p class="ef-form-banner" data-account-delete-status role="status" aria-live="polite">' + escapeHtml(c.deleteAccountNotReady) + '</p>' +
+      '</article>' +
     '</div>' +
     '<p class="ef-form-banner" data-auth-account-status role="status" aria-live="polite"></p>' +
     configStatus;
