@@ -479,6 +479,41 @@ test("public auth capabilities stay disabled until all required Better Auth D1 t
   assert.equal(incompleteBody.googleEnabled, false);
 });
 
+test("Better Auth account deletion requires email confirmation and server-side retention hooks", () => {
+  const options = getAuthOptions({
+    AUTH_DB: createD1BindingStub(["user", "session", "account", "verification", "twoFactor", "account_deletion_retention"]),
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(options.user.deleteUser.enabled, true);
+  assert.equal(typeof options.user.deleteUser.sendDeleteAccountVerification, "function");
+  assert.equal(typeof options.user.deleteUser.beforeDelete, "function");
+  assert.equal(typeof options.user.deleteUser.afterDelete, "function");
+  assert.equal(typeof options.user.validateUserInfo, "function");
+});
+
+test("public auth config keeps account deletion disabled until both retention and tenant schemas are ready", async () => {
+  const authTables = ["user", "session", "account", "verification", "twoFactor", "account_deletion_retention"];
+  const tenantObjects = [
+    "tenants", "plan_policies", "tenant_request_usage", "tenant_memberships", "tenant_oauth_selections",
+    "guard_tenant_membership_last_owner", "prevent_tenant_membership_identity_update",
+    "prevent_tenant_membership_delete", "bump_tenant_membership_version_on_tenant_state_change",
+  ];
+  const response = await handleAuthRequest(
+    new Request("https://exportflow.me/api/auth/config"),
+    {
+      AUTH_DB: createD1BindingStub(authTables),
+      EXPORTFLOW_AUTH_DB: createD1BindingStub(tenantObjects),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      GOOGLE_CLIENT_ID: "test-client-id",
+      GOOGLE_CLIENT_SECRET: "test-client-secret",
+    },
+  );
+  const body = await response.json();
+  assert.equal(body.authReady, true);
+  assert.equal(body.accountDeletionReady, true);
+});
+
 test("public auth config fails closed when the D1 schema readiness query fails", async () => {
   const response = await handleAuthRequest(
     new Request("https://exportflow.me/api/auth/config"),
