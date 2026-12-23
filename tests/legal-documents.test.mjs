@@ -107,10 +107,9 @@ test("Terms and Privacy identify the confirmed individual operator without inven
     assert.match(privacy, /ABDELLAH SEREIR/);
     assert.match(terms, isArabic ? /ليس شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
     assert.match(privacy, isArabic ? /ليسا شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
-    assert.match(terms, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
-    assert.match(privacy, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
-    assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
-    assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
+    assert.doesNotMatch(terms, /Algeria|Algerian|قانون جزائري|jurisdiction-specific review|مراجعة قانونية بحسب الاختصاص/i);
+    assert.doesNotMatch(privacy, /Algeria|Algerian|قانون جزائري|jurisdiction-specific review|مراجعة قانونية بحسب الاختصاص/i);
+    assert.match(privacy, isArabic ? /بتوجيه من المستخدم/ : /at the user's direction/i);
   }
 });
 
