@@ -154,6 +154,8 @@ const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
 const SCHEMA_SCHEMA = { type: "object", additionalProperties: true };
 const TOOL_OUTPUT_SCHEMA = Object.freeze({ type: "object", additionalProperties: true });
 const CRAWL_TASK_OUTPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: true,
   oneOf: [
     {
       type: "object",
@@ -266,6 +268,8 @@ const CRAWL_TASK_OUTPUT_SCHEMA = {
   ],
 };
 const CRAWL_PAGES_OUTPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: true,
   oneOf: [
     {
       type: "object",
