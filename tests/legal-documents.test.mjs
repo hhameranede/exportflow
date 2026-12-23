@@ -23,12 +23,12 @@ test("Terms describe the current monthly service and support model", () => {
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(en, /not a general-purpose browser/i);
-  assert.match(en, /not stated as settled legal conclusions/i);
+  assert.doesNotMatch(en, /not stated as settled legal conclusions|jurisdiction-specific review/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
+  assert.doesNotMatch(ar, /لا يُعرض هنا كمسألة محسومة|قانون جزائري|الاختصاص القانوني/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
 
@@ -59,19 +59,19 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.match(en, /Google OAuth credentials are configured/i);
   assert.match(en, /Google Fonts/i);
   assert.match(en, /Website Monitoring is enabled/i);
-  assert.match(en, /legal basis.*not yet complete/i);
+  assert.match(en, /reasonably necessary to provide and secure the requested service/i);
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(ar, /توفر Freemius صفحة Checkout ومعالجة مدفوعات الاشتراكات/);
   assert.match(ar, /تم إعداد Resend/);
   assert.match(ar, /Google OAuth/);
   assert.match(ar, /Google Fonts/);
-  assert.match(ar, /لم يكتمل هذا التقييم بعد/);
+  assert.match(ar, /بالقدر اللازم بصورة معقولة/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.match(en, /this draft does not state a final legal basis/i);
-  assert.match(en, /not a data-residency guarantee/i);
-  assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
-  assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
+  assert.doesNotMatch(en, /this draft|not yet complete/i);
+  assert.match(en, /not a promise that all processing, logs, or backups remain in one region/i);
+  assert.match(en, /does not promise a single fixed deletion period/i);
+  assert.match(ar, /لا تَعِد ExportFlow بمدة حذف موحدة وثابتة/);
   assert.match(ar, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 });
 
