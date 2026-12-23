@@ -164,6 +164,23 @@ test("legal routes expose readable customer-facing policy navigation while remai
 });
 
 
+test("global footer links to all published legal policies in every supported locale", async () => {
+  const locales = ["", "/ar", "/fr", "/es", "/de", "/pt", "/zh", "/ja"];
+  for (const prefix of locales) {
+    const html = await fetchHtml(prefix + "/");
+    for (const path of [
+      "/legal/terms",
+      "/legal/privacy",
+      "/legal/cookies",
+      "/legal/refund-policy",
+      "/legal/acceptable-use",
+      "/legal/security",
+    ]) {
+      assert.match(html, new RegExp('href="' + prefix + path.replaceAll("/", "\\\\/") + '"'), prefix + " footer should link " + path);
+    }
+  }
+});
+
 test("homepage bento cards pair feature icons with concise capability titles", async () => {
   for (const path of ["/", "/ar/"]) {
     const html = await fetchHtml(path);
