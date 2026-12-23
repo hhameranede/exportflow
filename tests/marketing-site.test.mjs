@@ -881,6 +881,8 @@ test("Account settings exposes a gated, verified self-service account deletion c
   const account = await getWebsiteResponse("/account").text();
   assert.match(account, /id="account-delete"/);
   assert.match(account, /data-account-delete/);
+  assert.match(account, /data-account-delete-dialog/);
+  assert.match(account, /data-account-delete-confirm/);
   assert.match(account, /Request account deletion/);
   assert.match(account, /one-way email fingerprint/i);
   assert.match(account, /verified paid subscription period/i);
