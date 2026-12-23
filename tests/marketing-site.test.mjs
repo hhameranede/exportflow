@@ -355,28 +355,19 @@ test("short legal aliases redirect to canonical localized legal routes and prese
   }
 });
 
-test("legal routes remain visibly marked as drafts and excluded from indexing", async () => {
+test("final legal routes are indexable, localized, and contain no draft notice or country-specific statute", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
-    assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
-    assert.match(html, /class="ef-legal-review" role="note"/);
-    assert.match(html, /DRAFT — under review/);
-    assert.doesNotMatch(html, /publication-ready structure/i);
+    assert.match(html, /<meta name="robots" content="index, follow/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT|BROUILLON|BORRADOR|ENTWURF|RASCUNHO|草案/);
+    assert.doesNotMatch(html, /Algeria|Algerian|قانون جزائري/i);
+    assert.match(html, /contact@exportflow\\.me/);
   }
 
-  const localizedDrafts = [
-    ["/ar/legal/privacy", /مسودة قيد المراجعة/],
-    ["/fr/legal/privacy", /BROUILLON/],
-    ["/es/legal/privacy", /BORRADOR/],
-    ["/de/legal/privacy", /ENTWURF/],
-    ["/pt/legal/privacy", /RASCUNHO/],
-    ["/zh/legal/privacy", /草案/],
-    ["/ja/legal/privacy", /草案/],
-  ];
-  for (const [path, expected] of localizedDrafts) {
-    const html = await getWebsiteResponse(path).text();
-    assert.match(html, expected, path + " should display its localized legal-draft notice");
-    assert.match(html, /noindex, nofollow/);
+  for (const locale of ["ar", "fr", "es", "de", "pt", "zh", "ja"]) {
+    const html = await getWebsiteResponse("/" + locale + "/legal/privacy").text();
+    assert.match(html, /<meta name="robots" content="index, follow/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT|BROUILLON|BORRADOR|ENTWURF|RASCUNHO|草案/);
   }
 });
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
