@@ -23,26 +23,56 @@ test("Terms describe the current monthly service and support model", () => {
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(en, /not a general-purpose browser/i);
-  assert.doesNotMatch(en, /preview|draft|under development/i);
+  assert.match(en, /not finalized in this draft/i);
+  assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.doesNotMatch(ar, /معاينة|مسودة|تجريبية|قيد التطوير/);
+  assert.match(ar, /لم تُحسم في هذه المسودة/);
+  assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
+});
+
+test("Cookie and Privacy policies disclose the shared Google Fonts requests accurately", () => {
+  const cookiesEn = renderLegalDocument("/legal/cookies", false, String).html;
+  const cookiesAr = renderLegalDocument("/legal/cookies", true, String).html;
+  const privacyEn = renderLegalDocument("/legal/privacy", false, String).html;
+  const privacyAr = renderLegalDocument("/legal/privacy", true, String).html;
+  assert.match(cookiesEn, /Public pages rendered through the shared site layout load a shared font stylesheet from Google Fonts/i);
+  assert.match(cookiesEn, /fonts\.gstatic\.com/i);
+  assert.match(cookiesEn, /additional locale-specific stylesheet/i);
+  assert.match(cookiesAr, /الصفحات العامة التي تستخدم تخطيط الموقع المشترك/);
+  assert.match(cookiesAr, /fonts\.gstatic\.com/i);
+  assert.match(privacyEn, /Public pages rendered through the shared site layout also load a shared font stylesheet/i);
+  assert.match(privacyEn, /fonts\.gstatic\.com/i);
+  assert.match(privacyAr, /الصفحات العامة التي تستخدم تخطيط الموقع المشترك/);
+  assert.match(privacyAr, /fonts\.gstatic\.com/i);
 });
 
 test("Privacy describes data use, retention, payment processing, and active support", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
-  assert.match(en, /caller-supplied URLs and request parameters/i);
+  assert.match(en, /caller-supplied URLs, execution goals and request parameters/i);
   assert.doesNotMatch(en, /third-party search infrastructure|ExportFlow Search|operations include Fetch, Map, Crawl, Extract, Search/i);
   assert.doesNotMatch(ar, /مزودي بحث|ExportFlow Search|Search وResearch/);
-  assert.match(en, /Freemius processes subscription checkout and payment information/i);
+  assert.match(en, /Freemius provides subscription checkout and payment processing/i);
+  assert.match(en, /Resend is configured/i);
+  assert.match(en, /Google OAuth credentials are configured/i);
+  assert.match(en, /Google Fonts/i);
+  assert.match(en, /Website Monitoring is enabled/i);
+  assert.match(en, /legal basis.*not yet complete/i);
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
-  assert.match(ar, /تتولى Freemius معالجة بيانات Checkout والدفع/);
+  assert.match(ar, /توفر Freemius صفحة Checkout ومعالجة مدفوعات الاشتراكات/);
+  assert.match(ar, /تم إعداد Resend/);
+  assert.match(ar, /Google OAuth/);
+  assert.match(ar, /Google Fonts/);
+  assert.match(ar, /لم يكتمل هذا التقييم بعد/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.doesNotMatch(en, /draft|must be confirmed|must be verified|full third-party request and cookie inventory remains subject to final browser verification/i);
-  assert.doesNotMatch(ar, /مسودة|يجب التحقق نهائياً|الجرد الكامل.*بحاجة إلى تحقق|المصدر الحالي وسجلات الإصدارات/);
+  assert.match(en, /this draft does not state a final legal basis/i);
+  assert.match(en, /not a data-residency guarantee/i);
+  assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
+  assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
+  assert.match(ar, /لم يتم بعد التحقق الكامل من إجراءات استقبال الطلبات/);
 });
 
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
@@ -57,14 +87,25 @@ test("Refund policy explains monthly subscriptions and the actual support reques
   assert.ok(ar.includes('href="https://customers.freemius.com/withdraw"'));
   assert.match(ar, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.doesNotMatch(en, /preview|draft|not yet available/i);
+  assert.doesNotMatch(en, /preview|draft|not yet available|no public paid plan|no public subscription price/i);
   assert.doesNotMatch(ar, /معاينة|مسودة|مستقبلاً/);
 });
 
-test("All policy documents avoid draft and preview disclaimers and provide clickable support contact", () => {
+test("Legal policy bodies avoid obsolete preview claims and provide clickable support contact", () => {
   for (const route of routes) for (const isArabic of [false, true]) {
     const html = renderLegalDocument(route, isArabic, String).html;
-    assert.doesNotMatch(html, /draft|preview|مسودة|معاينة|تجريبية|قيد التطوير/i, route);
+    assert.doesNotMatch(html, /preview|معاينة|تجريبية|قيد التطوير/i, route);
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
+  }
+});
+
+test("Terms and Privacy identify the confirmed individual operator without inventing an address", () => {
+  for (const isArabic of [false, true]) {
+    const terms = renderLegalDocument("/legal/terms", isArabic, String).html;
+    const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
+    assert.match(terms, /ABDELLAH SEREIR/);
+    assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
+    assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
   }
 });
