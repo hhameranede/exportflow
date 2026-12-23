@@ -154,7 +154,7 @@ test("account deletion stores only a keyed email fingerprint through the current
     const marker = auth.raw.prepare(
       "SELECT email_hash,user_id,expires_at,status FROM account_deletion_retention",
     ).get();
-    assert.deepEqual(marker, {
+    assert.deepEqual({ ...marker }, {
       email_hash: result.emailHash,
       user_id: "user-1",
       expires_at: "2027-01-01T00:00:00.000Z",
