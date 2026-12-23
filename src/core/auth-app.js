@@ -16,6 +16,11 @@ import {
 import { handleFreemiusCheckoutOptions } from "./freemius-checkout.js";
 import { provisionPersonalWorkspace } from "./personal-workspace.js";
 import { grantMonthlyFreeCreditsForTenant } from "./free-monthly-credit-grants.js";
+import {
+  finalizeAccountDeletion,
+  isAccountEmailInDeletionRetention,
+  prepareAccountDeletion,
+} from "./account-deletion.js";
 import { handleFreemiusProductionCheckoutOptions, handleFreemiusTopupCheckoutOptions } from "./freemius-production.js";
 
 const authInstances = new WeakMap();
@@ -140,9 +145,22 @@ async function getPublicAuthFeatureStatus(env, configuredStatus) {
   const tenantOAuthReady = configuredStatus.tenantOAuthConfigured &&
     await isOAuthAuthSchemaReady(env.AUTH_DB) &&
     await isTenantOAuthSchemaReady(env.EXPORTFLOW_AUTH_DB);
+  const accountDeletionReady = authReady &&
+    await hasSqliteObjects(env.AUTH_DB, "table", [
+      "account_deletion_retention",
+      "workspace_api_keys",
+      "workspace_executions",
+    ]) &&
+    await isTenantOAuthSchemaReady(env.EXPORTFLOW_AUTH_DB) &&
+    await hasSqliteObjects(env.EXPORTFLOW_AUTH_DB, "table", [
+      "api_keys",
+      "freemius_credit_grant_claims",
+      "freemius_entitlements",
+    ]);
   return Object.freeze({
     ...configuredStatus,
     authReady,
+    accountDeletionReady: Boolean(accountDeletionReady),
     tenantOAuthConfigured: Boolean(tenantOAuthReady),
     oauthReady: Boolean(tenantOAuthReady),
     googleEnabled: configuredStatus.googleEnabled && authReady,
@@ -357,6 +375,61 @@ function buildAuthOptions(env, status) {
     // plugin's parallel session-token endpoint to prevent token-type confusion.
     disabledPaths: ["/token"],
     secret: env.BETTER_AUTH_SECRET,
+    user: {
+      validateUserInfo: async ({ user }) => {
+        if (!isNonEmptyString(user?.email)) return;
+        try {
+          const retained = await isAccountEmailInDeletionRetention({
+            authDb: env.AUTH_DB,
+            email: user.email,
+            secret: env.BETTER_AUTH_SECRET,
+          });
+          if (retained) {
+            return {
+              error: "ACCOUNT_DELETION_COOLDOWN",
+              errorDescription: "This email cannot create another ExportFlow account until the current Free monthly period or verified paid subscription period ends.",
+            };
+          }
+        } catch {
+          return {
+            error: "ACCOUNT_SECURITY_CHECK_UNAVAILABLE",
+            errorDescription: "Account security checks are temporarily unavailable. Please try again.",
+          };
+        }
+      },
+      deleteUser: {
+        enabled: true,
+        sendDeleteAccountVerification: async ({ user, url }) => {
+          await sendAccountEmail({
+            to: user.email,
+            subject: "Confirm your ExportFlow account deletion",
+            heading: "Confirm account deletion",
+            message: "You requested to delete your ExportFlow account. Confirm this request using the button below. Once confirmed, your sign-in identity and workspace access will be removed. To prevent repeated Free monthly grants, a one-way email fingerprint is retained until the end of your current UTC monthly grant period for Free accounts, or until the end of the verified current subscription period for paid accounts. It is then automatically deleted. If you did not request this, ignore this email.",
+            actionUrl: url,
+            actionLabel: "Confirm account deletion",
+          });
+        },
+        beforeDelete: async (user) => {
+          await prepareAccountDeletion({
+            authDb: env.AUTH_DB,
+            tenantDb: env.EXPORTFLOW_AUTH_DB,
+            user,
+            secret: env.BETTER_AUTH_SECRET,
+          });
+        },
+        afterDelete: async (user) => {
+          const finalized = await finalizeAccountDeletion({
+            authDb: env.AUTH_DB,
+            userId: user?.id,
+            email: user?.email,
+            secret: env.BETTER_AUTH_SECRET,
+          });
+          if (!finalized) {
+            console.error("[exportflow-account-deletion-finalize-pending]", "WORKSPACE_RECORD_CLEANUP_PENDING");
+          }
+        },
+      },
+    },
     trustedOrigins,
     database: binding,
     socialProviders,

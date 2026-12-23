@@ -83,6 +83,9 @@ test("marketing client bundle parses, protects the mobile drawer, and avoids nat
   assert.doesNotMatch(MARKETING_JS, /\bwindow\.confirm\s*\(/);
   assert.doesNotMatch(MARKETING_JS, /\bwindow\.alert\s*\(/);
   assert.match(MARKETING_JS, /function showInlineConfirm\(/);
+  assert.match(MARKETING_JS, /data-account-delete-dialog/);
+  assert.match(MARKETING_JS, /data-account-delete-confirm/);
+  assert.match(MARKETING_JS, /accountDeletionReady/);
   assert.match(MARKETING_JS, /data-tab-group/);
   assert.doesNotMatch(MARKETING_JS, /data-demo-workbench|runDemoSimulation|Bounded Execution Workbench Simulator/);
   assert.match(MARKETING_JS, /e\.key === "Enter" \|\| e\.key === " "/);
@@ -160,6 +163,23 @@ test("legal routes expose readable customer-facing policy navigation while remai
   }
 });
 
+
+test("global footer links to all published legal policies in every supported locale", async () => {
+  const locales = ["", "/ar", "/fr", "/es", "/de", "/pt", "/zh", "/ja"];
+  for (const prefix of locales) {
+    const html = await fetchHtml(prefix + "/");
+    for (const path of [
+      "/legal/terms",
+      "/legal/privacy",
+      "/legal/cookies",
+      "/legal/refund-policy",
+      "/legal/acceptable-use",
+      "/legal/security",
+    ]) {
+      assert.ok(html.includes('href="' + prefix + path + '"'), prefix + " footer should link " + path);
+    }
+  }
+});
 
 test("homepage bento cards pair feature icons with concise capability titles", async () => {
   for (const path of ["/", "/ar/"]) {

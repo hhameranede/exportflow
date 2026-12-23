@@ -325,6 +325,8 @@ test("retired marketing routes redirect to their canonical destinations and pres
     ["/solutions?source=nav", "/use-cases?source=nav"],
     ["/ar/solutions?source=nav", "/ar/use-cases?source=nav"],
     ["/docs", "/developers"],
+    ["/docs/api?source=legacy", "/api-reference?source=legacy"],
+    ["/ar/docs/api?source=legacy", "/ar/api-reference?source=legacy"],
     ["/fr/integrations", "/fr/developers"],
     ["/resources", "/developers"],
     ["/blog", "/platform"],
@@ -645,7 +647,7 @@ test("each legal route renders its substantive English policy with active suppor
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
   assert.match(privacyAr, /WEUR/);
-  assert.match(privacyAr, /لم يتم بعد التحقق الكامل/);
+  assert.match(privacyAr, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
@@ -874,4 +876,16 @@ test("localized checkout preserves the legacy subscription summary in EN/FR/AR",
   assert.match(ar, /\$9\.99/);
   assert.match(ar, /5,000/);
   assert.match(ar, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
+});
+
+
+test("Account settings exposes a gated, verified self-service account deletion control", async () => {
+  const account = await getWebsiteResponse("/account").text();
+  assert.match(account, /id="account-delete"/);
+  assert.match(account, /data-account-delete/);
+  assert.match(account, /data-account-delete-dialog/);
+  assert.match(account, /data-account-delete-confirm/);
+  assert.match(account, /Request account deletion/);
+  assert.match(account, /one-way email fingerprint/i);
+  assert.match(account, /verified paid subscription period/i);
 });

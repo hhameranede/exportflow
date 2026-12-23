@@ -4680,6 +4680,49 @@ html[dir="rtl"] .ef-legal-progress span {
   min-height: 44px;
 }
 
+.ef-account-danger {
+  border-color: rgba(180, 35, 24, 0.32);
+}
+
+.ef-account-danger .ef-account-card-head h2 {
+  color: #b42318;
+}
+
+.ef-account-danger .ef-btn-danger {
+  color: #ffffff;
+  background: #b42318;
+  border-color: #b42318;
+}
+
+.ef-account-danger .ef-btn-danger:hover:not(:disabled) {
+  color: #ffffff;
+  background: #921f16;
+  border-color: #921f16;
+}
+
+.ef-account-danger [data-account-delete-status] {
+  margin-block-start: 10px;
+}
+
+.ef-account-delete-dialog {
+  margin-block: 16px;
+  padding: 16px;
+  border: 1px solid rgba(180, 35, 24, 0.28);
+  border-radius: 12px;
+  background: rgba(180, 35, 24, 0.045);
+}
+
+.ef-account-delete-dialog h3 {
+  margin: 0 0 8px;
+  color: #b42318;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+
+.ef-account-delete-dialog .ef-profile-actions {
+  margin-block-start: 14px;
+}
+
 #account-profile,
 #account-connected,
 #account-security,

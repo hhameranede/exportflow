@@ -72,7 +72,7 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.match(en, /not a data-residency guarantee/i);
   assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
   assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
-  assert.match(ar, /لم يتم بعد التحقق الكامل من إجراءات استقبال الطلبات/);
+  assert.match(ar, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 });
 
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
@@ -108,4 +108,18 @@ test("Terms and Privacy identify the confirmed individual operator without inven
     assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
     assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
   }
+});
+
+
+test("Privacy explains verified account deletion and the time-bounded anti-abuse fingerprint", () => {
+  const en = renderLegalDocument("/legal/privacy", false, String).html;
+  const ar = renderLegalDocument("/legal/privacy", true, String).html;
+  assert.match(en, /request deletion from Account settings/i);
+  assert.match(en, /keyed, one-way fingerprint of the normalized email/i);
+  assert.match(en, /For a Free account, the marker expires at the end of the current UTC monthly grant period. For a paid account, it expires at the end of the verified current subscription period./i);
+  assert.match(en, /automated retention sweep deletes the marker after expiry/i);
+  assert.match(ar, /طلب الحذف من إعدادات الحساب/);
+  assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
+  assert.match(ar, /بالنسبة إلى حساب Free، تنتهي صلاحية البصمة عند نهاية دورة المنحة الشهرية الحالية حسب UTC. وبالنسبة إلى الحساب المدفوع، تنتهي عند نهاية فترة الاشتراك الحالية المؤكدة./);
+  assert.match(ar, /مهمة تنظيف آلية السجل بعد انتهاء صلاحيته/);
 });

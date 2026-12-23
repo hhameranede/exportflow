@@ -479,6 +479,88 @@ test("public auth capabilities stay disabled until all required Better Auth D1 t
   assert.equal(incompleteBody.googleEnabled, false);
 });
 
+test("Better Auth account deletion requires email confirmation and server-side retention hooks", () => {
+  const options = getAuthOptions({
+    AUTH_DB: createD1BindingStub(["user", "session", "account", "verification", "twoFactor", "account_deletion_retention"]),
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(options.user.deleteUser.enabled, true);
+  assert.equal(typeof options.user.deleteUser.sendDeleteAccountVerification, "function");
+  assert.equal(typeof options.user.deleteUser.beforeDelete, "function");
+  assert.equal(typeof options.user.deleteUser.afterDelete, "function");
+  assert.equal(typeof options.user.validateUserInfo, "function");
+});
+
+test("same-email deletion cooldown blocks new email/password and OAuth identities", async () => {
+  const statements = [];
+  const authDb = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        params: [],
+        bind(...params) { this.params = params; return this; },
+        async first() {
+          if (this.sql.includes("sqlite_master")) return { name: "account_deletion_retention" };
+          if (this.sql.includes("SELECT expires_at FROM account_deletion_retention")) {
+            assert.equal(this.params[0].length, 64, "only the keyed email fingerprint may be queried");
+            assert.notEqual(this.params[0], "user@example.com");
+            return { expires_at: "2027-01-01T00:00:00.000Z" };
+          }
+          return null;
+        },
+      };
+      statements.push(statement);
+      return statement;
+    },
+    async batch() { return []; },
+  };
+  const options = getAuthOptions({
+    AUTH_DB: authDb,
+    BETTER_AUTH_SECRET: "test-only-account-deletion-secret-that-is-long-enough",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+
+  for (const source of [
+    { action: "create-user", method: "email" },
+    { action: "create-user", method: "google" },
+  ]) {
+    const result = await options.user.validateUserInfo({
+      user: { email: "User@Example.com" },
+      source,
+    });
+    assert.equal(result.error, "ACCOUNT_DELETION_COOLDOWN");
+    assert.match(result.errorDescription, /current Free monthly period or verified paid subscription period/);
+  }
+  assert.equal(statements.filter((statement) => statement.sql.includes("SELECT expires_at FROM account_deletion_retention")).length, 2);
+});
+
+test("public auth config keeps account deletion disabled until both retention and tenant schemas are ready", async () => {
+  const authTables = [
+    "user", "session", "account", "verification", "twoFactor",
+    "account_deletion_retention", "workspace_api_keys", "workspace_executions",
+  ];
+  const tenantObjects = [
+    "tenants", "plan_policies", "tenant_request_usage", "tenant_memberships", "tenant_oauth_selections",
+    "api_keys", "freemius_credit_grant_claims", "freemius_entitlements",
+    "guard_tenant_membership_last_owner", "prevent_tenant_membership_identity_update",
+    "prevent_tenant_membership_delete", "bump_tenant_membership_version_on_tenant_state_change",
+  ];
+  const response = await handleAuthRequest(
+    new Request("https://exportflow.me/api/auth/config"),
+    {
+      AUTH_DB: createD1BindingStub(authTables),
+      EXPORTFLOW_AUTH_DB: createD1BindingStub(tenantObjects),
+      BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+      GOOGLE_CLIENT_ID: "test-client-id",
+      GOOGLE_CLIENT_SECRET: "test-client-secret",
+    },
+  );
+  const body = await response.json();
+  assert.equal(body.authReady, true);
+  assert.equal(body.accountDeletionReady, true);
+});
+
 test("public auth config fails closed when the D1 schema readiness query fails", async () => {
   const response = await handleAuthRequest(
     new Request("https://exportflow.me/api/auth/config"),

@@ -21,6 +21,8 @@ test("account settings redesign styles the existing account workspace without ch
     "#account-sessions",
   ]) assert.ok(styles.includes(selector), `missing account style selector: ${selector}`);
 
+  assert.ok(pages.includes('id="account-delete"'), "missing account deletion danger-zone section");
+
   for (const hook of [
     "data-account-section-link",
     "data-account-profile-form",
@@ -29,11 +31,16 @@ test("account settings redesign styles the existing account workspace without ch
     "data-account-two-factor",
     "data-freemius-account-summary",
     "data-auth-revoke-all",
+    "data-account-delete",
+    "data-account-delete-confirm",
+    "data-account-delete-cancel",
   ]) assert.ok(pages.includes(hook), `missing existing account behavior hook: ${hook}`);
 });
 
 test("authenticated and checkout surface styles are composed into the public stylesheet", () => {
   assert.ok(MARKETING_CSS.includes(FRONTEND_SURFACES_CSS), "surface styles must be included in the delivered site CSS");
+  assert.ok(MARKETING_CSS.includes(".ef-account-danger"), "account deletion must use the dedicated danger-zone treatment");
+  assert.ok(MARKETING_CSS.includes(".ef-account-delete-dialog"), "account deletion must use the inline confirmation panel");
 });
 
 test("account settings layout includes narrow-screen, RTL-safe logical spacing and reduced-motion treatment", () => {
