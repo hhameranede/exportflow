@@ -875,3 +875,13 @@ test("localized checkout preserves the legacy subscription summary in EN/FR/AR",
   assert.match(ar, /5,000/);
   assert.match(ar, /<html[^>]*lang="ar"[^>]*dir="rtl"/i);
 });
+
+
+test("Account settings exposes a gated, verified self-service account deletion control", async () => {
+  const account = await getWebsiteResponse("/account").text();
+  assert.match(account, /id="account-delete"/);
+  assert.match(account, /data-account-delete/);
+  assert.match(account, /Request account deletion/);
+  assert.match(account, /one-way email fingerprint/i);
+  assert.match(account, /verified paid subscription period/i);
+});
