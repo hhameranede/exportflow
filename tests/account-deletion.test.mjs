@@ -229,6 +229,28 @@ test("a verified paid subscription extends the anti-abuse marker to its paid-per
   }
 });
 
+test("paid-account marker ends exactly at the verified current subscription period end", async () => {
+  const auth = createAuthDb();
+  const tenant = createTenantDb({ plan: "developer" });
+  tenant.raw.prepare(
+    "INSERT INTO freemius_credit_grant_claims (payment_id,tenant_id,paid_period_ends_at) VALUES (?,?,?)",
+  ).run("payment-early", "tenant_personal_user1", "2026-12-25T00:00:00.000Z");
+  try {
+    const result = await prepareAccountDeletion({
+      authDb: auth.db,
+      tenantDb: tenant.db,
+      user: { id: "user-1", email: "user@example.com" },
+      secret: SECRET,
+      cryptoImpl: webcrypto,
+      now: () => new Date("2026-12-23T12:00:00.000Z"),
+    });
+    assert.equal(result.expiresAt, "2026-12-25T00:00:00.000Z");
+  } finally {
+    auth.raw.close();
+    tenant.raw.close();
+  }
+});
+
 test("deleting the only owner of a shared workspace is blocked until ownership is transferred", async () => {
   const auth = createAuthDb();
   const tenant = createTenantDb({
