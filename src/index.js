@@ -424,6 +424,28 @@ export function createWorker(options = {}) {
 
   return {
     async scheduled(_controller, env = {}) {
+      const scheduledAt = new Date(
+        options.now ? options.now() : (_controller?.scheduledTime ?? Date.now()),
+      );
+      if (env?.AUTH_DB) {
+        try {
+          const { purgeExpiredAccountDeletionRetention } = await import("./core/account-deletion.js");
+          const summary = await purgeExpiredAccountDeletionRetention({
+            authDb: env.AUTH_DB,
+            now: () => scheduledAt.toISOString(),
+            limit: 100,
+          });
+          if (summary.failed > 0) {
+            console.error("[exportflow-account-deletion-retention]", JSON.stringify({
+              scanned: summary.scanned,
+              deleted: summary.deleted,
+              failed: summary.failed,
+            }));
+          }
+        } catch {
+          console.error("[exportflow-account-deletion-retention]", "RETENTION_SWEEP_FAILED");
+        }
+      }
       const databases = [
         env?.EXPORTFLOW_AUTH_DB,
         ...(env?.FREEMIUS_PRODUCTION_SANDBOX_ENABLED === "true" ? [env?.FREEMIUS_SANDBOX_DB] : []),
@@ -462,9 +484,6 @@ export function createWorker(options = {}) {
 
       // Daily UTC recovery sweep for missed monthly Free grants. The ledger key
       // is month-scoped, so repeated sweeps cannot double-credit a tenant.
-      const scheduledAt = new Date(
-        options.now ? options.now() : (_controller?.scheduledTime ?? Date.now()),
-      );
       if (env?.EXPORTFLOW_AUTH_DB && customerCreditSchemaReady &&
           scheduledAt.getUTCHours() === 0 && scheduledAt.getUTCMinutes() === 0) {
         const summary = await grantMonthlyFreeCreditsSweep({
