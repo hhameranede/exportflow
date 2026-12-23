@@ -118,11 +118,13 @@ test("Terms and Privacy identify the confirmed individual operator without inven
 test("Privacy explains verified account deletion and the time-bounded anti-abuse fingerprint", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
-  assert.match(en, /request deletion from Account settings/i);
+  assert.match(en, /Account deletion is available from Account settings/i);
+  assert.doesNotMatch(en, /when self-service account deletion is enabled|when the control is enabled/i);
   assert.match(en, /keyed, one-way fingerprint of the normalized email/i);
   assert.match(en, /For a Free account, the marker expires at the end of the current UTC monthly grant period. For a paid account, it expires at the end of the verified current subscription period./i);
   assert.match(en, /automated retention sweep deletes the marker after expiry/i);
-  assert.match(ar, /طلب الحذف من إعدادات الحساب/);
+  assert.match(ar, /تتوفر ميزة حذف الحساب من إعدادات الحساب/);
+  assert.doesNotMatch(ar, /عند تفعيل الحذف الذاتي|عندما يكون خيار الحذف مفعلاً/);
   assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
   assert.match(ar, /بالنسبة إلى حساب Free، تنتهي صلاحية البصمة عند نهاية دورة المنحة الشهرية الحالية حسب UTC. وبالنسبة إلى الحساب المدفوع، تنتهي عند نهاية فترة الاشتراك الحالية المؤكدة./);
   assert.match(ar, /مهمة تنظيف آلية السجل بعد انتهاء صلاحيته/);
