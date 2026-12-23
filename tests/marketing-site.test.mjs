@@ -361,7 +361,7 @@ test("final legal routes are indexable, localized, and contain no draft notice o
     assert.match(html, /<meta name="robots" content="index, follow/);
     assert.doesNotMatch(html, /ef-legal-review|DRAFT|BROUILLON|BORRADOR|ENTWURF|RASCUNHO|草案/);
     assert.doesNotMatch(html, /Algeria|Algerian|قانون جزائري/i);
-    assert.match(html, /support@exportflow\\.me/);
+    assert.match(html, /support@exportflow\.me/);
   }
 
   for (const locale of ["ar", "fr", "es", "de", "pt", "zh", "ja"]) {
