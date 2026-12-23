@@ -18,6 +18,9 @@ test("portable plugin manifest declares ExportFlow listing and review metadata",
   assert.equal(openai.review.commerce, false);
   assert.equal(openai.review.commerce_description, undefined);
   assert.equal(openai.review.demo_recording_url, undefined);
+  const submissionReadme = await readFile(new URL("../submission/README.md", import.meta.url), "utf8");
+  assert.match(submissionReadme, /Submission blocker — demo recording URL is not yet configured/);
+  assert.match(submissionReadme, /Do not submit while this field is empty/);
 });
 
 test("MCP package uses the verified Production Streamable HTTP OAuth DCR endpoints", () => {
