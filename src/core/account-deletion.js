@@ -107,9 +107,9 @@ async function resolveRetentionExpiry({ tenantDb, userId, nowIso }) {
     }
   }
 
-  return paidPeriodEnd && Date.parse(paidPeriodEnd) > Date.parse(freePeriodEnd)
-    ? paidPeriodEnd
-    : freePeriodEnd;
+  // Paid accounts are retained only through the verified current paid period.
+  // Free accounts are retained through the current UTC monthly grant boundary.
+  return paidPeriodEnd || freePeriodEnd;
 }
 
 async function buildTenantRevocationStatements(tenantDb, userId, nowIso) {
