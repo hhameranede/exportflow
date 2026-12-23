@@ -32,6 +32,22 @@ test("Terms describe the current monthly service and support model", () => {
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
 
+test("Cookie and Privacy policies disclose the shared Google Fonts requests accurately", () => {
+  const cookiesEn = renderLegalDocument("/legal/cookies", false, String).html;
+  const cookiesAr = renderLegalDocument("/legal/cookies", true, String).html;
+  const privacyEn = renderLegalDocument("/legal/privacy", false, String).html;
+  const privacyAr = renderLegalDocument("/legal/privacy", true, String).html;
+  assert.match(cookiesEn, /Public pages rendered through the shared site layout load a shared font stylesheet from Google Fonts/i);
+  assert.match(cookiesEn, /fonts\\.gstatic\\.com/i);
+  assert.match(cookiesEn, /additional locale-specific stylesheet/i);
+  assert.match(cookiesAr, /الصفحات العامة التي تستخدم تخطيط الموقع المشترك/);
+  assert.match(cookiesAr, /fonts\\.gstatic\\.com/i);
+  assert.match(privacyEn, /Public pages rendered through the shared site layout also load a shared font stylesheet/i);
+  assert.match(privacyEn, /fonts\\.gstatic\\.com/i);
+  assert.match(privacyAr, /الصفحات العامة التي تستخدم تخطيط الموقع المشترك/);
+  assert.match(privacyAr, /fonts\\.gstatic\\.com/i);
+});
+
 test("Privacy describes data use, retention, payment processing, and active support", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
