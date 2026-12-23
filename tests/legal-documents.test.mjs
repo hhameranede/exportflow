@@ -23,12 +23,12 @@ test("Terms describe the current monthly service and support model", () => {
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(en, /not a general-purpose browser/i);
-  assert.match(en, /not finalized in this draft/i);
+  assert.match(en, /not stated as settled legal conclusions/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.match(ar, /لم تُحسم في هذه المسودة/);
+  assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
 
