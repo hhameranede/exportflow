@@ -82,3 +82,14 @@ test("Legal policy bodies avoid obsolete preview claims and provide clickable su
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
   }
 });
+
+test("Terms and Privacy identify the confirmed individual operator without inventing an address", () => {
+  for (const isArabic of [false, true]) {
+    const terms = renderLegalDocument("/legal/terms", isArabic, String).html;
+    const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
+    assert.match(terms, /ABDELLAH SEREIR/);
+    assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
+    assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
+  }
+});
