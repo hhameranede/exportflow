@@ -449,8 +449,22 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
     assert.equal(tool.annotations.destructiveHint, tool.name === "monitor_delete", `${tool.name} destructiveHint`);
     assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
-    assert.equal(tool.annotations.openWorldHint, !readOnly, `${tool.name} openWorldHint`);
+    assert.equal(tool.annotations.openWorldHint, !readOnly || tool.name === "web_crawl_pages", `${tool.name} openWorldHint`);
   }
+  const crawlTool = tools.find((tool) => tool.name === "web_crawl");
+  assert.equal(crawlTool.outputSchema.oneOf.length, 2);
+  assert.deepEqual(crawlTool.outputSchema.oneOf[0].required, ["id", "state", "execution", "timestamps"]);
+  assert.equal(crawlTool.outputSchema.oneOf[0].properties.execution.properties.operation.const, "crawl");
+  assert.deepEqual(crawlTool.outputSchema.oneOf[1].required, ["error", "message"]);
+
+  const crawlPagesTool = tools.find((tool) => tool.name === "web_crawl_pages");
+  assert.equal(crawlPagesTool.outputSchema.oneOf.length, 2);
+  assert.deepEqual(crawlPagesTool.outputSchema.oneOf[0].required, [
+    "taskId", "contentBoundary", "untrustedContent", "pages", "nextCursor", "hasMore",
+  ]);
+  assert.equal(crawlPagesTool.outputSchema.oneOf[0].properties.pages.items.properties.body.type, "string");
+  assert.equal(crawlPagesTool.outputSchema.oneOf[1].properties.error.type, "string");
+
   const capabilityTool = tools.find((tool) => tool.name === "exportflow_capabilities");
   assert.equal(capabilityTool._meta.securitySchemes[0].type, "noauth");
   for (const tool of tools.filter((item) => item.name !== "exportflow_capabilities")) {
