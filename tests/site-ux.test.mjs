@@ -45,6 +45,19 @@ test("marketing hierarchy uses semantic kickers, clear headings, and a concise e
   const platformHtml = await fetchHtml("/platform");
   assert.match(platformHtml, /class="ef-layer-step"/, "ordered architecture layers retain their step context");
 });
+test("authenticated visitors are redirected from sign-in and sign-up to the correct destination", () => {
+  assert.match(
+    MARKETING_JS,
+    /if \(\(currentPath === "\/signin" \|\| currentPath === "\/signup"\) && currentAuthUser && currentAuthUser\.id\) \{[\s\S]*?getSafeNextPath\(localeHref\("\/account"\)\)[\s\S]*?window\.location\.replace\(authenticatedDestination\);/,
+    "authenticated users must bypass auth forms and resume OAuth or account",
+  );
+  assert.match(
+    MARKETING_JS,
+    /var signupResult = await authRequest\("sign-up\/email",[\s\S]*?if \(signupSession && signupSession\.emailVerified === true\) \{[\s\S]*?window\.location\.replace\(nextDest\);/,
+    "a newly verified signup session must resume the original destination",
+  );
+});
+
 test("MCP OAuth sign-in preserves the signed authorization return across every account entry path", () => {
   assert.match(
     MARKETING_JS,
@@ -53,7 +66,7 @@ test("MCP OAuth sign-in preserves the signed authorization return across every a
   );
   assert.match(
     MARKETING_JS,
-    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(!nextParam && !oauthQuery\) return;[\s\S]*?url\.searchParams\.delete\("sig"\);[\s\S]*?url\.searchParams\.delete\("ba_param"\);[\s\S]*?url\.searchParams\.append\(key, value\);/,
+    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(!nextParam && !oauthQuery\) return;[\s\S]*?var signedParams = new URLSearchParams\(oauthQuery\);[\s\S]*?signedParams\.forEach\(function \(_value, key\) \{[\s\S]*?url\.searchParams\.delete\(key\);[\s\S]*?signedParams\.forEach\(function \(value, key\) \{[\s\S]*?url\.searchParams\.append\(key, value\);/,
     "sign-up and other account links must retain all signed OAuth query parameters without duplicates",
   );
   assert.match(MARKETING_JS, /var nextDest = getSafeNextPath\(localeHref\("\/account"\)\);[\s\S]*?callbackURL: window\.location\.origin \+ nextDest/,
@@ -251,4 +264,19 @@ test("public shell, developer documentation, FAQ and legal page styles are compo
   assert.match(MARKETING_CSS, /@media \(max-width: 959px\)/);
   assert.match(MARKETING_CSS, /@media \(max-width: 480px\)/);
   assert.match(MARKETING_CSS, /prefers-reduced-motion: reduce/);
+});
+
+
+test("OAuth context survives ordinary internal navigation and signed-in users are routed away from auth forms", () => {
+  assert.match(MARKETING_JS, /function preserveOAuthAcrossInternalLinks\(\)/);
+  assert.match(MARKETING_JS, /document\.querySelectorAll\("a\[href\]"\)\.forEach\(carryAuthorization\)/);
+  assert.match(MARKETING_JS, /document\.addEventListener\("click",[\s\S]*?carryAuthorization\(link\)/);
+  assert.match(MARKETING_JS, /currentPath === "\/signin" \|\| currentPath === "\/signup"/);
+  assert.match(MARKETING_JS, /window\.location\.replace\(authenticatedDestination\)/);
+  assert.match(MARKETING_JS, /signedOAuthQueryFromLocation\(\)[\s\S]*?getSafeNextPath\(localeHref\("\/account"\)\)/);
+  assert.match(
+    MARKETING_JS,
+    /signedParams\.forEach\(function \(_value, key\) \{\s*destination\.searchParams\.delete\(key\);/,
+    "internal navigation must replace all signed query fields rather than duplicate client_id/state/PKCE",
+  );
 });

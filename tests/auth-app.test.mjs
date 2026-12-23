@@ -1,8 +1,27 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint } from "../src/core/auth-app.js";
+import { authorizePlatformOwner, getAuthFeatureStatus, getAuthOptions, handleAuthRequest, handleOAuthBrowserPage, guardOwnerTwoFactorEndpoint, isSupportedOAuthAuthorizationRequest } from "../src/core/auth-app.js";
 import { createWorker } from "../src/index.js";
 import { getOAuthRuntimeConfig } from "../src/core/oauth-config.js";
+
+test("OAuth authorization accepts optional RFC 8707 resource while binding supplied resources exactly", () => {
+  const base = new URLSearchParams({
+    sig: "signed",
+    response_type: "code",
+    code_challenge_method: "S256",
+    code_challenge: "pkce-challenge",
+  });
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), true);
+  base.set("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), true);
+  base.set("resource", "https://attacker.example/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+  base.append("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+  base.delete("resource");
+  base.set("code_challenge_method", "plain");
+  assert.equal(isSupportedOAuthAuthorizationRequest(base, "https://mcp.exportflow.me/mcp"), false);
+});
 
 function createD1BindingStub(tableNames = []) {
   return {
@@ -824,4 +843,25 @@ test("account and session creation hooks provision personal workspaces when tena
     BETTER_AUTH_URL: "https://exportflow.me",
   });
   assert.equal(withoutTenantDatabase.databaseHooks, undefined);
+});
+
+
+test("OAuth browser authorization accepts only the configured resource while tolerating identical repeated resource parameters", async () => {
+  const { isSupportedOAuthAuthorizationRequest } = await import("../src/core/auth-app.js");
+  const valid = new URLSearchParams();
+  valid.append("sig", "signed");
+  valid.append("response_type", "code");
+  valid.append("code_challenge_method", "S256");
+  valid.append("code_challenge", "challenge");
+  valid.append("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(valid, "https://mcp.exportflow.me/mcp"), true);
+
+  valid.append("resource", "https://mcp.exportflow.me/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(valid, "https://mcp.exportflow.me/mcp"), true,
+    "identical duplicate resource indicators must not break the same single-resource authorization");
+  valid.append("resource", "https://other.example/mcp");
+  assert.equal(isSupportedOAuthAuthorizationRequest(valid, "https://mcp.exportflow.me/mcp"), false,
+    "a different resource must remain rejected");
+  assert.equal(isSupportedOAuthAuthorizationRequest(new URLSearchParams("sig=x&response_type=code&code_challenge_method=S256&code_challenge=abc"), "https://mcp.exportflow.me/mcp"), true,
+    "resource omission is valid under RFC 8707");
 });

@@ -983,6 +983,20 @@ function oauthBrowserError(status, title, message, locale = "en") {
   return new Response(html, { status, headers: OAUTH_BROWSER_HEADERS });
 }
 
+export function isSupportedOAuthAuthorizationRequest(searchParams, expectedResource) {
+  const resources = searchParams.getAll("resource");
+  const responseTypes = searchParams.getAll("response_type");
+  const challengeMethods = searchParams.getAll("code_challenge_method");
+  const challenges = searchParams.getAll("code_challenge");
+  return searchParams.getAll("sig").length === 1 &&
+    responseTypes.length === 1 && responseTypes[0] === "code" &&
+    challengeMethods.length === 1 && challengeMethods[0] === "S256" &&
+    challenges.length === 1 && isNonEmptyString(challenges[0]) &&
+    // RFC 8707 Resource Indicators are optional. If supplied, every value
+    // must still bind to ExportFlow's exact protected resource.
+    (resources.length === 0 || resources.every((resource) => resource === expectedResource));
+}
+
 export async function handleOAuthBrowserPage(request, env = {}) {
   const url = new URL(request.url);
   const pathSegments = url.pathname.split("/");
@@ -1026,11 +1040,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
   }
 
   const signedParams = new URLSearchParams(oauthQuery);
-  if (signedParams.getAll("sig").length !== 1 ||
-      signedParams.get("response_type") !== "code" ||
-      signedParams.get("code_challenge_method") !== "S256" ||
-      signedParams.getAll("resource").length !== 1 ||
-      signedParams.get("resource") !== oauthEndpoints.resource) {
+  if (!isSupportedOAuthAuthorizationRequest(signedParams, oauthEndpoints.resource)) {
     return fail(400, "Unsupported authorization request", "This request does not match the ExportFlow OAuth authorization profile.");
   }
 

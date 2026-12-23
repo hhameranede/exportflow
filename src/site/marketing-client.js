@@ -1191,15 +1191,52 @@ export const MARKETING_JS = `(function () {
         if (nextParam) url.searchParams.set("next", nextParam);
         if (oauthQuery) {
           // Replace any stale signed parameters rather than duplicating them.
-          url.searchParams.delete("sig");
-          url.searchParams.delete("ba_param");
-          new URLSearchParams(oauthQuery).forEach(function (value, key) {
+          var signedParams = new URLSearchParams(oauthQuery);
+          signedParams.forEach(function (_value, key) {
+            url.searchParams.delete(key);
+          });
+          signedParams.forEach(function (value, key) {
             url.searchParams.append(key, value);
           });
         }
         link.setAttribute("href", url.pathname + url.search);
       } catch (_e) {}
     });
+  }
+
+  function preserveOAuthAcrossInternalLinks() {
+    var oauthQuery = signedOAuthQueryFromLocation();
+    if (!oauthQuery) return;
+    var signedParams = new URLSearchParams(oauthQuery);
+
+    function carryAuthorization(link) {
+      if (!link || !link.getAttribute("href") || link.hasAttribute("download")) return;
+      try {
+        var rawHref = link.getAttribute("href");
+        if (!rawHref || rawHref.charAt(0) === "#" ||
+            /^(?:mailto:|tel:|javascript:)/i.test(rawHref)) return;
+        var destination = new URL(rawHref, window.location.origin);
+        if (destination.origin !== window.location.origin ||
+            destination.pathname.indexOf("/api/") === 0) return;
+        // Remove every signed parameter name first, not just sig/ba_param.
+        // This prevents duplicate client_id, redirect_uri, state, or PKCE values
+        // when a destination link already contains part of an OAuth request.
+        signedParams.forEach(function (_value, key) {
+          destination.searchParams.delete(key);
+        });
+        signedParams.forEach(function (value, key) {
+          destination.searchParams.append(key, value);
+        });
+        link.setAttribute("href", destination.pathname + destination.search + destination.hash);
+      } catch (_e) {}
+    }
+
+    document.querySelectorAll("a[href]").forEach(carryAuthorization);
+    document.addEventListener("click", function (event) {
+      var target = event.target;
+      var link = target && typeof target.closest === "function" ? target.closest("a[href]") : null;
+      carryAuthorization(link);
+    }, true);
   }
 
   function applyAuthGateState(user) {
@@ -2057,12 +2094,21 @@ export const MARKETING_JS = `(function () {
             return;
           }
           if (mode === "signup") {
-            await authRequest("sign-up/email", "POST", {
+            var signupResult = await authRequest("sign-up/email", "POST", {
               name: values.name,
               email: values.email,
               password: values.password,
               callbackURL: window.location.origin + nextDest
             });
+            // If signup immediately establishes a verified session, continue
+            // to the original destination instead of leaving the user on signup.
+            var signupSession = signupResult && signupResult.token
+              ? await refreshAuthHeader()
+              : null;
+            if (signupSession && signupSession.emailVerified === true) {
+              window.location.replace(nextDest);
+              return;
+            }
             var delivered = await checkDevMailbox(values.email, "verify");
             authMessage(
               banner,
@@ -3415,6 +3461,7 @@ export const MARKETING_JS = `(function () {
 
   async function initializeAccountSystem() {
     preserveNextLinks();
+    preserveOAuthAcrossInternalLinks();
     bindPasswordToggles();
     bindStrengthMeters();
     bindAuthForms();
@@ -3424,6 +3471,13 @@ export const MARKETING_JS = `(function () {
     bindAccountControls();
     bindCommandPalette();
     await refreshAuthHeader();
+    if ((currentPath === "/signin" || currentPath === "/signup") && currentAuthUser && currentAuthUser.id) {
+      var authenticatedDestination = signedOAuthQueryFromLocation()
+        ? getSafeNextPath(localeHref("/account"))
+        : localeHref("/account");
+      window.location.replace(authenticatedDestination);
+      return;
+    }
     bindFreemiusSandboxCheckout();
     bindFreemiusProductionSandboxCheckout();
     bindFreemiusProductionCheckout();
