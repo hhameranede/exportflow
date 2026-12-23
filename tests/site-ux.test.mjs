@@ -176,7 +176,7 @@ test("global footer links to all published legal policies in every supported loc
       "/legal/acceptable-use",
       "/legal/security",
     ]) {
-      assert.match(html, new RegExp('href="' + prefix + path.replaceAll("/", "\\\\/") + '"'), prefix + " footer should link " + path);
+      assert.ok(html.includes('href="' + prefix + path + '"'), prefix + " footer should link " + path);
     }
   }
 });
