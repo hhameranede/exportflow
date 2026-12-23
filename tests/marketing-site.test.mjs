@@ -355,28 +355,19 @@ test("short legal aliases redirect to canonical localized legal routes and prese
   }
 });
 
-test("legal routes remain visibly marked as drafts and excluded from indexing", async () => {
+test("final legal routes are indexable, localized, and contain no draft notice or country-specific statute", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await getWebsiteResponse(path).text();
-    assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
-    assert.match(html, /class="ef-legal-review" role="note"/);
-    assert.match(html, /DRAFT — under review/);
-    assert.doesNotMatch(html, /publication-ready structure/i);
+    assert.match(html, /<meta name="robots" content="index, follow/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT|BROUILLON|BORRADOR|ENTWURF|RASCUNHO|草案/);
+    assert.doesNotMatch(html, /Algeria|Algerian|قانون جزائري/i);
+    assert.match(html, /support@exportflow\.me/);
   }
 
-  const localizedDrafts = [
-    ["/ar/legal/privacy", /مسودة قيد المراجعة/],
-    ["/fr/legal/privacy", /BROUILLON/],
-    ["/es/legal/privacy", /BORRADOR/],
-    ["/de/legal/privacy", /ENTWURF/],
-    ["/pt/legal/privacy", /RASCUNHO/],
-    ["/zh/legal/privacy", /草案/],
-    ["/ja/legal/privacy", /草案/],
-  ];
-  for (const [path, expected] of localizedDrafts) {
-    const html = await getWebsiteResponse(path).text();
-    assert.match(html, expected, path + " should display its localized legal-draft notice");
-    assert.match(html, /noindex, nofollow/);
+  for (const locale of ["ar", "fr", "es", "de", "pt", "zh", "ja"]) {
+    const html = await getWebsiteResponse("/" + locale + "/legal/privacy").text();
+    assert.match(html, /<meta name="robots" content="index, follow/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT|BROUILLON|BORRADOR|ENTWURF|RASCUNHO|草案/);
   }
 });
 test("every marketing sitemap route renders one marketing client script and stylesheet", async () => {
@@ -623,7 +614,7 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
 
 
 
-test("each legal route renders its substantive English policy with active support and noindex", async () => {
+test("each final legal route renders its substantive English policy with active support and indexability", async () => {
   const cases = [
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
@@ -637,17 +628,21 @@ test("each legal route renders its substantive English policy with active suppor
     const html = await getWebsiteResponse(path).text();
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
-    assert.match(html, /noindex, nofollow/);
+    assert.match(html, /<meta name="robots" content="index, follow/u);
     assert.match(html, /support@exportflow\.me/);
-    assert.match(html, /class="ef-legal-review" role="note"/);
-    assert.match(html, /DRAFT — under review/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT — under review|Algeria|Algerian|قانون جزائري/i);
   }
+
+  const privacyEn = await getWebsiteResponse("/legal/privacy").text();
+  assert.match(privacyEn, /Account deletion is available from Account settings/);
+  assert.doesNotMatch(privacyEn, /when self-service account deletion is enabled|when the control is enabled/);
 
   const privacyAr = await getWebsiteResponse("/ar/legal/privacy").text();
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
   assert.match(privacyAr, /WEUR/);
-  assert.match(privacyAr, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
+  assert.match(privacyAr, /تتوفر ميزة حذف الحساب من إعدادات الحساب/);
+  assert.doesNotMatch(privacyAr, /عند تفعيل الحذف الذاتي|عندما يكون خيار الحذف مفعلاً/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);

@@ -23,12 +23,12 @@ test("Terms describe the current monthly service and support model", () => {
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(en, /not a general-purpose browser/i);
-  assert.match(en, /not stated as settled legal conclusions/i);
+  assert.doesNotMatch(en, /not stated as settled legal conclusions|jurisdiction-specific review/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
-  assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
+  assert.doesNotMatch(ar, /لا يُعرض هنا كمسألة محسومة|قانون جزائري|الاختصاص القانوني/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
 
@@ -59,19 +59,19 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.match(en, /Google OAuth credentials are configured/i);
   assert.match(en, /Google Fonts/i);
   assert.match(en, /Website Monitoring is enabled/i);
-  assert.match(en, /legal basis.*not yet complete/i);
+  assert.match(en, /reasonably necessary to provide and secure the requested service/i);
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
   assert.match(ar, /توفر Freemius صفحة Checkout ومعالجة مدفوعات الاشتراكات/);
   assert.match(ar, /تم إعداد Resend/);
   assert.match(ar, /Google OAuth/);
   assert.match(ar, /Google Fonts/);
-  assert.match(ar, /لم يكتمل هذا التقييم بعد/);
+  assert.match(ar, /بالقدر اللازم بصورة معقولة/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.match(en, /this draft does not state a final legal basis/i);
-  assert.match(en, /not a data-residency guarantee/i);
-  assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
-  assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
+  assert.doesNotMatch(en, /this draft|not yet complete/i);
+  assert.match(en, /not a promise that all processing, logs, or backups remain in one region/i);
+  assert.match(en, /does not promise a single fixed deletion period/i);
+  assert.match(ar, /لا تَعِد ExportFlow بمدة حذف موحدة وثابتة/);
   assert.match(ar, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 });
 
@@ -99,18 +99,17 @@ test("Legal policy bodies avoid obsolete preview claims and provide clickable su
   }
 });
 
-test("Terms and Privacy identify the confirmed individual operator without inventing an address", () => {
+test("Terms and Privacy describe the individual operator without publishing a personal name or address", () => {
   for (const isArabic of [false, true]) {
     const terms = renderLegalDocument("/legal/terms", isArabic, String).html;
     const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
-    assert.match(terms, /ABDELLAH SEREIR/);
-    assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /مشغّل فردي/ : /operated by an individual/i);
+    assert.match(privacy, isArabic ? /مشغّل فردي/ : /operated by an individual/i);
+    assert.doesNotMatch(terms, /ABDELLAH SEREIR|Algeria|Algerian|قانون جزائري/i);
+    assert.doesNotMatch(privacy, /ABDELLAH SEREIR|Algeria|Algerian|قانون جزائري/i);
     assert.match(terms, isArabic ? /ليس شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
     assert.match(privacy, isArabic ? /ليسا شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
-    assert.match(terms, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
-    assert.match(privacy, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
-    assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
-    assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
+    assert.match(privacy, isArabic ? /بتوجيه من المستخدم/ : /at the user's direction/i);
   }
 });
 
@@ -118,11 +117,13 @@ test("Terms and Privacy identify the confirmed individual operator without inven
 test("Privacy explains verified account deletion and the time-bounded anti-abuse fingerprint", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
-  assert.match(en, /request deletion from Account settings/i);
+  assert.match(en, /Account deletion is available from Account settings/i);
+  assert.doesNotMatch(en, /when self-service account deletion is enabled|when the control is enabled/i);
   assert.match(en, /keyed, one-way fingerprint of the normalized email/i);
   assert.match(en, /For a Free account, the marker expires at the end of the current UTC monthly grant period. For a paid account, it expires at the end of the verified current subscription period./i);
   assert.match(en, /automated retention sweep deletes the marker after expiry/i);
-  assert.match(ar, /طلب الحذف من إعدادات الحساب/);
+  assert.match(ar, /تتوفر ميزة حذف الحساب من إعدادات الحساب/);
+  assert.doesNotMatch(ar, /عند تفعيل الحذف الذاتي|عندما يكون خيار الحذف مفعلاً/);
   assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
   assert.match(ar, /بالنسبة إلى حساب Free، تنتهي صلاحية البصمة عند نهاية دورة المنحة الشهرية الحالية حسب UTC. وبالنسبة إلى الحساب المدفوع، تنتهي عند نهاية فترة الاشتراك الحالية المؤكدة./);
   assert.match(ar, /مهمة تنظيف آلية السجل بعد انتهاء صلاحيته/);

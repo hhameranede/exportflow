@@ -14,6 +14,8 @@
 
 ## Production and source re-verification — 23 December 2026
 
+- Owner-confirmed end-to-end account-deletion test: SUCCESS (reported 23 December 2026). This is a user-reported manual acceptance result; no test account identifier or reusable test artifact is stored in this document.
+
 This read-only checkpoint was performed against GitHub `main` at `4a6cf2d883d59d6bc5f477b66765b6d4936d7fb0` and the connected Cloudflare Production account. It does not authorize or perform a merge, deployment, DNS, secret, permission, billing, or data mutation.
 
 ### Current Production evidence
@@ -56,17 +58,11 @@ The legal pages must describe the actual ExportFlow service and actual data flow
 
 Before binding policies are published, establish the applicable law from the real operator's legal capacity and location, the users/customers served, and where personal data is processed. Do not select governing law, invent a legal entity, claim a company registration, or publish an address or identity that has not been verified.
 
-### Potentially relevant Algerian framework — applicability requires legal review
+### Jurisdiction-neutral review boundary
 
-- Algeria's Law No. 18-07 on personal-data processing was amended by Law No. 25-11 of 24 July 2025. The current amended text and implementing rules need review against ExportFlow's actual controller/processor roles, purposes, lawful bases, rights handling, international transfers, security and breach response. The ANPDP is the relevant national authority. See the [CMS Algeria data protection guide](https://cms.law/en/int/expert-guides/cms-expert-guide-to-data-protection-and-cyber-security-laws/algeria2) and [Africa Data Protection country overview](https://www.africadataprotection.org/en/pays/algerie.html).
-
-- The official 2018 Journal Officiel text (Articles 12–14) states that personal-data processing is subject to prior declaration or authorization and that the declaration includes the controller's name and address, purposes, data-subject/data categories, recipients, contemplated foreign transfers, retention duration, rights-contact service, security description and subcontracting/interconnections. The 2025 amending law's Article 7 expressly repeals Articles 10 and 11 of Law 18-07; it does not list Articles 12–14 for repeal. This is a preliminary reading of the published texts, not a conclusion that a particular filing is required for ExportFlow. Qualified Algerian counsel must confirm the current consolidated text, scope, exemptions, procedures and applicability to this individual SaaS/API service. [Official Journal 2018, Law 18-07](https://www.joradp.dz/FTP/JO-FRANCAIS/2018/F2018034.pdf) · [Official Journal 2025, Law 25-11](https://www.joradp.dz/FTP/JO-FRANCAIS/2025/F2025048.pdf).
-- Law 25-11 adds Article 41 bis on designation of a personal-data protection officer (DPO) by the controller (and competent authorities); it allows one DPO to serve multiple controllers with regard to their organizational structure and size. It also adds Article 41 bis 2 (a processing-activities register for controllers and processors, including purposes/legal basis, recipients including foreign recipients, data categories, expected erasure periods where possible, and security measures) and Article 41 bis 3 (an automated logbook of processing operations, including reasons/timestamps and, where possible, the person who performed/accessed/disclosed the data and recipients). Determine with counsel whether and how these obligations apply to ExportFlow and what organizational arrangements are permissible.
-- Do not conflate the new Title V bis (Articles 45 bis onward) with ordinary SaaS processing: that title is expressly directed to processing for crime prevention, investigations and criminal proceedings. The general rules applicable to ExportFlow's ordinary account, task and billing processing need separate analysis, including cross-border transfers under the applicable general provisions.
-- Algeria's Law No. 18-05 on electronic commerce may be relevant if the service is offered as an electronic-commerce activity. Its scope and requirements for registration, domain/hosting and seller disclosures must be assessed for this particular individually operated developer SaaS/API service before assuming it applies or does not apply. See the [Algerian legal obligations overview](https://countryprofiles.crcgs.academy/countries/algeria/obligations).
-- ExportFlow may serve users in other jurisdictions. Assess any territorial laws that apply to those users and processing activities (including EU/UK data-protection rules where their territorial tests are met); do not claim global compliance based on one country's review.
-
-These are legal research leads, not a legal conclusion. The official consolidated texts and ANPDP guidance should be checked by qualified counsel before publication.
+- ExportFlow may serve users in multiple jurisdictions. Before binding policies are published, obtain qualified review of the consumer, privacy, online-service, tax, and cross-border processing requirements that actually apply to the operator, users, and processing activities.
+- Do not assume that one country's rules govern every user, and do not claim global compliance based on a single-country assessment. Keep public policy copy factual and avoid naming statutes or asserting legal conclusions until they have been specifically reviewed and approved.
+- These are review gates, not a legal conclusion. The internal readiness record should track verified obligations and decisions without turning preliminary research into public policy language.
 
 ## 2. Product facts the policies must reflect
 
@@ -94,7 +90,7 @@ The following are source-inspected engineering facts, not a complete runtime/leg
 - The MCP OAuth flow uses 10-minute access tokens and 30-day refresh tokens.
 - Tenant D1 stores task metadata, operation/state/timestamps, usage/quota snapshots, task events and bounded serialized task results.
 - Task results have a 24-hour logical availability window and a 1.5 MB result ceiling. Expired task rows are deleted only when later task acceptance triggers bounded cleanup (up to 100 expired rows per tenant per acceptance); related `task_events` rows are configured to cascade-delete with their task. This is not a scheduled deletion guarantee or proof of immediate removal from backups, logs or provider infrastructure.
-- Account deletion was implemented and merged to `main` by [PR #515](https://github.com/hhameranede/exportflow/pull/515) in commit `f560653c1c22d3fb26f8c8f3b9614765e7518215`: Account settings requests Better Auth email confirmation; the confirmed `beforeDelete` hook writes a keyed HMAC email fingerprint before identity deletion, closes personal workspaces/revokes their API keys, revokes shared-workspace membership, and blocks deletion if the user is the only active owner of a shared workspace with other members. `afterDelete` removes account-owned workspace API keys/execution history and clears the marker's internal user ID. The existing every-minute Worker Cron purges expired markers and retries pending cleanup in bounded batches. This is merged source implementation, not proof of live Production capability: AUTH_DB migration `0002_account_deletion_retention.sql` must be applied before the UI reports readiness. The merge commit's Worker CI and Site UI Chromium QA both completed successfully; no Production deployment or authenticated runtime acceptance is established by those CI results. The marker expires at the current UTC monthly grant boundary for Free accounts, or the verified current paid subscription period end for paid accounts. Exact-head CI and authenticated Production runtime acceptance remain separate gates.
+- Account deletion was implemented in [PR #515](https://github.com/hhameranede/exportflow/pull/515), merged at `f560653c1c22d3fb26f8c8f3b9614765e7518215`, and deployed to Production on 23 December 2026. The AUTH_DB migration `0002_account_deletion_retention.sql` is applied; Platform and MCP Worker deployments completed. The owner subsequently reported a successful end-to-end account-deletion test. Treat this as owner-confirmed manual acceptance. The flow requires Better Auth email confirmation; `beforeDelete` writes a keyed HMAC fingerprint of the normalized email, closes personal workspaces/revokes their API keys, revokes shared-workspace membership, and blocks deletion if the user is the only active owner of a shared workspace with other members. `afterDelete` removes account-owned workspace API keys/execution history and clears the marker's internal user ID. The existing every-minute Worker Cron purges expired markers and retries pending cleanup in bounded batches. The marker expires at the current UTC monthly grant boundary for Free accounts, or the verified current paid subscription period end for paid accounts. This marker is not a promise of immediate physical erasure from backups, infrastructure logs, payment ledgers, or provider-side copies.
 - The Website Monitoring retention helper requires explicit positive retention-day values and is not connected to a Cron schedule in the inspected source. No approved Production monitoring-history retention duration has been verified.
 - Freemius payment-event intake records are described as immutable in the integration design; their retention/deletion schedule has not been verified. Account/task expiry must not be described as deleting billing, EF Credits ledger, or provider records.
 - Request payloads and idempotency keys are not stored in plaintext in the task store; hashes are used for matching/idempotency.
@@ -126,16 +122,16 @@ This is a commercial policy, not a payment-provider standard. Production offers 
 
 ## 5. Verification work still required
 
-- Confirm the legal consequences of the selected individual-operator capacity and the jurisdictions that apply; assess Law 18-07 as amended by Law 25-11 and the potential scope of Law 18-05.
+- Confirm the legal consequences of the selected individual-operator capacity and obtain qualified review of the consumer, privacy, online-service, tax, and cross-border processing requirements that actually apply.
 - Obtain qualified legal review of the selected individual-operator disclosure, governing law, and any mandatory public address/registration notices. Keep ExportFlow as the public brand; do not add further personal details without a verified legal requirement.
 - Verify current Production bindings and enabled optional providers without reading or exposing secret values.
 - Confirm Cloudflare and any other processor/subprocessor entities, processing regions, contractual terms, logs/analytics retention, backup behavior and provider-side deletion.
 - Inspect live Set-Cookie headers and browser storage on authenticated and unauthenticated flows; enumerate all third-party requests.
-- Determine whether Law 18-07 declaration/authorization requirements and the Law 25-11 DPO, processing-register and automated-logbook obligations apply; document the decision and any required implementation/filings with qualified counsel.
+- Document any confirmed registration, privacy-governance, records-management, and cross-border processing obligations with qualified counsel; do not assume a requirement applies without a supported assessment.
 - Test account deletion, tenant closure, API-key revocation, task expiry and data-subject request handling end to end.
 - Establish an incident/breach-response process consistent with applicable law; verify notification duties and timelines before making promises.
 - Confirm support contact capabilities. State only the verified contact@exportflow.me and support@exportflow.me inbound aliases; do not claim phone, ticketing or outbound sending unless implemented and tested.
-- Decide whether paid checkout will exist. Only then finalize refund/cancellation language to match the actual commercial implementation.
+- Keep refund and cancellation language aligned with the live monthly Freemius implementation; do not describe checkout as unavailable or disabled.
 
 ## 6. Release gates
 
@@ -145,18 +141,18 @@ This is a commercial policy, not a payment-provider standard. Production offers 
 - [ ] Privacy data map, processor list, locations, retention and rights workflow are verified.
 - [ ] Cookie/browser-storage inventory is verified in Production.
 - [ ] Terms, Privacy, Cookies, AUP, Security and Refund policies receive qualified legal review.
-- [ ] Draft warnings and noindex remain until all gates are complete and the owner explicitly approves publication.
+- [x] The owner has designated the current public policy copy as the final ExportFlow policy version. The publication change removes draft notices and permits indexing. This records the owner's publication decision and does not claim external legal certification.
 - [ ] Any payment-provider requirements are handled separately and do not define the platform's legal baseline.
 
 ## 7. Current disposition
 
-The six legal routes have substantive English and Arabic draft content, but they are not final legal instruments. They must remain visibly marked as drafts and noindex until the factual and jurisdictional review is complete. PR #515 is already merged to `main`; this document does not authorize a Production deployment. The next isolated legal-copy change explicitly states that ExportFlow is not a company or separate legal entity and is operated by an individual. Production publication remains gated on runtime verification and qualified jurisdiction-specific legal review.
+The six legal routes contain the owner-designated final public policy copy in English and Arabic, with localized routes for the other supported site languages. ExportFlow is described as an individually operated project/service, not a company or separate legal entity. The owner has instructed that public legal documents must not cite country-specific statutes or regulators; the copy therefore uses product-first wording and preserves mandatory-rights language without naming a country's law. Unverified retention, provider-side storage, and data-location limits remain disclosed rather than replaced with unsupported guarantees. The public route implementation removes draft notices, permits indexing, and includes localized alternate links. This records the owner's publication decision; it is not a claim of independent legal certification. Production deployment remains a separate action requiring explicit approval.
 
 
 ## Individual-operator clarification — 23 December 2026
 
 - The owner explicitly clarified that ExportFlow is not a company. Public copy must describe ExportFlow as a project/service name operated by an individual, not as a company, corporation, or separate legal person.
 - Terms and Privacy (English and Arabic) now state this distinction and identify ABDELLAH SEREIR as the individual operator. No residential address, government identifier, or invented registration detail is added.
-- The existing six-page draft notice and `noindex, nofollow` safeguards remain in place. The copy is not represented as legally certified or as resolving the applicable law, controller/processor allocation, mandatory address/registration disclosures, cross-border transfer requirements, or any filing duties.
+- The final-public-policy branch removes the six-page draft notice and legal-route `noindex` restriction, and enables localized alternate links. The copy is not represented as independently certified; unknown retention, processor, and data-location details remain expressly qualified. No country-specific statute or regulator is named in the public legal copy.
 - PR #515 is already merged to `main` at `f560653c1c22d3fb26f8c8f3b9614765e7518215`; exact-commit Worker CI and Site UI Chromium QA both succeeded. This does not prove deployment. No Production migration, deployment, or live account deletion was performed in this work.
 - The current legal-copy follow-up is isolated on `legal/individual-operator-policy-finalization-20261223`; keep it in one reviewable PR. Do not merge or deploy without separate explicit approval.

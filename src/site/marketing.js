@@ -642,20 +642,6 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
   const legalDocument = isLegal ? renderLegalDocument(path, isAr, escapeHtml) : null;
   const legalSectionLabels = legalDocument?.labels ?? [];
   const legalSectionIds = legalDocument?.sectionIds ?? [];
-  const legalDraftNoticeText = {
-    en: "DRAFT — under review. This document is not a final legal notice or contract. The service details, provider disclosures, and applicable legal requirements remain subject to verification.",
-    ar: "مسودة قيد المراجعة. هذه الوثيقة ليست إشعاراً أو عقداً قانونياً نهائياً. لا يزال التحقق جارياً من تفاصيل الخدمة، وإفصاحات مزودي الخدمات، والمتطلبات القانونية المنطبقة.",
-    fr: "BROUILLON — en cours de révision. Ce document n’est pas un avis juridique ni un contrat définitif. Les détails du service, les prestataires et les exigences légales applicables restent à vérifier.",
-    es: "BORRADOR — en revisión. Este documento no es un aviso legal ni un contrato definitivo. Los detalles del servicio, los proveedores y los requisitos legales aplicables aún deben verificarse.",
-    de: "ENTWURF — in Prüfung. Dieses Dokument ist kein endgültiger Rechtshinweis oder Vertrag. Angaben zum Dienst, zu Anbietern und zu geltenden rechtlichen Anforderungen müssen noch überprüft werden.",
-    pt: "RASCUNHO — em revisão. Este documento não é um aviso legal nem um contrato definitivo. Os detalhes do serviço, os fornecedores e os requisitos legais aplicáveis ainda precisam de verificação.",
-    zh: "草案 — 正在审核。本文件不是最终法律声明或合同。服务详情、服务提供商披露及适用法律要求仍待核实。",
-    ja: "草案 — 確認中。この文書は最終的な法的通知または契約ではありません。サービス内容、提供事業者の開示、適用される法的要件は引き続き確認中です。",
-  };
-  const legalDraftNotice = isLegal
-    ? `<div class="ef-legal-review" role="note">${escapeHtml(legalDraftNoticeText[locale] || legalDraftNoticeText.en)}</div>`
-    : "";
-
   const content = isLegal
     ? (legalDocument?.html ?? "")
     : `<div class="ef-status-banner">
@@ -692,7 +678,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           <nav>${legalSectionLabels.map((label, index) => `<a href="#${legalSectionIds[index]}" data-legal-toc-link${index === 0 ? ' aria-current="location"' : ""}>${escapeHtml(label)}</a>`).join("")}</nav>
         </aside>
         <div class="ef-legal-body" data-legal-body>` : ""}
-      ${legalDraftNotice}${content}
+      ${content}
       ${isLegal ? "</div></div>" : ""}
     </article>
   </section>`;
@@ -740,8 +726,8 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
     extraHeadHtml,
     ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
     ogEyebrow,
-    includeAlternates: !isAuthRoute && routePath !== "/checkout" && !routePath.startsWith("/legal/"),
-    robots: isAuthRoute || routePath === "/checkout" || routePath.startsWith("/legal/") ? "noindex, nofollow" : null,
+    includeAlternates: !isAuthRoute && routePath !== "/checkout",
+    robots: isAuthRoute || routePath === "/checkout" ? "noindex, nofollow" : null,
     skipLabel: ld.skipToContent,
   });
 }
