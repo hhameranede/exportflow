@@ -146,8 +146,17 @@ async function getPublicAuthFeatureStatus(env, configuredStatus) {
     await isOAuthAuthSchemaReady(env.AUTH_DB) &&
     await isTenantOAuthSchemaReady(env.EXPORTFLOW_AUTH_DB);
   const accountDeletionReady = authReady &&
-    await hasSqliteObjects(env.AUTH_DB, "table", ["account_deletion_retention"]) &&
-    await isTenantOAuthSchemaReady(env.EXPORTFLOW_AUTH_DB);
+    await hasSqliteObjects(env.AUTH_DB, "table", [
+      "account_deletion_retention",
+      "workspace_api_keys",
+      "workspace_executions",
+    ]) &&
+    await isTenantOAuthSchemaReady(env.EXPORTFLOW_AUTH_DB) &&
+    await hasSqliteObjects(env.EXPORTFLOW_AUTH_DB, "table", [
+      "api_keys",
+      "freemius_credit_grant_claims",
+      "freemius_entitlements",
+    ]);
   return Object.freeze({
     ...configuredStatus,
     authReady,
