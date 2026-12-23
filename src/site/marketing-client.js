@@ -2600,6 +2600,7 @@ export const MARKETING_JS = `(function () {
         ));
         if (!confirmed) return;
         deleteAccountButton.disabled = true;
+        var deletionRequestSent = false;
         authMessage(deleteStatus, tx(
           "Sending a secure confirmation link…",
           "جارٍ إرسال رابط التأكيد الآمن…"
@@ -2608,6 +2609,7 @@ export const MARKETING_JS = `(function () {
           await authRequest("delete-user", "POST", {
             callbackURL: window.location.origin + localeHref("/signin")
           });
+          deletionRequestSent = true;
           authMessage(deleteStatus, tx(
             "A confirmation link has been sent to your verified email. Your account will be deleted only after you open that link.",
             "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط."
@@ -2625,7 +2627,7 @@ export const MARKETING_JS = `(function () {
             ));
           authMessage(deleteStatus, message, "error");
         } finally {
-          deleteAccountButton.disabled = !(authConfig && authConfig.accountDeletionReady === true);
+          deleteAccountButton.disabled = deletionRequestSent || !(authConfig && authConfig.accountDeletionReady === true);
         }
       });
     }
