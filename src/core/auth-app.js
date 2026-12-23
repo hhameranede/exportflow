@@ -404,7 +404,7 @@ function buildAuthOptions(env, status) {
             to: user.email,
             subject: "Confirm your ExportFlow account deletion",
             heading: "Confirm account deletion",
-            message: "You requested to delete your ExportFlow account. Confirm this request using the button below. Once confirmed, your sign-in identity and workspace access will be removed. To prevent repeated Free monthly grants, a one-way email fingerprint is retained only until the end of your current Free monthly period or verified paid subscription period, then automatically deleted. If you did not request this, ignore this email.",
+            message: "You requested to delete your ExportFlow account. Confirm this request using the button below. Once confirmed, your sign-in identity and workspace access will be removed. To prevent repeated Free monthly grants, a one-way email fingerprint is retained until the end of your current UTC monthly grant period for Free accounts, or until the end of the verified current subscription period for paid accounts. It is then automatically deleted. If you did not request this, ignore this email.",
             actionUrl: url,
             actionLabel: "Confirm account deletion",
           });
