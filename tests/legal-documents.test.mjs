@@ -109,3 +109,17 @@ test("Terms and Privacy identify the confirmed individual operator without inven
     assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
   }
 });
+
+
+test("Privacy explains verified account deletion and the time-bounded anti-abuse fingerprint", () => {
+  const en = renderLegalDocument("/legal/privacy", false, String).html;
+  const ar = renderLegalDocument("/legal/privacy", true, String).html;
+  assert.match(en, /request deletion from Account settings/i);
+  assert.match(en, /keyed, one-way fingerprint of the normalized email/i);
+  assert.match(en, /end of the current UTC Free monthly grant period or the end of a verified paid subscription period/i);
+  assert.match(en, /automated retention sweep deletes the marker after expiry/i);
+  assert.match(ar, /طلب الحذف من إعدادات الحساب/);
+  assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
+  assert.match(ar, /نهاية دورة منحة Free الشهرية الحالية حسب UTC أو نهاية فترة الاشتراك المدفوعة المؤكدة/);
+  assert.match(ar, /مهمة تنظيف آلية بعد انتهاء صلاحيته/);
+});
