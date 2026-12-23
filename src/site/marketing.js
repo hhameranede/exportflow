@@ -256,7 +256,14 @@ function footer(locale, t) {
   const groups = [
     [t.platform, [["/product", t.product], ["/platform", t.platform], ["/pricing", t.pricing]]],
     [t.developers, [["/developers", t.developers], ["/api-reference", "API Reference"], ["/workspace", at.workspaceNavLabel], ["/faq", ld.footerFaq]]],
-    [t.footerLegal, [["/legal/terms", ld.footerTerms], ["/legal/privacy", ld.footerPrivacy], ["/legal/cookies", ld.footerCookies], ["/legal/security", ld.footerSecurity]]],
+    [t.footerLegal, [
+      ["/legal/terms", ld.footerTerms],
+      ["/legal/privacy", ld.footerPrivacy],
+      ["/legal/cookies", ld.footerCookies],
+      ["/legal/refund-policy", ld.footerRefund],
+      ["/legal/acceptable-use", ld.footerAcceptableUse],
+      ["/legal/security", ld.footerSecurity],
+    ]],
   ];
 
   return `<footer class="ef-footer ef-footer-new">
