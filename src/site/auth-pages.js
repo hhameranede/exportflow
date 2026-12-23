@@ -70,6 +70,9 @@ const EN_COPY = {
   deleteAccountRetention: "To prevent deleting and recreating an account for another Free grant, a one-way email fingerprint is retained until the end of the current Free monthly period or verified paid subscription period. It is automatically deleted when that period ends. Billing and security audit records may remain in pseudonymized form.",
   deleteAccountButton: "Request account deletion",
   deleteAccountConfirm: "Request permanent deletion of your ExportFlow account? We will send a confirmation link to your verified email. Nothing is deleted until you confirm from that email.",
+  deleteAccountConfirmTitle: "Confirm account deletion",
+  deleteAccountConfirmButton: "Send confirmation link",
+  deleteAccountCancel: "Cancel",
   deleteAccountRequesting: "Sending a secure confirmation link…",
   deleteAccountSent: "A confirmation link has been sent to your verified email. Your account will be deleted only after you open that link.",
   deleteAccountNotReady: "Account deletion is temporarily unavailable while its storage migration is pending.",
@@ -241,6 +244,9 @@ const COPY = {
     deleteAccountRetention: "لمنع حذف الحساب وإعادة إنشائه للحصول على منحة Free جديدة، نحتفظ ببصمة بريد إلكتروني أحادية الاتجاه حتى نهاية دورة Free الشهرية الحالية أو فترة الاشتراك المدفوعة المؤكدة. تُحذف البصمة تلقائياً عند انتهاء تلك الفترة. قد تبقى سجلات الدفع والأمان بصيغة مستعارة الهوية.",
     deleteAccountButton: "طلب حذف الحساب",
     deleteAccountConfirm: "هل تريد طلب حذف حساب ExportFlow نهائياً؟ سنرسل رابط تأكيد إلى بريدك المؤكد. لن يُحذف شيء حتى تفتح الرابط من البريد.",
+    deleteAccountConfirmTitle: "تأكيد حذف الحساب",
+    deleteAccountConfirmButton: "إرسال رابط التأكيد",
+    deleteAccountCancel: "إلغاء",
     deleteAccountRequesting: "جارٍ إرسال رابط التأكيد الآمن…",
     deleteAccountSent: "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط.",
     deleteAccountNotReady: "حذف الحساب غير متاح مؤقتاً إلى حين تطبيق Migration التخزين.",
@@ -1097,6 +1103,14 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.deleteAccountDanger) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.deleteAccountDesc) + '</p></div></div>' +
         '<p class="ef-acc-card-desc">' + escapeHtml(c.deleteAccountRetention) + '</p>' +
         '<div class="ef-profile-actions"><button type="button" class="ef-btn ef-btn-danger ef-btn-sm" data-account-delete disabled>' + escapeHtml(c.deleteAccountButton) + '</button></div>' +
+        '<div class="ef-account-delete-dialog" data-account-delete-dialog hidden role="group" aria-labelledby="account-delete-confirm-title" aria-describedby="account-delete-confirm-copy">' +
+          '<h3 id="account-delete-confirm-title">' + escapeHtml(c.deleteAccountConfirmTitle) + '</h3>' +
+          '<p id="account-delete-confirm-copy" class="ef-acc-card-desc">' + escapeHtml(c.deleteAccountConfirm) + '</p>' +
+          '<div class="ef-profile-actions">' +
+            '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-account-delete-cancel>' + escapeHtml(c.deleteAccountCancel) + '</button>' +
+            '<button type="button" class="ef-btn ef-btn-danger ef-btn-sm" data-account-delete-confirm>' + escapeHtml(c.deleteAccountConfirmButton) + '</button>' +
+          '</div>' +
+        '</div>' +
         '<p class="ef-form-banner" data-account-delete-status role="status" aria-live="polite">' + escapeHtml(c.deleteAccountNotReady) + '</p>' +
       '</article>' +
     '</div>' +
