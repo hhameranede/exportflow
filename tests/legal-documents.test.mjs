@@ -98,6 +98,7 @@ test("Legal policy bodies avoid obsolete preview claims and provide clickable su
     const html = renderLegalDocument(route, isArabic, String).html;
     assert.doesNotMatch(html, /preview|معاينة|تجريبية|قيد التطوير/i, route);
     assert.ok(html.includes('href="mailto:support@exportflow.me"'), route + " should expose email support");
+    assert.doesNotMatch(html, /received and answered|we reply to reports|we will review the request and reply|تصل الرسائل.*ويتم الرد عليها|سنراجع الطلب ونرد عليك|يستقبل الدعم تقارير الأمان.*ويرد عليها/i, route + " must not promise unverified support handling");
   }
 });
 
