@@ -19,6 +19,7 @@ test("account settings redesign styles the existing account workspace without ch
     "#account-security",
     "#account-billing",
     "#account-sessions",
+    "#account-delete",
   ]) assert.ok(styles.includes(selector), `missing account style selector: ${selector}`);
 
   for (const hook of [
@@ -29,11 +30,13 @@ test("account settings redesign styles the existing account workspace without ch
     "data-account-two-factor",
     "data-freemius-account-summary",
     "data-auth-revoke-all",
+    "data-account-delete",
   ]) assert.ok(pages.includes(hook), `missing existing account behavior hook: ${hook}`);
 });
 
 test("authenticated and checkout surface styles are composed into the public stylesheet", () => {
   assert.ok(MARKETING_CSS.includes(FRONTEND_SURFACES_CSS), "surface styles must be included in the delivered site CSS");
+  assert.ok(MARKETING_CSS.includes(".ef-account-danger"), "account deletion must use the dedicated danger-zone treatment");
 });
 
 test("account settings layout includes narrow-screen, RTL-safe logical spacing and reduced-motion treatment", () => {
