@@ -238,6 +238,25 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.equal(MARKETING_PATHS.includes("/checkout"), false);
 });
 
+test("public pricing comparison uses source-linked prices without equating provider credit units", async () => {
+  const page = await getWebsiteResponse("/compare");
+  assert.ok(page);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  for (const expected of ["ExportFlow", "Firecrawl", "Tavily", "Exa", "Parallel", "TinyFish", "$9.99", "$29.99", "$19", "$30", "$4 per 1,000 requests", "$1 per 1,000 requests", "$0.005 per Search", "https://www.firecrawl.dev/pricing", "https://www.tavily.com/pricing", "https://exa.ai/pricing/", "https://parallel.ai/pricing", "https://www.tinyfish.ai/pricing"]) {
+    assert.ok(html.includes(expected), "Missing comparison item: " + expected);
+  }
+  assert.match(html, /not presented as equivalent|not an industry-wide standard/i);
+  assert.match(html, /23 December 2026/);
+
+  const arabic = await getWebsiteResponse("/ar/compare");
+  assert.equal(arabic.status, 200);
+  const arabicHtml = await arabic.text();
+  assert.match(arabicHtml, /قارن أسعار أدوات Web Intelligence/);
+  assert.match(arabicHtml, /ليست معياراً موحداً|ليست مساوية/);
+  assert.match(html, /href="\/compare"/);
+});
+
 test("primary navigation exposes the compact canonical information architecture", async () => {
   const home = await getWebsiteResponse("/").text();
   assert.match(home, /href="\/use-cases"/);
