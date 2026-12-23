@@ -35,7 +35,7 @@ test("Terms describe the current monthly service and support model", () => {
 test("Privacy describes data use, retention, payment processing, and active support", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
-  assert.match(en, /caller-supplied URLs and request parameters/i);
+  assert.match(en, /caller-supplied URLs, execution goals and request parameters/i);
   assert.doesNotMatch(en, /third-party search infrastructure|ExportFlow Search|operations include Fetch, Map, Crawl, Extract, Search/i);
   assert.doesNotMatch(ar, /مزودي بحث|ExportFlow Search|Search وResearch/);
   assert.match(en, /Freemius provides subscription checkout and payment processing/i);
