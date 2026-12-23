@@ -492,6 +492,49 @@ test("Better Auth account deletion requires email confirmation and server-side r
   assert.equal(typeof options.user.validateUserInfo, "function");
 });
 
+test("same-email deletion cooldown blocks new email/password and OAuth identities", async () => {
+  const statements = [];
+  const authDb = {
+    prepare(sql) {
+      const statement = {
+        sql,
+        params: [],
+        bind(...params) { this.params = params; return this; },
+        async first() {
+          if (this.sql.includes("sqlite_master")) return { name: "account_deletion_retention" };
+          if (this.sql.includes("SELECT expires_at FROM account_deletion_retention")) {
+            assert.equal(this.params[0].length, 64, "only the keyed email fingerprint may be queried");
+            assert.notEqual(this.params[0], "user@example.com");
+            return { expires_at: "2027-01-01T00:00:00.000Z" };
+          }
+          return null;
+        },
+      };
+      statements.push(statement);
+      return statement;
+    },
+    async batch() { return []; },
+  };
+  const options = getAuthOptions({
+    AUTH_DB: authDb,
+    BETTER_AUTH_SECRET: "test-only-account-deletion-secret-that-is-long-enough",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+
+  for (const source of [
+    { action: "create-user", method: "email" },
+    { action: "create-user", method: "google" },
+  ]) {
+    const result = await options.user.validateUserInfo({
+      user: { email: "User@Example.com" },
+      source,
+    });
+    assert.equal(result.error, "ACCOUNT_DELETION_COOLDOWN");
+    assert.match(result.errorDescription, /current Free monthly period or verified paid subscription period/);
+  }
+  assert.equal(statements.filter((statement) => statement.sql.includes("SELECT expires_at FROM account_deletion_retention")).length, 2);
+});
+
 test("public auth config keeps account deletion disabled until both retention and tenant schemas are ready", async () => {
   const authTables = [
     "user", "session", "account", "verification", "twoFactor",
