@@ -138,6 +138,10 @@ async function buildTenantRevocationStatements(tenantDb, userId, nowIso) {
 
     if (isPersonalWorkspace || activeMembers <= 1) {
       statements.push(tenantDb.prepare(
+        "UPDATE api_keys SET status = 'revoked', revoked_at = ?1 " +
+        "WHERE tenant_id = ?2 AND status = 'active'",
+      ).bind(nowIso, tenantId));
+      statements.push(tenantDb.prepare(
         "UPDATE tenants SET status = 'closed', updated_at = ?1 " +
         "WHERE tenant_id = ?2 AND status = 'active'",
       ).bind(nowIso, tenantId));
