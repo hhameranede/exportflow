@@ -1847,6 +1847,19 @@ export const MARKETING_JS = `(function () {
       linkGoogle.disabled = !googleAllowed;
       linkGoogle.hidden = !googleAllowed;
     }
+
+    var deleteAccountButton = document.querySelector("[data-account-delete]");
+    var deleteAccountStatus = document.querySelector("[data-account-delete-status]");
+    var accountDeletionReady = Boolean(config && config.accountDeletionReady === true);
+    if (deleteAccountButton) deleteAccountButton.disabled = !accountDeletionReady;
+    if (deleteAccountStatus && !accountDeletionReady) {
+      authMessage(deleteAccountStatus, tx(
+        "Account deletion is temporarily unavailable while its storage migration is pending.",
+        "حذف الحساب غير متاح مؤقتاً إلى حين تطبيق Migration التخزين."
+      ), "warning");
+    } else if (deleteAccountStatus) {
+      authMessage(deleteAccountStatus, "");
+    }
   }
 
   async function beginGoogleAuth(mode) {
@@ -2564,6 +2577,58 @@ export const MARKETING_JS = `(function () {
 
   function bindAccountControls() {
     bindTwoFactorControls(document.querySelector("[data-account-workspace]"));
+    var deleteAccountButton = document.querySelector("[data-account-delete]");
+    if (deleteAccountButton && deleteAccountButton.dataset.accountDeleteBound !== "true") {
+      deleteAccountButton.dataset.accountDeleteBound = "true";
+      deleteAccountButton.addEventListener("click", async function (event) {
+        event.preventDefault();
+        var deleteStatus = document.querySelector("[data-account-delete-status]");
+        if (!currentAuthUser || !currentAuthUser.id) {
+          window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
+          return;
+        }
+        if (!authConfig || authConfig.accountDeletionReady !== true) {
+          authMessage(deleteStatus, tx(
+            "Account deletion is temporarily unavailable while its storage migration is pending.",
+            "حذف الحساب غير متاح مؤقتاً إلى حين تطبيق Migration التخزين."
+          ), "warning");
+          return;
+        }
+        var confirmed = window.confirm(tx(
+          "Request permanent deletion of your ExportFlow account? We will send a confirmation link to your verified email. Nothing is deleted until you confirm from that email.",
+          "هل تريد طلب حذف حساب ExportFlow نهائياً؟ سنرسل رابط تأكيد إلى بريدك المؤكد. لن يُحذف شيء حتى تفتح الرابط من البريد."
+        ));
+        if (!confirmed) return;
+        deleteAccountButton.disabled = true;
+        authMessage(deleteStatus, tx(
+          "Sending a secure confirmation link…",
+          "جارٍ إرسال رابط التأكيد الآمن…"
+        ), "warning");
+        try {
+          await authRequest("delete-user", "POST", {
+            callbackURL: window.location.origin + localeHref("/signin")
+          });
+          authMessage(deleteStatus, tx(
+            "A confirmation link has been sent to your verified email. Your account will be deleted only after you open that link.",
+            "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط."
+          ), "success");
+        } catch (error) {
+          var code = String(error && (error.code || error.message) || "");
+          var message = code.indexOf("ACCOUNT_DELETION_TRANSFER_OWNERSHIP_REQUIRED") >= 0
+            ? tx(
+              "Transfer ownership of every shared workspace before deleting this account.",
+              "انقل ملكية كل مساحة عمل مشتركة قبل حذف هذا الحساب."
+            )
+            : (error && error.message ? error.message : tx(
+              "Could not request account deletion. Please try again or contact support.",
+              "تعذر طلب حذف الحساب. حاول مجدداً أو تواصل مع الدعم."
+            ));
+          authMessage(deleteStatus, message, "error");
+        } finally {
+          deleteAccountButton.disabled = !(authConfig && authConfig.accountDeletionReady === true);
+        }
+      });
+    }
     var profileForm = document.querySelector("[data-account-profile-form]");
     if (profileForm) {
       var profileNameInput = profileForm.elements.name;
