@@ -66,7 +66,7 @@ test("MCP OAuth sign-in preserves the signed authorization return across every a
   );
   assert.match(
     MARKETING_JS,
-    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(!nextParam && !oauthQuery\) return;[\s\S]*?url\.searchParams\.delete\("sig"\);[\s\S]*?url\.searchParams\.delete\("ba_param"\);[\s\S]*?url\.searchParams\.append\(key, value\);/,
+    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(!nextParam && !oauthQuery\) return;[\s\S]*?var signedParams = new URLSearchParams\(oauthQuery\);[\s\S]*?signedParams\.forEach\(function \(_value, key\) \{[\s\S]*?url\.searchParams\.delete\(key\);[\s\S]*?signedParams\.forEach\(function \(value, key\) \{[\s\S]*?url\.searchParams\.append\(key, value\);/,
     "sign-up and other account links must retain all signed OAuth query parameters without duplicates",
   );
   assert.match(MARKETING_JS, /var nextDest = getSafeNextPath\(localeHref\("\/account"\)\);[\s\S]*?callbackURL: window\.location\.origin \+ nextDest/,
