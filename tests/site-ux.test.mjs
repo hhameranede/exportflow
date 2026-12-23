@@ -152,13 +152,13 @@ test("every declared marketing route renders its shared navigation and page shel
   }
 });
 
-test("legal routes expose readable customer-facing policy navigation while remaining noindex", async () => {
+test("final legal routes expose readable customer-facing policy navigation and indexing", async () => {
   for (const path of ["/legal/terms", "/legal/privacy", "/legal/cookies", "/legal/refund-policy", "/legal/acceptable-use", "/legal/security"]) {
     const html = await fetchHtml(path);
     assert.match(html, /data-legal-document/u, path + " should use the legal reading layout");
     assert.match(html, /data-reading-progress/u, path + " should expose reading progress");
     assert.equal((html.match(/data-legal-toc-link/g) || []).length, (html.match(/id="legal-section-/g) || []).length, path + " should link every document section");
-    assert.match(html, /<meta name="robots" content="noindex, nofollow">/u, path + " must remain excluded from indexing pending legal review");
+    assert.match(html, /<meta name="robots" content="index, follow/u, path + " should be indexable as a published legal policy");
     assert.doesNotMatch(html, /Review required before publication|draft framework for review|It is not legal advice/u, path + " must not expose internal draft warnings");
   }
 });
