@@ -493,9 +493,13 @@ test("Better Auth account deletion requires email confirmation and server-side r
 });
 
 test("public auth config keeps account deletion disabled until both retention and tenant schemas are ready", async () => {
-  const authTables = ["user", "session", "account", "verification", "twoFactor", "account_deletion_retention"];
+  const authTables = [
+    "user", "session", "account", "verification", "twoFactor",
+    "account_deletion_retention", "workspace_api_keys", "workspace_executions",
+  ];
   const tenantObjects = [
     "tenants", "plan_policies", "tenant_request_usage", "tenant_memberships", "tenant_oauth_selections",
+    "api_keys", "freemius_credit_grant_claims", "freemius_entitlements",
     "guard_tenant_membership_last_owner", "prevent_tenant_membership_identity_update",
     "prevent_tenant_membership_delete", "bump_tenant_membership_version_on_tenant_state_change",
   ];
