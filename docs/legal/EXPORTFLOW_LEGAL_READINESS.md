@@ -4,6 +4,32 @@
 **Status:** internal working document; not legal advice and not a declaration of compliance.  
 **Brand:** ExportFlow. The owner has chosen ExportFlow as the public-facing brand. Do not add a personal name to public-facing copy by default.
 
+## Production and source re-verification — 23 December 2026
+
+This read-only checkpoint was performed against GitHub `main` at `4a6cf2d883d59d6bc5f477b66765b6d4936d7fb0` and the connected Cloudflare Production account. It does not authorize or perform a merge, deployment, DNS, secret, permission, billing, or data mutation.
+
+### Current Production evidence
+
+- Cloudflare reports `exportflow-platform` active version `c37feb48-92cb-4c01-b328-ab77c72f36a9` at 100%, deployment created 23 December 2026 00:10:51 UTC.
+- Cloudflare reports `exportflow-mcp-preview` active version `4fca941e-0230-4569-a398-04b75c8ea4bf` at 100%, deployment created 23 December 2026 00:27:57 UTC. Its deployment environment binding is `production`; the Worker name still contains the historical `preview` label.
+- Production Platform settings expose Cloudflare D1, KV, Durable Objects, Browser, email, and screenshot-cache bindings. Secret values were not read.
+- Production Platform has `AUTH_EMAIL_PROVIDER=resend`, a Resend API-key binding, Google OAuth credential bindings, and Freemius Live checkout / billing feature flags enabled. This confirms configuration, not successful end-to-end delivery or payment acceptance.
+- Production MCP settings include Gemini and OpenAlex secret bindings, but the currently inspected task pipeline supports Fetch, Map, Crawl, Extract, and caller-URL-only Research. `src/core/research.js` explicitly excludes website discovery and general web search. Do not describe a retired built-in Search capability as active.
+- Read-only D1 inspection confirmed the authentication database stores account profile fields, provider account records, sessions (including IP address and user agent), email verification records, MFA enrollment/recovery records, OAuth clients/consents/access/refresh-token records, workspace API-key hashes/metadata, and workspace execution metadata including goals and requested URLs.
+- Read-only D1 inspection confirmed the tenant database stores tenant memberships, API-key hashes/scopes/status, task metadata/events/results, usage and EF Credit ledger records, subscription/entitlement/payment-event metadata, and Website Monitoring targets/checks/incidents.
+- The application source configures 7-day auth sessions with a 12-hour update age, 10-minute OAuth access tokens, and 30-day refresh tokens. Task results have a 24-hour logical availability window and 1.5 MB ceiling; expired rows become eligible for cleanup during later task acceptance. This is not proof of immediate deletion from logs, backups, or provider infrastructure.
+- Both Production D1 databases report `running_in_region=WEUR` and `jurisdiction=null`. A region hint is not a data-residency guarantee; no jurisdiction pin is configured.
+- Source and runtime settings identify Cloudflare infrastructure, Resend for account email, Google OAuth, Google Fonts on selected localized pages, Freemius for checkout/payment, and Cloudflare Email Routing for inbound contact aliases. Destination websites selected by users receive the actual outbound Fetch requests.
+- Cloudflare Worker settings report `logpush=false`; this does not establish the retention behavior of all Cloudflare platform logs, backups, or other provider-side records.
+
+### Legal-document corrections prepared
+
+- The public legal routes were still `noindex, nofollow`, but the site tests actively prohibited visible draft warnings. This contradicted the release gate below.
+- The legal copy is being aligned with the verified account, MFA, OAuth, task, monitoring, EF Credits, payment-event, Resend, Google, Cloudflare, Freemius, and caller-supplied URL data flows.
+- The privacy copy must not imply a completed legal-basis assessment, complete deletion workflow, complete retention schedule, or data-residency guarantee.
+- All six legal pages must visibly say that they are drafts, remain `noindex, nofollow`, and stay unpublished as final/binding policies until the release gates below are completed.
+- No personal name or home address is inserted into public copy by default. The contracting operator's legal identity/capacity and any mandatory public disclosures require a verified legal decision.
+
 ## 1. What governs these policies
 
 The legal pages must describe the actual ExportFlow service and actual data flows. They are not to be written to satisfy a payment provider's checklist. A payment provider's requirements belong in a separate commercial/onboarding workstream and must not dictate the platform's Terms, Privacy, Cookies, Acceptable Use, Security, or Refund policy.
