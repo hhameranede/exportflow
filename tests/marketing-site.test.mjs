@@ -614,7 +614,7 @@ test("account routes render real-auth UI, stay noindex, and are excluded from th
 
 
 
-test("each legal route renders its substantive English policy with active support and noindex", async () => {
+test("each final legal route renders its substantive English policy with active support and indexability", async () => {
   const cases = [
     ["/legal/terms", /Who provides ExportFlow/, /Acceptable use and responsibilities/],
     ["/legal/privacy", /Information processed/, /Storage and retention/],
@@ -628,10 +628,9 @@ test("each legal route renders its substantive English policy with active suppor
     const html = await getWebsiteResponse(path).text();
     assert.match(html, first, path + " should render its own policy sections");
     assert.match(html, second, path + " should disclose relevant policy details");
-    assert.match(html, /noindex, nofollow/);
+    assert.match(html, /<meta name="robots" content="index, follow/u);
     assert.match(html, /support@exportflow\.me/);
-    assert.match(html, /class="ef-legal-review" role="note"/);
-    assert.match(html, /DRAFT — under review/);
+    assert.doesNotMatch(html, /ef-legal-review|DRAFT — under review|Algeria|Algerian|قانون جزائري/i);
   }
 
   const privacyEn = await getWebsiteResponse("/legal/privacy").text();
