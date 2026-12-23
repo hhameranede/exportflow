@@ -72,7 +72,7 @@ test("Privacy describes data use, retention, payment processing, and active supp
   assert.match(en, /not a data-residency guarantee/i);
   assert.match(en, /complete, verified retention schedule.*has not yet been established/i);
   assert.match(ar, /لم يتم بعد التحقق من جدول احتفاظ كامل/);
-  assert.match(ar, /لم يتم بعد التحقق الكامل من إجراءات استقبال الطلبات/);
+  assert.match(ar, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 });
 
 test("Refund policy explains monthly subscriptions and the actual support request route", () => {
