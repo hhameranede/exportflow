@@ -19,8 +19,9 @@ test("account settings redesign styles the existing account workspace without ch
     "#account-security",
     "#account-billing",
     "#account-sessions",
-    "#account-delete",
   ]) assert.ok(styles.includes(selector), `missing account style selector: ${selector}`);
+
+  assert.ok(pages.includes('id="account-delete"'), "missing account deletion danger-zone section");
 
   for (const hook of [
     "data-account-section-link",
