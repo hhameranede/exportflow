@@ -2,7 +2,15 @@
 
 **Purpose:** product-first legal and privacy readiness. This document is independent of any payment provider.  
 **Status:** internal working document; not legal advice and not a declaration of compliance.  
-**Brand:** ExportFlow. The owner has chosen ExportFlow as the public-facing brand. Do not add a personal name to public-facing copy by default.
+**Brand:** ExportFlow. The owner has explicitly confirmed that the contracting operator is ABDELLAH SEREIR acting in an individual capacity. This authorizes including the supplied name in the draft Terms and Privacy pages; it does not authorize publication or Production deployment.
+
+## Operator identity confirmation — 23 December 2026
+
+- Owner explicitly selected an individual operator identity: **ABDELLAH SEREIR**.
+- Updated the draft Terms and Privacy pages in English and Arabic to identify ABDELLAH SEREIR as the individual operator.
+- No residential address, national ID, date of birth, or other private identifier was added.
+- Applicable governing law, controller/processor roles, and any mandatory public address/registration disclosures remain unresolved and require jurisdiction-specific review.
+- This is authorization to include the supplied name in the reviewable draft only; PR #513 remains Draft and no merge, deployment, Production publication, or OpenAI submission is authorized.
 
 ## Production and source re-verification — 23 December 2026
 
