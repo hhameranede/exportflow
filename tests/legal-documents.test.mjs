@@ -99,16 +99,16 @@ test("Legal policy bodies avoid obsolete preview claims and provide clickable su
   }
 });
 
-test("Terms and Privacy identify the confirmed individual operator without inventing an address", () => {
+test("Terms and Privacy describe the individual operator without publishing a personal name or address", () => {
   for (const isArabic of [false, true]) {
     const terms = renderLegalDocument("/legal/terms", isArabic, String).html;
     const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
-    assert.match(terms, /ABDELLAH SEREIR/);
-    assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /مشغّل فردي/ : /operated by an individual/i);
+    assert.match(privacy, isArabic ? /مشغّل فردي/ : /operated by an individual/i);
+    assert.doesNotMatch(terms, /ABDELLAH SEREIR|Algeria|Algerian|قانون جزائري/i);
+    assert.doesNotMatch(privacy, /ABDELLAH SEREIR|Algeria|Algerian|قانون جزائري/i);
     assert.match(terms, isArabic ? /ليس شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
     assert.match(privacy, isArabic ? /ليسا شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
-    assert.doesNotMatch(terms, /Algeria|Algerian|قانون جزائري|jurisdiction-specific review|مراجعة قانونية بحسب الاختصاص/i);
-    assert.doesNotMatch(privacy, /Algeria|Algerian|قانون جزائري|jurisdiction-specific review|مراجعة قانونية بحسب الاختصاص/i);
     assert.match(privacy, isArabic ? /بتوجيه من المستخدم/ : /at the user's direction/i);
   }
 });
