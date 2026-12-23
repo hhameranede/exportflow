@@ -183,7 +183,7 @@ test("account deletion stores only a keyed email fingerprint through the current
     assert.equal(auth.raw.prepare("SELECT COUNT(*) AS count FROM workspace_api_keys").get().count, 0);
     assert.equal(auth.raw.prepare("SELECT COUNT(*) AS count FROM workspace_executions").get().count, 0);
     assert.deepEqual(
-      auth.raw.prepare("SELECT user_id,status FROM account_deletion_retention").get(),
+      { ...auth.raw.prepare("SELECT user_id,status FROM account_deletion_retention").get() },
       { user_id: null, status: "active" },
     );
 
