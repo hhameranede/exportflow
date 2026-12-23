@@ -2615,7 +2615,7 @@ export const MARKETING_JS = `(function () {
             "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط."
           ), "success");
         } catch (error) {
-          var code = String(error && (error.code || error.message) || "");
+          var code = String(error && [error.code, error.message].filter(Boolean).join(" ") || "");
           var message = code.indexOf("ACCOUNT_DELETION_TRANSFER_OWNERSHIP_REQUIRED") >= 0
             ? tx(
               "Transfer ownership of every shared workspace before deleting this account.",
