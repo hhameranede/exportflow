@@ -15,19 +15,21 @@ test("all six policy routes render English and Arabic content", () => {
   }
 });
 
-test("Terms describe the current monthly service and support model", () => {
+test("Terms describe the current monthly service and published contact channels", () => {
   const en = renderLegalDocument("/legal/terms", false, String).html;
   const ar = renderLegalDocument("/legal/terms", true, String).html;
   assert.match(en, /Subscriptions offered through the Pricing page are monthly/i);
   assert.match(en, /Freemius/);
   assert.ok(en.includes("support@exportflow.me"));
   assert.ok(en.includes('href="mailto:support@exportflow.me"'));
+  assert.doesNotMatch(en, /received and answered|we reply to reports|we will review the request and reply/i);
   assert.match(en, /not a general-purpose browser/i);
   assert.match(en, /not stated as settled legal conclusions/i);
   assert.doesNotMatch(en, /preview|under development/i);
   assert.match(ar, /الاشتراكات المعروضة في صفحة Pricing شهرية فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
   assert.ok(ar.includes('href="mailto:support@exportflow.me"'));
+  assert.doesNotMatch(ar, /تصل الرسائل.*ويتم الرد عليها|سنراجع الطلب ونرد عليك|يستقبل الدعم تقارير الأمان.*ويرد عليها/);
   assert.match(ar, /لا يُعرض هنا كمسألة محسومة/);
   assert.doesNotMatch(ar, /معاينة|تجريبية|قيد التطوير/);
 });
@@ -48,7 +50,7 @@ test("Cookie and Privacy policies disclose the shared Google Fonts requests accu
   assert.match(privacyAr, /fonts\.gstatic\.com/i);
 });
 
-test("Privacy describes data use, retention, payment processing, and active support", () => {
+test("Privacy describes data use, retention, payment processing, and contact channels", () => {
   const en = renderLegalDocument("/legal/privacy", false, String).html;
   const ar = renderLegalDocument("/legal/privacy", true, String).html;
   assert.match(en, /caller-supplied URLs, execution goals and request parameters/i);
