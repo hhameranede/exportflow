@@ -121,5 +121,5 @@ test("Privacy explains verified account deletion and the time-bounded anti-abuse
   assert.match(ar, /طلب الحذف من إعدادات الحساب/);
   assert.match(ar, /بصمة مشفرة أحادية الاتجاه للبريد الإلكتروني/);
   assert.match(ar, /نهاية دورة منحة Free الشهرية الحالية حسب UTC أو نهاية فترة الاشتراك المدفوعة المؤكدة/);
-  assert.match(ar, /مهمة تنظيف آلية بعد انتهاء صلاحيته/);
+  assert.match(ar, /مهمة تنظيف آلية السجل بعد انتهاء صلاحيته/);
 });
