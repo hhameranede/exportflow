@@ -622,11 +622,27 @@ async function checkLocalAccountLifecycle(browser) {
   async function signIn(password) {
     await page.goto(baseUrl + "/signin", { waitUntil: "domcontentloaded" });
     const form = page.locator('[data-auth-form="signin"]');
-    await form.waitFor({ state: "visible", timeout: 10000 });
-    await form.locator("#auth-email").fill(email);
-    await form.locator("#auth-password").fill(password);
-    await form.locator('button[type="submit"]').click();
-    await page.waitForFunction(() => Boolean(document.querySelector("[data-signin-totp-form]")), null, { timeout: 12000 }).catch(() => null);
+    // Email verification may already establish an authenticated session. The
+    // application correctly redirects authenticated visitors from /signin
+    // straight to /account, so the lifecycle test must support both paths.
+    await page.waitForFunction(() =>
+      Boolean(document.querySelector('[data-auth-form="signin"]')) ||
+      window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+    null, { timeout: 10000 });
+    if (await form.isVisible().catch(() => false)) {
+      await form.locator("#auth-email").fill(email);
+      await form.locator("#auth-password").fill(password);
+      await form.locator('button[type="submit"]').click();
+    } else {
+      assert.ok(
+        window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+        "An authenticated sign-in visit must redirect to Account",
+      );
+    }
+    await page.waitForFunction(() =>
+      Boolean(document.querySelector("[data-signin-totp-form]")) ||
+      window.location.pathname.replace(/\\/$/, "").endsWith("/account"),
+    null, { timeout: 12000 });
   }
 
   await page.goto(baseUrl + "/signup", { waitUntil: "domcontentloaded" });
