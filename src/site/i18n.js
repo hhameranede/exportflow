@@ -38,6 +38,8 @@ const LOCALE_DATA = {
     footerTerms: "Terms",
     footerPrivacy: "Privacy",
     footerCookies: "Cookies",
+    footerRefund: "Refund Policy",
+    footerAcceptableUse: "Acceptable Use",
     footerSecurity: "Security",
     featuredSpecs: [
       ["1", "MiB", "Response payload ceiling"],
@@ -138,6 +140,8 @@ const LOCALE_DATA = {
     footerTerms: "الشروط",
     footerPrivacy: "الخصوصية",
     footerCookies: "ملفات الارتباط",
+    footerRefund: "سياسة الاسترداد",
+    footerAcceptableUse: "الاستخدام المقبول",
     footerSecurity: "سياسة الأمان",
     featuredSpecs: [
       ["1", "MiB", "السقف الأقصى لحجم الاستجابة"],
@@ -238,6 +242,8 @@ const LOCALE_DATA = {
     footerTerms: "Conditions",
     footerPrivacy: "Confidentialité",
     footerCookies: "Cookies",
+    footerRefund: "Remboursements",
+    footerAcceptableUse: "Utilisation acceptable",
     footerSecurity: "Sécurité",
     featuredSpecs: [
       ["1", "MiB", "Plafond de réponse"],
@@ -351,6 +357,8 @@ LOCALE_DATA.es = makeCompactLocale({
   footerTerms: "Términos",
   footerPrivacy: "Privacidad",
   footerCookies: "Cookies",
+  footerRefund: "Reembolsos",
+  footerAcceptableUse: "Uso aceptable",
   footerSecurity: "Seguridad",
 });
 
@@ -386,6 +394,8 @@ LOCALE_DATA.de = makeCompactLocale({
   footerTerms: "Bedingungen",
   footerPrivacy: "Datenschutz",
   footerCookies: "Cookies",
+  footerRefund: "Rückerstattungen",
+  footerAcceptableUse: "Zulässige Nutzung",
   footerSecurity: "Sicherheit",
 });
 
@@ -421,6 +431,8 @@ LOCALE_DATA.pt = makeCompactLocale({
   footerTerms: "Termos",
   footerPrivacy: "Privacidade",
   footerCookies: "Cookies",
+  footerRefund: "Reembolsos",
+  footerAcceptableUse: "Uso aceitável",
   footerSecurity: "Segurança",
 });
 
@@ -456,6 +468,8 @@ LOCALE_DATA.zh = makeCompactLocale({
   footerTerms: "服务条款",
   footerPrivacy: "隐私政策",
   footerCookies: "Cookie 政策",
+  footerRefund: "退款政策",
+  footerAcceptableUse: "可接受使用",
   footerSecurity: "安全策略",
 });
 
@@ -491,6 +505,8 @@ LOCALE_DATA.ja = makeCompactLocale({
   footerTerms: "利用規約",
   footerPrivacy: "プライバシー",
   footerCookies: "Cookie ポリシー",
+  footerRefund: "返金ポリシー",
+  footerAcceptableUse: "利用規定",
   footerSecurity: "セキュリティ",
 });
 
