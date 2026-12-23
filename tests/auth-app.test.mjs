@@ -381,6 +381,13 @@ test("Resend can deliver Preview account verification and password-reset emails 
       assert.equal(request.body.to, "new-preview-user@example.net");
     }
     assert.match(requests[0].body.html, /safe-test-token/);
+    for (const request of requests) {
+      assert.match(request.body.html, /raw\\.githubusercontent\\.com\\/hhameranede\\/exportflow\\/main\\/assets\\/exportflow-mark\\.svg/);
+      assert.match(request.body.html, /<img[^>]+alt=\\"ExportFlow\\"/);
+      assert.match(request.body.html, /ExportFlow · The execution layer for AI/);
+      assert.match(request.body.html, /copy and paste this link/);
+      assert.match(request.body.text, /https:\\/\\/preview\\.example\\/(verify|reset)\\?/);
+    }
     assert.match(requests[1].body.html, /safe-reset-token/);
     assert.equal(requests[0].body.subject, "Verify your ExportFlow email");
     assert.equal(requests[1].body.subject, "Reset your ExportFlow password");
