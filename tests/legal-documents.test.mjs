@@ -71,7 +71,7 @@ test("Refund policy explains monthly subscriptions and the actual support reques
   assert.ok(ar.includes('href="https://customers.freemius.com/withdraw"'));
   assert.match(ar, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
   assert.ok(ar.includes("support@exportflow.me"));
-  assert.doesNotMatch(en, /preview|draft|not yet available/i);
+  assert.doesNotMatch(en, /preview|draft|not yet available|no public paid plan|no public subscription price/i);
   assert.doesNotMatch(ar, /معاينة|مسودة|مستقبلاً/);
 });
 
