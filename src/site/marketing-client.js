@@ -2578,11 +2578,14 @@ export const MARKETING_JS = `(function () {
   function bindAccountControls() {
     bindTwoFactorControls(document.querySelector("[data-account-workspace]"));
     var deleteAccountButton = document.querySelector("[data-account-delete]");
-    if (deleteAccountButton && deleteAccountButton.dataset.accountDeleteBound !== "true") {
+    var deleteDialog = document.querySelector("[data-account-delete-dialog]");
+    var deleteConfirmButton = document.querySelector("[data-account-delete-confirm]");
+    var deleteCancelButton = document.querySelector("[data-account-delete-cancel]");
+    var deleteStatus = document.querySelector("[data-account-delete-status]");
+    if (deleteAccountButton && deleteDialog && deleteConfirmButton && deleteAccountButton.dataset.accountDeleteBound !== "true") {
       deleteAccountButton.dataset.accountDeleteBound = "true";
-      deleteAccountButton.addEventListener("click", async function (event) {
+      deleteAccountButton.addEventListener("click", function (event) {
         event.preventDefault();
-        var deleteStatus = document.querySelector("[data-account-delete-status]");
         if (!currentAuthUser || !currentAuthUser.id) {
           window.location.assign(localeHref("/signin") + "?next=" + encodeURIComponent(window.location.pathname));
           return;
@@ -2594,12 +2597,21 @@ export const MARKETING_JS = `(function () {
           ), "warning");
           return;
         }
-        var confirmed = window.confirm(tx(
-          "Request permanent deletion of your ExportFlow account? We will send a confirmation link to your verified email. Nothing is deleted until you confirm from that email.",
-          "هل تريد طلب حذف حساب ExportFlow نهائياً؟ سنرسل رابط تأكيد إلى بريدك المؤكد. لن يُحذف شيء حتى تفتح الرابط من البريد."
-        ));
-        if (!confirmed) return;
+        deleteDialog.hidden = false;
+        deleteConfirmButton.focus();
+      });
+      if (deleteCancelButton) {
+        deleteCancelButton.addEventListener("click", function () {
+          deleteDialog.hidden = true;
+          deleteAccountButton.focus();
+        });
+      }
+      deleteConfirmButton.addEventListener("click", async function (event) {
+        event.preventDefault();
+        if (!authConfig || authConfig.accountDeletionReady !== true) return;
         deleteAccountButton.disabled = true;
+        deleteConfirmButton.disabled = true;
+        if (deleteCancelButton) deleteCancelButton.disabled = true;
         var deletionRequestSent = false;
         authMessage(deleteStatus, tx(
           "Sending a secure confirmation link…",
@@ -2610,6 +2622,7 @@ export const MARKETING_JS = `(function () {
             callbackURL: window.location.origin + localeHref("/signin")
           });
           deletionRequestSent = true;
+          deleteDialog.hidden = true;
           authMessage(deleteStatus, tx(
             "A confirmation link has been sent to your verified email. Your account will be deleted only after you open that link.",
             "أُرسل رابط التأكيد إلى بريدك المؤكد. لن يُحذف الحساب إلا بعد فتح الرابط."
@@ -2627,6 +2640,8 @@ export const MARKETING_JS = `(function () {
             ));
           authMessage(deleteStatus, message, "error");
         } finally {
+          deleteConfirmButton.disabled = false;
+          if (deleteCancelButton) deleteCancelButton.disabled = false;
           deleteAccountButton.disabled = deletionRequestSent || !(authConfig && authConfig.accountDeletionReady === true);
         }
       });
