@@ -645,7 +645,7 @@ test("each legal route renders its substantive English policy with active suppor
   assert.match(privacyAr, /المعلومات التي تتم معالجتها/);
   assert.match(privacyAr, /تتوفر نتائج المهام منطقياً لمدة 24 ساعة/);
   assert.match(privacyAr, /WEUR/);
-  assert.match(privacyAr, /لم يتم بعد التحقق الكامل/);
+  assert.match(privacyAr, /يمكنك طلب حذف الحساب من إعدادات الحساب/);
 
   const refundAr = await getWebsiteResponse("/ar/legal/refund-policy").text();
   assert.match(refundAr, /تُقدَّم اشتراكات ExportFlow بنظام شهري فقط/);
