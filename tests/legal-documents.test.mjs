@@ -105,6 +105,10 @@ test("Terms and Privacy identify the confirmed individual operator without inven
     const privacy = renderLegalDocument("/legal/privacy", isArabic, String).html;
     assert.match(terms, /ABDELLAH SEREIR/);
     assert.match(privacy, /ABDELLAH SEREIR/);
+    assert.match(terms, isArabic ? /ليس شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
+    assert.match(privacy, isArabic ? /ليسا شركة أو شخصاً اعتبارياً مستقلاً/ : /not a company or a separate legal entity/i);
+    assert.match(terms, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
+    assert.match(privacy, isArabic ? /مراجعة قانونية بحسب الاختصاص/ : /jurisdiction-specific review/i);
     assert.match(terms, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
     assert.match(privacy, isArabic ? /عنوان عام أو بيانات تسجيل/ : /public address or registration disclosures/);
   }
