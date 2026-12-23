@@ -49,6 +49,7 @@ const MARKETING_ROUTE_ALIASES = Object.freeze({
   "/changelog": "/platform",
   "/solutions": "/use-cases",
   "/docs": "/developers",
+  "/docs/api": "/api-reference",
   "/integrations": "/developers",
   "/resources": "/developers",
   "/blog": "/platform",
