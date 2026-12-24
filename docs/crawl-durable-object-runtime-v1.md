@@ -30,8 +30,8 @@ These are code-level validation and storage bounds. They are not a throughput pr
 1. The existing tenant Task Store creates one Task and reserves quota once using its idempotency key.
 2. The Task transitions from `accepted` to `running`; a tenant-scoped Durable Object receives the same Task ID.
 3. The DO writes a `seeding` record and a recovery Alarm before outbound seed retrieval. A short SQLite lease lets a later Alarm retry seed initialization after an isolate interruption.
-4. The seed phase checks robots.txt, traverses up to eight same-origin sitemap documents (including nested sitemap indexes), and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
-5. Each Alarm processes up to eight queued URLs sequentially. Completed page bodies, URL state, counters and discovered links are committed together in a synchronous SQLite transaction.
+4. The seed phase checks robots.txt, traverses up to 32 same-origin sitemap documents (including nested sitemap indexes), and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
+5. Each Alarm processes up to 16 queued URLs sequentially. Completed page bodies, URL state, counters and discovered links are committed together in a synchronous SQLite transaction.
 6. Transient HTTP failures are retried with bounded delay. Permanent failures, a truncated frontier or a resource cap with unprocessed work produce a `partial` result. Exhausting the configured depth with no remaining frontier is a normal successful boundary.
 7. The DO writes one compact terminal result into the existing D1 Task row. Page bodies remain in the DO and are read through the same REST or MCP cursor pagination API.
 8. The DO schedules local SQLite cleanup at the Task's 24-hour expiry.
@@ -66,7 +66,7 @@ The quotas are shared with the rest of the account. This design intentionally mi
 - Wrangler dry-run builds for Platform, MCP and isolated Task Acceptance scripts.
 - Local Workerd/SQLite behavior where supported by the test harness.
 - Isolated Cloudflare Acceptance: alarms across multiple invocations, restart/recovery, 100+ page test, pagination, D1 terminal transition and resource receipts.
-- Record DO request counts, SQLite rows read/written, bytes stored, duration and Worker subrequests. Test progressively before treating 10,000 pages as a safe operational cap.
+- Record DO request counts, SQLite rows read/written, bytes stored, duration and Worker subrequests. Test progressively before treating the 25,000-page code ceiling as an operationally sustainable workload; it remains a hard bound, not a throughput guarantee.
 
 No Production namespace, migration, Worker binding, deployment or traffic change is part of this branch.
 
