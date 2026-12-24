@@ -1,0 +1,133 @@
+name: Altare MCP Read-only Bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Read-only Altare MCP operation
+        required: true
+        type: choice
+        options:
+          - altare_whoami
+          - altare_list_apps
+          - altare_get_app
+          - altare_get_app_activity
+          - altare_get_app_deployments
+          - altare_get_app_logs
+      server_id:
+        description: Required for app-specific operations
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-mcp-readonly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  call-altare-mcp:
+    name: Call Preview MCP (read-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call MCP endpoint
+        env:
+          MCP_ENDPOINT: https://altare-mcp-bridge-preview.sameranede.workers.dev/mcp
+          MCP_ACCESS_TOKEN: ${{ secrets.MCP_ACCESS_TOKEN }}
+          MCP_OPERATION: ${{ inputs.operation }}
+          MCP_SERVER_ID: ${{ inputs.server_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          endpoint = os.environ["MCP_ENDPOINT"]
+          token = os.environ.get("MCP_ACCESS_TOKEN", "")
+          operation = os.environ["MCP_OPERATION"]
+          server_id = os.environ.get("MCP_SERVER_ID", "").strip()
+
+          allowed = {
+              "altare_whoami",
+              "altare_list_apps",
+              "altare_get_app",
+              "altare_get_app_activity",
+              "altare_get_app_deployments",
+              "altare_get_app_logs",
+          }
+          if operation not in allowed:
+              raise SystemExit("Unsupported operation.")
+          if operation not in {"altare_whoami", "altare_list_apps"} and not server_id:
+              raise SystemExit("server_id is required for this operation.")
+          if not token:
+              raise SystemExit("Missing GitHub Actions secret: MCP_ACCESS_TOKEN.")
+
+          protocol_version = "2025-03-26"
+
+          def rpc(payload, version=None):
+              headers = {
+                  "Authorization": "Bearer " + token,
+                  "Content-Type": "application/json",
+                  "Accept": "application/json, text/event-stream",
+              }
+              if version:
+                  headers["MCP-Protocol-Version"] = version
+              request = urllib.request.Request(
+                  endpoint,
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers=headers,
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as response:
+                      raw = response.read().decode("utf-8")
+                      content_type = response.headers.get("Content-Type", "")
+                      if "application/json" not in content_type:
+                          raise SystemExit("MCP returned an unexpected content type.")
+                      return json.loads(raw), response.headers
+              except urllib.error.HTTPError as exc:
+                  # Never print request headers or secret values.
+                  detail = exc.read(500).decode("utf-8", "replace")
+                  raise SystemExit(f"MCP HTTP {exc.code}: {detail[:300]}") from None
+              except urllib.error.URLError as exc:
+                  raise SystemExit(f"MCP connection failed: {exc.reason}") from None
+
+          initialized, init_headers = rpc({
+              "jsonrpc": "2.0",
+              "id": 1,
+              "method": "initialize",
+              "params": {
+                  "protocolVersion": protocol_version,
+                  "capabilities": {},
+                  "clientInfo": {"name": "exportflow-github-actions", "version": "1.0.0"},
+              },
+          })
+          if "error" in initialized:
+              raise SystemExit("MCP initialize failed: " + json.dumps(initialized["error"]))
+          protocol_version = initialized.get("result", {}).get("protocolVersion", protocol_version)
+
+          listed, _ = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, protocol_version)
+          available = [item.get("name") for item in listed.get("result", {}).get("tools", [])]
+          if operation not in available:
+              raise SystemExit("Requested read-only tool is not exposed by this MCP server.")
+
+          arguments = {"server_id": server_id} if server_id else {}
+          called, _ = rpc({
+              "jsonrpc": "2.0",
+              "id": 3,
+              "method": "tools/call",
+              "params": {"name": operation, "arguments": arguments},
+          }, protocol_version)
+
+          result = called.get("result", {})
+          if "error" in called or result.get("isError"):
+              print(json.dumps(called, indent=2, ensure_ascii=False))
+              raise SystemExit("MCP tool returned an error.")
+
+          # Output contains only the read-only tool result; never print auth headers.
+          print(json.dumps(result.get("structuredContent", result.get("content", result)), indent=2, ensure_ascii=False))
+          PY
