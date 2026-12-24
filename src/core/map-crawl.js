@@ -1,15 +1,15 @@
 import { validatePublicHttpUrl, fetchPublicResource } from "./http-fetch.js";
 
 export const MAP_CRAWL_LIMITS = Object.freeze({
-  maxPages: 100,
-  maxDepth: 5,
-  maxUrls: 1_000,
-  maxSitemaps: 32,
-  maxPageBytes: 1_048_576,
-  maxRobotsBytes: 1_048_576,
-  maxSitemapBytes: 1_048_576,
-  maxTotalBytes: 134_217_728,
-  timeoutMs: 10_000,
+  maxPages: 10,
+  maxDepth: 3,
+  maxUrls: 250,
+  maxSitemaps: 2,
+  maxPageBytes: 262_144,
+  maxRobotsBytes: 524_288,
+  maxSitemapBytes: 262_144,
+  maxTotalBytes: 4_194_304,
+  timeoutMs: 5_000,
   maxRedirects: 3,
 });
 
@@ -481,17 +481,17 @@ async function createSiteContext(input, options) {
 
 
 export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
-  maxPages: 25_000,
-  defaultPages: 500,
-  maxDepth: 8,
-  maxUrls: 125_000,
-  maxLinksPerPage: 250,
-  maxPageBytes: 262_144,
-  maxTotalBytes: 1_073_741_824,
+  maxPages: 500,
+  defaultPages: 100,
+  maxDepth: 5,
+  maxUrls: 2_500,
+  maxLinksPerPage: 100,
+  maxPageBytes: 131_072,
+  maxTotalBytes: 33_554_432,
   batchSize: 8,
-  maxAttempts: 5,
+  maxAttempts: 3,
   maxPageRead: 10,
-  retentionMs: 48 * 60 * 60 * 1000,
+  retentionMs: 24 * 60 * 60 * 1000,
   alarmDelayMs: 1_000,
 });
 
