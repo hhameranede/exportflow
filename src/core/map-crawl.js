@@ -488,7 +488,7 @@ export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
   maxLinksPerPage: 250,
   maxPageBytes: 262_144,
   maxTotalBytes: 1_073_741_824,
-  batchSize: 16,
+  batchSize: 8,
   maxAttempts: 5,
   maxPageRead: 10,
   retentionMs: 48 * 60 * 60 * 1000,
