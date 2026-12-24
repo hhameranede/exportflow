@@ -862,7 +862,7 @@ test("mapWebsite follows bounded nested sitemap indexes beyond the first two fil
       fetched.push(url);
       if (url.endsWith("/robots.txt")) return {
         status: 200,
-        body: "User-agent: *\\nSitemap: https://example.com/sitemap-index.xml",
+        body: "User-agent: *\nSitemap: https://example.com/sitemap-index.xml",
         bytes: 70,
         contentType: "text/plain",
         finalUrl: url,
