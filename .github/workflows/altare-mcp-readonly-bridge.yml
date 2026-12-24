@@ -63,7 +63,7 @@ jobs:
           }
           if operation not in allowed:
               raise SystemExit("Unsupported operation.")
-          if operation not in {"altare_whoami", "altare_list_apps"} and not server_id:
+          if operation not in {"altare_whoami", "altare_list_apps", "list_tools"} and not server_id:
               raise SystemExit("server_id is required for this operation.")
           if not token:
               raise SystemExit("Missing GitHub Actions secret: MCP_ACCESS_TOKEN.")
