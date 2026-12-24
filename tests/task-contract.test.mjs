@@ -130,14 +130,16 @@ test("REST contract rejects the removed Search operation", () => {
 });
 
 test("REST Research accepts up to 25 normalized Agent-supplied URLs without Search fields", () => {
+  const urls = Array.from({ length: 25 }, (_, index) => `https://source-${index}.example/`);
   const request = validateTaskRequest({
     goal: "Extract evidence from pages found by the Agent",
     operation: "research",
-    urls: ["https://example.org/a", "https://example.net/b"],
+    urls,
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
   });
 
-  assert.deepEqual(request.urls, ["https://example.org/a", "https://example.net/b"]);
+  assert.equal(request.urls.length, 25);
+  assert.deepEqual(request.urls, urls);
   assert.equal(request.query, undefined);
   assert.equal(request.source, undefined);
   assert.equal(request.candidateLimit, undefined);
