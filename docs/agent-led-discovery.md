@@ -23,7 +23,7 @@ Do not ask ExportFlow to repeat discovery when the Agent already has suitable UR
 | Agent has no URL yet | Search using the Agent's own capability or ask the user for a URL; do not call ExportFlow to discover websites |
 | Agent has up to 25 candidate URLs and wants one task to choose/extract the strongest match | `web_research` with `urls` |
 
-`web_research` is URL-only: supply `urls` with 1–25 public HTTP(S) URLs and a schema. It revalidates every URL, fetches candidates in order, and stops when all required fields are satisfied. The result selects the strongest candidate and includes per-candidate attempts/evidence. It does not merge fields from different URLs. Query/source-based Research discovery is not supported.
+`web_research` is URL-only: supply `urls` with 1–25 public HTTP(S) URLs and a schema. It revalidates and processes every supplied URL, returning independent per-source fields, evidence, missing fields, warnings, and status while preserving partial successes. The legacy selected-source fields remain available for compatibility; it does not merge facts across URLs. Query/source-based Research discovery is not supported.
 
 When every source needs an independent result, use separate `web_extract` calls instead of candidate selection.
 
