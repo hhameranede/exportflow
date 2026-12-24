@@ -180,10 +180,10 @@ export function validateTaskRequest(payload) {
   let urls;
   if (researchOperation) {
     if (payload.url !== undefined || payload.query !== undefined || payload.source !== undefined || payload.limit !== undefined) {
-      throw new TaskContractError("INVALID_TASK", "Research does not discover websites. Supply 1 to 25 URLs in the urls field.", 400);
+      throw new TaskContractError("INVALID_TASK", "Research does not discover websites. Supply 1 to 8 URLs in the urls field.", 400);
     }
-    if (!Array.isArray(payload.urls) || payload.urls.length < 1 || payload.urls.length > 25) {
-      throw new TaskContractError("INVALID_URLS", "Research requires 1 to 25 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.", 400);
+    if (!Array.isArray(payload.urls) || payload.urls.length < 1 || payload.urls.length > 8) {
+      throw new TaskContractError("INVALID_URLS", "Research requires 1 to 8 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.", 400);
     }
     const seen = new Set();
     urls = payload.urls.map((candidate) => {
@@ -212,9 +212,9 @@ export function validateTaskRequest(payload) {
     if (value !== undefined && (!Number.isInteger(value) || value < min || value > max)) throw new TaskContractError("INVALID_LIMIT", name + " must be an integer between " + min + " and " + max + ".", 400);
     return value;
   };
-  const maxUrls = bounded("maxUrls", payload.maxUrls, 1, 1_000);
-  const maxPages = bounded("maxPages", payload.maxPages, 1, 25_000);
-  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 8);
+  const maxUrls = bounded("maxUrls", payload.maxUrls, 1, 250);
+  const maxPages = bounded("maxPages", payload.maxPages, 1, 500);
+  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 5);
   if (payload.maxUrls !== undefined && operation !== "map") throw new TaskContractError("INVALID_LIMIT", "maxUrls is only supported for map.", 400);
   if ((payload.maxPages !== undefined || payload.maxDepth !== undefined) && operation !== "crawl") throw new TaskContractError("INVALID_LIMIT", "maxPages and maxDepth are only supported for crawl.", 400);
   let schema;
