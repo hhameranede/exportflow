@@ -167,6 +167,25 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
 });
 
 
+test("Map contract accepts the expanded URL ceiling and rejects values above it", () => {
+  const accepted = validateTaskRequest({
+    goal: "Map a public site",
+    operation: "map",
+    url: "https://example.com/",
+    maxUrls: 1_000,
+  });
+  assert.equal(accepted.maxUrls, 1_000);
+  assert.throws(
+    () => validateTaskRequest({
+      goal: "Map a public site",
+      operation: "map",
+      url: "https://example.com/",
+      maxUrls: 1_001,
+    }),
+    error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
+  );
+});
+
 test("Crawl contract accepts the new bounded page/depth range and rejects values above it", () => {
   const accepted = validateTaskRequest({
     goal: "Crawl a bounded public site",
