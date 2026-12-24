@@ -56,6 +56,57 @@ test("Research preserves a safe HTTP status from a thrown Fetch adapter error", 
 
 
 
+test("Research evaluates every supplied URL and returns per-source evidence", async () => {
+  const urls = [
+    "https://example.org/research-one",
+    "https://example.org/research-two",
+    "https://example.org/research-three",
+  ];
+  const calls = [];
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => {
+      calls.push(input.url);
+      if (input.url === urls[1]) {
+        return { status: "failed", data: { status: 403, httpStatus: 403 } };
+      }
+      const title = input.url === urls[0] ? "First source" : "Third source";
+      return {
+        status: "succeeded",
+        data: {
+          status: 200,
+          httpStatus: 200,
+          contentType: "text/html; charset=utf-8",
+          body: "<html><head><title>" + title + "</title></head><body><main>Source content for " + title + ".</main></body></html>",
+          finalUrl: input.url,
+        },
+        sources: [{ url: input.url, evidence: [{ type: "http_response", status: 200 }] }],
+        warnings: [],
+      };
+    },
+  });
+
+  const result = await pipeline.execute({
+    urls,
+    schema: {
+      type: "object",
+      properties: { title: { type: "string", "x-source": "page:title" } },
+      required: ["title"],
+    },
+  });
+
+  assert.deepEqual(calls, urls, "Research must inspect every supplied candidate");
+  assert.equal(result.status, "partial");
+  assert.equal(result.data.results.length, 3);
+  assert.equal(result.data.results[0].fields.title, "First source");
+  assert.equal(result.data.results[1].httpStatus, 403);
+  assert.equal(result.data.results[2].fields.title, "Third source");
+  assert.deepEqual(result.sources.map((source) => source.url), [urls[0], urls[2]]);
+  assert.ok(result.sources.every((source) =>
+    source.evidence.some((item) => item.type === "agent_supplied_url")
+  ));
+  assert.equal(result.data.fields.title, "First source", "legacy best-result fields remain available");
+});
+
 test("URL-first Research usage counts only supplied-page Fetch requests", async () => {
   const calls = [];
   const articleUrl = "https://example.org/research-usage-fixture";
