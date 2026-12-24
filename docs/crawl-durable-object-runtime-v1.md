@@ -19,11 +19,11 @@ The choice is not a claim that Durable Objects are free at arbitrary scale. Each
 | Page response body | 256 KiB | 256 KiB |
 | Total page bytes | 1 GiB | 1 GiB |
 | Pages returned per cursor request | 10 | 10 |
-| Processing batch per Alarm | 16 URLs | 16 URLs |
+| Processing batch per Alarm | 8 URLs | 8 URLs |
 | Retry attempts per URL | 5 | 5 |
 | Local result retention | 48 hours | 48 hours |
 
-These are code-level validation and storage bounds. They are not a throughput promise. A 25,000-page run would need approximately 1,563 page-processing Alarms at the current batch size, plus seed, polling, page reads and cleanup. The account's shared DO request/write/storage quotas can stop work well before a single task reaches its hard cap. Actual sustainable volume must be measured against the real account budget.
+These are code-level validation and storage bounds. They are not a throughput promise. A 25,000-page run would need approximately 3,125 page-processing Alarms at the current batch size, plus seed, polling, page reads and cleanup. The account's shared DO request/write/storage quotas can stop work well before a single task reaches its hard cap. Actual sustainable volume must be measured against the real account budget.
 
 ## Lifecycle
 
