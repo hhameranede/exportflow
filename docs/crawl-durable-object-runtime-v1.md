@@ -12,26 +12,26 @@ The choice is not a claim that Durable Objects are free at arbitrary scale. Each
 
 | Dimension | Default | Hard cap |
 |---|---:|---:|
-| Pages per Crawl | 500 | 25,000 |
-| Link depth | 2 | 8 |
-| URL frontier | derived from page cap | 125,000 |
-| Links retained from one page | 250 | 250 |
-| Page response body | 256 KiB | 256 KiB |
-| Total page bytes | 1 GiB | 1 GiB |
+| Pages per Crawl | 100 | 500 |
+| Link depth | 2 | 5 |
+| URL frontier | derived from page cap | 2,500 |
+| Links retained from one page | 100 | 100 |
+| Page response body | 128 KiB | 128 KiB |
+| Total page bytes | 32 MiB | 32 MiB |
 | Pages returned per cursor request | 10 | 10 |
 | Processing batch per Alarm | 8 URLs | 8 URLs |
-| Retry attempts per URL | 5 | 5 |
-| Local result retention | 48 hours | 48 hours |
+| Retry attempts per URL | 3 | 3 |
+| Local result retention | 24 hours | 24 hours |
 
-These are code-level validation and storage bounds. They are not a throughput promise. A 25,000-page run would need approximately 3,125 page-processing Alarms at the current batch size, plus seed, polling, page reads and cleanup. The account's shared DO request/write/storage quotas can stop work well before a single task reaches its hard cap. Actual sustainable volume must be measured against the real account budget.
+These are code-level validation and storage bounds. They are not a throughput promise. A 500-page run needs at most 63 page-processing Alarms at the current batch size, plus seed, polling, page reads and cleanup. The account's shared DO request/write/storage quotas can stop work well before a single task reaches its hard cap. Actual sustainable volume must be measured against the real account budget.
 
 ## Lifecycle
 
 1. The existing tenant Task Store creates one Task and reserves quota once using its idempotency key.
 2. The Task transitions from `accepted` to `running`; a tenant-scoped Durable Object receives the same Task ID.
 3. The DO writes a `seeding` record and a recovery Alarm before outbound seed retrieval. A short SQLite lease lets a later Alarm retry seed initialization after an isolate interruption.
-4. The seed phase checks robots.txt, traverses up to 32 same-origin sitemap documents (including nested sitemap indexes), and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
-5. Each Alarm processes up to 16 queued URLs sequentially. Completed page bodies, URL state, counters and discovered links are committed together in a synchronous SQLite transaction.
+4. The seed phase checks robots.txt, traverses up to 2 same-origin sitemap documents (including nested sitemap indexes), and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
+5. Each Alarm processes up to 8 queued URLs sequentially. Completed page bodies, URL state, counters and discovered links are committed together in a synchronous SQLite transaction.
 6. Transient HTTP failures are retried with bounded delay. Permanent failures, a truncated frontier or a resource cap with unprocessed work produce a `partial` result. Exhausting the configured depth with no remaining frontier is a normal successful boundary.
 7. The DO writes one compact terminal result into the existing D1 Task row. Page bodies remain in the DO and are read through the same REST or MCP cursor pagination API.
 8. The DO schedules local SQLite cleanup at the Task's 24-hour expiry.
@@ -49,14 +49,14 @@ ExportFlow still requires the caller/Agent to supply the starting public URL. Cr
 
 ## Map compatibility
 
-The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is 32. Map now supports up to 1,000 same-origin URLs, five levels of link depth, 1 MiB page bodies and a 128 MiB aggregate response budget. Crawl has a separate 25,000-page / 8-depth / 1 GiB task ceiling. The new `CRAWL_COORDINATOR_LIMITS` remain separate. Map's page, URL, byte and depth caps must continue to pass the regression suite.
+The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is 2. Map supports up to 250 discovered same-origin URLs, 10 fetched pages, depth 3, 256 KiB page bodies and a 4 MiB aggregate response budget. Resumable Crawl has a separate 500-page / depth-5 / 32 MiB task ceiling. The new `CRAWL_COORDINATOR_LIMITS` remain separate. Map's page, URL, byte and depth caps must continue to pass the regression suite.
 
-## Cloudflare budget references (checked 1 December 2026)
+## Cloudflare Free budget references (checked 25 December 2026)
 
-- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): Free includes 100,000 Worker requests/day, 10 ms CPU per ordinary HTTP request and 50 subrequests per request. Waiting on network I/O does not consume Worker CPU time.
-- [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/): Free includes 100,000 DO requests/day, 13,000 GB-s/day, 5 million SQLite rows read/day, 100,000 rows written/day and 5 GB total SQLite storage. Alarm invocations count as DO requests; each `setAlarm()` is one row write; deletes count as writes.
-- [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/): SQLite-backed objects are available on Free; the account can define up to 100 DO classes, with 5 GB aggregate account storage and a 10 GB per-object maximum. The current implementation retains each page body at 256 KiB, below the documented per-row limit.
-- [Queues pricing](https://developers.cloudflare.com/queues/platform/pricing/): Free includes 10,000 operations/day. Each 64 KB written, read or deleted chunk counts as an operation; a typical message delivery costs three operations before retries.
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): Free includes 100,000 Worker requests/day, 10 ms CPU per ordinary HTTP request, 128 MB memory and 50 subrequests per invocation. Waiting on network I/O does not consume Worker CPU time.
+- [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/): Free includes 100,000 DO requests/day, 13,000 GB-s/day, 5 million SQLite rows read/day, 100,000 rows written/day and 5 GB total SQLite storage. Alarm invocations count as DO requests; each `setAlarm()` is one row write; deletes count as writes. DO and D1 SQLite row budgets are shared at account level.
+- [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/): SQLite-backed objects are available on Free; the account can define up to 100 DO classes, with 5 GB aggregate account storage and a 10 GB per-object maximum. The current implementation retains each page body at 128 KiB, below the documented per-row limit.
+- [D1 limits](https://developers.cloudflare.com/d1/platform/limits/): Free D1 is limited to 1,000 queries per Worker invocation and 500 MB per database; [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) includes 5 million rows read/day, 100,000 rows written/day and 5 GB total account storage. These row budgets are shared with SQLite-backed Durable Objects. The implementation avoids Queues and uses bounded D1 batches.
 
 The quotas are shared with the rest of the account. This design intentionally minimizes D1 writes and avoids queue operations, but it still consumes DO requests, SQLite writes, storage and active duration. No account-level capacity or cost forecast should be published until a representative Acceptance load test measures those dimensions.
 
