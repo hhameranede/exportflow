@@ -169,41 +169,41 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
 });
 
 
-test("Map contract accepts the expanded URL ceiling and rejects values above it", () => {
+test("Map contract accepts the Free-compatible URL ceiling and rejects values above it", () => {
   const accepted = validateTaskRequest({
     goal: "Map a public site",
     operation: "map",
     url: "https://example.com/",
-    maxUrls: 1_000,
+    maxUrls: 250,
   });
-  assert.equal(accepted.maxUrls, 1_000);
+  assert.equal(accepted.maxUrls, 250);
   assert.throws(
     () => validateTaskRequest({
       goal: "Map a public site",
       operation: "map",
       url: "https://example.com/",
-      maxUrls: 1_001,
+      maxUrls: 251,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );
 });
 
-test("Crawl contract accepts the new bounded page/depth range and rejects values above it", () => {
+test("Crawl contract accepts the Free-compatible page/depth range and rejects values above it", () => {
   const accepted = validateTaskRequest({
     goal: "Crawl a bounded public site",
     operation: "crawl",
     url: "https://example.com/",
-    maxPages: 25_000,
-    maxDepth: 8,
+    maxPages: 500,
+    maxDepth: 5,
   });
-  assert.equal(accepted.maxPages, 25_000);
-  assert.equal(accepted.maxDepth, 8);
+  assert.equal(accepted.maxPages, 500);
+  assert.equal(accepted.maxDepth, 5);
   assert.throws(
     () => validateTaskRequest({
       goal: "Crawl a bounded public site",
       operation: "crawl",
       url: "https://example.com/",
-      maxPages: 25_001,
+      maxPages: 501,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );
