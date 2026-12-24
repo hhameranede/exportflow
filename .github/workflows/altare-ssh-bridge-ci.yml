@@ -42,5 +42,12 @@ jobs:
         run: |
           node --check cloudflare/altare-mcp-bridge/bridge-core.js
           node --check cloudflare/altare-mcp-bridge/worker.js
-      - name: Dry-run the isolated Preview Worker bundle
-        run: npx --yes wrangler@4.171.1 deploy --dry-run --config cloudflare/altare-mcp-bridge/wrangler.toml
+      - name: Build isolated Preview Worker bundle
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir "$RUNNER_TEMP/altare-ssh-bridge-bundle" --config cloudflare/altare-mcp-bridge/wrangler.toml
+      - name: Upload isolated Preview Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-ssh-bridge-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/altare-ssh-bridge-bundle/
+          if-no-files-found: error
+          retention-days: 1
