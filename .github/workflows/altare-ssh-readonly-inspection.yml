@@ -1,0 +1,115 @@
+name: Altare SSH Read-only Inspection
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type CONNECT READ-ONLY to authorize a read-only SSH inspection
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-ssh-readonly-inspection
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    name: Inspect Exportflow Sandbox over SSH (read-only)
+    if: ${{ inputs.confirmation == 'CONNECT READ-ONLY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate SSH secrets and prepare host key
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          for name in SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing required repository secret: $name"
+              exit 1
+            fi
+          done
+          if [[ ! "$SSH_PORT" =~ ^[0-9]{1,5}$ ]] || (( SSH_PORT < 1 || SSH_PORT > 65535 )); then
+            echo "::error::SSH_PORT must be a valid TCP port."
+            exit 1
+          fi
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$RUNNER_TEMP/exportflow_ssh_key"
+          chmod 600 "$RUNNER_TEMP/exportflow_ssh_key"
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          chmod 600 "$HOME/.ssh/known_hosts"
+          echo "SSH host key fingerprint (verify against Altare's trusted host-key record):"
+          ssh-keygen -lf "$HOME/.ssh/known_hosts" -E sha256 || true
+
+      - name: Run fixed read-only inspection
+        shell: bash
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        run: |
+          set -euo pipefail
+          ssh -i "$RUNNER_TEMP/exportflow_ssh_key" \
+            -p "$SSH_PORT" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=15 \
+            "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set +e
+          echo "=== HOST ==="
+          hostname
+          id
+          uname -a
+          echo
+          echo "=== UPTIME / RESOURCES ==="
+          uptime
+          df -h /
+          if command -v free >/dev/null 2>&1; then free -h; fi
+          echo
+          echo "=== RUNTIME AVAILABILITY ==="
+          for bin in node npm chromium chromium-browser google-chrome playwright docker; do
+            if command -v "$bin" >/dev/null 2>&1; then
+              printf '%s: ' "$bin"
+              command -v "$bin"
+            else
+              printf '%s: not found\n' "$bin"
+            fi
+          done
+          echo
+          echo "=== RUNNING SERVICES (NAMES ONLY) ==="
+          if command -v systemctl >/dev/null 2>&1; then
+            systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | awk '{print $1}' | head -40
+          else
+            echo "systemd not available"
+          fi
+          echo
+          echo "=== DOCKER CONTAINERS (IF ACCESSIBLE; NO ENVIRONMENT) ==="
+          if command -v docker >/dev/null 2>&1; then
+            docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' 2>&1 | head -30
+          else
+            echo "Docker not installed"
+          fi
+          echo
+          echo "=== LISTENING TCP SOCKETS ==="
+          if command -v ss >/dev/null 2>&1; then
+            ss -lnt 2>/dev/null | head -40
+          else
+            echo "ss not installed"
+          fi
+          echo
+          echo "Read-only inspection finished. No files, services, firewall rules, or application settings were changed."
+          REMOTE
+
+      - name: Remove temporary SSH key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/exportflow_ssh_key"
