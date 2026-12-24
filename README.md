@@ -35,12 +35,12 @@ The primary integration pattern is:
 
 `AI Agent discovery → caller-supplied source URLs → ExportFlow Fetch / Map / Crawl / Extract / Research → evidence-backed results → AI Agent synthesis`
 
-The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts up to 25 Agent-supplied URLs.
+The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts up to 8 Agent-supplied URLs.
 
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
-- For up to 25 candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
+- For up to 8 candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
 - web_research is URL-only: it requires 1–8 URLs supplied by the Agent/user plus an extraction schema.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
@@ -67,7 +67,7 @@ The application policy is paired with Cloudflare Workers' native outbound Fetch 
 
 ## Extraction boundary
 
-Structured extraction supports static HTML/JSON metadata, JSON-LD, declared schema paths, optional Mozilla Readability article text, bounded CSV, text-layer PDF, DOCX and XLSX extraction according to the current parser implementation. For HTML, set `includeArticle: true` to add bounded article text and parser provenance without changing structured field values; JSON and CSV responses report article extraction as not applicable. For CSV, declare selected columns as arrays of strings and map them with `x-source: "csv:Column Name"`; values (including leading zeroes and formula-looking text) remain strings and formulas are never executed. CSV is capped at 256 KiB, 1,000 rows, 100 columns, and 256 characters per header. For PDF, declare a string property with `x-source: "pdf:text"`; the parser accepts only bounded binary PDF responses (16 MiB, 250 pages, 1,048,576 output characters, 10-second parser deadline), validates the PDF signature, and reports files without a text layer without performing OCR. Google Sheets integrations and private Sheets OAuth are permanently out of scope; generic HTTP Fetch is not Google Sheets integration.
+Structured extraction supports static HTML/JSON metadata, JSON-LD, declared schema paths, optional Mozilla Readability article text, bounded CSV, text-layer PDF, DOCX and XLSX extraction according to the current parser implementation. For HTML, set `includeArticle: true` to add bounded article text and parser provenance without changing structured field values; JSON and CSV responses report article extraction as not applicable. For CSV, declare selected columns as arrays of strings and map them with `x-source: "csv:Column Name"`; values (including leading zeroes and formula-looking text) remain strings and formulas are never executed. CSV is capped at 256 KiB, 1,000 rows, 100 columns, and 256 characters per header. For PDF, declare a string property with `x-source: "pdf:text"`; the parser accepts only bounded binary PDF responses (1 MiB, 10 pages, 65,536 output characters, 5-second parser deadline), validates the PDF signature, and reports files without a text layer without performing OCR. Google Sheets integrations and private Sheets OAuth are permanently out of scope; generic HTTP Fetch is not Google Sheets integration.
 
 ## Development
 
