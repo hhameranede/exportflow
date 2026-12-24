@@ -853,6 +853,51 @@ test("mapWebsite discovers sitemap URLs and allowed same-origin links", async ()
   assert.equal(calls.length, 3);
 });
 
+test("mapWebsite follows bounded nested sitemap indexes beyond the first two files", async () => {
+  const fetched = [];
+  const pageUrls = [1, 2, 3].map((index) => "https://example.com/page-" + index);
+  const sitemapUrls = [1, 2, 3].map((index) => "https://example.com/sitemap-" + index + ".xml");
+  const result = await mapWebsite({ url: "https://example.com/start" }, {
+    fetchResource: async (url) => {
+      fetched.push(url);
+      if (url.endsWith("/robots.txt")) return {
+        status: 200,
+        body: "User-agent: *" + String.fromCharCode(10) + "Sitemap: https://example.com/sitemap-index.xml",
+        bytes: 70,
+        contentType: "text/plain",
+        finalUrl: url,
+      };
+      if (url.endsWith("/sitemap-index.xml")) return {
+        status: 200,
+        body: "<sitemapindex>" + sitemapUrls.map((item) => "<sitemap><loc>" + item + "</loc></sitemap>").join("") + "</sitemapindex>",
+        bytes: 220,
+        contentType: "application/xml",
+        finalUrl: url,
+      };
+      const sitemapIndex = sitemapUrls.indexOf(url);
+      if (sitemapIndex >= 0) return {
+        status: 200,
+        body: "<urlset><url><loc>" + pageUrls[sitemapIndex] + "</loc></url></urlset>",
+        bytes: 100,
+        contentType: "application/xml",
+        finalUrl: url,
+      };
+      if (url.endsWith("/start")) return {
+        status: 200,
+        body: "<html><body>Seed page</body></html>",
+        bytes: 36,
+        contentType: "text/html",
+        finalUrl: url,
+      };
+      throw new Error("Unexpected sitemap request: " + url);
+    },
+  });
+
+  assert.deepEqual(result.urls.map((item) => item.url), pageUrls);
+  assert.equal(result.sitemaps.length, 4, "index and all three child sitemaps should be recorded");
+  assert.ok(sitemapUrls.every((url) => fetched.includes(url)));
+});
+
 test("mapWebsite reports a missing sitemap as non-fatal and continues with page links", async () => {
   const result = await mapWebsite({ url: "https://example.com/start" }, {
     fetchResource: async (url) => {
