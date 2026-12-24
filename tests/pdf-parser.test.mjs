@@ -119,7 +119,7 @@ test("preserves spaces and line boundaries from PDF text item coordinates", asyn
     getRemainingTimeMs: () => 100,
   });
 
-  assert.equal(result.text, "Invoice Number\\nTotal");
+  assert.equal(result.text, "Invoice Number\nTotal");
   assert.equal(result.truncated, false);
 });
 
