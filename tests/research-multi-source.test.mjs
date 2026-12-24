@@ -32,6 +32,9 @@ test("Research processes every supplied URL and returns per-source fields and ev
   assert.equal(result.sources.length, 3);
   assert.ok(result.sources.every((source, index) => source.evidence.some((item) => item.type === "agent_supplied_url" && item.rank === index + 1)));
   assert.equal(result.data.fields.title, "Title 1", "legacy selected-source fields remain available");
+  assert.ok(result.untrustedContent.fragments.some((fragment) =>
+    fragment.valuePath === '$.data.results[0].fields["title"]'
+  ), "per-source Research fields must retain the untrusted-content boundary");
 });
 
 test("Research preserves successful sources when another supplied URL fails", async () => {

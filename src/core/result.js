@@ -336,6 +336,27 @@ export function buildUntrustedContentEnvelope(data, normalizedSources) {
             url: item.url ?? null,
           })) break;
         }
+        if (!traversalStopped && isRecord(item.fields)) {
+          const evidence = Array.isArray(item.fieldEvidence) ? item.fieldEvidence : [];
+          const evidenceByField = new Map();
+          const evidenceLimit = Math.min(evidence.length, CONTENT_INSPECTION_LIMITS.maxEvidenceEntries);
+          for (let fieldIndex = 0; fieldIndex < evidenceLimit; fieldIndex += 1) {
+            const fieldItem = evidence[fieldIndex];
+            if (typeof fieldItem?.field === "string" && !evidenceByField.has(fieldItem.field)) {
+              evidenceByField.set(fieldItem.field, fieldItem);
+            }
+          }
+          if (evidence.length > evidenceLimit) coverageTruncated = true;
+          for (const field in item.fields) {
+            if (!Object.hasOwn(item.fields, field)) continue;
+            const fieldEvidence = evidenceByField.get(field) ?? null;
+            const fieldUrl = fieldEvidence?.url ?? item.url ?? null;
+            const fieldMediaType = fieldEvidence?.contentType ?? item.contentType ?? null;
+            const basePath = pathForProperty("$.data.results[" + index + "].fields", field);
+            if (!visitFieldValue(item.fields[field], basePath, 0, fieldUrl, fieldMediaType, fieldEvidence)) break;
+            if (traversalStopped) break;
+          }
+        }
         if (traversalStopped) break;
       }
     }
