@@ -48,3 +48,6 @@ npx wrangler@4.171.1 deploy --dry-run --config wrangler.toml
 ```
 
 No Preview Worker or Production resource is changed by this source package alone.
+
+
+CI build notes: the Preview workflow produces a short-lived compiled bundle artifact and a base64-encoded gzip text payload for transfer through the connected Sameranede Cloudflare account. The payload contains application code only; it never includes SSH keys, host credentials, or MCP bearer secrets.
