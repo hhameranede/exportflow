@@ -21,8 +21,8 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 
 | Operation | Current behavior | Important limits |
 | --- | --- | --- |
-| Fetch | Public HTTP(S) GET with response normalization and provenance | 1 MiB body, 8 s upstream timeout, up to 3 redirects |
-| Map | Same-origin discovery from robots.txt, sitemaps, and static page links | Bounded URL count; no JavaScript execution |
+| Fetch | Public HTTP(S) GET with response normalization and provenance | 16 MiB body, 20 s upstream timeout, up to 3 redirects |
+| Map | Same-origin discovery from robots.txt, nested sitemaps, and static page links | Up to 1,000 URLs, depth 5, 32 sitemap docs, 1 MiB/page, 128 MiB aggregate; no JavaScript execution |
 | Crawl | Resumable same-origin static-page crawl | Public MCP contract: up to 25,000 pages, depth 8, 256 KiB/page and 1 GiB/task |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 16 MiB, 250 pages, 1,048,576 characters, 10 seconds; no OCR |
 | Research | Up to 25 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
