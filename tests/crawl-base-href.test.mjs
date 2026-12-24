@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mapWebsite } from "../src/core/map-crawl.js";
+import { CRAWL_COORDINATOR_LIMITS, createCrawlCoordinatorSeed, mapWebsite } from "../src/core/map-crawl.js";
 function response(url, status, body, contentType) {
   return { status, body, contentType, finalUrl: url, bytes: new TextEncoder().encode(body).byteLength,
     retrievedAt: "2026-12-24T00:00:00.000Z" };
@@ -28,4 +28,26 @@ test("Map rejects links resolved through an off-origin HTML base href", async ()
   };
   const result = await mapWebsite({ url: "https://example.com/start" }, { fetchResource });
   assert.deepEqual(result.urls, []);
+});
+
+test("Durable Crawl page byte budget matches the submitted 64 KiB tool contract", async () => {
+  const requests = [];
+  const seed = await createCrawlCoordinatorSeed({
+    url: "https://example.com/start",
+    maxPages: 2,
+    maxDepth: 0,
+  }, {
+    fetchResource: async (url, options) => {
+      requests.push({ url, maxBytes: options.maxBytes });
+      if (url.endsWith("/robots.txt") || url.endsWith("/sitemap.xml")) {
+        return response(url, 404, "", "text/plain");
+      }
+      if (url.endsWith("/start")) return response(url, 200, "<html><body>Seed</body></html>", "text/html");
+      throw new Error("Unexpected URL: " + url);
+    },
+  });
+
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 65_536);
+  assert.equal(seed.maxPageBytes, 65_536);
+  assert.equal(requests.find((item) => item.url.endsWith("/start"))?.maxBytes, 65_536);
 });
