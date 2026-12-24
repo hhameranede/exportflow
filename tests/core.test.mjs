@@ -1099,7 +1099,7 @@ test("map and crawl adapters publish bounded limits", () => {
   const mapAdapter = catalog.find((item) => item.id === "web.map.v1");
   const crawlAdapter = catalog.find((item) => item.id === "web.crawl.v1");
   assert.equal(mapAdapter.limits.maxSitemaps, 32);
-  assert.equal(crawlAdapter.limits.maxPages, 5);
+  assert.equal(crawlAdapter.limits.maxPages, 100);
   assert.ok(mapAdapter.restrictions.includes("robots.txt-respected"));
   assert.ok(crawlAdapter.restrictions.includes("same-origin-only"));
 });
