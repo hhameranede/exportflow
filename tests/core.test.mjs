@@ -853,7 +853,7 @@ test("mapWebsite discovers sitemap URLs and allowed same-origin links", async ()
   assert.equal(calls.length, 3);
 });
 
-test("mapWebsite follows bounded nested sitemap indexes beyond the first two files", async () => {
+test("mapWebsite respects the Cloudflare Free nested sitemap document budget", async () => {
   const fetched = [];
   const pageUrls = [1, 2, 3].map((index) => "https://example.com/page-" + index);
   const sitemapUrls = [1, 2, 3].map((index) => "https://example.com/sitemap-" + index + ".xml");
@@ -893,9 +893,10 @@ test("mapWebsite follows bounded nested sitemap indexes beyond the first two fil
     },
   });
 
-  assert.deepEqual(result.urls.map((item) => item.url), pageUrls);
-  assert.equal(result.sitemaps.length, 4, "index and all three child sitemaps should be recorded");
-  assert.ok(sitemapUrls.every((url) => fetched.includes(url)));
+  assert.deepEqual(result.urls.map((item) => item.url), pageUrls.slice(0, 1));
+  assert.equal(result.sitemaps.length, 2, "the index and one child sitemap fit the two-document budget");
+  assert.ok(fetched.includes(sitemapUrls[0]));
+  assert.ok(sitemapUrls.slice(1).every((url) => !fetched.includes(url)));
 });
 
 test("mapWebsite reports a missing sitemap as non-fatal and continues with page links", async () => {
@@ -1098,8 +1099,8 @@ test("map and crawl adapters publish bounded limits", () => {
   const catalog = getAdapterCatalog();
   const mapAdapter = catalog.find((item) => item.id === "web.map.v1");
   const crawlAdapter = catalog.find((item) => item.id === "web.crawl.v1");
-  assert.equal(mapAdapter.limits.maxSitemaps, 32);
-  assert.equal(crawlAdapter.limits.maxPages, 100);
+  assert.equal(mapAdapter.limits.maxSitemaps, 2);
+  assert.equal(crawlAdapter.limits.maxPages, 10);
   assert.ok(mapAdapter.restrictions.includes("robots.txt-respected"));
   assert.ok(crawlAdapter.restrictions.includes("same-origin-only"));
 });
