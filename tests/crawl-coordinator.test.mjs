@@ -631,7 +631,7 @@ test("Map and resumable Crawl expose expanded, separate execution ceilings", () 
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 250);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 262_144);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 1_073_741_824);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 16);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 5);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
 });
