@@ -33,6 +33,7 @@ jobs:
           const headers = {
             authorization: `Bearer ${token}`,
             accept: 'application/json',
+            'user-agent': 'curl/8.5.0',
             'content-type': 'application/json'
           };
 
@@ -44,7 +45,18 @@ jobs:
             });
             if (!response.ok) {
               const body = await response.text();
-              throw new Error(`Altare API GET ${path} failed: HTTP ${response.status}; ${body.slice(0, 500)}`);
+              const contentType = response.headers.get('content-type') ?? '(missing)';
+              const cfRay = response.headers.get('cf-ray') ?? '(not provided)';
+              const cfMitigated = response.headers.get('cf-mitigated') ?? '(not provided)';
+              const excerpt = body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+              throw new Error(
+                `Altare API GET ${path} failed: HTTP ${response.status}; content-type=${contentType}; cf-ray=${cfRay}; cf-mitigated=${cfMitigated}; response=${excerpt}`
+              );
+            }
+            const contentType = response.headers.get('content-type') ?? '';
+            if (!contentType.toLowerCase().includes('application/json')) {
+              const body = await response.text();
+              throw new Error(`Altare API GET ${path} returned non-JSON content (${contentType || 'unknown'}): ${body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240)}`);
             }
             return response.json();
           }
