@@ -460,7 +460,7 @@ test("validateTaskRequest enables bounded operations and rejects unknown propert
     ["extract", { url: "https://example.com", schema: { type: "object", properties: { title: { type: "string" } } } }],
     ["research", { urls: ["https://example.com/"], schema: { type: "object", properties: { title: { type: "string" } } } }],
   ]) assert.equal(validateTaskRequest({ goal: "Run " + operation, operation, ...payload }).operation, operation);
-  for (const badLimits of [null, [], "fast", { timeoutMs: 0 }, { timeoutMs: -1 }, { timeoutMs: 1.5 }, { timeoutMs: "1000" }, { timeoutMs: 99_999 }, { maxBytes: 0 }, { maxBytes: 2_000_000 }, { maxRedirects: -1 }, { maxRedirects: 4 }, { unknownLimit: 10 }]) {
+  for (const badLimits of [null, [], "fast", { timeoutMs: 0 }, { timeoutMs: -1 }, { timeoutMs: 1.5 }, { timeoutMs: "1000" }, { timeoutMs: 99_999 }, { maxBytes: 0 }, { maxBytes: 16_777_217 }, { maxRedirects: -1 }, { maxRedirects: 4 }, { unknownLimit: 10 }]) {
     assert.throws(() => validateTaskRequest({ goal: "Fetch", url: "https://example.com", limits: badLimits }),
       (err) => err instanceof TaskContractError && err.code === "INVALID_LIMIT");
   }
