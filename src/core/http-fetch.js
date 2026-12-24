@@ -11,9 +11,9 @@ export class FetchAdapterError extends Error {
 
 export const HTTP_FETCH_LIMITS = Object.freeze({
   maxUrlLength: EGRESS_POLICY.maxUrlLength,
-  maxResponseBytes: 16_777_216,
+  maxResponseBytes: 1_048_576,
   maxResponseChunks: 8_192,
-  timeoutMs: 20_000,
+  timeoutMs: 8_000,
   maxRedirects: 3,
 });
 
