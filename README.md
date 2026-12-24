@@ -27,6 +27,10 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
 | Research | Up to 8 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
 
+### Cloudflare Workers Free operating profile
+
+The public limits above are deliberately bounded for the Free account budget: Workers Free allows 100,000 requests/day, 10 ms CPU per ordinary HTTP invocation and 50 subrequests per invocation; D1 Free allows 1,000 queries per Worker invocation, 5 million rows read/day and 100,000 rows written/day; SQLite-backed Durable Objects allow 100,000 requests/day, 13,000 GB-s/day and 5 GB aggregate storage. The shared tenant gateway defaults to 20 requests per tenant per minute. D1 and Durable Object row budgets are shared at account level. These are defensive per-operation limits, not a guarantee that every account workload can run at the hard caps simultaneously.
+
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
 ## Recommended workflow: Agent-led Discovery, ExportFlow-led Execution
