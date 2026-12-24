@@ -1,0 +1,6 @@
+name = "altare-mcp-bridge-preview"
+main = "./worker.js"
+compatibility_date = "2026-12-24"
+workers_dev = true
+preview_urls = false
+account_id = "60b8a8a82e1d1cce0792e77ba6204cae"
