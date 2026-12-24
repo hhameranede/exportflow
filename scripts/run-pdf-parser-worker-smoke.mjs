@@ -137,7 +137,7 @@ try {
   assert.equal("bodyBytes" in parsed, false);
 
   process.stdout.write("Sending PDF that reaches the output ceiling...\\n");
-  const largePdf = createSyntheticPdf(["A".repeat(70_000)]);
+  const largePdf = createSyntheticPdf(["A".repeat(1_100_000)]);
   const boundedResponse = await fetchWithTimeout("/parse", {
     method: "POST",
     headers: {
@@ -149,7 +149,7 @@ try {
   assert.equal(boundedResponse.status, 200);
   const bounded = await readJsonWithTimeout(boundedResponse, "bounded PDF parse");
   assert.equal(bounded.ok, true);
-  assert.equal(bounded.text.length, 65_536);
+  assert.equal(bounded.text.length, 1_048_576);
   assert.equal(bounded.truncated, true);
   process.stdout.write("PASS Workerd extraction returns bounded output after early stream stop.\\n");
 
