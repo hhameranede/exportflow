@@ -184,7 +184,7 @@ The REST and MCP contract is identical. The request accepts 1–25 URLs; every c
 Before treating this as a customer-ready path, verify on the intended target runtime:
 
 - [ ] REST and MCP URL-first Extract return equivalent schema fields and source evidence for a deterministic public fixture.
-- [ ] REST and MCP URL-first Research accept 1–3 candidate URLs without invoking the internal Search provider; invalid/private/duplicate URLs are rejected.
+- [ ] REST and MCP URL-first Research accept 1–25 candidate URLs without invoking the internal Search provider; invalid/private/duplicate URLs are rejected.
 - [ ] Agent-supplied unsafe/private URLs and unsafe redirect destinations are rejected before outbound access.
 - [ ] Map obeys robots and same-origin defaults; Crawl respects pages/depth/byte/time limits and returns explicit partial results.
 - [ ] Extract behavior is verified per supported HTML/JSON/CSV/PDF/DOCX/XLSX format, with unsupported/malformed inputs reported accurately.
