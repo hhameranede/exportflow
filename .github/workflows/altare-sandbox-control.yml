@@ -43,14 +43,13 @@ jobs:
           const attempt = process.env.GITHUB_RUN_ATTEMPT;
           const serverName = process.env.ALTARE_SERVER_NAME;
           const safeId = /^[0-9]+$/.test(runId) && /^[0-9]+$/.test(attempt);
-          const outputPath = `/tmp/exportflow-gha-${runId}-${attempt}.out`;
-          const exitPath = `/tmp/exportflow-gha-${runId}-${attempt}.exit`;
+          const outputPath = `/root/.exportflow-gha-${runId}-${attempt}.out`;
+          const exitPath = `/root/.exportflow-gha-${runId}-${attempt}.exit`;
           let teamId;
           let serverId;
           let scheduleId;
+          let runMayHaveStarted = false;
           let finished = false;
-          let output = '';
-          let exitCode = null;
 
           function fail(message) {
             throw new Error(message);
@@ -85,13 +84,9 @@ jobs:
             return JSON.parse(body);
           }
 
-          async function getFile(path) {
-            return request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/contents?path=${encodeURIComponent(path)}`);
-          }
-
           async function cleanup() {
             if (!teamId || !serverId) return;
-            if (scheduleId && finished) {
+            if (scheduleId && (!runMayHaveStarted || finished)) {
               try {
                 await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/schedules/${encodeURIComponent(scheduleId)}`, { method: 'DELETE' });
                 console.log('Temporary one-shot schedule removed.');
@@ -107,7 +102,7 @@ jobs:
                 });
                 console.log('Temporary command output files removed.');
               } catch (error) {
-                console.log(`Cleanup warning: temporary output files remain under /tmp: ${error.message}`);
+                console.log(`Cleanup warning: temporary output files remain in the Sandbox home directory: ${error.message}`);
               }
             }
           }
@@ -140,7 +135,7 @@ jobs:
               fail('A schedule with this run identifier already exists; refusing to duplicate it.');
             }
 
-            // Encode user input so it is never interpolated as shell syntax.
+            // Base64 keeps the user-provided command out of the wrapper's shell syntax.
             const encoded = Buffer.from(command, 'utf8').toString('base64');
             const wrappedCommand = `printf '%s' '${encoded}' | base64 -d | sh > '${outputPath}' 2>&1; rc=$?; printf '%s\\n' "$rc" > '${exitPath}'`;
             const created = await request(schedulesPath, {
@@ -162,6 +157,7 @@ jobs:
               body: JSON.stringify({ action: 'command', payload: wrappedCommand, time_offset: 0 }),
             });
 
+            runMayHaveStarted = true;
             const startedAt = Date.now();
             await request(`${schedulesPath}/${encodeURIComponent(scheduleId)}/run`, {
               method: 'POST',
@@ -170,13 +166,12 @@ jobs:
             console.log(`Command dispatched to Sandbox ${serverName}. Waiting for Altare to finish...`);
 
             const deadline = Date.now() + 240000;
-            let completedSchedule = null;
             while (Date.now() < deadline) {
               await new Promise(resolve => setTimeout(resolve, 3000));
               const state = await request(schedulesPath);
-              completedSchedule = (state.items || []).find(item => String(item.id) === String(scheduleId));
-              if (completedSchedule && !completedSchedule.isProcessing &&
-                  completedSchedule.lastRunAt && Date.parse(completedSchedule.lastRunAt) >= startedAt) {
+              const current = (state.items || []).find(item => String(item.id) === String(scheduleId));
+              if (current && !current.isProcessing && current.lastRunAt &&
+                  Date.parse(current.lastRunAt) >= startedAt) {
                 finished = true;
                 break;
               }
@@ -185,10 +180,10 @@ jobs:
               fail(`Altare has not confirmed completion within 4 minutes. Temporary schedule ${scheduleId} was left in place to avoid interrupting a possibly running command. Inspect the Sandbox before retrying.`);
             }
 
-            const out = await getFile(outputPath);
-            const status = await getFile(exitPath);
-            output = String(out.content || '');
-            exitCode = Number.parseInt(String(status.content || '').trim(), 10);
+            const out = await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/contents?path=${encodeURIComponent(outputPath)}`);
+            const status = await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/contents?path=${encodeURIComponent(exitPath)}`);
+            const output = String(out.content || '');
+            const exitCode = Number.parseInt(String(status.content || '').trim(), 10);
             if (!Number.isInteger(exitCode)) fail('Command ran, but its exit code file could not be read.');
             console.log('--- Sandbox command output ---');
             console.log(output.slice(0, 12000) || '(no output)');
