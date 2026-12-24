@@ -1,10 +1,10 @@
-name: Altare MCP Read-only Bridge
+name: Altare MCP Read/Write Bridge (Tool Discovery)
 
 on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Read-only Altare MCP operation
+        description: MCP tool to call, or list_tools for safe discovery
         required: true
         type: choice
         options:
@@ -14,6 +14,7 @@ on:
           - altare_get_app_activity
           - altare_get_app_deployments
           - altare_get_app_logs
+          - list_tools
       server_id:
         description: Required for app-specific operations
         required: false
@@ -73,6 +74,7 @@ jobs:
                   "Authorization": "Bearer " + token,
                   "Content-Type": "application/json",
                   "Accept": "application/json, text/event-stream",
+              "User-Agent": "curl/8.5.0",
               }
               if version:
                   headers["MCP-Protocol-Version"] = version
@@ -111,9 +113,13 @@ jobs:
           protocol_version = initialized.get("result", {}).get("protocolVersion", protocol_version)
 
           listed, _ = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, protocol_version)
-          available = [item.get("name") for item in listed.get("result", {}).get("tools", [])]
+          tools = listed.get("result", {}).get("tools", [])
+          available = [item.get("name") for item in tools]
+          if operation == "list_tools":
+              print(json.dumps([{"name": item.get("name"), "description": item.get("description")} for item in tools], indent=2, ensure_ascii=False))
+              raise SystemExit(0)
           if operation not in available:
-              raise SystemExit("Requested read-only tool is not exposed by this MCP server.")
+              raise SystemExit("Requested MCP tool is not exposed by this MCP server.")
 
           arguments = {"server_id": server_id} if server_id else {}
           called, _ = rpc({
@@ -128,6 +134,6 @@ jobs:
               print(json.dumps(called, indent=2, ensure_ascii=False))
               raise SystemExit("MCP tool returned an error.")
 
-          # Output contains only the read-only tool result; never print auth headers.
+          # Output contains the MCP tool result; never print auth headers.
           print(json.dumps(result.get("structuredContent", result.get("content", result)), indent=2, ensure_ascii=False))
           PY
