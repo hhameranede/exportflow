@@ -44,10 +44,22 @@ jobs:
           node --check cloudflare/altare-mcp-bridge/worker.js
       - name: Build isolated Preview Worker bundle
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir "$RUNNER_TEMP/altare-ssh-bridge-bundle" --config cloudflare/altare-mcp-bridge/wrangler.toml
+      - name: Create compressed Worker payload for the connected Cloudflare account
+        run: |
+          set -euo pipefail
+          gzip -9 -n -c "$RUNNER_TEMP/altare-ssh-bridge-bundle/worker.js" | base64 -w0 > "$RUNNER_TEMP/altare-ssh-worker.gz.b64"
+          test "$(wc -c < "$RUNNER_TEMP/altare-ssh-worker.gz.b64")" -gt 10000
       - name: Upload isolated Preview Worker bundle
         uses: actions/upload-artifact@v4
         with:
           name: altare-ssh-bridge-bundle-${{ github.sha }}
           path: ${{ runner.temp }}/altare-ssh-bridge-bundle/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload compressed payload as text for the Cloudflare connector
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-ssh-worker-payload-${{ github.sha }}
+          path: ${{ runner.temp }}/altare-ssh-worker.gz.b64
           if-no-files-found: error
           retention-days: 1
