@@ -376,7 +376,7 @@ export function createAltareSshBridge(dependencies) {
           .every((key) => typeof env[key] === "string" && env[key].length > 0);
         return json({
           status: "ok",
-          service: "altare-mcp-bridge-preview",
+          service: "altare-ssh-mcp-bridge-preview",
           transport: "Streamable HTTP",
           upstream: "SSH/SFTP",
           sshConfigured: configured,
