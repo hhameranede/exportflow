@@ -16,7 +16,7 @@ function fetched(url, title) {
 
 test("Research processes every supplied URL and returns per-source fields and evidence", async () => {
   const calls = [];
-  const urls = ["https://one.example/article", "https://two.example/article", "https://three.example/article"];
+  const urls = ["https://one.example.com/article", "https://two.example.com/article", "https://three.example.com/article"];
   const pipeline = createResearchPipeline({
     runAdapter: async (_id, input) => { calls.push(input.url); return fetched(input.url, "Title " + calls.length); },
     now: () => "2026-12-24T00:00:01.000Z",
@@ -38,7 +38,7 @@ test("Research processes every supplied URL and returns per-source fields and ev
 });
 
 test("Research preserves successful sources when another supplied URL fails", async () => {
-  const urls = ["https://one.example/article", "https://two.example/article", "https://three.example/article"];
+  const urls = ["https://one.example.com/article", "https://two.example.com/article", "https://three.example.com/article"];
   const pipeline = createResearchPipeline({
     runAdapter: async (_id, input) => input.url === urls[1]
       ? { status: "failed", data: { status: 503, httpStatus: 503 } }
@@ -58,6 +58,6 @@ test("Research preserves successful sources when another supplied URL fails", as
 test("Research still rejects more than the submitted three-URL contract", async () => {
   const pipeline = createResearchPipeline({ runAdapter: async () => { throw new Error("must not fetch"); } });
   await assert.rejects(pipeline.execute({
-    urls: ["https://one.example/", "https://two.example/", "https://three.example/", "https://four.example/"], schema,
+    urls: ["https://one.example.com/", "https://two.example.com/", "https://three.example.com/", "https://four.example.com/"], schema,
   }), (error) => error.code === "INVALID_URLS");
 });
