@@ -618,28 +618,28 @@ test("Crawl preserves partial when the starting page is incomplete", () => {
 });
 
 test("Map and resumable Crawl expose expanded, separate execution ceilings", () => {
-  assert.equal(MAP_CRAWL_LIMITS.maxPages, 100);
-  assert.equal(MAP_CRAWL_LIMITS.maxDepth, 5);
-  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 1_000);
-  assert.equal(MAP_CRAWL_LIMITS.maxSitemaps, 32);
-  assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 1_048_576);
-  assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 134_217_728);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 25_000);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 500);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 8);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 125_000);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 250);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 262_144);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 1_073_741_824);
+  assert.equal(MAP_CRAWL_LIMITS.maxPages, 10);
+  assert.equal(MAP_CRAWL_LIMITS.maxDepth, 3);
+  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 250);
+  assert.equal(MAP_CRAWL_LIMITS.maxSitemaps, 2);
+  assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
+  assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 4_194_304);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 500);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 5);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 2_500);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 131_072);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 33_554_432);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 5);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 3);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
 });
 
 
-test("Crawl seed accepts page bodies above 64 KiB within the expanded 256 KiB budget", async () => {
+test("Crawl seed accepts page bodies above 64 KiB within the Free-compatible 128 KiB budget", async () => {
   const fetcher = makeFetcher();
-  const largeBody = "<html><body>" + "x".repeat(140_000) +
+  const largeBody = "<html><body>" + "x".repeat(70_000) +
     "<a href='/large-page-child'>child</a></body></html>";
   const bodyBytes = new TextEncoder().encode(largeBody);
   let observedSeedMaxBytes = null;
@@ -672,9 +672,9 @@ test("Crawl seed accepts page bodies above 64 KiB within the expanded 256 KiB bu
     maxDepth: 0,
     cacheMode: "default",
   }, { fetchResource });
-  assert.equal(observedSeedMaxBytes, 262_144);
+  assert.equal(observedSeedMaxBytes, 131_072);
   assert.equal(seed.initialPage.bytes, bodyBytes.byteLength);
-  assert.equal(seed.maxPageBytes, 262_144);
+  assert.equal(seed.maxPageBytes, 131_072);
 });
 
 test("Crawl seed discovers a bounded same-origin frontier from the supplied URL", async () => {
