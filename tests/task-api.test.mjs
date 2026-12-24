@@ -675,7 +675,7 @@ test("REST Extract maps malformed, scanned, and oversized PDF failures to precis
   const fixture = await createDurableTaskD1WithCredits({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   const scannedPdf = createSyntheticPdf([""]);
   const invalidPdf = new TextEncoder().encode("not a PDF document");
-  const oversizedPdf = new Uint8Array(16_777_217);
+  const oversizedPdf = new Uint8Array(1_048_577);
   oversizedPdf.set([0x25, 0x50, 0x44, 0x46, 0x2d]);
   const worker = createWorker({
     tenantTaskGateway: makeGateway(),
