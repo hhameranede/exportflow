@@ -1,6 +1,6 @@
 # Altare SSH/SFTP MCP Bridge (Preview)
 
-This Worker provides bounded SFTP file access to one configured Altare SSH endpoint. It does not require an Altare Workstation.
+This Worker provides bounded SFTP file access to one configured Altare SSH endpoint. It does not require an Altare Workstation. It uses a separate Preview Worker named `altare-ssh-mcp-bridge-preview`; the existing `altare-mcp-bridge-preview` API bridge is left untouched.
 
 ## MCP tools
 
