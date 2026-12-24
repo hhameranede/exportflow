@@ -14,7 +14,7 @@ There is no arbitrary shell execution, file deletion, recursive deletion, Altare
 
 ## Required Worker secrets
 
-Configure these on the **secondary Cloudflare account** that owns `altare-mcp-bridge-preview`, not ExportFlow's production account:
+Configure these on the **secondary Cloudflare account** that owns `altare-ssh-mcp-bridge-preview`, not ExportFlow's production account:
 
 - `MCP_ACCESS_TOKEN`
 - `SSH_HOST`
