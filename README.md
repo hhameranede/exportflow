@@ -40,7 +40,7 @@ The connected AI Agent or caller discovers relevant public-web sources and suppl
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
-- For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow fetches candidates in order, stops once the required fields are satisfied, and returns the strongest candidate with per-source attempts and evidence. It does not merge fields across separate URLs; use independent `web_extract` calls when every source must be retained.
+- For one to three candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
 - web_research is URL-only: it requires 1–3 URLs supplied by the Agent/user plus an extraction schema.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
