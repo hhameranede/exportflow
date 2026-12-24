@@ -70,3 +70,26 @@ jobs:
           cat "$RUNNER_TEMP/altare-ssh-worker.gz.b64"
           echo
           echo "::endgroup::"
+      - name: Verify deployed Preview health and closed MCP gate
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const origin = "https://altare-ssh-mcp-bridge-preview.sameranede.workers.dev";
+          const healthResponse = await fetch(origin + "/health", { signal: AbortSignal.timeout(15000) });
+          assert.equal(healthResponse.status, 200, "Preview health must return HTTP 200.");
+          const health = await healthResponse.json();
+          assert.equal(health.status, "ok");
+          assert.equal(health.service, "altare-ssh-mcp-bridge-preview");
+          assert.equal(health.sshConfigured, false, "SSH must remain unconfigured until approved secret setup.");
+          assert.equal(health.mcpAuthConfigured, false, "MCP bearer must remain unconfigured until approved secret setup.");
+          assert.equal(health.hostKeyPinRequired, true);
+          assert.equal(health.workstationRequired, false);
+          const mcpResponse = await fetch(origin + "/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+            signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(mcpResponse.status, 401, "Unauthenticated MCP calls must be rejected.");
+          console.log("Live Preview health passed; unauthenticated MCP returned 401.");
+          NODE
