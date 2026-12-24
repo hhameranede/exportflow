@@ -15,11 +15,11 @@ import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 const pdfRuntimeSupported = typeof globalThis.Iterator === "function";
 const parserTestOptions = { skip: !pdfRuntimeSupported };
 
-test("PDF parser publishes expanded input, page, output and time budgets", () => {
-  assert.equal(PDF_PARSE_LIMITS.maxInputBytes, 16_777_216);
-  assert.equal(PDF_PARSE_LIMITS.maxPages, 250);
-  assert.equal(PDF_PARSE_LIMITS.maxOutputCharacters, 1_048_576);
-  assert.equal(PDF_PARSE_LIMITS.maxParseTimeMs, 10_000);
+test("PDF parser publishes Cloudflare Free-compatible input, page, output and time budgets", () => {
+  assert.equal(PDF_PARSE_LIMITS.maxInputBytes, 1_048_576);
+  assert.equal(PDF_PARSE_LIMITS.maxPages, 10);
+  assert.equal(PDF_PARSE_LIMITS.maxOutputCharacters, 65_536);
+  assert.equal(PDF_PARSE_LIMITS.maxParseTimeMs, 5_000);
 });
 
 test("extracts bounded text from a valid synthetic PDF", parserTestOptions, async () => {
