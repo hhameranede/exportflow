@@ -116,6 +116,7 @@ export async function consumePdfTextStream(reader, options = {}) {
 
   let text = "";
   let itemCount = 0;
+  let previousPosition = null;
   let truncated = maxTextItems === 0 || maxOutputCharacters === 0;
 
   while (!truncated) {
@@ -137,7 +138,31 @@ export async function consumePdfTextStream(reader, options = {}) {
         break;
       }
       if (typeof item?.str === "string" && item.str.length > 0) {
-        const addition = item.str + (item.hasEOL ? "\n" : "");
+        let separator = "";
+        const transform = Array.isArray(item.transform) ? item.transform : null;
+        const x = transform ? Number(transform[4]) : Number.NaN;
+        const y = transform ? Number(transform[5]) : Number.NaN;
+        const a = transform ? Number(transform[0]) : Number.NaN;
+        const b = transform ? Number(transform[1]) : Number.NaN;
+        const fontScale = Math.hypot(a, b);
+        const fontSize = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 10;
+
+        if (previousPosition && Number.isFinite(x) && Number.isFinite(y) &&
+            Number.isFinite(previousPosition.y) && !item.hasEOL) {
+          const lineDelta = Math.abs(y - previousPosition.y);
+          if (lineDelta > Math.max(2, fontSize * 0.55)) {
+            if (!text.endsWith("\n")) separator = "\n";
+          } else if (item.dir !== "rtl" && previousPosition.dir !== "rtl" &&
+              Number.isFinite(previousPosition.endX)) {
+            const horizontalGap = x - previousPosition.endX;
+            if (horizontalGap > Math.max(1.5, fontSize * 0.18) &&
+                !/\s$/.test(text) && !/^\s/.test(item.str)) {
+              separator = " ";
+            }
+          }
+        }
+
+        const addition = separator + item.str + (item.hasEOL ? "\n" : "");
         const remaining = maxOutputCharacters - text.length;
         if (addition.length > remaining) {
           text += sliceAtCodePointBoundary(addition, remaining);
@@ -145,6 +170,15 @@ export async function consumePdfTextStream(reader, options = {}) {
           break;
         }
         text += addition;
+
+        const width = Number(item.width);
+        previousPosition = Number.isFinite(x) && Number.isFinite(y)
+          ? {
+              y,
+              endX: Number.isFinite(width) ? x + width : x,
+              dir: item.dir,
+            }
+          : null;
       }
       // Stop conservatively at equality: another read is required to know
       // whether the stream has ended, so reaching the ceiling is reported as
@@ -320,7 +354,9 @@ export async function extractPdfText(input, options = {}) {
 
       if (pageNumber < document.numPages && text.length > 0 && !truncated) {
         const remaining = PDF_PARSE_LIMITS.maxOutputCharacters - text.length;
-        if (remaining > 0) text += "\n".slice(0, remaining);
+        const pageSeparator = text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+        if (pageSeparator.length > remaining) truncated = true;
+        if (remaining > 0) text += pageSeparator.slice(0, remaining);
       }
     }
 
