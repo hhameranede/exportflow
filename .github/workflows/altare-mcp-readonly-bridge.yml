@@ -1,4 +1,4 @@
-name: Altare MCP Read/Write Bridge (Tool Discovery)
+name: Altare MCP Bridge (Tool Discovery)
 
 on:
   workflow_dispatch:
