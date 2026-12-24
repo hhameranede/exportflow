@@ -93,6 +93,36 @@ test("streams large PDF text and stops at the output ceiling", parserTestOptions
   assert.equal(result.truncated, true);
 });
 
+test("preserves spaces and line boundaries from PDF text item coordinates", async () => {
+  let reads = 0;
+  const reader = {
+    async read() {
+      reads += 1;
+      return reads === 1
+        ? {
+            done: false,
+            value: {
+              items: [
+                { str: "Invoice", transform: [10, 0, 0, 10, 10, 100], width: 30, dir: "ltr" },
+                { str: "Number", transform: [10, 0, 0, 10, 45, 100], width: 30, dir: "ltr" },
+                { str: "Total", transform: [10, 0, 0, 10, 10, 80], width: 20, dir: "ltr" },
+              ],
+            },
+          }
+        : { done: true };
+    },
+  };
+
+  const result = await consumePdfTextStream(reader, {
+    maxTextItems: 10,
+    maxOutputCharacters: 100,
+    getRemainingTimeMs: () => 100,
+  });
+
+  assert.equal(result.text, "Invoice Number\\nTotal");
+  assert.equal(result.truncated, false);
+});
+
 test("PDF text stream stops reading immediately when the text-item ceiling is reached", async () => {
   let reads = 0;
   let cancels = 0;
