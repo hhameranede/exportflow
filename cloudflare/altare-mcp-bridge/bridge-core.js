@@ -253,7 +253,32 @@ async function withSftp(env, dependencies, callback) {
   }
 }
 
+function validateToolArguments(name, args) {
+  if (name === "altare_ssh_status") return;
+  if (name === "altare_ssh_list_files") {
+    resolveRelativePath(args.path, { allowRoot: true });
+    return;
+  }
+  if (name === "altare_ssh_read_file") {
+    resolveRelativePath(args.path);
+    return;
+  }
+  if (name === "altare_ssh_write_file") {
+    resolveRelativePath(args.path);
+    if (typeof args.content !== "string") throw new Error("content must be a string.");
+    if (new TextEncoder().encode(args.content).byteLength > MAX_FILE_BYTES) throw new Error("The write limit is 64 KiB.");
+    if (args.overwrite !== undefined && typeof args.overwrite !== "boolean") throw new Error("overwrite must be a boolean.");
+    return;
+  }
+  if (name === "altare_ssh_create_directory") {
+    resolveRelativePath(args.path);
+    return;
+  }
+  throw new Error("Unknown tool.");
+}
+
 async function callTool(env, dependencies, name, args) {
+  validateToolArguments(name, args);
   return withSftp(env, dependencies, async (sftp, root, config) => {
     if (name === "altare_ssh_status") {
       return {
