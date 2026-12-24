@@ -129,8 +129,8 @@ test("REST contract rejects the removed Search operation", () => {
   );
 });
 
-test("REST Research accepts up to 25 normalized Agent-supplied URLs without Search fields", () => {
-  const urls = Array.from({ length: 25 }, (_, index) => `https://source-${index}.example.com/`);
+test("REST Research accepts up to 8 normalized Agent-supplied URLs without Search fields", () => {
+  const urls = Array.from({ length: 8 }, (_, index) => `https://source-${index}.example.com/`);
   const request = validateTaskRequest({
     goal: "Extract evidence from pages found by the Agent",
     operation: "research",
@@ -138,7 +138,7 @@ test("REST Research accepts up to 25 normalized Agent-supplied URLs without Sear
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
   });
 
-  assert.equal(request.urls.length, 25);
+  assert.equal(request.urls.length, 8);
   assert.deepEqual(request.urls, urls);
   assert.equal(request.query, undefined);
   assert.equal(request.source, undefined);
@@ -155,7 +155,7 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
   const invalidCases = [
     { urls: ["http://127.0.0.1/admin"] },
     { urls: ["https://example.org/a", "https://example.org/a"] },
-    { urls: Array.from({ length: 26 }, (_, index) => `https://source-${index}.example.com/`) },
+    { urls: Array.from({ length: 9 }, (_, index) => `https://source-${index}.example.com/`) },
     { urls: ["https://example.org/a"], query: "mixed search mode", source: "web" },
     { urls: [] },
   ];
