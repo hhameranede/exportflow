@@ -105,6 +105,36 @@ const TOOLS = Object.freeze([
   },
 ]);
 
+async function readBoundedRequestText(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value?.byteLength ?? 0;
+      if (total > maxBytes) {
+        const error = new Error("Request body exceeds the size limit.");
+        error.code = "REQUEST_TOO_LARGE";
+        void reader.cancel().catch(() => {});
+        throw error;
+      }
+      if (value?.byteLength) chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+}
+
 function constantTimeEqual(left, right) {
   if (typeof left !== "string" || typeof right !== "string") return false;
   const a = new TextEncoder().encode(left);
@@ -348,9 +378,9 @@ export function createAltareSshBridge(dependencies) {
 
       let raw;
       try {
-        raw = await request.text();
-        if (new TextEncoder().encode(raw).byteLength > MAX_REQUEST_BYTES) return json({ error: "request_too_large" }, 413);
-      } catch {
+        raw = await readBoundedRequestText(request, MAX_REQUEST_BYTES);
+      } catch (error) {
+        if (error?.code === "REQUEST_TOO_LARGE") return json({ error: "request_too_large" }, 413);
         return json({ error: "invalid_body" }, 400);
       }
 
