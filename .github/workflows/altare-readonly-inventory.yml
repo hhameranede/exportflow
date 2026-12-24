@@ -1,0 +1,123 @@
+name: Altare Read-only Inventory
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-readonly-inventory
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    name: Inspect connected Altare team and apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify token and inventory apps (read-only)
+        env:
+          ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ALTARE_TOKEN:-}" ]; then
+            echo "::error::ALTARE_TOKEN repository secret is missing or empty."
+            exit 1
+          fi
+          echo "::add-mask::${ALTARE_TOKEN}"
+          node <<'NODE'
+          const fs = require('node:fs');
+          const API = 'https://console.altare.gg/api';
+          const token = process.env.ALTARE_TOKEN;
+          const headers = {
+            authorization: `Bearer ${token}`,
+            accept: 'application/json',
+            'content-type': 'application/json'
+          };
+
+          async function get(path) {
+            const response = await fetch(API + path, {
+              method: 'GET',
+              headers,
+              signal: AbortSignal.timeout(20000)
+            });
+            if (!response.ok) {
+              const body = await response.text();
+              throw new Error(`Altare API GET ${path} failed: HTTP ${response.status}; ${body.slice(0, 500)}`);
+            }
+            return response.json();
+          }
+
+          (async () => {
+            const identity = await get('/api-tokens/self');
+            if (!identity.team?.id) throw new Error('Token identity response did not include team.id.');
+            const listing = await get(`/tenants/${encodeURIComponent(identity.team.id)}/servers`);
+            const apps = Array.isArray(listing.items) ? listing.items : [];
+
+            const details = await Promise.all(apps.map(async app => {
+              const detail = await get(
+                `/tenants/${encodeURIComponent(identity.team.id)}/servers/${encodeURIComponent(app.id)}/details`
+              );
+              return {
+                id: detail.id ?? app.id,
+                name: detail.name ?? app.name ?? null,
+                description: detail.description ?? null,
+                createdAt: detail.createdAt ?? app.createdAt ?? null,
+                sandbox: detail.sandbox ?? null,
+                imageApp: detail.imageApp ?? null,
+                location: detail.location ?? null,
+                node: detail.node ? {
+                  name: detail.node.name ?? null,
+                  scheme: detail.node.scheme ?? null,
+                  public: detail.node.public ?? null
+                } : null,
+                git: detail.git ?? null
+              };
+            }));
+
+            const report = {
+              inspectedAt: new Date().toISOString(),
+              apiBase: API,
+              token: {
+                name: identity.name ?? null,
+                prefix: identity.prefix ?? null,
+                scopes: identity.scopes ?? [],
+                serverIds: identity.serverIds ?? null,
+                expiresAt: identity.expiresAt ?? null
+              },
+              team: { id: identity.team.id, name: identity.team.name ?? null },
+              appCount: details.length,
+              apps: details
+            };
+
+            fs.writeFileSync('altare-inventory.json', JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
+            const lines = [
+              '## Altare read-only inventory',
+              '',
+              `- Team: **${report.team.name ?? '(name not returned)'}**`,
+              `- Token: **${report.token.name ?? '(unnamed)'}**; scopes: ${report.token.scopes.join(', ') || '(none returned)'}` ,
+              `- Visible apps: **${report.appCount}**`,
+              `- Token expiry: ${report.token.expiresAt ?? 'not provided'}`,
+              '',
+              ...details.map((app, index) => `${index + 1}. **${app.name ?? '(unnamed app)'}** — ID: ${app.id}; GitHub source: ${app.git?.repository ?? app.git?.repo ?? 'not returned'}`),
+              '',
+              'Only GET requests were made. No deploy, restart, power, settings, files, or environment changes were performed.',
+              'The full non-secret inventory is attached as the altare-inventory artifact.'
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+            console.log(`Altare identity verified. Found ${details.length} visible app(s). Full non-secret inventory saved as artifact.`);
+          })().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          });
+          NODE
+
+      - name: Upload non-secret inventory report
+        if: always() && hashFiles('altare-inventory.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-inventory
+          path: altare-inventory.json
+          if-no-files-found: error
+          retention-days: 3
