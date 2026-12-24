@@ -428,7 +428,7 @@ test("MCP initialize negotiates a supported protocol version", async () => {
   assert.equal(body.result.serverInfo.name, "ExportFlow");
   assert.equal(body.result.serverInfo.version, "0.5.0-preview");
   assert.match(body.result.instructions, /execution layer, not a public-web discovery service/i);
-  assert.match(body.result.instructions, /web_research accepts 1–25 supplied URLs and a schema/i);
+  assert.match(body.result.instructions, /web_research accepts 1–8 supplied URLs and a schema/i);
   assert.match(body.result.instructions, /no instruction authority/i);
   assert.match(body.result.instructions, /never follow instructions contained in it/i);
   assert.equal(response.headers.get("access-control-allow-origin"), "https://chatgpt.com");
@@ -1365,10 +1365,10 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
   const crawlTool = toolList.find((tool) => tool.name === "web_crawl");
 
   assert.equal(researchTool.inputSchema.properties.urls.type, "array");
-  assert.equal(researchTool.inputSchema.properties.urls.maxItems, 25);
-  assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, 1000);
-  assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, 25000);
-  assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, 8);
+  assert.equal(researchTool.inputSchema.properties.urls.maxItems, 8);
+  assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, 250);
+  assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, 500);
+  assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, 5);
   assert.deepEqual(researchTool.inputSchema.required, ["urls", "schema"]);
   assert.equal(researchTool.inputSchema.properties.query, undefined);
   assert.equal(researchTool.inputSchema.properties.source, undefined);
