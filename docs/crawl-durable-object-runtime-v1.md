@@ -30,7 +30,7 @@ These are code-level validation and storage bounds. They are not a throughput pr
 1. The existing tenant Task Store creates one Task and reserves quota once using its idempotency key.
 2. The Task transitions from `accepted` to `running`; a tenant-scoped Durable Object receives the same Task ID.
 3. The DO writes a `seeding` record and a recovery Alarm before outbound seed retrieval. A short SQLite lease lets a later Alarm retry seed initialization after an isolate interruption.
-4. The seed phase checks robots.txt, reads a bounded sitemap set and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
+4. The seed phase checks robots.txt, traverses up to eight same-origin sitemap documents (including nested sitemap indexes), and fetches the caller-supplied starting page. The seed policy and initial frontier are committed atomically.
 5. Each Alarm processes up to eight queued URLs sequentially. Completed page bodies, URL state, counters and discovered links are committed together in a synchronous SQLite transaction.
 6. Transient HTTP failures are retried with bounded delay. Permanent failures, a truncated frontier or a resource cap with unprocessed work produce a `partial` result. Exhausting the configured depth with no remaining frontier is a normal successful boundary.
 7. The DO writes one compact terminal result into the existing D1 Task row. Page bodies remain in the DO and are read through the same REST or MCP cursor pagination API.
@@ -49,7 +49,7 @@ ExportFlow still requires the caller/Agent to supply the starting public URL. Cr
 
 ## Map compatibility
 
-The existing `MAP_CRAWL_LIMITS` remain unchanged. The new `CRAWL_COORDINATOR_LIMITS` are separate. Map's existing page, URL, byte and depth caps must continue to pass the regression suite.
+The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is eight so nested sitemap indexes can expose more of a site's existing URL inventory. The new `CRAWL_COORDINATOR_LIMITS` remain separate. Map's page, URL, byte and depth caps must continue to pass the regression suite.
 
 ## Cloudflare budget references (checked 1 December 2026)
 
