@@ -60,7 +60,7 @@ The Agent or user must provide the candidate URLs. ExportFlow does not perform w
 }
 ```
 
-The tool accepts at most three URLs. Candidates are tried in order and the pipeline stops once required fields are satisfied; otherwise it returns the strongest candidate attempted. This is candidate selection, not cross-page field aggregation.
+The tool accepts at most three URLs and evaluates every supplied candidate. It returns per-source fields, missing fields, warnings, and evidence for each URL, including failed sources. The legacy `selectedUrl` and `fields` fields identify the strongest extraction for compatibility; Research does not synthesize or merge facts across pages.
 
 ### Extract fields from a page found by the Agent
 
