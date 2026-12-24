@@ -1,0 +1,95 @@
+name: Deploy Altare SSH Preview Worker
+
+on:
+  push:
+    branches:
+      - feat/altare-ssh-sftp-mcp-bridge-20261224
+    paths:
+      - "cloudflare/altare-mcp-bridge/**"
+      - ".github/workflows/altare-ssh-bridge-preview-deploy.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-ssh-preview-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-preview:
+    if: ${{ github.ref == 'refs/heads/feat/altare-ssh-sftp-mcp-bridge-20261224' && github.event.head_commit.message == 'Deploy approved Altare SSH Preview' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CF_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: "60b8a8a82e1d1cce0792e77ba6204cae"
+    steps:
+      - name: Checkout exact approved Preview commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Require Cloudflare credentials without printing them
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]] || {
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) GitHub Actions secret."
+            exit 1
+          }
+          [[ "$CLOUDFLARE_ACCOUNT_ID" == "60b8a8a82e1d1cce0792e77ba6204cae" ]]
+
+      - name: Install ExportFlow dependencies and rerun checks
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run check
+
+      - name: Install the pinned SSH/SFTP Worker dependency
+        run: npm install --prefix cloudflare/altare-mcp-bridge --ignore-scripts --no-audit --no-fund --package-lock=false
+
+      - name: Build Preview Worker bundle (dry-run)
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config cloudflare/altare-mcp-bridge/wrangler.toml
+
+      - name: Deploy only the isolated Altare SSH Preview Worker
+        run: npx --yes wrangler@4.171.1 deploy --config cloudflare/altare-mcp-bridge/wrangler.toml
+
+      - name: Verify public health and closed MCP authentication gate
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const origin = "https://altare-ssh-mcp-bridge-preview.sameranede.workers.dev";
+          const healthResponse = await fetch(origin + "/health", { signal: AbortSignal.timeout(15000) });
+          assert.equal(healthResponse.status, 200, "Preview Worker health must return HTTP 200.");
+          const health = await healthResponse.json();
+          assert.equal(health.status, "ok");
+          assert.equal(health.service, "altare-ssh-mcp-bridge-preview");
+          assert.equal(health.workstationRequired, false);
+          assert.equal(health.sshConfigured, false, "SSH secrets must remain unconfigured until separately approved.");
+          assert.equal(health.mcpAuthConfigured, false, "MCP bearer secret must remain unconfigured until separately approved.");
+          const mcpResponse = await fetch(origin + "/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+            signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(mcpResponse.status, 401, "Unauthenticated MCP calls must remain blocked.");
+          console.log("Preview health passed; MCP remains closed (401) pending approved secret configuration.");
+          NODE
+
+      - name: Record Preview-only scope
+        if: always()
+        run: |
+          {
+            echo "## Altare SSH Preview deployment"
+            echo "Commit: $GITHUB_SHA"
+            echo "Worker: altare-ssh-mcp-bridge-preview"
+            echo "Cloudflare account: Sameranede"
+            echo "No Workstation, custom domain, DNS, Tunnel, existing Worker, Production Worker, or secret values were changed."
+            echo "The new Worker is expected to return sshConfigured=false and mcpAuthConfigured=false until separately approved secret setup."
+          } >> "$GITHUB_STEP_SUMMARY"
