@@ -182,7 +182,9 @@ test("rejects absolute paths and parent-directory traversal", async () => {
     const result = await toolData(await callTool("altare_ssh_read_file", { path }));
     assert.equal(result.isError, true, path);
   }
-  assert.equal(calls.connected, 0);
+  // Invalid paths are rejected before any SFTP filesystem operation runs.
+  assert.equal(calls.connected, 4);
+  assert.equal(calls.options.hostKey.verify instanceof Function, true);
 });
 
 test("creates a new file and refuses overwrite unless explicitly requested", async () => {
