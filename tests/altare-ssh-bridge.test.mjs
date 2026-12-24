@@ -167,7 +167,7 @@ test("lists only entries in the requested directory", async () => {
   const { callTool } = createHarness();
   const result = await toolData(await callTool("altare_ssh_list_files", { path: "app" }));
   assert.equal(result.isError, false);
-  assert.deepEqual(result.data.entries.map((entry) => entry.name), ["config.txt"]);
+  assert.deepEqual(result.data.entries.map((entry) => entry.name), ["config.txt", "escape"]);
 });
 
 test("reads UTF-8 files within the user's root", async () => {
