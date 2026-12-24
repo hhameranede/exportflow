@@ -21,11 +21,11 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 
 | Operation | Current behavior | Important limits |
 | --- | --- | --- |
-| Fetch | Public HTTP(S) GET with response normalization and provenance | 16 MiB body, 20 s upstream timeout, up to 3 redirects |
-| Map | Same-origin discovery from robots.txt, nested sitemaps, and static page links | Up to 1,000 URLs, depth 5, 32 sitemap docs, 1 MiB/page, 128 MiB aggregate; no JavaScript execution |
-| Crawl | Resumable same-origin static-page crawl | Public MCP contract: up to 25,000 pages, depth 8, 256 KiB/page and 1 GiB/task |
-| Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 16 MiB, 250 pages, 1,048,576 characters, 10 seconds; no OCR |
-| Research | Up to 25 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
+| Fetch | Public HTTP(S) GET with response normalization and provenance | 1 MiB body, 8 s upstream timeout, up to 3 redirects |
+| Map | Same-origin discovery from robots.txt, sitemaps, and static page links | Up to 250 discovered URLs, 10 fetched pages, depth 3, 2 sitemap docs, 256 KiB/page, 4 MiB aggregate; no JavaScript execution |
+| Crawl | Resumable same-origin static-page crawl | Public MCP contract: up to 500 pages (100 by default), depth 5, 128 KiB/page and 32 MiB/task; 2,500 URL frontier |
+| Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
+| Research | Up to 8 caller-supplied URLs → bounded Fetch → deterministic Extract | URLs are mandatory; ExportFlow never discovers websites or searches the public web for the caller |
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
@@ -41,7 +41,7 @@ The connected AI Agent or caller discovers relevant public-web sources and suppl
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
 - For up to 25 candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
-- web_research is URL-only: it requires 1–25 URLs supplied by the Agent/user plus an extraction schema.
+- web_research is URL-only: it requires 1–8 URLs supplied by the Agent/user plus an extraction schema.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 
