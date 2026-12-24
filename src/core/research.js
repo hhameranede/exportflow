@@ -4,7 +4,7 @@ import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fet
 import { extractFromStructuredSources, validateExtractionSchema } from "./extract.js";
 
 export const RESEARCH_PIPELINE_LIMITS = Object.freeze({
-  maxCandidates: 25,
+  maxCandidates: 8,
   defaultCandidates: 2,
 });
 
@@ -22,11 +22,11 @@ function validateInput(input) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
   if (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined) {
-    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 25 public HTTP(S) URLs in urls.");
+    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 8 public HTTP(S) URLs in urls.");
   }
   if (!Array.isArray(input.urls) || input.urls.length < 1 ||
       input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
-    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 25 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
+    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 8 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
   }
   const seen = new Set();
   const urls = input.urls.map((candidate) => {
