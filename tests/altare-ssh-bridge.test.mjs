@@ -20,6 +20,7 @@ function createFakeSftp() {
     [root, { directory: true }],
     [root + "/app", { directory: true }],
     [root + "/app/config.txt", { content: "before", directory: false }],
+    [root + "/app/escape", { content: "symlink", directory: false }],
   ]);
   const state = { closed: false, writes: 0 };
 
@@ -30,6 +31,7 @@ function createFakeSftp() {
   const sftp = {
     async realpath(value) {
       const path = normalize(value);
+      if (path === root + "/app/escape") return "/etc/passwd";
       if (!files.has(path)) throw new Error("No such file: " + path);
       return path;
     },
@@ -216,6 +218,29 @@ test("requires a verified host-key fingerprint before connecting", async () => {
   const result = await toolData(await callTool("altare_ssh_status"));
   assert.equal(result.isError, true);
   assert.equal(calls.connected, 0);
+});
+
+test("rejects symlink targets that resolve outside the user's starting directory", async () => {
+  const { callTool } = createHarness();
+  const result = await toolData(await callTool("altare_ssh_read_file", { path: "app/escape" }));
+  assert.equal(result.isError, true);
+  assert.match(result.content, /outside the allowed directory/);
+});
+
+test("rejects oversized MCP request bodies before JSON parsing", async () => {
+  const { bridge, env } = createHarness();
+  const body = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "altare_ssh_write_file", arguments: { path: "big.txt", content: "x".repeat(161 * 1024) } },
+  });
+  const response = await bridge.fetch(new Request("https://bridge.example/mcp", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body,
+  }), env);
+  assert.equal(response.status, 413);
 });
 
 test("refuses reads larger than the bounded file size", async () => {
