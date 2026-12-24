@@ -1,0 +1,198 @@
+name: Altare Sandbox Control
+
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Command to execute inside the Exportflow Sandbox
+        required: true
+        type: string
+      confirmation:
+        description: Type RUN ON EXPORTFLOW to authorize this command
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-sandbox-control
+  cancel-in-progress: false
+
+jobs:
+  execute:
+    name: Run command on Exportflow Sandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Execute through Altare's documented schedule API
+        env:
+          ALTARE_API_TOKEN: ${{ secrets.ALTARE_API_TOKEN }}
+          ALTARE_SERVER_NAME: Exportflow
+          COMMAND: ${{ inputs.command }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          node <<'NODE'
+          const API = 'https://console.altare.gg/api';
+          const token = process.env.ALTARE_API_TOKEN || '';
+          const command = process.env.COMMAND || '';
+          const confirmation = process.env.CONFIRMATION || '';
+          const runId = process.env.GITHUB_RUN_ID;
+          const attempt = process.env.GITHUB_RUN_ATTEMPT;
+          const serverName = process.env.ALTARE_SERVER_NAME;
+          const safeId = /^[0-9]+$/.test(runId) && /^[0-9]+$/.test(attempt);
+          const outputPath = `/root/.exportflow-gha-${runId}-${attempt}.out`;
+          const exitPath = `/root/.exportflow-gha-${runId}-${attempt}.exit`;
+          let teamId;
+          let serverId;
+          let scheduleId;
+          let runMayHaveStarted = false;
+          let finished = false;
+
+          function fail(message) {
+            throw new Error(message);
+          }
+
+          async function request(path, options = {}) {
+            const response = await fetch(API + path, {
+              ...options,
+              headers: {
+                authorization: `Bearer ${token}`,
+                accept: 'application/json',
+                'content-type': 'application/json',
+                'user-agent': 'ExportFlow-GitHub-Actions/1.0',
+                ...(options.headers || {}),
+              },
+              signal: AbortSignal.timeout(20000),
+            });
+            const contentType = response.headers.get('content-type') || '';
+            const body = await response.text();
+            if (!response.ok) {
+              const ray = response.headers.get('cf-ray') || 'not provided';
+              const mitigated = response.headers.get('cf-mitigated') || 'not provided';
+              if (mitigated === 'challenge' || contentType.includes('text/html')) {
+                fail(`Altare returned an HTTP ${response.status} security challenge (cf-ray=${ray}). Stopped without retrying or bypassing Altare protection. Ask Altare for an API-compatible GitHub Actions route.`);
+              }
+              fail(`Altare API ${options.method || 'GET'} ${path} failed with HTTP ${response.status}; cf-ray=${ray}; response=${body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 240)}`);
+            }
+            if (!body) return {};
+            if (!contentType.toLowerCase().includes('application/json')) {
+              fail(`Altare API returned non-JSON content for ${path}; stopped safely.`);
+            }
+            return JSON.parse(body);
+          }
+
+          async function cleanup() {
+            if (!teamId || !serverId) return;
+            if (scheduleId && (!runMayHaveStarted || finished)) {
+              try {
+                await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/schedules/${encodeURIComponent(scheduleId)}`, { method: 'DELETE' });
+                console.log('Temporary one-shot schedule removed.');
+              } catch (error) {
+                console.log(`Cleanup warning: schedule ${scheduleId} could not be removed automatically: ${error.message}`);
+              }
+            }
+            if (finished) {
+              try {
+                await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/delete`, {
+                  method: 'POST',
+                  body: JSON.stringify({ paths: [outputPath, exitPath] }),
+                });
+                console.log('Temporary command output files removed.');
+              } catch (error) {
+                console.log(`Cleanup warning: temporary output files remain in the Sandbox home directory: ${error.message}`);
+              }
+            }
+          }
+
+          (async () => {
+            if (!token) fail('Missing GitHub Actions secret ALTARE_API_TOKEN.');
+            if (!safeId) fail('Invalid GitHub run metadata.');
+            if (!command.trim()) fail('Command is empty.');
+            if (command.length > 4000) fail('Command exceeds the 4,000-character limit.');
+            if (confirmation !== 'RUN ON EXPORTFLOW') fail('Confirmation mismatch. Type exactly: RUN ON EXPORTFLOW.');
+
+            const identity = await request('/api-tokens/self');
+            teamId = identity.team?.id;
+            if (!teamId) fail('Altare token identity did not return a team ID.');
+            const scopes = new Set(identity.scopes || []);
+            for (const required of ['servers:view', 'servers:schedules', 'servers:files']) {
+              if (!scopes.has(required)) fail(`Altare token is missing required scope: ${required}. No Sandbox changes were made.`);
+            }
+
+            const listing = await request(`/tenants/${encodeURIComponent(teamId)}/servers`);
+            const matches = (listing.items || []).filter(item => String(item.name || '').toLowerCase() === serverName.toLowerCase());
+            if (matches.length !== 1) fail(`Expected exactly one Altare server named ${serverName}; found ${matches.length}. No changes made.`);
+            serverId = matches[0].id;
+            if (!serverId) fail('Altare server inventory did not return an ID.');
+
+            const schedulesPath = `/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/schedules`;
+            const before = await request(schedulesPath);
+            const scheduleName = `ef-gha-${runId}-${attempt}`;
+            if ((before.items || []).some(item => item.name === scheduleName)) {
+              fail('A schedule with this run identifier already exists; refusing to duplicate it.');
+            }
+
+            // Base64 keeps the user-provided command out of the wrapper's shell syntax.
+            const encoded = Buffer.from(command, 'utf8').toString('base64');
+            const wrappedCommand = `printf '%s' '${encoded}' | base64 -d | sh > '${outputPath}' 2>&1; rc=$?; printf '%s\\n' "$rc" > '${exitPath}'`;
+            const created = await request(schedulesPath, {
+              method: 'POST',
+              body: JSON.stringify({
+                name: scheduleName,
+                minute: '0',
+                hour: '0',
+                day_of_month: '31',
+                month: '2',
+                day_of_week: '*',
+                is_active: true,
+              }),
+            });
+            scheduleId = created.id ?? created.schedule?.id;
+            if (scheduleId == null) fail('Altare did not return the temporary schedule ID.');
+            await request(`${schedulesPath}/${encodeURIComponent(scheduleId)}/tasks`, {
+              method: 'POST',
+              body: JSON.stringify({ action: 'command', payload: wrappedCommand, time_offset: 0 }),
+            });
+
+            runMayHaveStarted = true;
+            const startedAt = Date.now();
+            await request(`${schedulesPath}/${encodeURIComponent(scheduleId)}/run`, {
+              method: 'POST',
+              body: JSON.stringify({}),
+            });
+            console.log(`Command dispatched to Sandbox ${serverName}. Waiting for Altare to finish...`);
+
+            const deadline = Date.now() + 240000;
+            while (Date.now() < deadline) {
+              await new Promise(resolve => setTimeout(resolve, 3000));
+              const state = await request(schedulesPath);
+              const current = (state.items || []).find(item => String(item.id) === String(scheduleId));
+              if (current && !current.isProcessing && current.lastRunAt &&
+                  Date.parse(current.lastRunAt) >= startedAt) {
+                finished = true;
+                break;
+              }
+            }
+            if (!finished) {
+              fail(`Altare has not confirmed completion within 4 minutes. Temporary schedule ${scheduleId} was left in place to avoid interrupting a possibly running command. Inspect the Sandbox before retrying.`);
+            }
+
+            const out = await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/contents?path=${encodeURIComponent(outputPath)}`);
+            const status = await request(`/tenants/${encodeURIComponent(teamId)}/servers/${encodeURIComponent(serverId)}/files/contents?path=${encodeURIComponent(exitPath)}`);
+            const output = String(out.content || '');
+            const exitCode = Number.parseInt(String(status.content || '').trim(), 10);
+            if (!Number.isInteger(exitCode)) fail('Command ran, but its exit code file could not be read.');
+            console.log('--- Sandbox command output ---');
+            console.log(output.slice(0, 12000) || '(no output)');
+            console.log('--- End command output ---');
+            console.log(`Sandbox command exit code: ${exitCode}`);
+            if (output.length > 12000) console.log('Output truncated to 12,000 characters.');
+            if (exitCode !== 0) process.exitCode = exitCode;
+          })().catch(error => {
+            console.error(error.message);
+            process.exitCode = 1;
+          }).finally(cleanup);
+          NODE
