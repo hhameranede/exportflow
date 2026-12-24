@@ -53,7 +53,7 @@ The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is 2. Map supports up to 250 
 
 ## Cloudflare Free budget references (checked 25 December 2026)
 
-- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): Free includes 100,000 Worker requests/day, 10 ms CPU per ordinary HTTP request, 128 MB memory and 50 subrequests per invocation. Waiting on network I/O does not consume Worker CPU time.
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/): Free includes 100,000 Worker requests/day, 10 ms CPU per ordinary HTTP request, 128 MB memory and 50 subrequests per invocation. Waiting on network I/O does not consume Worker CPU time. The shared tenant gateway defaults to 20 requests per tenant per minute to reduce burst pressure; it is not a replacement for account-wide Cloudflare quotas.
 - [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/): Free includes 100,000 DO requests/day, 13,000 GB-s/day, 5 million SQLite rows read/day, 100,000 rows written/day and 5 GB total SQLite storage. Alarm invocations count as DO requests; each `setAlarm()` is one row write; deletes count as writes. DO and D1 SQLite row budgets are shared at account level.
 - [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/): SQLite-backed objects are available on Free; the account can define up to 100 DO classes, with 5 GB aggregate account storage and a 10 GB per-object maximum. The current implementation retains each page body at 128 KiB, below the documented per-row limit.
 - [D1 limits](https://developers.cloudflare.com/d1/platform/limits/): Free D1 is limited to 1,000 queries per Worker invocation and 500 MB per database; [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) includes 5 million rows read/day, 100,000 rows written/day and 5 GB total account storage. These row budgets are shared with SQLite-backed Durable Objects. The implementation avoids Queues and uses bounded D1 batches.
@@ -66,7 +66,7 @@ The quotas are shared with the rest of the account. This design intentionally mi
 - Wrangler dry-run builds for Platform, MCP and isolated Task Acceptance scripts.
 - Local Workerd/SQLite behavior where supported by the test harness.
 - Isolated Cloudflare Acceptance: alarms across multiple invocations, restart/recovery, 100+ page test, pagination, D1 terminal transition and resource receipts.
-- Record DO request counts, SQLite rows read/written, bytes stored, duration and Worker subrequests. Test progressively before treating the 25,000-page code ceiling as an operationally sustainable workload; it remains a hard bound, not a throughput guarantee.
+- Record DO request counts, SQLite rows read/written, bytes stored, duration and Worker subrequests. Test progressively before treating the 500-page code ceiling as an operationally sustainable workload; it remains a hard bound, not a throughput guarantee.
 
 No Production namespace, migration, Worker binding, deployment or traffic change is part of this branch.
 
