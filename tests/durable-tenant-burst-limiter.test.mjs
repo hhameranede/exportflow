@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DEFAULT_TENANT_BURST_LIMIT,
   createDurableTenantBurstLimiter,
   TenantBurstRateLimiter,
 } from "../src/core/durable-tenant-burst-limiter.js";
+
+test("default tenant burst budget leaves daily headroom on Cloudflare Workers Free", () => {
+  assert.equal(DEFAULT_TENANT_BURST_LIMIT, 20);
+});
 
 function makeSqlStorage() {
   let row = null;
