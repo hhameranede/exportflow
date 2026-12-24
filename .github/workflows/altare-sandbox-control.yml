@@ -75,7 +75,7 @@ jobs:
               if (mitigated === 'challenge' || contentType.includes('text/html')) {
                 fail(`Altare returned an HTTP ${response.status} security challenge (cf-ray=${ray}). Stopped without retrying or bypassing Altare protection. Ask Altare for an API-compatible GitHub Actions route.`);
               }
-              fail(`Altare API ${options.method || 'GET'} ${path} failed with HTTP ${response.status}; cf-ray=${ray}; response=${body.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').slice(0, 240)}`);
+              fail(`Altare API ${options.method || 'GET'} ${path} failed with HTTP ${response.status}; cf-ray=${ray}; response=${body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 240)}`);
             }
             if (!body) return {};
             if (!contentType.toLowerCase().includes('application/json')) {
