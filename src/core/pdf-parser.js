@@ -206,7 +206,7 @@ export function withPdfParserTimeout(operation, timeoutMs = PDF_PARSE_LIMITS.max
       }
       reject(new PdfParserError(
         "PDF_PARSE_TIMEOUT",
-        "PDF extraction exceeded the 5-second processing deadline.",
+        "PDF extraction exceeded the 10-second processing deadline.",
         504,
       ));
     }, timeoutMs);
