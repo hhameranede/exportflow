@@ -18,11 +18,11 @@ jobs:
     steps:
       - name: Verify token and inventory apps (read-only)
         env:
-          ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
+          ALTARE_TOKEN: ${{ secrets.ALTARE_API_TOKEN }}
         run: |
           set -euo pipefail
           if [ -z "${ALTARE_TOKEN:-}" ]; then
-            echo "::error::ALTARE_TOKEN repository secret is missing or empty."
+            echo "::error::ALTARE_API_TOKEN repository secret is missing or empty."
             exit 1
           fi
           echo "::add-mask::${ALTARE_TOKEN}"
