@@ -63,3 +63,10 @@ jobs:
           path: ${{ runner.temp }}/altare-ssh-worker.gz.b64
           if-no-files-found: error
           retention-days: 1
+      - name: Emit compiled Preview payload for connected Cloudflare account
+        run: |
+          set -euo pipefail
+          echo "::group::ALTARE_SSH_WORKER_GZIP_BASE64_BEGIN"
+          cat "$RUNNER_TEMP/altare-ssh-worker.gz.b64"
+          echo
+          echo "::endgroup::"
