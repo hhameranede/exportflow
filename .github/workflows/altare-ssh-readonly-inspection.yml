@@ -7,10 +7,6 @@ on:
         description: Type CONNECT READ-ONLY to authorize a read-only SSH inspection
         required: true
         type: string
-      host_key_fingerprint:
-        description: Expected SHA256 fingerprint copied from Altare's trusted server details
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -33,7 +29,6 @@ jobs:
           SSH_PORT: ${{ secrets.SSH_PORT }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          EXPECTED_HOST_KEY_FINGERPRINT: ${{ inputs.host_key_fingerprint }}
         run: |
           set -euo pipefail
           for name in SSH_HOST SSH_PORT SSH_USER SSH_PRIVATE_KEY; do
@@ -49,19 +44,12 @@ jobs:
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$RUNNER_TEMP/exportflow_ssh_key"
           chmod 600 "$RUNNER_TEMP/exportflow_ssh_key"
-          if [[ ! "$EXPECTED_HOST_KEY_FINGERPRINT" =~ ^SHA256:[A-Za-z0-9+/]{20,}=?$ ]]; then
-            echo "::error::Provide the trusted SHA256 host-key fingerprint from Altare."
+          if [[ "$SSH_HOST" =~ ^[0-9.]+$ ]] || [[ "$SSH_HOST" != *.* ]]; then
+            echo "::error::SSH_HOST must be the Altare sandbox hostname, not a raw IP, so DNSSEC SSHFP verification can be used."
             exit 1
           fi
-          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
-          chmod 600 "$HOME/.ssh/known_hosts"
-          fingerprints="$(ssh-keygen -lf "$HOME/.ssh/known_hosts" -E sha256 | awk '{print $2}' | sort -u)"
-          printf '%s\\n' "$fingerprints"
-          if ! grep -Fxq "$EXPECTED_HOST_KEY_FINGERPRINT" <<< "$fingerprints"; then
-            echo "::error::SSH host-key fingerprint mismatch. Refusing to connect."
-            exit 1
-          fi
-          echo "SSH host-key fingerprint verified."
+          echo "Host authentication: DNSSEC-validated SSHFP only; no TOFU or unchecked ssh-keyscan."
+          echo "If Altare does not publish a secure SSHFP record for this hostname, SSH will refuse the connection."
 
       - name: Run fixed read-only inspection
         shell: bash
@@ -76,6 +64,8 @@ jobs:
             -o BatchMode=yes \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
+            -o VerifyHostKeyDNS=yes \
+            -o UserKnownHostsFile=/dev/null \
             -o ConnectTimeout=15 \
             "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
           set +e
