@@ -1,10 +1,10 @@
 export const PDF_PARSE_LIMITS = Object.freeze({
-  maxInputBytes: 16_777_216,
-  maxPages: 250,
-  maxOutputCharacters: 1_048_576,
-  maxTextItems: 250_000,
-  maxImageSize: 16_777_216,
-  maxParseTimeMs: 10_000,
+  maxInputBytes: 1_048_576,
+  maxPages: 10,
+  maxOutputCharacters: 65_536,
+  maxTextItems: 100_000,
+  maxImageSize: 4_194_304,
+  maxParseTimeMs: 5_000,
 });
 
 const PDF_MIME_TYPES = new Set(["application/pdf", "application/octet-stream"]);
