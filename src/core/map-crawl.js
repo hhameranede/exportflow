@@ -176,13 +176,30 @@ export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS
   return results;
 }
 
-async function defaultParseHtmlLinks(html) {
+function resolveHtmlBaseHref(baseHref, pageUrl) {
+  if (typeof baseHref !== "string" || !baseHref.trim()) return pageUrl;
+  try { return new URL(decodeXmlEntities(baseHref.trim()), pageUrl).href; }
+  catch { return pageUrl; }
+}
+
+function resolveHtmlLink(href, baseUrl) {
+  try { return new URL(decodeXmlEntities(String(href).trim()), baseUrl).href; }
+  catch { return href; }
+}
+
+async function defaultParseHtmlLinks(html, pageUrl) {
   if (typeof HTMLRewriter !== "undefined") {
     const links = [];
+    let baseHref = null;
     const response = new Response(html, {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
     const transformed = new HTMLRewriter()
+      .on("base[href]", {
+        element(element) {
+          if (baseHref === null) baseHref = element.getAttribute("href");
+        },
+      })
       .on("a[href]", {
         element(element) {
           const href = element.getAttribute("href");
@@ -191,16 +208,22 @@ async function defaultParseHtmlLinks(html) {
       })
       .transform(response);
     await transformed.text();
-    return links;
+    const effectiveBase = resolveHtmlBaseHref(baseHref, pageUrl);
+    return links.map((href) => resolveHtmlLink(href, effectiveBase));
   }
 
   // Deterministic fallback used by Node tests; Workers use HTMLRewriter above.
   const links = [];
+  const source = String(html || "");
+  const basePattern = /<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+  const baseMatch = basePattern.exec(source);
+  const baseHref = baseMatch ? (baseMatch[1] ?? baseMatch[2] ?? baseMatch[3]) : null;
+  const effectiveBase = resolveHtmlBaseHref(baseHref, pageUrl);
   const anchorPattern = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
   let match;
-  while ((match = anchorPattern.exec(String(html || "")))) {
+  while ((match = anchorPattern.exec(source))) {
     const href = match[1] ?? match[2] ?? match[3];
-    if (href) links.push(decodeXmlEntities(href.trim()));
+    if (href) links.push(resolveHtmlLink(href.trim(), effectiveBase));
   }
   return links;
 }
@@ -359,7 +382,7 @@ function makeSource(url, response, evidenceType) {
 }
 
 async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
-  const rawLinks = await parser(html);
+  const rawLinks = await parser(html, baseUrl);
   const urls = [];
   for (const href of rawLinks) {
     const url = sameOriginUrl(href, baseUrl, origin);
