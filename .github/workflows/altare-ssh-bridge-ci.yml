@@ -1,0 +1,46 @@
+name: Altare SSH Bridge CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/altare-mcp-bridge/**"
+      - "tests/altare-ssh-bridge.test.mjs"
+      - ".github/workflows/altare-ssh-bridge-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/altare-mcp-bridge/**"
+      - "tests/altare-ssh-bridge.test.mjs"
+      - ".github/workflows/altare-ssh-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-ssh-bridge-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install repository dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install the pinned SSH/SFTP Worker dependency
+        working-directory: cloudflare/altare-mcp-bridge
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Run repository tests
+        run: npm test
+      - name: Check bridge syntax
+        run: |
+          node --check cloudflare/altare-mcp-bridge/bridge-core.js
+          node --check cloudflare/altare-mcp-bridge/worker.js
+      - name: Dry-run the isolated Preview Worker bundle
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --config cloudflare/altare-mcp-bridge/wrangler.toml
