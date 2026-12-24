@@ -29,7 +29,7 @@ concurrency:
 
 jobs:
   call-altare-mcp:
-    name: Call Preview MCP (read-only)
+    name: Call Preview MCP
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -59,6 +59,7 @@ jobs:
               "altare_get_app_activity",
               "altare_get_app_deployments",
               "altare_get_app_logs",
+              "list_tools",
           }
           if operation not in allowed:
               raise SystemExit("Unsupported operation.")
@@ -74,7 +75,7 @@ jobs:
                   "Authorization": "Bearer " + token,
                   "Content-Type": "application/json",
                   "Accept": "application/json, text/event-stream",
-              "User-Agent": "curl/8.5.0",
+                  "User-Agent": "curl/8.5.0",
               }
               if version:
                   headers["MCP-Protocol-Version"] = version
