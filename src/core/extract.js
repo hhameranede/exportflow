@@ -783,7 +783,7 @@ export async function extractStructuredData(input, options = {}) {
   const fetchResource = options.fetchResource || fetchPublicResource;
   const response = await fetchResource(url, {
     maxBytes: options.maxBytes ?? PDF_PARSE_LIMITS.maxInputBytes,
-    timeoutMs: options.timeoutMs ?? 20_000,
+    timeoutMs: options.timeoutMs ?? 8_000,
     maxRedirects: options.maxRedirects ?? 3,
     responseMode: "extract",
     cacheMode: input.cacheMode ?? options.cacheMode ?? "default",
