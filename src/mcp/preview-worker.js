@@ -147,7 +147,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
 const RESEARCH_URLS_SCHEMA = {
   type: "array",
   minItems: 1,
-  maxItems: 3,
+  maxItems: 25,
   items: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH },
 };
 const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
@@ -368,10 +368,10 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Returns a read-only EF Credits cost estimate for a successful Task and the authenticated tenant’s current remaining EF Credits balance. Includes the projected balance after the quoted cost when sufficient. It never reserves, charges, or changes balances. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_task_status", title: "Read a task status and retained result",
-    description: "Reads one task created by the authenticated tenant. Results are retained for 24 hours. Requires tasks:read.",
+    description: "Reads one task created by the authenticated tenant. Results are retained for 48 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_crawl_pages", title: "Read paginated Crawl page content",
-    description: "Reads up to ten retained page bodies from a Crawl Task using its continuation cursor. Requires tasks:read and the same tenant that created the Task.",
+    description: "Reads up to ten retained page bodies (up to 256 KiB each) from a Crawl Task using its continuation cursor. Requires tasks:read and the same tenant that created the Task.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
   { name: "monitor_list", title: "List website monitors",
     description: "Lists the authenticated tenant's Website Monitoring resources using stable cursor pagination. Requires monitors:read.",
@@ -396,15 +396,15 @@ const TOOL_DEFINITIONS = Object.freeze([
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_map", title: "Map a website",
     description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
-    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, maximum: 15 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
+    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, maximum: 1000 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_crawl", title: "Crawl a public website",
-    description: "Starts a resumable same-origin static Crawl from a caller-supplied seed URL. Defaults to 100 pages; may be configured up to 10,000 pages and depth 3. Uses bounded 64 KiB page bodies and 64 MiB total bytes; read results with web_crawl_pages. Respects robots.txt. ExportFlow does not discover the seed site or render JavaScript. Requires tasks:crawl.",
-    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 10000 }, maxDepth: { type: "integer", minimum: 0, maximum: 3 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
+    description: "Starts a resumable same-origin static Crawl from a caller-supplied seed URL. Defaults to 500 pages; may be configured up to 25,000 pages and depth 8. Uses bounded 256 KiB page bodies and 1 GiB total bytes; read results with web_crawl_pages. Respects robots.txt. ExportFlow does not discover the seed site or render JavaScript. Requires tasks:crawl.",
+    inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxPages: { type: "integer", minimum: 1, maximum: 25000 }, maxDepth: { type: "integer", minimum: 0, maximum: 8 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_extract", title: "Extract structured page data",
-    description: "Extracts explicit fields from a caller-supplied public URL. Supported inputs include static HTML/XHTML, JSON, JSON Lines (NDJSON), XML/SVG, TXT, CSV/TSV, PDF text, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, Markdown, EPUB and LaTeX. Use x-source prefixes matching the format (for example json:path.to.value, jsonl:records.id, xml:root.child, csv:Column Name, pdf:text, docx:text, pptx:text, md:text or epub:text). JSONL is limited to 1,000 non-empty records; TSV uses the bounded CSV parser and preserves values as strings. Office-family documents are parsed to bounded text only; macros, attachments and OCR are not processed, and spreadsheet formulas are never executed. PDF extraction returns bounded PDF text from its text layer only (1 MiB input, 10 pages, 65,536 output characters, 5-second parser deadline); scanned pages are not OCR-processed. CSV values remain strings, including formula-looking cells. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Missing fields are never guessed. Requires tasks:extract.",
+    description: "Extracts explicit fields from a caller-supplied public URL. Supported inputs include static HTML/XHTML, JSON, JSON Lines (NDJSON), XML/SVG, TXT, CSV/TSV, PDF text, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, Markdown, EPUB and LaTeX. Use x-source prefixes matching the format (for example json:path.to.value, jsonl:records.id, xml:root.child, csv:Column Name, pdf:text, docx:text, pptx:text, md:text or epub:text). JSONL is limited to 1,000 non-empty records; TSV uses the bounded CSV parser and preserves values as strings. Office-family documents are parsed to bounded text only; macros, attachments and OCR are not processed, and spreadsheet formulas are never executed. PDF extraction returns bounded PDF text from its text layer only (16 MiB input, 250 pages, 1,048,576 output characters, 10-second parser deadline); scanned pages are not OCR-processed. CSV values remain strings, including formula-looking cells. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Missing fields are never guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
   { name: "web_research", title: "Research supplied public URLs",
-    description: "Requires 1–3 public HTTP(S) URLs supplied by the caller or AI Agent. ExportFlow does not search the web, discover websites, or find URLs. It validates the supplied candidates, performs bounded Fetch and deterministic Extract, and returns source evidence. If no URL is available, use your own discovery capability first and ask the caller for a URL when needed. JavaScript rendering is not supported. Requires tasks:research.",
+    description: "Requires 1–25 public HTTP(S) URLs supplied by the caller or AI Agent. ExportFlow does not search the web, discover websites, or find URLs. It validates the supplied candidates, performs bounded Fetch and deterministic Extract, and returns source evidence. If no URL is available, use your own discovery capability first and ask the caller for a URL when needed. JavaScript rendering is not supported. Requires tasks:research.",
     inputSchema: {
       type: "object",
       properties: { urls: RESEARCH_URLS_SCHEMA, schema: SCHEMA_SCHEMA, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } },
@@ -595,7 +595,7 @@ function validateToolArguments(name, args) {
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
   if (name === "web_research") {
-    if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > 3) return "web_research requires 1 to 3 caller-supplied public HTTP(S) URLs; ExportFlow does not discover websites.";
+    if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > 25) return "web_research requires 1 to 25 caller-supplied public HTTP(S) URLs; ExportFlow does not discover websites.";
     const normalized = [];
     for (const value of args.urls) {
       if (!isValidHttpUrl(value)) return "every urls item must be a valid public HTTP(S) URL.";
@@ -604,9 +604,9 @@ function validateToolArguments(name, args) {
       normalized.push(href);
     }
   }
-  if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 15)) return "maxUrls must be an integer from 1 to 15.";
-  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 10000)) return "maxPages must be an integer from 1 to 10000.";
-  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 3)) return "maxDepth must be from 0 to 3.";
+  if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 1000)) return "maxUrls must be an integer from 1 to 1000.";
+  if (name === "web_crawl" && args.maxPages !== undefined && (!Number.isInteger(args.maxPages) || args.maxPages < 1 || args.maxPages > 25000)) return "maxPages must be an integer from 1 to 25000.";
+  if (name === "web_crawl" && args.maxDepth !== undefined && (!Number.isInteger(args.maxDepth) || args.maxDepth < 0 || args.maxDepth > 8)) return "maxDepth must be from 0 to 8.";
 
   if (name === "web_extract" || name === "web_research") {
     if (!args.schema || typeof args.schema !== "object" || Array.isArray(args.schema)) return "schema must be a JSON object schema.";
@@ -713,7 +713,7 @@ export function createExportFlowPreviewWorker({
         unavailable: [],
         browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, cacheTtlSec: 600 },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 10_000, defaultCrawlPages: 100, maxCrawlDepth: 3, maxCrawlPageBytes: 65_536, maxCrawlTotalBytes: 67_108_864, maxCrawlPageRead: 10, maxMapUrls: 15, maxResearchCandidates: 3 },
+        limits: { maxResponseBytes: 16_777_216, timeoutMs: 20_000, maxCrawlPages: 25_000, defaultCrawlPages: 500, maxCrawlDepth: 8, maxCrawlPageBytes: 262_144, maxCrawlTotalBytes: 1_073_741_824, maxCrawlPageRead: 10, maxMapUrls: 1000, maxResearchCandidates: 25 },
         limitScope: {
           adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
           publicTasks: "limits describes the exposed MCP task contract. web_crawl uses a Durable Object coordinator with separate public-task page and depth ceilings; these are not the low-level web.crawl.v1 adapter ceilings.",
