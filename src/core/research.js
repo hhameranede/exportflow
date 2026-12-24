@@ -273,7 +273,10 @@ export function createResearchPipeline({
         }
       }
 
-      const successfulSourceCount = sources.length;
+      const fetchedSourceCount = sources.length;
+      const successfulSourceCount = results.filter((item) =>
+        item.status === "succeeded" || item.status === "partial"
+      ).length;
       const fullySuccessfulCount = results.filter((item) => item.status === "succeeded").length;
       const status = successfulSourceCount === 0 ? "failed"
         : (fullySuccessfulCount === candidates.length ? "succeeded" : "partial");
@@ -286,7 +289,7 @@ export function createResearchPipeline({
         status,
         data: {
           discoveryMode: validated.discoveryMode, candidateCount: candidates.length,
-          successfulSourceCount, selectedUrl: best?.finalUrl || null,
+          successfulSourceCount, fetchedSourceCount, selectedUrl: best?.finalUrl || null,
           selectedTitle: best?.candidate.title || null, fetchStatus: best?.fetched.data.status || null,
           fields: best?.extracted.data || {}, fieldEvidence: best?.extracted.fieldEvidence || [],
           missingFields: best?.extracted.missingFields || validated.schema.fields.map((field) => field.name),
