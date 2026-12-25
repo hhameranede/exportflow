@@ -32,6 +32,6 @@ Create the reviewer account before submission and enter its login URL, username,
 
 ## Before submission
 
-The reviewer/demo video is owned by the project maintainer and is intentionally not included in GitHub or this package. Add the video yourself to your final archive if desired, and enter its reviewer-accessible URL in the submission portal's demo recording field after verifying playback while signed out.
+**Submission blocker — demo recording URL is not yet configured.** An accessible video walkthrough is required for an MCP app review. The video file is intentionally not bundled in this repository; after uploading the completed recording, add its signed-out-accessible URL to `extensions.com.openai.review.demo_recording_url` in `plugin.json` and rebuild the ZIP. Do not submit while this field is empty. Verify playback in a signed-out/incognito session first.
 
 This package does not claim that the app has been submitted, approved, or verified by OpenAI. After upload, complete domain verification, connect and scan the Production MCP server, inspect all tool findings, provide reviewer access using the Free-plan approach above if requested, and run the five positive and three negative cases before submitting for review.
