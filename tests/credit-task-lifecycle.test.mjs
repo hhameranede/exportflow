@@ -190,6 +190,65 @@ test("Research reserves one EF Credit per supplied URL and settles per successfu
   } finally { fixture.close(); }
 });
 
+test("large Research receipt settlement reads immutable source receipts in bounded keyset batches", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "research", unitCode: "successful_research", creditsPerUnit: 1,
+      maxUnits: 9007199254740991,
+    });
+    await seedAccount(fixture);
+    const taskId = "task_research_receipts_205";
+    const urls = Array.from({ length: 205 }, (_, index) =>
+      "https://research-" + String(index + 1).padStart(4, "0") + ".example.com/");
+    const receiptIds = urls.map((_, index) =>
+      taskId + ":research:source:" + String(index + 1).padStart(4, "0"));
+    await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+      taskId, operation: "research", input: { urls }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    seedTask(fixture.sqlite, {
+      taskId, operation: "research", state: "succeeded",
+      usage: { billableOutput: candidate("research", "successful_research", receiptIds) },
+    });
+    for (const id of receiptIds) {
+      insertSourceReceipt(fixture.sqlite, {
+        id, taskId, operation: "research", unitCode: "successful_research",
+      });
+    }
+
+    let receiptReadQueries = 0;
+    const db = {
+      prepare(sql) {
+        if (sql.includes("FROM task_output_receipts") && sql.includes("LIMIT ?4")) {
+          receiptReadQueries += 1;
+        }
+        return fixture.db.prepare(sql);
+      },
+      batch: (statements) => fixture.db.batch(statements),
+    };
+    const result = await settleTaskCredits({
+      db, tenantId: TENANT, taskId, now: () => NOW,
+    });
+    assert.equal(result.settled, true);
+    assert.equal(result.receiptCount, 205);
+    assert.equal(result.successfulUnits, 205);
+    assert.equal(result.settledAmount, 205);
+    assert.equal(receiptReadQueries, 3);
+
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.deepEqual({ ...reservation }, {
+      status: "settled", reserved_amount: 205, settled_amount: 205, released_amount: 0,
+    });
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 795);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 205);
+  } finally { fixture.close(); }
+});
+
 test("partial Research settles only successful URL receipts and releases the unused reservation", async () => {
   const fixture = createDurableTaskD1();
   try {
