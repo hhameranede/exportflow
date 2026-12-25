@@ -144,13 +144,13 @@ test("Production Platform contract guard accepts URL-first Research and rejects 
   assert.equal(hasUrlFirstResearchPlatformContract({ lifecycle: [], discoveryPolicy: {} }), false);
 });
 
-test("Production MCP contract guard requires up to 8 supplied Research URLs and schema", () => {
+test("Production MCP contract guard requires caller-supplied Research URLs and schema without a fixed URL ceiling", () => {
   const currentTool = {
     name: "web_research",
     inputSchema: {
       type: "object",
       properties: {
-        urls: { type: "array", minItems: 1, maxItems: 8, items: { type: "string", format: "uri" } },
+        urls: { type: "array", minItems: 1, items: { type: "string", format: "uri" } },
         schema: { type: "object" },
         cacheMode: { type: "string" },
       },
