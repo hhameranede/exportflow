@@ -102,11 +102,11 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
           "0018_research_one_ef_credit_policy.sql",
           "0019_research_per_url_ef_pricing.sql",
           "0020_customer_task_output_receipt_keyset_index.sql",
-          "0021_extract_measurement_receipts.sql",
         ]) {
           sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
         }
       }
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0021_extract_measurement_receipts.sql"), "utf8"));
     }
   } else {
     const migrationsToApply = skipScreenshotOperationMigration
