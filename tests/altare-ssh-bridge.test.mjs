@@ -12,6 +12,7 @@ const BASE_ENV = {
   SSH_PORT: "2222",
   SSH_USER: "deploy",
   SSH_PRIVATE_KEY: "-----BEGIN OPENSSH PRIVATE KEY-----\\ntest\\n-----END OPENSSH PRIVATE KEY-----",
+  HOST_KEY_PINS: {},
 };
 
 function createFakeSftp() {
@@ -129,6 +130,7 @@ test("health reports configuration without exposing credentials", async () => {
   assert.equal(body.sshConfigured, true);
   assert.equal(body.hostKeyPinRequired, true);
   assert.equal(body.hostKeyPinMode, "TOFU");
+  assert.equal(body.hostKeyPinStoreConfigured, true);
   assert.equal(JSON.stringify(body).includes(TOKEN), false);
   assert.equal(JSON.stringify(body).includes("BEGIN OPENSSH"), false);
 });
