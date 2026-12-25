@@ -89,7 +89,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   };
   try {
     const accepted = await executeDurableTask(options);
-    assert.equal(accepted.ok, true);
+    assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify(accepted));
     assert.equal(accepted.httpStatus, 202);
     assert.equal(accepted.task.state, "running");
     assert.equal(accepted.task.progress.totalSources, 5);
