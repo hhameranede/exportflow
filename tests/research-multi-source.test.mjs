@@ -55,15 +55,12 @@ test("Research preserves successful sources when another supplied URL fails", as
   assert.equal(result.data.fields.title, "First");
 });
 
-test("Research accepts up to 8 supplied URLs and rejects the 9th", async () => {
+test("Research accepts a large caller-supplied URL set without a fixed count ceiling", async () => {
   const pipeline = createResearchPipeline({
     runAdapter: async (_id, input) => fetched(input.url, "Title"),
   });
-  const urls = Array.from({ length: 8 }, (_, index) => "https://source-" + index + ".example.com/");
+  const urls = Array.from({ length: 40 }, (_, index) => "https://source-" + index + ".example.com/");
   const result = await pipeline.execute({ urls, schema });
-  assert.equal(result.data.results.length, 8);
-  assert.equal(result.data.successfulSourceCount, 8);
-  await assert.rejects(pipeline.execute({
-    urls: [...urls, "https://source-8.example.com/"], schema,
-  }), (error) => error.code === "INVALID_URLS");
+  assert.equal(result.data.results.length, 40);
+  assert.equal(result.data.successfulSourceCount, 40);
 });
