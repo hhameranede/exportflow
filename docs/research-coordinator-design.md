@@ -43,6 +43,14 @@
 - Add the Research coordinator start/status/result-page path to executeDurableTask, REST task status and MCP task status handlers.
 - Keep web_research as the only Research execution tool. Do not add a new customer-facing tool or endpoint family.
 
+
+## Implementation foundation — independent source aggregation
+
+- `validateResearchInput` is now an exported internal validator so the coordinator can validate the complete caller-supplied manifest before scheduling work, without fetching sources during acceptance.
+- `combineResearchSourceResults` deterministically rebuilds the existing multi-source Research result from independently persisted one-URL executions. It preserves source ordering, original ranks in provenance, selected-result scoring, per-source outcomes, and aggregate success/partial/failure semantics.
+- Regression test compares independent source execution + aggregation against the existing sequential pipeline, including a failed source and non-contiguous successful-source ranks.
+- This is a coordinator prerequisite only; task execution is not yet routed through the Durable Object and no resumability claim is made until the runtime coordinator and acceptance gates are complete.
+
 ## Acceptance gates
 
 - Unit tests: tenant isolation; input replay/conflict; stable source ordering; small batches; transient retry/backoff; terminal partial/success/failure; crash/restart recovery; no duplicate fetch after receipt-write retry; immutable per-source receipts; failed/unprocessed reservation release; selected-result parity with current pipeline; cursor pagination and invalid cursor rejection.
