@@ -75,7 +75,7 @@ test("public website publishes current operation ceilings and EF Credits-only us
   assert.doesNotMatch(pricing, /1–3 URLs|1 to 3 URLs|10,000 pages|64 MiB\/task/i);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /URL-first Research \(EF Credits-based per-source billing\)/);
+  assert.match(pricingAr, /Research المعتمد على الروابط \(فوترة EF Credits لكل مصدر ناجح\)/);
   assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
   assert.doesNotMatch(pricingAr, /1–3 URLs|1 إلى 3 روابط|حصة شهرية منفصلة للطلبات حتى موعد التجديد/);
 });
