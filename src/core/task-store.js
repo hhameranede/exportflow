@@ -141,10 +141,13 @@ function taskFromRow(row, events = []) {
     }
     return event;
   });
+  const storedResultPagination = task.persistence?.resultPagination;
   task.persistence = {
     resultAvailable: Number(row.result_available) === 1,
     expiresAt: row.expires_at,
     retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
+    ...(storedResultPagination && typeof storedResultPagination === "object"
+      ? { resultPagination: storedResultPagination } : {}),
   };
   if (Number(row.result_available) !== 1 && task.result === undefined) task.result = null;
   return task;
@@ -1020,13 +1023,56 @@ export async function finalizeDurableResearchTask({ db, identity, taskId, execut
   const retained = { ...responseTask };
   delete retained.goal;
   let responseJson = JSON.stringify(retained);
-  const resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
+  let resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
   if (!resultAvailable) {
-    responseJson = null;
-    responseTask = { ...responseTask, persistence: {
-      resultAvailable: false, reason: "RESULT_STORAGE_LIMIT", expiresAt: row.expires_at,
-      retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
-    } };
+    const resultData = responseTask.result?.data || {};
+    const resultPagination = {
+      available: true,
+      mode: "source_keyset",
+      endpoint: "/api/v1/tasks/" + taskId + "/results",
+      pageSize: 10,
+      totalSources: Number.isSafeInteger(resultData.candidateCount) ? resultData.candidateCount : outputReceipts.length,
+      cursorFormat: "r1_<last-source-index>",
+      itemShape: "source_result",
+    };
+    responseTask = {
+      ...responseTask,
+      result: {
+        ...responseTask.result,
+        data: {
+          discoveryMode: resultData.discoveryMode || "agent_supplied_urls",
+          candidateCount: resultPagination.totalSources,
+          successfulSourceCount: Number(resultData.successfulSourceCount) || 0,
+          fetchedSourceCount: Number(resultData.fetchedSourceCount) || 0,
+          selectedUrl: resultData.selectedUrl || null,
+          selectedTitle: resultData.selectedTitle || null,
+          fetchStatus: Number.isInteger(resultData.fetchStatus) ? resultData.fetchStatus : null,
+          fields: {},
+          fieldEvidence: [],
+          missingFields: Array.isArray(resultData.missingFields) ? resultData.missingFields : [],
+          missingRequired: Array.isArray(resultData.missingRequired) ? resultData.missingRequired : [],
+          results: [],
+          attempts: [],
+          rendering: resultData.rendering || "static-http-only",
+        },
+        sources: [],
+        warnings: [],
+      },
+      persistence: {
+        resultAvailable: false,
+        reason: "RESULT_STORAGE_LIMIT",
+        expiresAt: row.expires_at,
+        retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
+        resultPagination,
+      },
+    };
+    const manifest = { ...responseTask };
+    delete manifest.goal;
+    responseJson = JSON.stringify(manifest);
+    resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
+    if (!resultAvailable) {
+      return { ok: false, httpStatus: 503, code: "RESEARCH_RESULT_MANIFEST_TOO_LARGE", message: "Research result manifest exceeded the durable storage limit." };
+    }
   }
   const errorCode = executed.errors?.[0]?.code || executed.result?.data?.errorCode || null;
   try {
