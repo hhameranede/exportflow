@@ -236,6 +236,11 @@ test("large Research receipt settlement reads immutable source receipts in bound
     assert.equal(result.successfulUnits, 205);
     assert.equal(result.settledAmount, 205);
     assert.equal(receiptReadQueries, 3);
+    const queryPlan = fixture.sqlite.prepare(
+      "EXPLAIN QUERY PLAN SELECT receipt_id FROM task_output_receipts " +
+      "WHERE tenant_id=?1 AND task_id=?2 AND receipt_id>?3 ORDER BY receipt_id LIMIT ?4",
+    ).all(TENANT, taskId, "", 100).map((row) => row.detail).join(" ");
+    assert.match(queryPlan, /idx_task_output_receipts_task_receipt/);
     const settlementMetadata = JSON.parse(fixture.sqlite.prepare(
       "SELECT metadata_json FROM credit_ledger_entries WHERE tenant_id=?1 AND entry_type='settle' AND idempotency_key=?2",
     ).get(TENANT, "task-settle:" + taskId).metadata_json);
