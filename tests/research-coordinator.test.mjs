@@ -69,6 +69,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   const storage = makeSqlStorage();
   const adapter = makeResearchAdapter();
   const sourceCalls = [];
+  let coordinatorStartResponse = null;
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
     EF_CREDITS_BILLING_ENABLED: "true",
@@ -83,8 +84,10 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     executeTask: executeWebTask,
     startResearch: async payload => {
       const response = await coordinator.fetch(request("/start", payload));
-      assert.equal(response.status, 202);
-      return response.json();
+      const body = await response.json();
+      coordinatorStartResponse = { status: response.status, body };
+      assert.equal(response.status, 202, JSON.stringify(coordinatorStartResponse));
+      return body;
     },
   };
   try {
