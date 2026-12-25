@@ -49,7 +49,7 @@ ExportFlow still requires the caller/Agent to supply the starting public URL. Cr
 
 ## Map compatibility
 
-The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is 2. Map supports up to 250 discovered same-origin URLs, 10 fetched pages, depth 3, 256 KiB page bodies and a 4 MiB aggregate response budget. Resumable Crawl has a separate 500-page / depth-5 / 32 MiB task ceiling. The new `CRAWL_COORDINATOR_LIMITS` remain separate. Map's page, URL, byte and depth caps must continue to pass the regression suite.
+The sitemap-document ceiling in `MAP_CRAWL_LIMITS` is 2. Map discovers up to 250 same-origin URLs from the supplied seed page, robots.txt and sitemap metadata; it fetches the seed page and at most 2 sitemap documents. Resumable Crawl has a separate 500-page / depth-5 / 32 MiB task ceiling, with 8 URLs processed per Alarm. The request-scoped compatibility Crawl path remains capped at 10 pages. Map and Crawl use at most 2 redirects per upstream URL so the request-scoped Crawl worst-case envelope (robots + 2 sitemaps + 10 pages) is 39 subrequests, below the Workers Free limit of 50.
 
 ## Cloudflare Free budget references (checked 25 December 2026)
 
