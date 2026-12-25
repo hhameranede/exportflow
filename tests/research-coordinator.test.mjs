@@ -120,6 +120,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     assert.equal(progress.status, "succeeded");
     assert.equal(progress.completedSources, 5);
     assert.equal(progress.failedSources, 0);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM research_sources").get().count, 5, "per-source results remain available for the 24-hour task retention window");
     assert.equal(sourceCalls.length, 5, "recreating the Durable Object must not repeat committed source executions");
 
     const completed = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id });
