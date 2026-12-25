@@ -147,12 +147,6 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(invalidPageCursor.body.result.isError, true);
     assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
 
-    const invalidPageCursor = await callTool(worker, env, 31, "web_task_status", {
-      taskId: task.id, resultPage: true, cursor: "not-a-research-cursor",
-    });
-    assert.equal(invalidPageCursor.body.result.isError, true);
-    assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
-
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
     ).get().count, 0);
