@@ -260,13 +260,32 @@ test("Research aggregation rejects an attempt whose URL differs from its manifes
     ...completed,
     data: {
       ...completed.data,
-      attempts: completed.data.attempts.map(attempt => ({ ...attempt, url: "https://other.example.com/" })),
+      attempts: completed.data.attempts.map(attempt => ({ ...attempt, requestedUrl: "https://other.example.com/" })),
     },
   };
   assert.throws(
     () => combineResearchSourceResults({ urls: [url], sourceResults: [tampered], schema }),
     error => error.code === "INVALID_SOURCE_RESULTS",
   );
+});
+
+test("Research aggregation preserves requested URL provenance across a safe redirect", async () => {
+  const requestedUrl = "https://one.example.com/article";
+  const finalUrl = "https://cdn.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async () => ({
+      ...fetched(finalUrl, "Redirected title"),
+      data: { ...fetched(finalUrl, "Redirected title").data, finalUrl },
+    }),
+  });
+  const completed = await pipeline.execute({ urls: [requestedUrl], schema });
+  assert.equal(completed.data.attempts[0].url, finalUrl);
+  assert.equal(completed.data.attempts[0].requestedUrl, requestedUrl);
+  const combined = combineResearchSourceResults({
+    urls: [requestedUrl], sourceResults: [completed], schema,
+  });
+  assert.equal(combined.data.results[0].url, finalUrl);
+  assert.equal(combined.sources[0].evidence.find(item => item.type === "agent_supplied_url").requestedUrl, requestedUrl);
 });
 
 test("Research aggregation rejects a terminal status that disagrees with its source result", async () => {
