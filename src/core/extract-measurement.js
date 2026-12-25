@@ -46,6 +46,7 @@ export function buildExtractMeasurement({ result } = {}) {
 
   const data = result.data;
   const source = result.sources[0];
+  if (typeof data.url !== "string" || !data.url || source?.url !== data.url) return null;
   const format = data.format;
   const expectedParser = FORMAT_PARSERS[format];
   if (!expectedParser || data.parser !== expectedParser ||
