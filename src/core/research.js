@@ -220,8 +220,14 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     const requestedUrlEvidence = Array.isArray(source?.evidence)
       ? source.evidence.find(entry => entry?.type === "agent_supplied_url")
       : null;
-    if (source && (requestedUrlEvidence?.requestedUrl !== expectedUrl || requestedUrlEvidence?.rank !== 1)) {
-      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research source result is not bound to its manifest URL.");
+    if (source && (
+      requestedUrlEvidence?.requestedUrl !== expectedUrl ||
+      requestedUrlEvidence?.rank !== 1 ||
+      typeof source.url !== "string" ||
+      source.url !== item.url ||
+      source.url !== attempt.url
+    )) {
+      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research source result is not bound to its manifest and final fetch URL.");
     }
     if (!source && item.url !== expectedUrl) {
       throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A failed Research source result does not match its manifest URL.");
