@@ -170,16 +170,18 @@ export class ResearchCoordinator {
     const execute = typeof this.env.RESEARCH_EXECUTE_TASK === "function"
       ? this.env.RESEARCH_EXECUTE_TASK : executeWebTask;
     let result;
+    let executionError = null;
     try {
       result = await execute({ ...input, urls: [source.url] }, {
         idFactory: () => state.task_id,
         ...(typeof this.env.RESEARCH_FETCH_IMPL === "function" ? { fetchImpl: this.env.RESEARCH_FETCH_IMPL } : {}),
       });
-    } catch {
+    } catch (error) {
+      executionError = error;
       result = null;
     }
     const attempts = Number(claimed.attempts);
-    const errorCode = result?.errors?.[0]?.code || result?.result?.data?.errorCode;
+    const errorCode = result?.errors?.[0]?.code || result?.result?.data?.errorCode || executionError?.code;
     const firstAttempt = result?.result?.data?.attempts?.[0];
     const upstreamStatus = Number(firstAttempt?.httpStatus);
     const retryableFailure = TRANSIENT.has(errorCode) ||
