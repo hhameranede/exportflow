@@ -113,7 +113,7 @@ function getSaasCopy(locale) {
         ["EF Credits mensuels", "1 000", "5 000", "25 000"],
         ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
         ["Map, Crawl & Extract structuré", false, true, true],
-        ["URL-first Research (up to 8 URLs)", false, true, true],
+        ["URL-first Research (EF Credits-based per-source billing)", false, true, true],
         ["Clés idempotentes & état durable (24 h)", true, true, true],
         ["Protection SSRF fail-closed", true, true, true],
         ["OAuth 2.0 / MCP multi-espaces", false, true, true],
