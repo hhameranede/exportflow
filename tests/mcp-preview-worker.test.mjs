@@ -1179,7 +1179,6 @@ test("web_research requires caller-supplied URLs and forwards them without Searc
   assert.equal(body.result.isError, undefined);
   assert.equal(calls.tasks[0].input.operation, "research");
   assert.deepEqual(calls.tasks[0].input.urls, urls);
-  assert.equal(calls.tasks[0].input.urls.length, 40);
   assert.equal(calls.tasks[0].input.query, undefined);
   assert.equal(calls.tasks[0].input.source, undefined);
   assert.deepEqual(calls.tasks[0].input.schema, schema);
@@ -1383,6 +1382,7 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
   assert.equal(body.result.isError, undefined);
   assert.equal(calls.tasks[0].input.operation, "research");
   assert.deepEqual(calls.tasks[0].input.urls, urls);
+  assert.equal(calls.tasks[0].input.urls.length, 40);
   assert.equal(calls.tasks[0].input.query, undefined);
   assert.equal(calls.tasks[0].input.source, undefined);
   assert.deepEqual(calls.tasks[0].input.schema, schema);
