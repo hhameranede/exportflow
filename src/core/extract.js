@@ -363,6 +363,78 @@ async function parseHtmlMetadata(html) {
   };
 }
 
+export async function extractHtmlPageMetadata(html, pageUrl) {
+  const source = typeof html === "string" ? html : "";
+  if (!source) return null;
+
+  let parsed;
+  try {
+    if (typeof HTMLRewriter !== "undefined") {
+      const meta = Object.create(null);
+      let title = "";
+      let heading = "";
+      let headingStarted = false;
+      let capturingHeading = false;
+      let canonical = null;
+      const transformed = new HTMLRewriter()
+        .on("title", { text(chunk) { if (title.length < 500) title += chunk.text.slice(0, 500 - title.length); } })
+        .on("h1", {
+          element(element) {
+            if (headingStarted) return;
+            headingStarted = true;
+            capturingHeading = true;
+            element.onEndTag(() => { capturingHeading = false; });
+          },
+          text(chunk) {
+            if (capturingHeading && heading.length < 500) heading += chunk.text.slice(0, 500 - heading.length);
+          },
+        })
+        .on("meta", {
+          element(element) {
+            const key = (element.getAttribute("property") || element.getAttribute("name") ||
+              element.getAttribute("itemprop") || "").toLowerCase();
+            const content = element.getAttribute("content");
+            if (key && content !== null && meta[key] === undefined) meta[key] = content;
+          },
+        })
+        .on("link[href]", {
+          element(element) {
+            const rel = String(element.getAttribute("rel") || "").toLowerCase().split(/\s+/);
+            const href = element.getAttribute("href");
+            if (!canonical && rel.includes("canonical") && href) canonical = href;
+          },
+        })
+        .transform(new Response(source, { headers: { "content-type": "text/html; charset=utf-8" } }));
+      await transformed.text();
+      parsed = { title: title.trim() || null, h1: heading.trim() || null, canonical, meta };
+    } else {
+      parsed = parseHtmlMetadataFallback(source);
+    }
+  } catch {
+    parsed = parseHtmlMetadataFallback(source);
+  }
+
+  const clean = (value, limit = 500) => typeof value === "string"
+    ? value.replace(/\s+/g, " ").trim().slice(0, limit) || null
+    : null;
+  const meta = parsed.meta || {};
+  let canonical = null;
+  if (typeof parsed.canonical === "string" && parsed.canonical.trim()) {
+    try {
+      const resolved = new URL(parsed.canonical, pageUrl || "https://invalid.example/");
+      if (resolved.protocol === "http:" || resolved.protocol === "https:") canonical = resolved.href;
+    } catch {}
+  }
+  const result = {
+    title: clean(parsed.title || meta["og:title"]),
+    heading: clean(parsed.h1),
+    description: clean(meta.description || meta["og:description"] || meta["twitter:description"], 1_000),
+    siteName: clean(meta["og:site_name"], 200),
+    canonical,
+  };
+  return Object.values(result).some((value) => value !== null) ? Object.freeze(result) : null;
+}
+
 function collectJsonLdNodes(blocks, warnings) {
   const nodes = [];
   for (let blockIndex = 0; blockIndex < blocks.length &&
