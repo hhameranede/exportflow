@@ -1,14 +1,26 @@
 import { ResearchCoordinator } from "../../src/core/research-coordinator.js";
 import { createResearchPipeline } from "../../src/core/research.js";
 import { executeWebTask } from "../../src/core/tasks.js";
+import { executeDurableTask } from "../../src/core/task-store.js";
+import { createCreditLedger } from "../../src/core/credit-ledger.js";
 
 const calls = new Map();
+let receiptBatchCalls = 0;
+let injectedReceiptBatchFailure = false;
+const tenantId = "runtime_tenant_alpha";
+const taskId = "task_research_runtime_01";
+const policyVersion = "research-runtime-acceptance-v1";
+const seedGrantKey = "research-runtime-seed-grant-0001";
+
 const adapter = createResearchPipeline({
   runAdapter: async (_id, input) => {
     const count = (calls.get(input.url) || 0) + 1;
     calls.set(input.url, count);
     if (input.url.includes("/retry") && count === 1) {
       throw Object.assign(new Error("synthetic transient timeout"), { code: "UPSTREAM_TIMEOUT" });
+    }
+    if (input.url.includes("/permanent-failure")) {
+      throw Object.assign(new Error("synthetic non-retryable upstream failure"), { code: "UPSTREAM_HTTP_ERROR" });
     }
     const body = "<html><head><title>" + new URL(input.url).hostname +
       "</title></head><body>isolated Research runtime fixture</body></html>";
@@ -25,10 +37,32 @@ const adapter = createResearchPipeline({
   },
 });
 
+function researchDbWithOneInterruptedReceiptBatch(db) {
+  return new Proxy(db, {
+    get(target, property) {
+      if (property === "batch") {
+        return async statements => {
+          receiptBatchCalls += 1;
+          // 102 supplied URLs yield 101 successful source receipts. Fail the
+          // second 100-item settlement batch after the first batch committed.
+          if (receiptBatchCalls === 2 && !injectedReceiptBatchFailure) {
+            injectedReceiptBatchFailure = true;
+            throw new Error("synthetic D1 interruption after first receipt batch");
+          }
+          return target.batch(statements);
+        };
+      }
+      const value = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
 export class ResearchAcceptanceCoordinator extends ResearchCoordinator {
   constructor(ctx, env) {
     super(ctx, {
       ...env,
+      EXPORTFLOW_AUTH_DB: researchDbWithOneInterruptedReceiptBatch(env.EXPORTFLOW_AUTH_DB),
       RESEARCH_EXECUTE_TASK: (input, options) =>
         executeWebTask(input, { ...options, researchAdapter: adapter }),
     });
@@ -42,23 +76,123 @@ function json(data, status = 200) {
   });
 }
 
+async function seedLocalBilling(db) {
+  const timestamp = new Date().toISOString();
+  await db.prepare(
+    "INSERT OR IGNORE INTO plan_policies(plan_code,quota_period,request_limit,policy_version,status,created_at,updated_at) " +
+    "VALUES('developer','monthly',5000,'research-runtime-policy-v1','active',?1,?1)",
+  ).bind(timestamp).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO tenants(tenant_id,plan_code,status,created_at,updated_at) " +
+    "VALUES(?1,'developer','active',?2,?2)",
+  ).bind(tenantId, timestamp).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO credit_rate_policies(policy_version,status,effective_at,created_at) " +
+    "VALUES(?1,'draft',NULL,?2)",
+  ).bind(policyVersion, timestamp).run();
+  await db.prepare(
+    "INSERT OR IGNORE INTO credit_rate_rules(policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES(?1,'research','successful_research',1,'exact',0,9007199254740991,'active')",
+  ).bind(policyVersion).run();
+  await db.prepare(
+    "UPDATE credit_rate_policies SET status='active',effective_at=?1 WHERE policy_version=?2 AND status='draft'",
+  ).bind(timestamp, policyVersion).run();
+  const ledger = createCreditLedger({ db });
+  await ledger.grant({
+    tenantId, amount: 100_000, idempotencyKey: seedGrantKey,
+    reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+  });
+  return { tenantId, seededBalance: 100_000, policyVersion };
+}
+
+async function startTask(env, body) {
+  const identity = {
+    tenantId, planCode: "developer", policyVersion: "research-runtime-policy-v1",
+    quotaPeriod: "monthly", requestLimit: 5000,
+    scopes: ["tasks:research", "tasks:read"],
+  };
+  const outcome = await executeDurableTask({
+    db: env.EXPORTFLOW_AUTH_DB,
+    identity,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+    input: body.input,
+    idempotencyKey: "research-runtime-full-path-0001",
+    idFactory: () => taskId,
+    executeTask: executeWebTask,
+    startResearch: async payload => {
+      const stub = env.RESEARCH_COORDINATOR.get(
+        env.RESEARCH_COORDINATOR.idFromName(payload.tenantId + ":" + payload.taskId),
+      );
+      const response = await stub.fetch(new Request("https://research-acceptance.internal/start", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      }));
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Research coordinator start failed");
+      return result;
+    },
+  });
+  return outcome;
+}
+
+async function auditTask(db) {
+  const task = await db.prepare(
+    "SELECT state,result_available,usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
+  ).bind(tenantId, taskId).first();
+  const receiptCount = await db.prepare(
+    "SELECT COUNT(*) AS count FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='research'",
+  ).bind(tenantId, taskId).first();
+  const reservation = await db.prepare(
+    "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
+  ).bind(tenantId, taskId).first();
+  const account = await db.prepare(
+    "SELECT available_balance,reserved_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id=?1 LIMIT 1",
+  ).bind(tenantId).first();
+  const settlementEntries = await db.prepare(
+    "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id=?1 AND task_id=?2 AND entry_type='settle'",
+  ).bind(tenantId, taskId).first();
+  return {
+    task: task ? { state: task.state, resultAvailable: Number(task.result_available) === 1,
+      billableOutput: JSON.parse(task.usage_json || "{}").billableOutput || null } : null,
+    receiptCount: Number(receiptCount?.count || 0),
+    reservation: reservation || null,
+    account: account || null,
+    settlementEntryCount: Number(settlementEntries?.count || 0),
+    receiptBatchCalls,
+    injectedReceiptBatchFailure,
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === "/__metrics") return json({ calls: Object.fromEntries(calls) });
-    if (url.pathname !== "/start" && url.pathname !== "/status") return json({ error: "not_found" }, 404);
-    let body;
-    try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-    const tenantId = body?.tenantId;
-    const taskId = body?.taskId;
-    if (typeof tenantId !== "string" || typeof taskId !== "string") return json({ error: "invalid_identity" }, 400);
-    const stub = env.RESEARCH_COORDINATOR.get(
-      env.RESEARCH_COORDINATOR.idFromName(tenantId + ":" + taskId),
-    );
-    return stub.fetch(new Request("https://research-acceptance.internal" + url.pathname, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    }));
+    if (url.pathname === "/__metrics") {
+      return json({ calls: Object.fromEntries(calls), receiptBatchCalls, injectedReceiptBatchFailure });
+    }
+    if (request.method === "POST" && url.pathname === "/__setup") {
+      try { return json(await seedLocalBilling(env.EXPORTFLOW_AUTH_DB)); }
+      catch (error) { return json({ error: error?.message || "local_seed_failed" }, 500); }
+    }
+    if (request.method === "POST" && url.pathname === "/start") {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const outcome = await startTask(env, body);
+      return json(outcome, outcome.httpStatus || 500);
+    }
+    if (request.method === "POST" && ["/status", "/results"].includes(url.pathname)) {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+      const stub = env.RESEARCH_COORDINATOR.get(
+        env.RESEARCH_COORDINATOR.idFromName(tenantId + ":" + taskId),
+      );
+      return stub.fetch(new Request("https://research-acceptance.internal" + url.pathname, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+    }
+    if (request.method === "GET" && url.pathname === "/__audit") {
+      try { return json(await auditTask(env.EXPORTFLOW_AUTH_DB)); }
+      catch (error) { return json({ error: error?.message || "audit_failed" }, 500); }
+    }
+    return json({ error: "not_found" }, 404);
   },
 };
