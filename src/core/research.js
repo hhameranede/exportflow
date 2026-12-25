@@ -59,9 +59,11 @@ function responseMime(contentType) {
   return String(contentType || "").split(";")[0].trim().toLowerCase();
 }
 
-async function extractFetchedContent(fetchResult, schema, url) {
+async function extractFetchedContent(fetchResult, validated, url) {
   const mime = responseMime(fetchResult.data?.contentType);
   const body = fetchResult.data?.body;
+  const schema = validated?.schema ?? validated;
+  const rawSchema = validated?.rawSchema ?? schema;
   const missingFields = schema.fields.map((field) => field.name);
   if (typeof body !== "string") {
     return {
@@ -79,7 +81,7 @@ async function extractFetchedContent(fetchResult, schema, url) {
   if (mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json")) {
     try {
       return extractFromStructuredSources({
-        json: JSON.parse(body), url, contentType: fetchResult.data.contentType, schema: schema.rawSchema,
+        json: JSON.parse(body), url, contentType: fetchResult.data.contentType, schema: rawSchema,
       });
     } catch {
       return {
@@ -91,7 +93,7 @@ async function extractFetchedContent(fetchResult, schema, url) {
   if (mime === "text/html" || mime === "application/xhtml+xml") {
     try {
       return extractFromStructuredSources({
-        html: body, url, contentType: fetchResult.data.contentType, schema: schema.rawSchema,
+        html: body, url, contentType: fetchResult.data.contentType, schema: rawSchema,
       });
     } catch {
       return {
@@ -131,7 +133,7 @@ async function extractFetchedContent(fetchResult, schema, url) {
   };
   try {
     const extracted = await extractStructuredData(
-      { url, schema: schema.rawSchema },
+      { url, schema: rawSchema },
       { fetchResource: async () => response },
     );
     const resultData = extracted.data || {};
