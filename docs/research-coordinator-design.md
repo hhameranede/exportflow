@@ -1,6 +1,6 @@
 # Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. The Workerd runtime harness passed on exact head `936fdef`; the pagination/MCP/package-guidance changes are on current head `be5caba274611881e353ba2214c318b738a57920` and exact-head CI is pending. This is not a Production deployment claim.
+**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. Exact PR head `2392ccc5d6ea54020c0e4346a1ee2c8afa79737a` passed Worker CI (1124/1124), Usage Metering and Site UI Chromium QA. Research Workerd restart/retry acceptance passed on that same head. This is not a Production deployment claim.
 
 ## Goals
 
@@ -36,7 +36,7 @@
 
 ## Current limitations / next acceptance work
 
-- Worker CI and Usage Metering passed on `936fdef`; the Workerd Research DO harness passed on that same head. Site UI Chromium QA failed on the synthetic account sign-in helper because it treated hidden sign-in markup as a failed redirect even when the TOTP challenge was active. The helper now checks visible sign-in/TOTP/account states; rerun is in progress on the current head. Pagination and MCP updates are on `be5caba274611881e353ba2214c318b738a57920`; Usage Metering passed, while Worker CI is queued and Site UI QA is in progress.
+- Exact PR head `2392ccc5d6ea54020c0e4346a1ee2c8afa79737a`: Worker CI [#51847653550](https://github.com/hhameranede/exportflow/actions/runs/51847653550) SUCCESS (`npm test` 1124/1124, `npm run check`, local Workerd Monitoring and Research runtime acceptance, local PDF/parser compatibility, and all eleven Wrangler dry-run bundles); Usage Metering [#51847653573](https://github.com/hhameranede/exportflow/actions/runs/51847653573) SUCCESS; Site UI Chromium QA [#51847653557](https://github.com/hhameranede/exportflow/actions/runs/51847653557) SUCCESS (185 routes, 420/420 page/viewport combinations, 272/272 same-origin links, 0 failures). The earlier synthetic sign-in helper failure was resolved by checking visible sign-in/TOTP/account states.
 - The Workerd harness tests transient retry/backoff, persisted source completion, tenant isolation and recovery after Worker restart without repeating committed source fetches. Node/D1 integration tests cover interrupted receipt-batch recovery and idempotent EF Credit settlement. A single real-Workerd + D1 end-to-end settlement acceptance and broader partial-failure acceptance remain open.
 - The inline Task response retains the existing 1.5 MB serialization bound. Oversized Research results now persist a compact manifest and are available through tenant-scoped keyset pages at `GET /api/v1/tasks/{taskId}/results?limit=10&cursor=r1_<index>`. Each page returns source-level result records, with a 900 KB response budget, a maximum of 10 records, and a numeric keyset cursor. The existing `web_task_status` MCP tool now accepts `resultPage=true`, optional `cursor`, and `limit` to retrieve the same pages. The compact manifest preserves aggregate counts and selected-source summary; page records contain each source's extraction result and errors. Single-source results exceeding the page budget fail closed with HTTP 413 rather than emitting an oversized response.
 - Cancellation remains unsupported because the existing task status contract is read-only and there is no established cancellation operation. Do not make status destructive or silently add a cancellation action.
@@ -55,4 +55,4 @@
 - No new customer-facing MCP tool; pagination extends the existing `web_task_status` tool and adds one bounded REST result route.
 - No fixed commercial URL ceiling.
 - No Map/Crawl ceiling redesign or measured Extract pricing changes.
-- No Production Worker deployment, D1 migration application, billing activation, DNS, secrets, permissions, merge or ChatGPT submission-package update.
+- No Production Worker deployment, D1 migration application, billing activation, DNS, secrets, permissions, merge or submission ZIP rebuild. Source listing/submission manifests and onboarding guidance were updated to describe pagination.
