@@ -153,7 +153,12 @@ export class ResearchCoordinator {
       ));
     });
     await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
-    return json({ accepted: true, replayed: false, status: summarize(this.one("SELECT * FROM research_state WHERE task_id=? LIMIT 1", body.taskId)) }, 202);
+    const initialState = {
+      task_id: body.taskId, status: "queued", source_count: body.input.urls.length,
+      completed_count: 0, failed_count: 0, created_at: timestamp, updated_at: timestamp,
+      completed_at: null,
+    };
+    return json({ accepted: true, replayed: false, status: summarize(initialState) }, 202);
   }
 
   async status(request) {
