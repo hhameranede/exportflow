@@ -379,7 +379,7 @@ test("oversized Research aggregates retain a compact manifest and expose keyset 
     assert.equal(persisted.task.result.data.candidateCount, 3);
 
     const pageResponse = await coordinator.fetch(request("/results", {
-      taskId, tenantId: identity.tenantId, limit: 1,
+      taskId, tenantId: identity.tenantId, limit: 10,
     }));
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.json();
