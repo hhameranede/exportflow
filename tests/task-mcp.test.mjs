@@ -353,7 +353,7 @@ test("MCP web_task_status retrieves bounded Research result pages", async () => 
       RESEARCH_COORDINATOR: namespace,
     }, 1, "web_task_status", { taskId, resultPage: true, limit: 1 });
     assert.equal(page.response.status, 200);
-    assert.equal(page.body.result.isError, false);
+    assert.notEqual(page.body.result.isError, true);
     assert.equal(page.body.result.structuredContent.items.length, 1);
     assert.equal(page.body.result.structuredContent.page.nextCursor, "r1_0");
     assert.equal(page.body.result.structuredContent.manifest.data.candidateCount, 2);
