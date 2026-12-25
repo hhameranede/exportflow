@@ -705,8 +705,7 @@ export async function executeDurableTask({
     };
   }
 
-  if (row.operation === "research") {
-    if (typeof startResearch !== "function") return { ok: false, httpStatus: 503, code: "RESEARCH_COORDINATOR_UNAVAILABLE", message: "The resumable Research coordinator is not configured." };
+  if (row.operation === "research" && typeof startResearch === "function") {
     const wasRunning = row.state === "running";
     if (row.state === "accepted") {
       try {
