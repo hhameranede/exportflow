@@ -59,9 +59,11 @@ test("rejects unsafe source URLs and invalid status", () => {
 
 test("web.map adapter enforces the caller's maxUrls limit", async () => {
   const originalFetch = globalThis.fetch;
-  const links = Array.from({ length: 12 }, (_, index) =>
-    '<a href="/item-' + index + '">Item ' + index + '</a>'
-  ).join("");
+  const links = '<html><head><title>Mapped example</title>' +
+    '<meta name="description" content="Map metadata fixture"></head><body>' +
+    Array.from({ length: 12 }, (_, index) =>
+      '<a href="/item-' + index + '">Item ' + index + '</a>'
+    ).join("") + '</body></html>';
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.pathname === "/robots.txt") {
@@ -84,6 +86,8 @@ test("web.map adapter enforces the caller's maxUrls limit", async () => {
     assert.equal(result.status, "succeeded");
     assert.equal(result.data.urls.length, 4);
     assert.ok(result.data.urls.every((item) => item.url.startsWith("https://example.com/item-")));
+    assert.equal(result.data.homepage.pageMetadata.title, "Mapped example");
+    assert.equal(result.sources[0].title, "Mapped example");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -92,7 +96,7 @@ test("web.map adapter enforces the caller's maxUrls limit", async () => {
 test("web.crawl adapter enforces caller maxPages and maxDepth limits", async () => {
   const originalFetch = globalThis.fetch;
   const pages = {
-    "/start": '<a href="/one">One</a><a href="/two">Two</a><a href="/three">Three</a>',
+    "/start": '<html><head><title>Crawl start</title><meta name="description" content="Crawl metadata fixture"></head><body><a href="/one">One</a><a href="/two">Two</a><a href="/three">Three</a></body></html>',
     "/one": '<a href="/deep-one">Deep one</a><p>One</p>',
     "/two": '<a href="/deep-two">Deep two</a><p>Two</p>',
     "/three": '<a href="/deep-three">Deep three</a><p>Three</p>',
@@ -123,6 +127,8 @@ test("web.crawl adapter enforces caller maxPages and maxDepth limits", async () 
     assert.equal(cappedPages.status, "succeeded");
     assert.equal(cappedPages.data.pageCount, 2);
     assert.ok(cappedPages.data.pages.every((page) => page.depth <= 1));
+    assert.equal(cappedPages.data.pages[0].title, "Crawl start");
+    assert.equal(cappedPages.data.pages[0].pageMetadata.description, "Crawl metadata fixture");
 
     const depthZero = await executeAdapter("web.crawl.v1", {
       url: "https://example.com/start",
