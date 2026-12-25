@@ -1,7 +1,7 @@
 import { normalizeResult } from "./result.js";
 import { executeAdapter } from "./adapters.js";
 import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fetch.js";
-import { extractStructuredData, validateExtractionSchema } from "./extract.js";
+import { extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "./extract.js";
 
 export class ResearchPipelineError extends Error {
   constructor(code, message, httpStatus = 400) {
@@ -74,6 +74,33 @@ async function extractFetchedContent(fetchResult, schema, url) {
   // Research reuses the same deterministic format dispatch as Extract. The
   // Fetch adapter intentionally returns text only, so binary PDF/Office
   // payloads remain unsupported here until a byte-preserving path is added.
+  // Preserve the established lightweight HTML/JSON path; use Extract's full
+  // deterministic parser dispatch for the additional supported text formats.
+  if (mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json")) {
+    try {
+      return extractFromStructuredSources({
+        json: JSON.parse(body), url, contentType: fetchResult.data.contentType, schema: schema.rawSchema,
+      });
+    } catch {
+      return {
+        status: "failed", data: {}, fieldEvidence: [], missingFields,
+        missingRequired: [...schema.required], warnings: ["Fetched JSON could not be parsed for extraction."],
+      };
+    }
+  }
+  if (mime === "text/html" || mime === "application/xhtml+xml") {
+    try {
+      return extractFromStructuredSources({
+        html: body, url, contentType: fetchResult.data.contentType, schema: schema.rawSchema,
+      });
+    } catch {
+      return {
+        status: "failed", data: {}, fieldEvidence: [], missingFields,
+        missingRequired: [...schema.required], warnings: ["Fetched HTML could not be parsed for extraction."],
+      };
+    }
+  }
+
   const supportedText = mime === "text/html" || mime === "application/xhtml+xml" ||
     mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json") ||
     mime === "application/xml" || mime === "text/xml" ||
