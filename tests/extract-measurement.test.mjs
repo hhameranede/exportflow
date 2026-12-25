@@ -82,6 +82,7 @@ test("rejects partial, truncated, missing-provenance and unsupported results", (
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { result: { status: "partial" } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { truncated: true } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { inputBytes: 99 } }) }), null);
+  assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { url: "https://elsewhere.example/" } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { result: { sources: [] } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("html") }), null);
 });
