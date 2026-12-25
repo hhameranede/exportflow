@@ -301,15 +301,28 @@ export class ResearchCoordinator {
       await this.ctx.storage.setAlarm(Date.now() + 5_000);
       return false;
     }
-    this.sql.exec("UPDATE research_state SET status=?,completed_at=?,updated_at=? WHERE task_id=?",
-      finalized.task.state, new Date().toISOString(), new Date().toISOString(), state.task_id);
+    const completedAt = new Date().toISOString();
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec(
+        "UPDATE research_state SET status=?,completed_at=?,updated_at=?,input_json='{}',identity_json='{}',final_result_json=NULL WHERE task_id=?",
+        finalized.task.state, completedAt, completedAt, state.task_id,
+      );
+      this.sql.exec("DELETE FROM research_sources");
+    });
+    await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
     return true;
   }
 
   async alarm() {
     const state = this.one("SELECT * FROM research_state LIMIT 1");
     if (!state) return;
-    if (Date.parse(state.expires_at) <= Date.now()) return;
+    if (Date.parse(state.expires_at) <= Date.now()) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec("DELETE FROM research_sources");
+        this.sql.exec("DELETE FROM research_state");
+      });
+      return;
+    }
     if (state.status === "settling") {
       await this.finalize(state);
       return;
