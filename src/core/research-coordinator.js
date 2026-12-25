@@ -10,7 +10,7 @@ const LIMITS = Object.freeze({
   retryBaseMs: 5_000,
   alarmDelayMs: 250,
   retentionMs: 24 * 60 * 60 * 1000,
-  maxPayloadBytes: 32_768,
+  maxPayloadBytes: 65_536,
 });
 const TERMINAL = new Set(["succeeded", "partial", "failed"]);
 const TRANSIENT = new Set(["UPSTREAM_TIMEOUT", "UPSTREAM_FETCH_FAILED", "TASK_TIMEOUT"]);
