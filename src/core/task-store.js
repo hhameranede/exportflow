@@ -247,8 +247,32 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
-  if (!["fetch", "extract", "map", "research"].includes(operation) || state !== "succeeded" ||
-      result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
+  const partialResearch = operation === "research" && state === "partial" && result?.status === "partial";
+  if (!["fetch", "extract", "map", "research"].includes(operation) ||
+      !(state === "succeeded" || partialResearch) ||
+      !(result?.status === "succeeded" || partialResearch) || !Array.isArray(result.sources)) return null;
+
+  if (operation === "research") {
+    return result.sources.map((source, index) => {
+      const evidence = Array.isArray(source?.evidence)
+        ? source.evidence.find((item) => item?.type === "http_response")
+        : null;
+      const status = Number(evidence?.status);
+      const responseBytes = Number(evidence?.bytes);
+      const digest = evidence?.responseSha256;
+      if (typeof source?.url !== "string" || !Number.isInteger(status) || status < 200 || status >= 300 ||
+          !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
+          typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
+      return Object.freeze({
+        receiptId: taskId + ":research:source:" + (index + 1), tenantId, taskId,
+        operation, unitCode: "successful_research", successfulUnits: 1,
+        sourceDigest: digest, sourceStatus: status, responseBytes,
+        billingStatus: "candidate_not_billable",
+        createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
+          ? new Date(source.retrievedAt).toISOString() : completedAt,
+      });
+    }).filter(Boolean);
+  }
 
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
@@ -728,11 +752,13 @@ export async function executeDurableTask({
       Number.isFinite(Date.parse(executed.timestamps.completedAt))
     ? new Date(executed.timestamps.completedAt).toISOString()
     : timestampValue(now);
-  const outputReceipt = buildTaskOutputReceipt({
+  const outputReceiptValue = buildTaskOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, completedAt,
     pdfPageMeteringEnabled: executed?.usage?.billableOutput?.unitCode === "successful_pdf_page",
   });
+  const outputReceipts = Array.isArray(outputReceiptValue)
+    ? outputReceiptValue : outputReceiptValue ? [outputReceiptValue] : [];
   const searchOutputReceipt = await buildTaskSearchOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, usage: executed?.usage, completedAt,
@@ -792,7 +818,7 @@ export async function executeDurableTask({
   const errorCode = executed?.errors?.[0]?.code || executed?.result?.data?.errorCode || null;
   try {
     const statements = [];
-    if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
+    for (const receipt of outputReceipts) statements.push(taskOutputReceiptInsert(db, receipt));
     if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
@@ -815,8 +841,10 @@ export async function executeDurableTask({
     if (!persistedTask || persistedTask.state !== finalState) {
       throw new Error("Task completion state was not updated.");
     }
-    if (outputReceipt && !(await verifyTaskOutputReceipt(db, outputReceipt))) {
-      throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    for (const receipt of outputReceipts) {
+      if (!(await verifyTaskOutputReceipt(db, receipt))) {
+        throw new Error("Task output receipt readback did not match the immutable source evidence.");
+      }
     }
     if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
       throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
