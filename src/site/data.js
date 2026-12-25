@@ -43,7 +43,7 @@ export const CAPABILITIES = Object.freeze([
     details:
       "ExportFlow validates each supplied destination, performs bounded Fetch and deterministic Extract, and returns source-linked evidence, missing-field reporting, and warnings.",
     limits: [
-      "Up to eight caller-supplied public URLs plus a supported JSON Schema",
+      "Caller-supplied public URLs plus a supported JSON Schema; no fixed URL-count ceiling",
       "No automatic source discovery or client-side page JavaScript execution",
     ],
   },
