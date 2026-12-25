@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createResearchPipeline } from "../src/core/research.js";
+import { combineResearchSourceResults, createResearchPipeline } from "../src/core/research.js";
 
 const schema = { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] };
 function fetched(url, title) {
