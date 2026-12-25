@@ -6,7 +6,7 @@ import { executeWebTask } from "./core/tasks.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { quoteCreditTask } from "./core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "./core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
@@ -17,6 +17,7 @@ import { executeScreenshotWithCredits } from "./core/screenshot-credit-lifecycle
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
+export { ResearchCoordinator } from "./core/research-coordinator.js";
 export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
 import { handleWebsiteMonitoringRequest } from "./core/website-monitoring-control-plane.js";
@@ -839,6 +840,15 @@ export function createWorker(options = {}) {
           });
           if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
           let task = found.task;
+          if (task.execution?.operation === "research" && task.state === "running") {
+            try {
+              task = { ...task, progress: await getResearchCoordinatorStatus(env?.RESEARCH_COORDINATOR, {
+                taskId: task.id, tenantId: execution.identity.tenantId,
+              }) };
+            } catch {
+              return json({ error: { code: "RESEARCH_COORDINATOR_UNAVAILABLE", message: "Research progress is temporarily unavailable." } }, 503);
+            }
+          }
           if (task.execution?.operation === "crawl" && task.state === "running") {
             try {
               task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
@@ -975,6 +985,7 @@ export function createWorker(options = {}) {
             signal: request.signal,
             executeTask: executeWebTask,
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
+            startResearch: ({ taskId, tenantId, identity, input }) => startResearchCoordinator(env?.RESEARCH_COORDINATOR, { taskId, tenantId, identity, input }),
             executeOptions: {
               fetchImpl: options.fetchImpl,
                             now: options.now,
