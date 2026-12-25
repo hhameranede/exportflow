@@ -1,0 +1,14 @@
+name = "altare-ssh-mcp-bridge-preview"
+main = "./worker.js"
+compatibility_date = "2026-12-24"
+workers_dev = true
+preview_urls = false
+account_id = "60b8a8a82e1d1cce0792e77ba6204cae"
+
+[[durable_objects.bindings]]
+name = "HOST_KEY_PINS"
+class_name = "HostKeyPinStore"
+
+[[migrations]]
+tag = "v1-host-key-pins"
+new_sqlite_classes = ["HostKeyPinStore"]
