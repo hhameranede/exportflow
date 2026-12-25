@@ -1,7 +1,7 @@
 import { normalizeResult } from "./result.js";
 import { executeAdapter } from "./adapters.js";
 import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fetch.js";
-import { extractFromStructuredSources, validateExtractionSchema } from "./extract.js";
+import { extractStructuredData, validateExtractionSchema } from "./extract.js";
 
 export class ResearchPipelineError extends Error {
   constructor(code, message, httpStatus = 400) {
@@ -59,65 +59,79 @@ function responseMime(contentType) {
   return String(contentType || "").split(";")[0].trim().toLowerCase();
 }
 
-function extractFetchedContent(fetchResult, schema, url) {
+async function extractFetchedContent(fetchResult, schema, url) {
   const mime = responseMime(fetchResult.data?.contentType);
   const body = fetchResult.data?.body;
+  const missingFields = schema.fields.map((field) => field.name);
   if (typeof body !== "string") {
     return {
-      status: "failed",
-      data: {},
-      fieldEvidence: [],
-      missingFields: schema.fields.map((field) => field.name),
-      missingRequired: schema.required,
+      status: "failed", data: {}, fieldEvidence: [], missingFields,
+      missingRequired: [...schema.required],
       warnings: ["Fetch adapter returned no text body for extraction."],
     };
   }
-  if (mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json")) {
-    try {
-      return extractFromStructuredSources({
-        json: JSON.parse(body),
-        url,
-        contentType: fetchResult.data.contentType,
-        schema: schema.rawSchema,
-      });
-    } catch {
-      return {
-        status: "failed",
-        data: {},
-        fieldEvidence: [],
-        missingFields: schema.fields.map((field) => field.name),
-        missingRequired: schema.required,
-        warnings: ["Fetched JSON could not be parsed for extraction."],
-      };
-    }
+
+  // Research reuses the same deterministic format dispatch as Extract. The
+  // Fetch adapter intentionally returns text only, so binary PDF/Office
+  // payloads remain unsupported here until a byte-preserving path is added.
+  const supportedText = mime === "text/html" || mime === "application/xhtml+xml" ||
+    mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json") ||
+    mime === "application/xml" || mime === "text/xml" ||
+    (mime.endsWith("+xml") && mime !== "application/xhtml+xml") ||
+    mime === "text/plain" || mime === "text/csv" ||
+    mime === "text/tab-separated-values" || mime === "text/tsv" ||
+    ["application/x-ndjson", "application/ndjson", "application/jsonl", "text/x-ndjson"].includes(mime);
+  if (!supportedText) {
+    return {
+      status: "failed", data: {}, fieldEvidence: [], missingFields,
+      missingRequired: [...schema.required],
+      warnings: ["Fetched content type is not supported by the deterministic Research extractor."],
+    };
   }
-  if (mime === "text/html" || mime === "application/xhtml+xml") {
-    try {
-      return extractFromStructuredSources({
-        html: body,
-        url,
-        contentType: fetchResult.data.contentType,
-        schema: schema.rawSchema,
-      });
-    } catch {
-      return {
-        status: "failed",
-        data: {},
-        fieldEvidence: [],
-        missingFields: schema.fields.map((field) => field.name),
-        missingRequired: schema.required,
-        warnings: ["Fetched HTML could not be parsed for extraction."],
-      };
-    }
-  }
-  return {
-    status: "failed",
-    data: {},
-    fieldEvidence: [],
-    missingFields: schema.fields.map((field) => field.name),
-    missingRequired: schema.required,
-    warnings: ["Fetched content type is not supported by the deterministic extractor."],
+
+  const bodyBytes = new TextEncoder().encode(body);
+  const response = {
+    status: Number.isInteger(fetchResult.data?.httpStatus ?? fetchResult.data?.status)
+      ? (fetchResult.data.httpStatus ?? fetchResult.data.status) : 200,
+    finalUrl: url,
+    retrievedAt: fetchResult.sources?.[0]?.retrievedAt || new Date().toISOString(),
+    contentType: fetchResult.data.contentType,
+    body,
+    bodyBytes,
+    bytes: Number.isSafeInteger(fetchResult.data?.bytes) ? fetchResult.data.bytes : bodyBytes.byteLength,
+    cacheStatus: fetchResult.data?.cacheStatus ?? null,
+    responseSha256: fetchResult.data?.responseSha256 ?? null,
   };
+  try {
+    const extracted = await extractStructuredData(
+      { url, schema: schema.rawSchema },
+      { fetchResource: async () => response },
+    );
+    const resultData = extracted.data || {};
+    return {
+      status: extracted.status,
+      data: resultData.fields || {},
+      fieldEvidence: resultData.fieldEvidence || [],
+      missingFields: resultData.missingFields || missingFields,
+      missingRequired: resultData.missingRequired || [...schema.required],
+      warnings: Array.isArray(extracted.warnings) ? extracted.warnings : [],
+      format: resultData.format || mime,
+      parser: resultData.parser || null,
+      parserVersion: resultData.parserVersion || null,
+      extractionEvidence: (extracted.sources?.[0]?.evidence || [])
+        .filter((item) => item && item.type !== "http_response"),
+    };
+  } catch (error) {
+    return {
+      status: "failed", data: {}, fieldEvidence: [], missingFields,
+      missingRequired: [...schema.required],
+      warnings: ["Deterministic extraction failed for the fetched source (" +
+        (typeof error?.code === "string" && /^[A-Z0-9_]{2,64}$/.test(error.code)
+          ? error.code : "PARSER_ERROR") + ")."],
+      format: mime,
+      extractionEvidence: [],
+    };
+  }
 }
 
 
@@ -217,7 +231,7 @@ export function createResearchPipeline({
           continue;
         }
 
-        const extracted = extractFetchedContent(fetched, validated, finalUrl);
+        const extracted = await extractFetchedContent(fetched, validated, finalUrl);
         const sourceWarnings = [
           ...(Array.isArray(fetched.warnings) ? fetched.warnings : []),
           ...(Array.isArray(extracted.warnings) ? extracted.warnings : []),
@@ -229,8 +243,12 @@ export function createResearchPipeline({
           contentType: fetched.data.contentType || null,
           title: fetched.sources?.[0]?.title || null,
           bytes: Number.isSafeInteger(fetched.data.bytes) ? fetched.data.bytes : null,
+          format: extracted.format || null,
+          parser: extracted.parser || null,
+          parserVersion: extracted.parserVersion || null,
           fields: extracted.data, fieldEvidence: extracted.fieldEvidence,
           missingFields: extracted.missingFields, missingRequired: extracted.missingRequired,
+          extractionEvidence: extracted.extractionEvidence || [],
           warnings: sourceWarnings,
         });
         attempts.push({
@@ -242,6 +260,7 @@ export function createResearchPipeline({
         const evidence = [
           { type: "agent_supplied_url", rank },
           ...(fetched.sources?.[0]?.evidence || []),
+          ...(extracted.extractionEvidence || []),
           ...extracted.fieldEvidence.map((field) => ({
             type: "extracted_field", field: field.field, sourceType: field.sourceType,
             path: field.path, blockIndex: field.blockIndex, nodeIndex: field.nodeIndex,
