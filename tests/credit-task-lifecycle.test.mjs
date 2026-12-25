@@ -207,9 +207,10 @@ test("large Research receipt settlement reads immutable source receipts in bound
       env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
       taskId, operation: "research", input: { urls }, expiresAt: EXPIRY, now: () => NOW,
     });
+    const usageCandidate = candidate("research", "successful_research", receiptIds);
     seedTask(fixture.sqlite, {
       taskId, operation: "research", state: "succeeded",
-      usage: { billableOutput: candidate("research", "successful_research", receiptIds) },
+      usage: { billableOutput: usageCandidate },
     });
     for (const id of receiptIds) {
       insertSourceReceipt(fixture.sqlite, {
@@ -235,6 +236,15 @@ test("large Research receipt settlement reads immutable source receipts in bound
     assert.equal(result.successfulUnits, 205);
     assert.equal(result.settledAmount, 205);
     assert.equal(receiptReadQueries, 3);
+    const settlementMetadata = JSON.parse(fixture.sqlite.prepare(
+      "SELECT metadata_json FROM credit_ledger_entries WHERE tenant_id=?1 AND entry_type='settle' AND idempotency_key=?2",
+    ).get(TENANT, "task-settle:" + taskId).metadata_json);
+    assert.equal(settlementMetadata.sourceReceiptIds.length, 12);
+    const persistedUsage = JSON.parse(fixture.sqlite.prepare(
+      "SELECT usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId).usage_json);
+    assert.equal(persistedUsage.billableOutput.receiptCount, 205);
+    assert.equal(persistedUsage.billableOutput.receiptSetSha256, usageCandidate.receiptSetSha256);
 
     const reservation = fixture.sqlite.prepare(
       "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
