@@ -151,6 +151,18 @@ const RESEARCH_URLS_SCHEMA = {
 };
 const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
 const SCHEMA_SCHEMA = { type: "object", additionalProperties: true };
+const PAGE_METADATA_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: ["string", "null"], maxLength: 500 },
+    heading: { type: ["string", "null"], maxLength: 500 },
+    description: { type: ["string", "null"], maxLength: 1_000 },
+    siteName: { type: ["string", "null"], maxLength: 200 },
+    canonical: { type: ["string", "null"], format: "uri" },
+  },
+  required: ["title", "heading", "description", "siteName", "canonical"],
+  additionalProperties: false,
+};
 const TOOL_OUTPUT_SCHEMA = Object.freeze({ type: "object", additionalProperties: true });
 const CRAWL_TASK_OUTPUT_SCHEMA = {
   type: "object",
@@ -334,6 +346,8 @@ const CRAWL_PAGES_OUTPUT_SCHEMA = {
               retrievedAt: { type: ["string", "null"] },
               body: { type: "string" },
               responseSha256: { type: "string" },
+              title: { type: ["string", "null"] },
+              pageMetadata: PAGE_METADATA_OUTPUT_SCHEMA,
               contentBoundary: { type: "object", additionalProperties: true },
               contentFragmentId: { type: "string" },
             },
@@ -370,7 +384,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Reads one task created by the authenticated tenant. Results are retained for 48 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_crawl_pages", title: "Read paginated Crawl page content",
-    description: "Reads up to ten retained page bodies (up to 256 KiB each) from a Crawl Task using its continuation cursor. Requires tasks:read and the same tenant that created the Task.",
+    description: "Reads up to ten retained page bodies (up to 256 KiB each) from a Crawl Task using its continuation cursor, with bounded HTML title, heading, description, site-name and canonical metadata when available. Requires tasks:read and the same tenant that created the Task.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
   { name: "monitor_list", title: "List website monitors",
     description: "Lists the authenticated tenant's Website Monitoring resources using stable cursor pagination. Requires monitors:read.",
@@ -391,10 +405,10 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Reads bounded check or incident history for a tenant-owned monitor. Requires monitors:read.",
     inputSchema: { type: "object", properties: { monitorId: { type: "string", minLength: 8, maxLength: 64 }, kind: { type: "string", enum: ["checks", "incidents"] }, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["monitorId"], additionalProperties: false } },
   { name: "web_fetch", title: "Fetch a public web page",
-    description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
+    description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. HTML responses also include bounded pageMetadata (title, heading, description, site name and validated canonical URL); the source title is populated when available. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_map", title: "Map a website",
-    description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
+    description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. Returns bounded title, heading, description, site-name and canonical metadata for the starting page when available. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, maximum: 250 }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_crawl", title: "Crawl a public website",
     description: "Starts a resumable same-origin static Crawl from a caller-supplied seed URL. Defaults to 100 pages; may be configured up to 500 pages and depth 5. Uses bounded 128 KiB page bodies and 32 MiB total bytes; read results with web_crawl_pages. Respects robots.txt. ExportFlow does not discover the seed site or render JavaScript. Requires tasks:crawl.",
