@@ -853,6 +853,14 @@ test("successful Extract persists immutable parser measurements without changing
       assert.equal(receipt.response_bytes, 100);
       assert.equal(receipt.measurement_status, "measurement_only");
       for (const [key, value] of Object.entries(item.expected)) assert.equal(receipt[key], value);
+      assert.throws(
+        () => fixture.sqlite.prepare("UPDATE task_extract_measurement_receipts SET response_bytes=1 WHERE task_id=?1").run(taskId),
+        /TASK_EXTRACT_MEASUREMENT_RECEIPTS_APPEND_ONLY/,
+      );
+      assert.throws(
+        () => fixture.sqlite.prepare("DELETE FROM task_extract_measurement_receipts WHERE task_id=?1").run(taskId),
+        /TASK_EXTRACT_MEASUREMENT_RECEIPTS_APPEND_ONLY/,
+      );
       const reservation = fixture.sqlite.prepare(
         "SELECT status,settled_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
       ).get("tenant_alpha", taskId);
