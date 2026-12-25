@@ -1,6 +1,6 @@
 # Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Runtime implementation added to PR #532; exact-head CI and isolated runtime acceptance are pending. This is not a Production deployment claim.
+**Status:** Runtime implementation and a Research-specific local Workerd acceptance harness are added to PR #532. Exact-head CI is pending; no successful runtime acceptance is claimed until the new Workerd step passes. This is not a Production deployment claim.
 
 ## Goals
 
@@ -36,8 +36,8 @@
 
 ## Current limitations / next acceptance work
 
-- Exact-head Worker CI, Usage Metering and Site UI Chromium QA are pending; do not call this implementation verified until all three pass on the same head.
-- Isolated runtime acceptance must exercise a forced isolate restart during a source lease, transient retry/backoff, partial success, D1 receipt batch failure, D1 settlement retry, tenant isolation and exact one-time EF Credit settlement.
+- Exact-head Worker CI, Usage Metering and Site UI Chromium QA must all pass on the same head. A dedicated local Workerd harness now exercises the real SQLite-backed Research Durable Object, transient retry, tenant isolation, persistent state across Worker restart and no-refetch settlement recovery. Its CI result is pending.
+- The new Workerd harness currently tests transient retry/backoff, persisted source completion, tenant isolation and recovery after Worker restart without repeating committed source fetches. Separate Node/D1 integration tests cover interrupted receipt-batch recovery and idempotent EF Credit settlement. Full real-Workerd + D1 end-to-end settlement and partial-failure acceptance remain open.
 - The existing Task response has a 1.5 MB retention serialization limit. Large Research result pagination is not yet implemented; a result above the limit can finish and settle but may not be available through the current Task result surface. Add bounded result pagination before treating arbitrarily large Research output as fully delivered.
 - Cancellation remains unsupported because the existing task status contract is read-only and there is no established cancellation operation. Do not make status destructive or silently add a cancellation action.
 - The current coordinator stores per-source results in DO SQLite for recovery and the final aggregate in its local state while reconciliation is pending. Measure stored bytes, rows read/written, alarm count and D1 usage for representative 4/16/64/256-source workloads on Workers Free.
