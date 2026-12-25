@@ -591,7 +591,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
-        details: "The connected AI Agent supplies public source URLs. Fetch, Map, Crawl, Extract, and Research operate on those caller-supplied URLs; Research accepts up to 8 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        details: "The connected AI Agent supplies public source URLs. Map discovers up to 250 same-origin URLs; resumable Crawl supports up to 500 pages (100 by default), depth 5, 128 KiB per page, and 32 MiB per task. Research accepts up to 8 caller-supplied URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",
