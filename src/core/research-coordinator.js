@@ -329,11 +329,11 @@ export class ResearchCoordinator {
       await this.ctx.storage.setAlarm(Date.now() + 5_000);
       return false;
     }
-    const completedAt = new Date().toISOString();
+    const finalizedAt = new Date().toISOString();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
         "UPDATE research_state SET status=?,completed_at=?,updated_at=?,identity_json='{}',final_result_json=NULL WHERE task_id=?",
-        finalized.task.state, completedAt, completedAt, state.task_id,
+        finalized.task.state, finalizedAt, finalizedAt, state.task_id,
       );
     });
     await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
