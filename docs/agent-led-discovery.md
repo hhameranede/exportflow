@@ -21,7 +21,7 @@ Do not ask ExportFlow to repeat discovery when the Agent already has suitable UR
 | Relevant URLs on one site are unknown | `web_map` on a seed URL; select returned same-origin URLs |
 | Several linked pages on one site need bounded retrieval | `web_crawl` from the supplied seed URL |
 | Agent has no URL yet | Search using the Agent's own capability or ask the user for a URL; do not call ExportFlow to discover websites |
-| Agent has up to 8 candidate URLs and wants one task to choose/extract the strongest match | `web_research` with `urls` |
+| Agent has caller-selected candidate URLs and wants one task to choose/extract the strongest match | `web_research` with `urls` |
 
 `web_research` is URL-only: supply `urls` with caller-selected public HTTP(S) URLs and a schema. There is no fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. It revalidates and processes every supplied URL, returning independent per-source fields, evidence, missing fields, warnings, and status while preserving partial successes. The legacy selected-source fields remain available for compatibility; it does not merge facts across URLs. Query/source-based Research discovery is not supported.
 
