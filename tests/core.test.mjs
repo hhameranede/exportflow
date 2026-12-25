@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
+import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
 import { ExtractionError, extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
@@ -25,6 +25,14 @@ test("all supported tasks use the bounded HTTP request route", () => {
   const route = chooseExecutionPath();
   assert.equal(route.path, "http");
   assert.equal(route.escalationAllowed, false);
+});
+
+test("Map and Crawl redirect ceiling leaves headroom under the Workers Free subrequest cap", () => {
+  // Crawl's request-scoped path can issue robots + 2 sitemaps + 10 page requests.
+  // At 2 redirects per URL, the conservative upper bound is 13 * 3 = 39 subrequests.
+  assert.equal(MAP_CRAWL_LIMITS.maxRedirects, 2);
+  assert.ok((1 + MAP_CRAWL_LIMITS.maxSitemaps + MAP_CRAWL_LIMITS.maxPages) *
+    (MAP_CRAWL_LIMITS.maxRedirects + 1) <= 50);
 });
 
 test("normalizes sources and warnings", () => {
@@ -853,6 +861,52 @@ test("mapWebsite discovers sitemap URLs and allowed same-origin links", async ()
   assert.equal(calls.length, 3);
 });
 
+test("mapWebsite respects the Cloudflare Free nested sitemap document budget", async () => {
+  const fetched = [];
+  const pageUrls = [1, 2, 3].map((index) => "https://example.com/page-" + index);
+  const sitemapUrls = [1, 2, 3].map((index) => "https://example.com/sitemap-" + index + ".xml");
+  const result = await mapWebsite({ url: "https://example.com/start" }, {
+    fetchResource: async (url) => {
+      fetched.push(url);
+      if (url.endsWith("/robots.txt")) return {
+        status: 200,
+        body: "User-agent: *" + String.fromCharCode(10) + "Sitemap: https://example.com/sitemap-index.xml",
+        bytes: 70,
+        contentType: "text/plain",
+        finalUrl: url,
+      };
+      if (url.endsWith("/sitemap-index.xml")) return {
+        status: 200,
+        body: "<sitemapindex>" + sitemapUrls.map((item) => "<sitemap><loc>" + item + "</loc></sitemap>").join("") + "</sitemapindex>",
+        bytes: 220,
+        contentType: "application/xml",
+        finalUrl: url,
+      };
+      const sitemapIndex = sitemapUrls.indexOf(url);
+      if (sitemapIndex >= 0) return {
+        status: 200,
+        body: "<urlset><url><loc>" + pageUrls[sitemapIndex] + "</loc></url></urlset>",
+        bytes: 100,
+        contentType: "application/xml",
+        finalUrl: url,
+      };
+      if (url.endsWith("/start")) return {
+        status: 200,
+        body: "<html><body>Seed page</body></html>",
+        bytes: 36,
+        contentType: "text/html",
+        finalUrl: url,
+      };
+      throw new Error("Unexpected sitemap request: " + url);
+    },
+  });
+
+  assert.deepEqual(result.urls.map((item) => item.url), pageUrls.slice(0, 1));
+  assert.equal(result.sitemaps.length, 2, "the index and one child sitemap fit the two-document budget");
+  assert.ok(fetched.includes(sitemapUrls[0]));
+  assert.ok(sitemapUrls.slice(1).every((url) => !fetched.includes(url)));
+});
+
 test("mapWebsite reports a missing sitemap as non-fatal and continues with page links", async () => {
   const result = await mapWebsite({ url: "https://example.com/start" }, {
     fetchResource: async (url) => {
@@ -1054,7 +1108,7 @@ test("map and crawl adapters publish bounded limits", () => {
   const mapAdapter = catalog.find((item) => item.id === "web.map.v1");
   const crawlAdapter = catalog.find((item) => item.id === "web.crawl.v1");
   assert.equal(mapAdapter.limits.maxSitemaps, 2);
-  assert.equal(crawlAdapter.limits.maxPages, 5);
+  assert.equal(crawlAdapter.limits.maxPages, 10);
   assert.ok(mapAdapter.restrictions.includes("robots.txt-respected"));
   assert.ok(crawlAdapter.restrictions.includes("same-origin-only"));
 });

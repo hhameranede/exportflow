@@ -4,7 +4,7 @@ import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fet
 import { extractFromStructuredSources, validateExtractionSchema } from "./extract.js";
 
 export const RESEARCH_PIPELINE_LIMITS = Object.freeze({
-  maxCandidates: 3,
+  maxCandidates: 8,
   defaultCandidates: 2,
 });
 
@@ -22,11 +22,11 @@ function validateInput(input) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
   if (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined) {
-    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 3 public HTTP(S) URLs in urls.");
+    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 8 public HTTP(S) URLs in urls.");
   }
   if (!Array.isArray(input.urls) || input.urls.length < 1 ||
       input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
-    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
+    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 8 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
   }
   const seen = new Set();
   const urls = input.urls.map((candidate) => {
@@ -164,162 +164,141 @@ export function createResearchPipeline({
       };
       throwIfCancelled();
       const candidates = validated.urls.map((url) => ({ url, title: null }));
-
-      if (!candidates.length) {
-        return normalizeResult({
-          status: "failed",
-          data: {
-            discoveryMode: validated.discoveryMode,
-            selectedUrl: null,
-            fields: {},
-            attempts: [],
-            missingFields: validated.schema.fields.map((field) => field.name),
-            missingRequired: validated.schema.required,
-          },
-          sources: [],
-          warnings: ["No caller-supplied URLs were available; Fetch and Extract were not attempted."],
-        });
-      }
-
       const attempts = [];
+      const results = [];
+      const sources = [];
       const warnings = [];
       let best = null;
 
-      for (const candidate of candidates) {
+      for (let index = 0; index < candidates.length; index += 1) {
         throwIfCancelled();
+        const candidate = candidates[index];
+        const rank = index + 1;
         let target;
-        try {
-          target = validatePublicHttpUrl(candidate.url);
-        } catch {
+        try { target = validatePublicHttpUrl(candidate.url); }
+        catch {
+          const missingFields = validated.schema.fields.map((field) => field.name);
           attempts.push({ url: null, stage: "fetch", status: "rejected", reason: "URL_NOT_ALLOWED" });
+          results.push({ rank, url: candidate.url, status: "failed", reason: "URL_NOT_ALLOWED",
+            fields: {}, fieldEvidence: [], missingFields, missingRequired: [...validated.schema.required], warnings: [] });
           continue;
         }
 
         let fetched;
         try {
           fetched = await runAdapter("http.fetch.v1", {
-            url: target.href,
-            cacheMode: validated.cacheMode,
-          }, {
-            ...(signal ? { signal } : {}),
-            userAgent: DEFAULT_EXPORTFLOW_USER_AGENT,
-          });
+            url: target.href, cacheMode: validated.cacheMode,
+          }, { ...(signal ? { signal } : {}), userAgent: DEFAULT_EXPORTFLOW_USER_AGENT });
           throwIfCancelled();
         } catch (error) {
-          if (error?.code === "TASK_CANCELLED" || signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
-          attempts.push({
-            url: target.href,
-            stage: "fetch",
-            status: "failed",
-            reason: "UPSTREAM_FETCH_FAILED",
-            httpStatus: Number.isInteger(error?.httpStatus) ? error.httpStatus : null,
-          });
+          if (error?.code === "TASK_CANCELLED" || signal?.aborted) {
+            throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
+          }
+          const httpStatus = Number.isInteger(error?.httpStatus) ? error.httpStatus : null;
+          const warning = "A supplied Research URL could not be fetched.";
+          attempts.push({ url: target.href, stage: "fetch", status: "failed", reason: "UPSTREAM_FETCH_FAILED", httpStatus });
+          results.push({ rank, url: target.href, status: "failed", reason: "UPSTREAM_FETCH_FAILED", httpStatus,
+            fields: {}, fieldEvidence: [], missingFields: validated.schema.fields.map((field) => field.name),
+            missingRequired: [...validated.schema.required], warnings: [warning] });
+          warnings.push("Source " + rank + ": " + warning);
           continue;
         }
+
         if (!fetched || fetched.status !== "succeeded" || !fetched.data) {
-          attempts.push({
-            url: target.href,
-            stage: "fetch",
-            status: "failed",
-            reason: "FETCH_NOT_SUCCESSFUL",
-            httpStatus: Number.isInteger(fetched?.data?.httpStatus ?? fetched?.data?.status)
-              ? (fetched?.data?.httpStatus ?? fetched?.data?.status)
-              : null,
-          });
+          const statusValue = fetched?.data?.httpStatus ?? fetched?.data?.status;
+          const httpStatus = Number.isInteger(statusValue) ? statusValue : null;
+          const warning = "Fetch did not complete successfully for a supplied Research URL.";
+          attempts.push({ url: target.href, stage: "fetch", status: "failed", reason: "FETCH_NOT_SUCCESSFUL", httpStatus });
+          results.push({ rank, url: target.href, status: "failed", reason: "FETCH_NOT_SUCCESSFUL", httpStatus,
+            fields: {}, fieldEvidence: [], missingFields: validated.schema.fields.map((field) => field.name),
+            missingRequired: [...validated.schema.required], warnings: [warning] });
+          warnings.push("Source " + rank + ": " + warning);
           continue;
         }
 
         let finalUrl;
-        try {
-          finalUrl = validatePublicHttpUrl(fetched.data.finalUrl || target.href).href;
-        } catch {
+        try { finalUrl = validatePublicHttpUrl(fetched.data.finalUrl || target.href).href; }
+        catch {
+          const warning = "The final URL was rejected by the public-web egress policy.";
           attempts.push({ url: target.href, stage: "fetch", status: "rejected", reason: "FINAL_URL_NOT_ALLOWED" });
+          results.push({ rank, url: target.href, status: "failed", reason: "FINAL_URL_NOT_ALLOWED",
+            fields: {}, fieldEvidence: [], missingFields: validated.schema.fields.map((field) => field.name),
+            missingRequired: [...validated.schema.required], warnings: [warning] });
+          warnings.push("Source " + rank + ": " + warning);
           continue;
         }
 
         const extracted = extractFetchedContent(fetched, validated, finalUrl);
-        const attempt = {
-          url: finalUrl,
-          stage: "fetch-extract",
-          status: extracted.status,
+        const sourceWarnings = [
+          ...(Array.isArray(fetched.warnings) ? fetched.warnings : []),
+          ...(Array.isArray(extracted.warnings) ? extracted.warnings : []),
+        ];
+        results.push({
+          rank, url: finalUrl, status: extracted.status,
+          httpStatus: Number.isInteger(fetched.data.httpStatus ?? fetched.data.status)
+            ? (fetched.data.httpStatus ?? fetched.data.status) : null,
+          contentType: fetched.data.contentType || null,
+          bytes: Number.isSafeInteger(fetched.data.bytes) ? fetched.data.bytes : null,
+          fields: extracted.data, fieldEvidence: extracted.fieldEvidence,
+          missingFields: extracted.missingFields, missingRequired: extracted.missingRequired,
+          warnings: sourceWarnings,
+        });
+        attempts.push({
+          url: finalUrl, stage: "fetch-extract", status: extracted.status,
           fieldsFound: Object.keys(extracted.data).length,
           missingRequired: [...extracted.missingRequired],
-        };
-        attempts.push(attempt);
+        });
+
+        const evidence = [
+          { type: "agent_supplied_url", rank },
+          ...(fetched.sources?.[0]?.evidence || []),
+          ...extracted.fieldEvidence.map((field) => ({
+            type: "extracted_field", field: field.field, sourceType: field.sourceType,
+            path: field.path, blockIndex: field.blockIndex, nodeIndex: field.nodeIndex,
+          })),
+        ];
+        sources.push({
+          url: finalUrl, retrievedAt: fetched.sources?.[0]?.retrievedAt || now(),
+          title: fetched.sources?.[0]?.title || null, evidence,
+        });
+        for (const warning of sourceWarnings) warnings.push("Source " + rank + ": " + warning);
 
         const requiredFound = validated.schema.required.length - extracted.missingRequired.length;
-        const bestRequiredFound = best
-          ? validated.schema.required.length - best.extracted.missingRequired.length
-          : -1;
+        const bestRequiredFound = best ? validated.schema.required.length - best.extracted.missingRequired.length : -1;
         const fieldsFound = Object.keys(extracted.data).length;
         const bestFieldsFound = best ? Object.keys(best.extracted.data).length : -1;
         if (!best || requiredFound > bestRequiredFound ||
             (requiredFound === bestRequiredFound && fieldsFound > bestFieldsFound)) {
-          best = { candidate, finalUrl, fetched, extracted, attempt };
+          best = { candidate, finalUrl, fetched, extracted };
         }
-
-        if (extracted.missingRequired.length === 0 && extracted.status !== "failed") break;
       }
 
-      if (best?.extracted.missingRequired.length) {
+      const fetchedSourceCount = sources.length;
+      const successfulSourceCount = results.filter((item) =>
+        item.status === "succeeded" || item.status === "partial"
+      ).length;
+      const fullySuccessfulCount = results.filter((item) => item.status === "succeeded").length;
+      const status = successfulSourceCount === 0 ? "failed"
+        : (fullySuccessfulCount === candidates.length ? "succeeded" : "partial");
+      if (!best) warnings.push("No supplied Research URL could be fetched and extracted successfully.");
+      else if (best.extracted.missingRequired.length) {
         warnings.push("Some requested fields were absent from static HTML/JSON; JavaScript rendering is not supported.");
       }
 
-      if (!best) {
-        return normalizeResult({
-          status: "failed",
-          data: {
-            discoveryMode: validated.discoveryMode,
-            selectedUrl: null,
-            fields: {},
-            attempts,
-            missingFields: validated.schema.fields.map((field) => field.name),
-            missingRequired: validated.schema.required,
-          },
-          sources: [],
-          warnings: [...warnings, "No caller-supplied URL could be fetched and extracted successfully."],
-        });
-      }
-
-      const discoveryEvidence = [
-        { type: "agent_supplied_url", rank: candidates.indexOf(best.candidate) + 1 },
-      ];
-      const evidence = [
-        ...discoveryEvidence,
-        ...(best.fetched.sources?.[0]?.evidence || []),
-        ...best.extracted.fieldEvidence.map((field) => ({
-          type: "extracted_field",
-          field: field.field,
-          sourceType: field.sourceType,
-          path: field.path,
-          blockIndex: field.blockIndex,
-          nodeIndex: field.nodeIndex,
-        })),
-      ];
-      const status = best.extracted.status;
       return normalizeResult({
         status,
         data: {
-          discoveryMode: validated.discoveryMode,
-          candidateCount: candidates.length,
-          selectedUrl: best.finalUrl,
-          selectedTitle: best.candidate.title || null,
-          fetchStatus: best.fetched.data.status,
-          fields: best.extracted.data,
-          fieldEvidence: best.extracted.fieldEvidence,
-          missingFields: best.extracted.missingFields,
-          missingRequired: best.extracted.missingRequired,
-          attempts,
-          rendering: "static-http-only",
+          discoveryMode: validated.discoveryMode, candidateCount: candidates.length,
+          successfulSourceCount, fetchedSourceCount, selectedUrl: best?.finalUrl || null,
+          selectedTitle: best?.candidate.title || null, fetchStatus: best?.fetched.data.status || null,
+          fields: best?.extracted.data || {}, fieldEvidence: best?.extracted.fieldEvidence || [],
+          missingFields: best?.extracted.missingFields || validated.schema.fields.map((field) => field.name),
+          missingRequired: best?.extracted.missingRequired || [...validated.schema.required],
+          results, attempts, rendering: "static-http-only",
         },
-        sources: [{
-          url: best.finalUrl,
-          retrievedAt: now(),
-          title: best.candidate.title || null,
-          evidence,
-        }],
-        warnings: [...warnings, ...(best.fetched.warnings || []), ...best.extracted.warnings],
+        sources, warnings,
       });
     },
+
   });
 }

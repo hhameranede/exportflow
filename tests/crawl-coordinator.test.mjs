@@ -617,38 +617,46 @@ test("Crawl preserves partial when the starting page is incomplete", () => {
   }), "partial");
 });
 
-test("Crawl runtime ceilings remain separate from the unchanged Map contract", () => {
-  assert.equal(MAP_CRAWL_LIMITS.maxPages, 5);
-  assert.equal(MAP_CRAWL_LIMITS.maxDepth, 2);
-  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 50);
+test("Map and resumable Crawl expose expanded, separate execution ceilings", () => {
+  assert.equal(MAP_CRAWL_LIMITS.maxPages, 10);
+  assert.equal(MAP_CRAWL_LIMITS.maxDepth, 3);
+  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 250);
+  assert.equal(MAP_CRAWL_LIMITS.maxSitemaps, 2);
   assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
-  assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 1_048_576);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 10_000);
+  assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 4_194_304);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 500);
   assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 3);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 262_144);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 67_108_864);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 5);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 2_500);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 131_072);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 33_554_432);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 3);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
 });
 
 
-test("Crawl seed accepts a public HTML start page above 64 KiB within its 256 KiB per-page bound", async () => {
+test("Crawl seed accepts page bodies above 64 KiB within the Free-compatible 128 KiB budget", async () => {
   const fetcher = makeFetcher();
-  const largeBody = "<html><body>" + "x".repeat(140_000) +
+  const largeBody = "<html><body>" + "x".repeat(70_000) +
     "<a href='/large-page-child'>child</a></body></html>";
   const bodyBytes = new TextEncoder().encode(largeBody);
   let observedSeedMaxBytes = null;
   const fetchResource = async (url, options = {}) => {
     if (new URL(url).pathname === "/") {
       observedSeedMaxBytes = options.maxBytes;
-      options.onUsageReceipt?.({ responseBodyBytesRead: bodyBytes.byteLength });
+      if (bodyBytes.byteLength > options.maxBytes) {
+        throw Object.assign(new Error("Response exceeded the requested byte budget"), {
+          code: "RESPONSE_TOO_LARGE",
+          httpStatus: 413,
+        });
+      }
       return {
         status: 200,
         finalUrl: url,
         contentType: "text/html; charset=utf-8",
         bytes: bodyBytes.byteLength,
-        responseSha256: createHash("sha256").update(bodyBytes).digest("hex"),
         body: largeBody,
         cacheStatus: "miss",
         retrievedAt: new Date().toISOString(),
@@ -656,6 +664,7 @@ test("Crawl seed accepts a public HTML start page above 64 KiB within its 256 Ki
     }
     return fetcher.fetch(url, options);
   };
+
   const seed = await createCrawlCoordinatorSeed({
     operation: "crawl",
     url: "https://example.com/",
@@ -663,11 +672,9 @@ test("Crawl seed accepts a public HTML start page above 64 KiB within its 256 Ki
     maxDepth: 0,
     cacheMode: "default",
   }, { fetchResource });
-
-  assert.equal(observedSeedMaxBytes, 262_144);
-  assert.ok(seed.initialPage.bytes > 65_536);
+  assert.equal(observedSeedMaxBytes, 131_072);
   assert.equal(seed.initialPage.bytes, bodyBytes.byteLength);
-  assert.equal(seed.maxPageBytes, 262_144);
+  assert.equal(seed.maxPageBytes, 131_072);
 });
 
 test("Crawl seed discovers a bounded same-origin frontier from the supplied URL", async () => {

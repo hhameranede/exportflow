@@ -129,15 +129,17 @@ test("REST contract rejects the removed Search operation", () => {
   );
 });
 
-test("REST Research accepts up to three normalized Agent-supplied URLs without Search fields", () => {
+test("REST Research accepts up to 8 normalized Agent-supplied URLs without Search fields", () => {
+  const urls = Array.from({ length: 8 }, (_, index) => `https://source-${index}.example.com/`);
   const request = validateTaskRequest({
     goal: "Extract evidence from pages found by the Agent",
     operation: "research",
-    urls: ["https://example.org/a", "https://example.net/b"],
+    urls,
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
   });
 
-  assert.deepEqual(request.urls, ["https://example.org/a", "https://example.net/b"]);
+  assert.equal(request.urls.length, 8);
+  assert.deepEqual(request.urls, urls);
   assert.equal(request.query, undefined);
   assert.equal(request.source, undefined);
   assert.equal(request.candidateLimit, undefined);
@@ -153,7 +155,7 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
   const invalidCases = [
     { urls: ["http://127.0.0.1/admin"] },
     { urls: ["https://example.org/a", "https://example.org/a"] },
-    { urls: ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"] },
+    { urls: Array.from({ length: 9 }, (_, index) => `https://source-${index}.example.com/`) },
     { urls: ["https://example.org/a"], query: "mixed search mode", source: "web" },
     { urls: [] },
   ];
@@ -167,22 +169,41 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
 });
 
 
-test("Crawl contract accepts the new bounded page/depth range and rejects values above it", () => {
+test("Map contract accepts the Free-compatible URL ceiling and rejects values above it", () => {
+  const accepted = validateTaskRequest({
+    goal: "Map a public site",
+    operation: "map",
+    url: "https://example.com/",
+    maxUrls: 250,
+  });
+  assert.equal(accepted.maxUrls, 250);
+  assert.throws(
+    () => validateTaskRequest({
+      goal: "Map a public site",
+      operation: "map",
+      url: "https://example.com/",
+      maxUrls: 251,
+    }),
+    error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
+  );
+});
+
+test("Crawl contract accepts the Free-compatible page/depth range and rejects values above it", () => {
   const accepted = validateTaskRequest({
     goal: "Crawl a bounded public site",
     operation: "crawl",
     url: "https://example.com/",
-    maxPages: 10_000,
-    maxDepth: 3,
+    maxPages: 500,
+    maxDepth: 5,
   });
-  assert.equal(accepted.maxPages, 10_000);
-  assert.equal(accepted.maxDepth, 3);
+  assert.equal(accepted.maxPages, 500);
+  assert.equal(accepted.maxDepth, 5);
   assert.throws(
     () => validateTaskRequest({
       goal: "Crawl a bounded public site",
       operation: "crawl",
       url: "https://example.com/",
-      maxPages: 10_001,
+      maxPages: 501,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );
@@ -191,7 +212,7 @@ test("Crawl contract accepts the new bounded page/depth range and rejects values
       goal: "Crawl a bounded public site",
       operation: "crawl",
       url: "https://example.com/",
-      maxDepth: 4,
+      maxDepth: 9,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );

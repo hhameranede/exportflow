@@ -1,16 +1,16 @@
 import { validatePublicHttpUrl, fetchPublicResource } from "./http-fetch.js";
 
 export const MAP_CRAWL_LIMITS = Object.freeze({
-  maxPages: 5,
-  maxDepth: 2,
-  maxUrls: 50,
+  maxPages: 10,
+  maxDepth: 3,
+  maxUrls: 250,
   maxSitemaps: 2,
   maxPageBytes: 262_144,
   maxRobotsBytes: 524_288,
   maxSitemapBytes: 262_144,
-  maxTotalBytes: 1_048_576,
+  maxTotalBytes: 4_194_304,
   timeoutMs: 5_000,
-  maxRedirects: 3,
+  maxRedirects: 2,
 });
 
 export const EXPORTFLOW_CRAWLER_USER_AGENT = "ExportFlowBot/0.1 (+https://exportflow.me)";
@@ -176,13 +176,30 @@ export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS
   return results;
 }
 
-async function defaultParseHtmlLinks(html) {
+function resolveHtmlBaseHref(baseHref, pageUrl) {
+  if (typeof baseHref !== "string" || !baseHref.trim()) return pageUrl;
+  try { return new URL(decodeXmlEntities(baseHref.trim()), pageUrl).href; }
+  catch { return pageUrl; }
+}
+
+function resolveHtmlLink(href, baseUrl) {
+  try { return new URL(decodeXmlEntities(String(href).trim()), baseUrl).href; }
+  catch { return href; }
+}
+
+async function defaultParseHtmlLinks(html, pageUrl) {
   if (typeof HTMLRewriter !== "undefined") {
     const links = [];
+    let baseHref = null;
     const response = new Response(html, {
       headers: { "content-type": "text/html; charset=utf-8" },
     });
     const transformed = new HTMLRewriter()
+      .on("base[href]", {
+        element(element) {
+          if (baseHref === null) baseHref = element.getAttribute("href");
+        },
+      })
       .on("a[href]", {
         element(element) {
           const href = element.getAttribute("href");
@@ -191,16 +208,22 @@ async function defaultParseHtmlLinks(html) {
       })
       .transform(response);
     await transformed.text();
-    return links;
+    const effectiveBase = resolveHtmlBaseHref(baseHref, pageUrl);
+    return links.map((href) => resolveHtmlLink(href, effectiveBase));
   }
 
   // Deterministic fallback used by Node tests; Workers use HTMLRewriter above.
   const links = [];
+  const source = String(html || "");
+  const basePattern = /<base\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+  const baseMatch = basePattern.exec(source);
+  const baseHref = baseMatch ? (baseMatch[1] ?? baseMatch[2] ?? baseMatch[3]) : null;
+  const effectiveBase = resolveHtmlBaseHref(baseHref, pageUrl);
   const anchorPattern = /<a\b[^>]*\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
   let match;
-  while ((match = anchorPattern.exec(String(html || "")))) {
+  while ((match = anchorPattern.exec(source))) {
     const href = match[1] ?? match[2] ?? match[3];
-    if (href) links.push(decodeXmlEntities(href.trim()));
+    if (href) links.push(resolveHtmlLink(href.trim(), effectiveBase));
   }
   return links;
 }
@@ -359,7 +382,7 @@ function makeSource(url, response, evidenceType) {
 }
 
 async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
-  const rawLinks = await parser(html);
+  const rawLinks = await parser(html, baseUrl);
   const urls = [];
   for (const href of rawLinks) {
     const url = sameOriginUrl(href, baseUrl, origin);
@@ -458,13 +481,13 @@ async function createSiteContext(input, options) {
 
 
 export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
-  maxPages: 10_000,
+  maxPages: 500,
   defaultPages: 100,
-  maxDepth: 3,
-  maxUrls: 10_000,
+  maxDepth: 5,
+  maxUrls: 2_500,
   maxLinksPerPage: 100,
-  maxPageBytes: 262_144,
-  maxTotalBytes: 67_108_864,
+  maxPageBytes: 131_072,
+  maxTotalBytes: 33_554_432,
   batchSize: 8,
   maxAttempts: 3,
   maxPageRead: 10,

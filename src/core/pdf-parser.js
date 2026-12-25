@@ -3,7 +3,7 @@ export const PDF_PARSE_LIMITS = Object.freeze({
   maxPages: 10,
   maxOutputCharacters: 65_536,
   maxTextItems: 100_000,
-  maxImageSize: 16_777_216,
+  maxImageSize: 4_194_304,
   maxParseTimeMs: 5_000,
 });
 
@@ -97,6 +97,25 @@ function cancelReaderBestEffort(reader) {
   }
 }
 
+function inferPdfTextItemSeparator(previous, current) {
+  if (!previous || previous.hasEOL || typeof current?.str !== "string") return "";
+  if (/\s$/.test(previous.str || "") || /^\s/.test(current.str)) return "";
+  const previousTransform = previous.transform;
+  const currentTransform = current.transform;
+  if (!previousTransform || !currentTransform || previousTransform.length < 6 || currentTransform.length < 6) return "";
+  if (previous.dir === "rtl" || current.dir === "rtl" || previous.dir === "ttb" || current.dir === "ttb") return "";
+  const previousX = Number(previousTransform[4]), previousY = Number(previousTransform[5]);
+  const currentX = Number(currentTransform[4]), currentY = Number(currentTransform[5]);
+  const previousWidth = Math.abs(Number(previous.width) || 0);
+  const previousFontSize = Math.max(1, Math.abs(Number(previous.height) || Number(previousTransform[3]) || 10));
+  const currentFontSize = Math.max(1, Math.abs(Number(current.height) || Number(currentTransform[3]) || 10));
+  if (![previousX, previousY, currentX, currentY].every(Number.isFinite)) return "";
+  const fontSize = Math.min(previousFontSize, currentFontSize);
+  if (Math.abs(currentY - previousY) > Math.max(2, fontSize * 0.45)) return "\n";
+  const horizontalGap = currentX - (previousX + previousWidth);
+  return horizontalGap > Math.max(1.25, fontSize * 0.18) ? " " : "";
+}
+
 /**
  * Consume one PDF.js text stream without draining it after a parser ceiling.
  * The owning PDF document is destroyed by extractPdfText() after this helper
@@ -116,6 +135,7 @@ export async function consumePdfTextStream(reader, options = {}) {
 
   let text = "";
   let itemCount = 0;
+  let previousItem = null;
   let truncated = maxTextItems === 0 || maxOutputCharacters === 0;
 
   while (!truncated) {
@@ -137,7 +157,9 @@ export async function consumePdfTextStream(reader, options = {}) {
         break;
       }
       if (typeof item?.str === "string" && item.str.length > 0) {
-        const addition = item.str + (item.hasEOL ? "\n" : "");
+        const separator = previousItem ? inferPdfTextItemSeparator(previousItem, item) : "";
+        const addition = separator + item.str + (item.hasEOL ? "\n" : "");
+        previousItem = item;
         const remaining = maxOutputCharacters - text.length;
         if (addition.length > remaining) {
           text += sliceAtCodePointBoundary(addition, remaining);
@@ -327,6 +349,8 @@ export async function extractPdfText(input, options = {}) {
     const normalizedText = text
       .replace(/\u0000/g, "")
       .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
       .trim();
 
     if (!normalizedText) {

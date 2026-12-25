@@ -15,6 +15,13 @@ import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 const pdfRuntimeSupported = typeof globalThis.Iterator === "function";
 const parserTestOptions = { skip: !pdfRuntimeSupported };
 
+test("PDF parser publishes Cloudflare Free-compatible input, page, output and time budgets", () => {
+  assert.equal(PDF_PARSE_LIMITS.maxInputBytes, 1_048_576);
+  assert.equal(PDF_PARSE_LIMITS.maxPages, 10);
+  assert.equal(PDF_PARSE_LIMITS.maxOutputCharacters, 65_536);
+  assert.equal(PDF_PARSE_LIMITS.maxParseTimeMs, 5_000);
+});
+
 test("extracts bounded text from a valid synthetic PDF", parserTestOptions, async () => {
   const bytes = createSyntheticPdf(["ExportFlow synthetic PDF fixture"]);
   const result = await extractPdfText(bytes, { contentType: "application/pdf" });
@@ -256,7 +263,8 @@ test("PDF parser deadline returns a typed timeout for unresolved work", async ()
     withPdfParserTimeout(() => new Promise(() => {}), 1),
     (error) => error instanceof PdfParserError &&
       error.code === "PDF_PARSE_TIMEOUT" &&
-      error.httpStatus === 504,
+      error.httpStatus === 504 &&
+      error.message === "PDF extraction exceeded the 5-second processing deadline.",
   );
 });
 

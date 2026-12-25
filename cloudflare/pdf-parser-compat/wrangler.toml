@@ -5,5 +5,9 @@ compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
 preview_urls = false
 
+# Exercise the actual Workers Free per-invocation CPU ceiling in local Workerd smoke.
+[limits]
+cpu_ms = 10
+
 [observability]
 enabled = false
