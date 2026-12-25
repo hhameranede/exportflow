@@ -44,7 +44,7 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 - Preserve source evidence and distinguish extracted values from derived summaries. Never invent missing fields.
 
 ### Research a supplied source set
-- Call `web_research` with 1–8 concrete public HTTP(S) URLs and a JSON Schema.
+- Call `web_research` with caller-supplied public HTTP(S) URLs and a JSON Schema. There is no fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, with additional usage-based extraction charges governed by the active pricing policy.
 - Research performs bounded Fetch plus deterministic Extract over those URLs; it is not a query-based search engine.
 - If discovery is needed, perform it separately with the host's own search capability, then pass the selected URLs to ExportFlow.
 - Return per-source findings and evidence, and identify inaccessible sources or fields that were not found.
