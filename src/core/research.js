@@ -198,7 +198,8 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
         !Array.isArray(executionResults) || executionResults.length !== 1 ||
         !Array.isArray(executionAttempts) || executionAttempts.length !== 1 ||
         !item || typeof item !== "object" ||
-        !["succeeded", "partial", "failed"].includes(item.status)) {
+        !["succeeded", "partial", "failed"].includes(item.status) ||
+        execution.status !== item.status) {
       throw new ResearchPipelineError(
         "INVALID_SOURCE_RESULTS",
         "Each Research manifest entry must contain exactly one completed, independently executed source result.",
@@ -206,10 +207,13 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     }
     const ranked = { ...item, rank };
     results.push(ranked);
-    const attempt = execution?.data?.attempts?.[0];
-    if (attempt) attempts.push(attempt);
-    const source = execution?.sources?.[0];
+    const attempt = executionAttempts[0];
     const expectedUrl = validated.urls[index];
+    if (!attempt || attempt.url !== expectedUrl || attempt.stage !== "fetch") {
+      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research execution attempt is not bound to its manifest URL.");
+    }
+    attempts.push(attempt);
+    const source = execution?.sources?.[0];
     const requestedUrlEvidence = Array.isArray(source?.evidence)
       ? source.evidence.find(entry => entry?.type === "agent_supplied_url")
       : null;
