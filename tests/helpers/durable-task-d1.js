@@ -33,6 +33,7 @@ const MIGRATIONS = [
   "0026_research_task_output_receipts.sql",
   "0027_research_one_ef_credit_policy.sql",
   "0028_research_per_url_ef_pricing.sql",
+  "0029_task_output_receipt_keyset_index.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
@@ -99,6 +100,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
           "0017_research_task_output_receipts.sql",
           "0018_research_one_ef_credit_policy.sql",
           "0019_research_per_url_ef_pricing.sql",
+          "0020_customer_task_output_receipt_keyset_index.sql",
         ]) {
           sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
         }
