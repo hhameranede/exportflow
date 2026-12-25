@@ -159,6 +159,7 @@ function parseRobotsSitemaps(policy, origin) {
 
 export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS.maxUrls) {
   const results = [];
+  const seen = new Set();
   const regex = /<(?:[a-z0-9_-]+:)?loc\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?loc\s*>/gi;
   let match;
   while ((match = regex.exec(String(xml || ""))) && results.length < maxUrls) {
@@ -166,7 +167,8 @@ export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS
     if (!raw) continue;
     try {
       const url = validatePublicHttpUrl(new URL(raw, baseUrl).href);
-      if (url.origin === new URL(baseUrl).origin && !results.includes(url.href)) {
+      if (url.origin === new URL(baseUrl).origin && !seen.has(url.href)) {
+        seen.add(url.href);
         results.push(url.href);
       }
     } catch {
@@ -296,6 +298,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   const sitemapQueue = declaredSitemaps.length ? [...declaredSitemaps] : [fallbackSitemap];
 
   const urls = [];
+  const seenUrls = new Set();
   const fetched = [];
   const seenSitemaps = new Set();
   let attempts = 0;
@@ -352,7 +355,10 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
       }
       for (const location of locations) {
         const url = canonicalCrawlUrl(validatePublicHttpUrl(location));
-        if (isAllowedByRobots(url, policy) && !urls.includes(url)) urls.push(url);
+        if (isAllowedByRobots(url, policy) && !seenUrls.has(url)) {
+          seenUrls.add(url);
+          urls.push(url);
+        }
         if (urls.length >= maxUrls) break;
       }
     } catch (error) {
@@ -384,9 +390,11 @@ function makeSource(url, response, evidenceType) {
 async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
   const rawLinks = await parser(html, baseUrl);
   const urls = [];
+  const seen = new Set();
   for (const href of rawLinks) {
     const url = sameOriginUrl(href, baseUrl, origin);
-    if (!url || !isAllowedByRobots(url, policy) || urls.includes(url)) continue;
+    if (!url || seen.has(url) || !isAllowedByRobots(url, policy)) continue;
+    seen.add(url);
     urls.push(url);
     if (urls.length >= maxLinks) break;
   }
@@ -698,6 +706,7 @@ export async function mapWebsite(input, options = {}) {
   const context = await createSiteContext(input, { ...options, maxUrls });
   throwIfTaskCancelled(options.signal);
   const seen = new Set([context.homepage.finalUrl || context.requestedUrl]);
+  const sitemapUrls = new Set(context.sitemap.urls);
   const urls = [];
 
   for (const url of [...context.sitemap.urls, ...context.links]) {
@@ -705,7 +714,7 @@ export async function mapWebsite(input, options = {}) {
     seen.add(url);
     urls.push({
       url,
-      discoveredBy: context.sitemap.urls.includes(url) ? "sitemap" : "link",
+      discoveredBy: sitemapUrls.has(url) ? "sitemap" : "link",
     });
     if (urls.length >= maxUrls) break;
   }
@@ -756,15 +765,17 @@ export async function crawlWebsite(input, options = {}) {
   const sources = [];
   const warnings = [...context.warnings];
   const visited = new Set();
+  const discovered = new Set([context.requestedUrl]);
   const queue = [{ url: context.requestedUrl, depth: 0, discoveredFrom: null }];
   for (const link of context.links) {
-    if (maxDepth >= 1 && link !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+    if (maxDepth >= 1 && !discovered.has(link) && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      discovered.add(link);
       queue.push({ url: link, depth: 1, discoveredFrom: context.homepage.finalUrl || context.requestedUrl });
     }
   }
   for (const sitemapUrl of context.sitemap.urls) {
-    if (maxDepth >= 1 && sitemapUrl !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls &&
-        !queue.some((item) => item.url === sitemapUrl)) {
+    if (maxDepth >= 1 && !discovered.has(sitemapUrl) && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      discovered.add(sitemapUrl);
       queue.push({ url: sitemapUrl, depth: 1, discoveredFrom: "sitemap" });
     }
   }
@@ -836,7 +847,8 @@ export async function crawlWebsite(input, options = {}) {
 
     const links = await pageLinks(page.body, page.url, context.origin, context.robots.policy, context.parser);
     for (const link of links) {
-      if (!visited.has(link) && !queue.some((entry) => entry.url === link)) {
+      if (!discovered.has(link)) {
+        discovered.add(link);
         queue.push({ url: link, depth: item.depth + 1, discoveredFrom: page.url });
       }
     }
