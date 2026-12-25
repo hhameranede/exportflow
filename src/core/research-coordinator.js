@@ -198,7 +198,7 @@ export class ResearchCoordinator {
       return;
     }
     const terminal = result && TERMINAL.has(result.state) ? result.state : "failed";
-    const normalized = result || {
+    const normalized = result ? { ...result, state: terminal } : {
       id: state.task_id, state: "failed", result: { status: "failed", data: {}, sources: [], warnings: ["Research source execution failed."] },
       errors: [{ code: "TASK_EXECUTION_FAILED", message: "Research source execution failed." }],
       usage: { requestsAttempted: 0, responseBytes: 0, receipts: [] },
