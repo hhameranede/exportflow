@@ -91,7 +91,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   };
   try {
     const accepted = await executeDurableTask(options);
-    assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify(accepted));
+    assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify({ accepted, coordinatorStartResponse }));
     assert.equal(coordinatorStartResponse?.status, 202, "Coordinator rejected the start request: " + JSON.stringify(coordinatorStartResponse));
     assert.equal(accepted.httpStatus, 202);
     assert.equal(accepted.task.state, "running");
