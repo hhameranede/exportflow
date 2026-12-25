@@ -26,6 +26,13 @@ function validTenant(value) { return typeof value === "string" && /^[A-Za-z0-9_-
 function safeJson(value, fallback = null) {
   try { return typeof value === "string" ? JSON.parse(value) : fallback; } catch { return fallback; }
 }
+function stableJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
 function isResearchInput(input) {
   return input && typeof input === "object" && input.operation === "research" &&
     Array.isArray(input.urls) && input.urls.length > 0 &&
@@ -122,7 +129,7 @@ export class ResearchCoordinator {
         !body.identity || body.identity.tenantId !== body.tenantId) {
       return json({ error: "invalid_research_input" }, 400);
     }
-    const inputJson = JSON.stringify(body.input);
+    const inputJson = stableJson(body.input);
     const existing = this.one("SELECT * FROM research_state WHERE task_id=? LIMIT 1", body.taskId);
     if (existing) {
       if (existing.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
