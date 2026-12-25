@@ -6,7 +6,7 @@ import { executeWebTask } from "./core/tasks.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { quoteCreditTask } from "./core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "./core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus } from "./core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
@@ -744,6 +744,51 @@ export function createWorker(options = {}) {
             probes: diagnostics.probes,
             ...(diagnostics.reason ? { reason: diagnostics.reason } : {}),
           }, 200, { "cache-control": "no-store" });
+        }
+
+        const researchResultsMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/results$/.exec(taskPath);
+        if (researchResultsMatch) {
+          if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+          const auth = await authenticateTaskRequest("tasks:read");
+          if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
+            ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
+          });
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
+          const found = await getDurableTask({
+            db: execution.db, tenantId: execution.identity.tenantId, taskId: researchResultsMatch[1],
+            ...(options.now ? { now: options.now } : {}),
+          });
+          if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
+          if (found.task.execution?.operation !== "research") {
+            return json({ error: { code: "TASK_OPERATION_MISMATCH", message: "Result pagination is available only for Research tasks." } }, 400);
+          }
+          if (found.task.persistence?.resultPagination?.available !== true) {
+            return json({ error: { code: "RESULT_PAGINATION_NOT_AVAILABLE", message: "This Research Task has no paginated result set." } }, 409);
+          }
+          const rawLimit = url.searchParams.get("limit");
+          const limit = rawLimit === null ? 10 : Number(rawLimit);
+          const cursor = url.searchParams.get("cursor") || undefined;
+          if (!Number.isInteger(limit) || limit < 1 || limit > 10) {
+            return json({ error: { code: "INVALID_RESULT_PAGE_LIMIT", message: "limit must be an integer from 1 to 10." } }, 400);
+          }
+          if (cursor !== undefined && !/^r1_[0-9]{1,12}$/.test(cursor)) {
+            return json({ error: { code: "INVALID_RESULT_CURSOR", message: "cursor must be a valid Research continuation cursor." } }, 400);
+          }
+          try {
+            const page = await getResearchCoordinatorResults(env?.RESEARCH_COORDINATOR, {
+              taskId: found.task.id, tenantId: execution.identity.tenantId, cursor, limit,
+            });
+            return json({
+              ...page,
+              manifest: found.task.result,
+              persistence: found.task.persistence,
+            }, 200, { "cache-control": "no-store" });
+          } catch (error) {
+            const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : 503;
+            const code = typeof error?.code === "string" ? error.code : "RESEARCH_RESULTS_UNAVAILABLE";
+            return json({ error: { code, message: "Research result pages are temporarily unavailable." } }, status);
+          }
         }
 
         const crawlPagesMatch = new RegExp("^/api/v1/tasks/([A-Za-z0-9_-]{8,64})/pages$").exec(taskPath);
