@@ -180,10 +180,10 @@ export function validateTaskRequest(payload) {
   let urls;
   if (researchOperation) {
     if (payload.url !== undefined || payload.query !== undefined || payload.source !== undefined || payload.limit !== undefined) {
-      throw new TaskContractError("INVALID_TASK", "Research does not discover websites. Supply 1 to 8 URLs in the urls field.", 400);
+      throw new TaskContractError("INVALID_TASK", "Research does not discover websites. Supply caller-selected URLs in the urls field.", 400);
     }
-    if (!Array.isArray(payload.urls) || payload.urls.length < 1 || payload.urls.length > 8) {
-      throw new TaskContractError("INVALID_URLS", "Research requires 1 to 8 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.", 400);
+    if (!Array.isArray(payload.urls) || payload.urls.length < 1) {
+      throw new TaskContractError("INVALID_URLS", "Research requires at least one caller-supplied public HTTP(S) URL. ExportFlow does not discover websites.", 400);
     }
     const seen = new Set();
     urls = payload.urls.map((candidate) => {
