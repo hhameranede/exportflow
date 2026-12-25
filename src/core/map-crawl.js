@@ -10,7 +10,7 @@ export const MAP_CRAWL_LIMITS = Object.freeze({
   maxSitemapBytes: 262_144,
   maxTotalBytes: 4_194_304,
   timeoutMs: 5_000,
-  maxRedirects: 3,
+  maxRedirects: 2,
 });
 
 export const EXPORTFLOW_CRAWLER_USER_AGENT = "ExportFlowBot/0.1 (+https://exportflow.me)";
