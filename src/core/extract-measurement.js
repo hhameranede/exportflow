@@ -13,6 +13,8 @@ const FORMAT_PARSERS = Object.freeze({
   odg: "officeparser",
   epub: "officeparser",
   rtf: "officeparser",
+  md: "officeparser",
+  tex: "officeparser",
 });
 
 function isSafeIntegerInRange(value, min, max) {
@@ -50,8 +52,9 @@ export function buildExtractMeasurement({ result } = {}) {
       typeof data.parserVersion !== "string" || !data.parserVersion.trim()) return null;
 
   const response = matchingEvidence(source, "http_response");
+  const maxInputBytes = format === "csv" || format === "tsv" ? 262_144 : 1_048_576;
   if (!response || !Number.isInteger(response.status) || response.status < 200 || response.status >= 300 ||
-      !isSafeIntegerInRange(response.bytes, 1, 1_048_576) ||
+      !isSafeIntegerInRange(response.bytes, 1, maxInputBytes) ||
       typeof response.responseSha256 !== "string" || !DIGEST.test(response.responseSha256) ||
       data.httpStatus !== response.status || data.inputBytes !== response.bytes) return null;
 
@@ -64,7 +67,6 @@ export function buildExtractMeasurement({ result } = {}) {
     sourceStatus: response.status,
     sourceBytes: response.bytes,
     sourceSha256: response.responseSha256,
-    outputCharacters: data.characters,
     truncated: false,
   };
 
@@ -75,7 +77,7 @@ export function buildExtractMeasurement({ result } = {}) {
         evidence.truncated !== false ||
         !isSafeIntegerInRange(data.totalPages, 1, 10) ||
         !isSafeIntegerInRange(data.characters, 1, 65_536)) return null;
-    return Object.freeze({ ...base, counters: Object.freeze({ pages: data.totalPages }) });
+    return Object.freeze({ ...base, outputCharacters: data.characters, counters: Object.freeze({ pages: data.totalPages }) });
   }
 
   if (format === "csv" || format === "tsv") {
@@ -108,5 +110,5 @@ export function buildExtractMeasurement({ result } = {}) {
     return null;
   }
 
-  return Object.freeze({ ...base, counters: Object.freeze(counters) });
+  return Object.freeze({ ...base, outputCharacters: data.characters, counters: Object.freeze(counters) });
 }
