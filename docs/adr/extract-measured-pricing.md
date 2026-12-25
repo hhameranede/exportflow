@@ -1,6 +1,6 @@
 # Extract measured EF Credits pricing — design proposal
 
-**Status:** Design-only proposal on PR #532. No runtime behavior, pricing policy, migration, billing flag, or Production state is changed by this document.
+**Status:** Measurement capture is implemented on PR #532 as a non-billable foundation; measured pricing remains a design proposal. No EF Credits formula, rate rule, billing flag, or Production state is activated.
 
 ## Context and current behavior
 
@@ -12,6 +12,15 @@ Extract currently has two billing shapes:
 - Optional `successful_pdf_page`: a 10-page reservation ceiling and a receipt carrying PDF page count (bounded to 1–10).
 
 The PDF receipt table is append-only and task-scoped. Other Extract formats use the generic output receipt, which currently records source digest, HTTP status, and response bytes but not parser-specific work metrics.
+
+### Current PR #532 measurement-capture implementation
+
+- Added `buildExtractMeasurement()` as a deterministic, measurement-only validator. It accepts only successful, non-truncated single-source results with matching final URL, one 2xx HTTP evidence record, bounded source bytes, SHA-256 provenance, known parser identity/version, and parser-specific counters that exactly match parser evidence.
+- Supported observed counters are PDF pages/output characters; CSV/TSV data rows/columns; Office output characters and spreadsheet sheet count where exposed. Unsupported or mismatched evidence returns no measurement. No caller-provided counter is trusted.
+- Added append-only `task_extract_measurement_receipts` with a task-scoped unique key, strict format/parser/counter/byte constraints, source provenance, and UPDATE/DELETE guards. Shared migration: `migrations/0030_extract_measurement_receipts.sql`; customer-tenant counterpart: `tenant-migrations/0021_extract_measurement_receipts.sql`.
+- `task-store` writes the measurement receipt in the same D1 batch as the terminal Task update, then reads back and compares every persisted field. The isolated customer migration Acceptance now checks that the table and both append-only triggers exist and that schema creation creates no measurement rows.
+- This is deliberately separate from `task_output_receipts` and `task_extract_output_receipts`. It does not add `workUnits`, change `usage_json.billableOutput`, alter quotes or `settleTaskCredits`, or affect the existing one-`successful_document` default / optional PDF-page billing paths. Invalid parser measurement does not invent a price or bypass the existing document receipt contract.
+- Exact-head Worker CI, Usage Metering, and Site UI checks for the latest follow-up commit must complete before this implementation is considered verified. No Production migration, Worker deployment, merge, or ChatGPT submission archive change is authorized by this work.
 
 The parser's resource ceilings are safety controls, not commercial quotas. They must remain independent from the pricing model.
 
