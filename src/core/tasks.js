@@ -159,9 +159,10 @@ function failureResult(code, requestedUrl = null) {
 }
 
 function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
-  const researchHasPartialOutput = operation === "research" && state === "partial" && result?.status === "partial";
-  if (!(state === "succeeded" || researchHasPartialOutput) || !result ||
-      !(result.status === "succeeded" || researchHasPartialOutput)) return null;
+  const researchHasSourceOutput = operation === "research" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status);
+  if (!(state === "succeeded" || researchHasSourceOutput) || !result ||
+      !(result.status === "succeeded" || researchHasSourceOutput)) return null;
 
   let unitCode;
   let successfulUnits = 1;
