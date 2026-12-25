@@ -1179,6 +1179,7 @@ test("web_research requires caller-supplied URLs and forwards them without Searc
   assert.equal(body.result.isError, undefined);
   assert.equal(calls.tasks[0].input.operation, "research");
   assert.deepEqual(calls.tasks[0].input.urls, urls);
+  assert.equal(calls.tasks[0].input.urls.length, 40);
   assert.equal(calls.tasks[0].input.query, undefined);
   assert.equal(calls.tasks[0].input.source, undefined);
   assert.deepEqual(calls.tasks[0].input.schema, schema);
@@ -1356,7 +1357,7 @@ test("web_extract executes a PDF end-to-end through MCP and the shared Extract t
 
 test("web_research accepts Agent-supplied URLs and forwards them without Search arguments", async () => {
   const { worker, env, calls } = await makeWorker({ taskResult: { id: "task_agent_research_123", state: "succeeded" } });
-  const urls = ["https://example.org/a", "https://example.net/b"];
+  const urls = Array.from({ length: 40 }, (_, index) => `https://research-${index}.example.com/article`);
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const listed = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const toolList = (await listed.json()).result.tools;
