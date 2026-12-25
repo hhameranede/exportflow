@@ -263,7 +263,8 @@ test("PDF parser deadline returns a typed timeout for unresolved work", async ()
     withPdfParserTimeout(() => new Promise(() => {}), 1),
     (error) => error instanceof PdfParserError &&
       error.code === "PDF_PARSE_TIMEOUT" &&
-      error.httpStatus === 504,
+      error.httpStatus === 504 &&
+      error.message === "PDF extraction exceeded the 5-second processing deadline.",
   );
 });
 
