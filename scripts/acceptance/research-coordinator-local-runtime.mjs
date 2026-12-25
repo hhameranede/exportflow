@@ -145,7 +145,6 @@ try {
   assert.equal(terminal.status, "partial", "one permanent source failure should produce a partial Research result");
   assert.equal(terminal.completedSources, urls.length);
   assert.equal(terminal.failedSources, 1);
-  assert.equal(terminal.resultAvailable, true);
 
   const beforeRestart = await getMetrics();
   assert.equal(beforeRestart.calls[retryUrl], 2, "the transient source must retry exactly once");
@@ -157,6 +156,7 @@ try {
   assert.equal(auditResponse.status, 200, JSON.stringify(auditResponse.payload));
   const audit = auditResponse.payload;
   assert.equal(audit.task.state, "partial");
+  assert.equal(audit.task.resultAvailable, true, "the compact D1 Task result manifest must remain available");
   assert.equal(audit.receiptCount, 101);
   assert.equal(audit.reservation.status, "settled");
   assert.equal(Number(audit.reservation.reserved_amount), 102);
