@@ -59,7 +59,7 @@ function responseMime(contentType) {
   return String(contentType || "").split(";")[0].trim().toLowerCase();
 }
 
-async function extractFetchedContent(fetchResult, validated, url) {
+async function extractFetchedContent(fetchResult, validated, url, retrievedAtFallback) {
   const mime = responseMime(fetchResult.data?.contentType);
   const body = fetchResult.data?.body;
   const schema = validated?.schema ?? validated;
@@ -127,7 +127,7 @@ async function extractFetchedContent(fetchResult, validated, url) {
     status: Number.isInteger(fetchResult.data?.httpStatus ?? fetchResult.data?.status)
       ? (fetchResult.data.httpStatus ?? fetchResult.data.status) : 200,
     finalUrl: url,
-    retrievedAt: fetchResult.sources?.[0]?.retrievedAt || new Date().toISOString(),
+    retrievedAt: fetchResult.sources?.[0]?.retrievedAt || retrievedAtFallback,
     contentType: fetchResult.data.contentType,
     body,
     bodyBytes,
@@ -197,6 +197,16 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     const attempt = execution?.data?.attempts?.[0];
     if (attempt) attempts.push(attempt);
     const source = execution?.sources?.[0];
+    const expectedUrl = validated.urls[index];
+    const requestedUrlEvidence = Array.isArray(source?.evidence)
+      ? source.evidence.find(entry => entry?.type === "agent_supplied_url")
+      : null;
+    if (source && (requestedUrlEvidence?.requestedUrl !== expectedUrl || requestedUrlEvidence?.rank !== 1)) {
+      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research source result is not bound to its manifest URL.");
+    }
+    if (!source && item.url !== expectedUrl) {
+      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A failed Research source result does not match its manifest URL.");
+    }
     if (source && typeof source.url === "string") {
       const evidence = Array.isArray(source.evidence) ? source.evidence.map(entry =>
         entry?.type === "agent_supplied_url" ? { ...entry, rank } : entry
@@ -234,7 +244,7 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     : fullySuccessfulCount === urls.length ? "succeeded" : "partial";
   if (!best) warnings.push("No supplied Research URL could be fetched and extracted successfully.");
   else if (Array.isArray(best.item.missingRequired) && best.item.missingRequired.length) {
-    warnings.push("Some requested fields were absent from static HTML/JSON; JavaScript rendering is not supported.");
+    warnings.push("Some requested fields were absent from the supplied static sources; JavaScript rendering is not supported.");
   }
   const selectedFields = best?.item.fields && typeof best.item.fields === "object" && !Array.isArray(best.item.fields)
     ? best.item.fields : {};
@@ -365,7 +375,7 @@ export function createResearchPipeline({
           continue;
         }
 
-        const extracted = await extractFetchedContent(fetched, validated, finalUrl);
+        const extracted = await extractFetchedContent(fetched, validated, finalUrl, now());
         const sourceWarnings = [
           ...(Array.isArray(fetched.warnings) ? fetched.warnings : []),
           ...(Array.isArray(extracted.warnings) ? extracted.warnings : []),
@@ -392,7 +402,7 @@ export function createResearchPipeline({
         });
 
         const evidence = [
-          { type: "agent_supplied_url", rank },
+          { type: "agent_supplied_url", rank, requestedUrl: target.href },
           ...(fetched.sources?.[0]?.evidence || []),
           ...(extracted.extractionEvidence || []),
           ...extracted.fieldEvidence.map((field) => ({
