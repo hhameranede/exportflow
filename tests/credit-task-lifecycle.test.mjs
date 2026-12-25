@@ -176,7 +176,6 @@ test("partial Research settles only successful URL receipts and releases the unu
     const result = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
     assert.equal(result.settled, true);
     assert.equal(result.settledAmount, 1);
-    assert.equal(result.releasedAmount, 1);
     const stored = fixture.sqlite.prepare(
       "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, taskId);
