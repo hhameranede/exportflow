@@ -115,7 +115,7 @@ test("Research reuses Extract's bounded JSONL parser", async () => {
   const pipeline = createResearchPipeline({
     runAdapter: async () => ({
       status: "succeeded",
-      data: { status: 200, httpStatus: 200, contentType: "application/x-ndjson", body: "{\\"name\\":\\"alpha\\"}\\n{\\"name\\":\\"beta\\"}\\n", finalUrl: url, bytes: 36 },
+      data: { status: 200, httpStatus: 200, contentType: "application/x-ndjson", body: "{\"name\":\"alpha\"}\n{\"name\":\"beta\"}\n", finalUrl: url, bytes: 36 },
       sources: [{ url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
       warnings: [],
     }),
