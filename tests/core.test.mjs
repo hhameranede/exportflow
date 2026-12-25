@@ -1604,6 +1604,39 @@ test("task executor dispatches caller-supplied URL Research to an injected pipel
   assert.ok(received.signal instanceof AbortSignal);
 });
 
+test("task executor accepts the documented eight Research URLs and rejects a ninth", async () => {
+  const urls = Array.from({ length: 8 }, (_, index) => `https://research-${index}.example.com/article`);
+  const schema = { type: "object", properties: { name: { type: "string" } } };
+  let receivedUrls;
+  const task = await executeWebTask(
+    { goal: "Research eight supplied public sources", operation: "research", urls, schema },
+    {
+      idFactory: () => "task-research-eight",
+      researchAdapter: {
+        id: "web.research.v1",
+        execute: async (input) => {
+          receivedUrls = input.urls;
+          return { status: "partial", data: { fields: { name: "Product" } }, sources: [], warnings: [] };
+        },
+      },
+    },
+  );
+  assert.equal(task.state, "partial");
+  assert.deepEqual(receivedUrls, urls);
+
+  const rejected = await executeWebTask(
+    {
+      goal: "Research nine supplied public sources",
+      operation: "research",
+      urls: [...urls, "https://research-8.example.com/article"],
+      schema,
+    },
+    { idFactory: () => "task-research-nine" },
+  );
+  assert.equal(rejected.state, "failed");
+  assert.equal(rejected.errors[0].code, "INVALID_URLS");
+});
+
 test("oversized upstream body does not wait for a stalled reader cancellation", { timeout: 1500 }, async () => {
   let cancelCalls = 0;
   const stream = new ReadableStream({
