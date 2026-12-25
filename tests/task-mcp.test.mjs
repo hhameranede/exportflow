@@ -168,10 +168,6 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
     assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
     assert.equal(taskStatusSchema.properties.limit.maximum, 10);
-    const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
-    assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
-    assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
-    assert.equal(taskStatusSchema.properties.limit.maximum, 10);
     assert.equal(listed.result.tools.find((tool) => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
   } finally {
     fixture.close();
