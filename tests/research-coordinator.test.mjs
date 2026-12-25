@@ -83,10 +83,15 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     idFactory: () => "task_research_alpha_01",
     executeTask: executeWebTask,
     startResearch: async payload => {
-      const response = await coordinator.fetch(request("/start", payload));
-      const body = await response.json();
-      coordinatorStartResponse = { status: response.status, body };
-      return body;
+      try {
+        const response = await coordinator.fetch(request("/start", payload));
+        const body = await response.json();
+        coordinatorStartResponse = { status: response.status, body };
+        return body;
+      } catch (error) {
+        coordinatorStartResponse = { thrown: { name: error?.name, message: error?.message, stack: error?.stack } };
+        return {};
+      }
     },
   };
   try {
