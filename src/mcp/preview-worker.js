@@ -3,7 +3,7 @@ import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
 import { quoteCreditTask } from "../core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "../core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus } from "../core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -380,9 +380,14 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_credit_quote", title: "Preview EF Credits for a completed Task",
     description: "Returns a read-only EF Credits cost estimate for a successful Task and the authenticated tenant’s current remaining EF Credits balance. Includes the projected balance after the quoted cost when sufficient. It never reserves, charges, or changes balances. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
-  { name: "web_task_status", title: "Read a task status and retained result",
-    description: "Reads one task created by the authenticated tenant. Results are retained for 48 hours. Requires tasks:read.",
-    inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
+  { name: "web_task_status", title: "Read task status or a paginated Research result page",
+    description: "Reads one task created by the authenticated tenant. For a Research Task with persistence.resultPagination.available=true, set resultPage=true to read its bounded source-result page; repeat with the returned page.nextCursor until page.hasMore=false. Results are retained for 24 hours. Requires tasks:read.",
+    inputSchema: { type: "object", properties: {
+      taskId: { type: "string", minLength: 8, maxLength: 64 },
+      resultPage: { type: "boolean" },
+      cursor: { type: "string", pattern: "^r1_[0-9]{1,12}$", maxLength: 15 },
+      limit: { type: "integer", minimum: 1, maximum: 10 },
+    }, required: ["taskId"], additionalProperties: false } },
   { name: "web_crawl_pages", title: "Read paginated Crawl page content",
     description: "Reads up to ten retained page bodies (up to 256 KiB each) from a Crawl Task using its continuation cursor, with bounded HTML title, heading, description, site-name and canonical metadata when available. Requires tasks:read and the same tenant that created the Task.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
@@ -577,7 +582,7 @@ function validateToolArguments(name, args) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return "Tool arguments must be an object.";
   if (name === "exportflow_capabilities") return Object.keys(args).length ? "This tool accepts no arguments." : null;
   const allowed = {
-    web_task_status: ["taskId"],
+    web_task_status: ["taskId", "resultPage", "cursor", "limit"],
     web_crawl_pages: ["taskId", "cursor", "limit"],
     web_credit_quote: ["taskId"],
     monitor_list: ["cursor", "limit"], monitor_get: ["monitorId"], monitor_create: ["url", "intervalSeconds", "idempotencyKey"],
@@ -593,6 +598,10 @@ function validateToolArguments(name, args) {
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
   if (["web_task_status", "web_crawl_pages", "web_credit_quote"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
   if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^c1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Crawl continuation cursor.";
+  if (name === "web_task_status" && args.resultPage !== undefined && typeof args.resultPage !== "boolean") return "resultPage must be a boolean.";
+  if (name === "web_task_status" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^r1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Research continuation cursor.";
+  if (name === "web_task_status" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+  if (name === "web_task_status" && (args.cursor !== undefined || args.limit !== undefined) && args.resultPage !== true) return "cursor and limit require resultPage=true.";
   if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (["monitor_get", "monitor_update", "monitor_delete", "monitor_history"].includes(name) && (typeof args.monitorId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.monitorId))) return "monitorId must be a valid monitor identifier.";
   if (name === "monitor_list" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 100)) return "limit must be an integer from 1 to 100.";
@@ -877,6 +886,24 @@ export function createExportFlowPreviewWorker({
         taskId: args.taskId,
       });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
+      if (args.resultPage === true) {
+        if (found.task.execution?.operation !== "research") {
+          return toolContent({ error: "TASK_OPERATION_MISMATCH", message: "Result pages are available only for Research tasks." }, true);
+        }
+        if (found.task.persistence?.resultPagination?.available !== true) {
+          return toolContent({ error: "RESULT_PAGINATION_NOT_AVAILABLE", message: "This Research Task has no paginated result set." }, true);
+        }
+        try {
+          const page = await getResearchCoordinatorResults(env?.RESEARCH_COORDINATOR, {
+            taskId: found.task.id, tenantId: taskIdentity.tenantId,
+            cursor: args.cursor, limit: args.limit ?? 10,
+          });
+          return toolContent({ ...page, manifest: found.task.result, persistence: found.task.persistence }, false);
+        } catch (error) {
+          const code = typeof error?.code === "string" ? error.code : "RESEARCH_RESULTS_UNAVAILABLE";
+          return toolContent({ error: code, message: "Research result pages are temporarily unavailable." }, true);
+        }
+      }
       let task = found.task;
       if (task.execution?.operation === "research" && task.state === "running") {
         try {
