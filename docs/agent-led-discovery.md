@@ -162,7 +162,7 @@ Idempotency-Key: agent-url-research-0001
 }
 ```
 
-The REST and MCP contract is identical. The request accepts 1–8 URLs; every candidate is revalidated and only bounded public HTTP requests are issued. The result reports `discoveryMode: "agent_supplied_urls"`, selected URL, attempts, field evidence, and task usage. It does not combine values from multiple candidates.
+The REST and MCP contract is identical. The request accepts one or more caller-supplied URLs without a fixed per-task URL-count ceiling; every candidate is revalidated and only bounded public HTTP requests are issued. EF Credits and the tenant plan govern admission, with 1 base EF Credit charged per successfully fetched source. The result reports `discoveryMode: "agent_supplied_urls"`, selected URL, independent per-source results, attempts, field evidence, and task usage. It does not combine facts from multiple candidates.
 
 ## Limits and security contract
 
