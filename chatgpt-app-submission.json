@@ -4,7 +4,7 @@
   "app_info": {
     "display_name": "ExportFlow",
     "subtitle": "Bounded web execution for AI",
-    "description": "ExportFlow processes caller-selected public HTTP(S) URLs through bounded Fetch, same-origin Map and Crawl, JSON-Schema extraction, source-grounded Research over one to three supplied URLs, and public-page screenshots. Tasks are resumable and tenant-scoped. ExportFlow is not a query-based web search engine or an interactive browser; agents can discover URLs separately and pass selected sources to ExportFlow.",
+    "description": "ExportFlow processes caller-selected public HTTP(S) URLs through bounded Fetch, same-origin Map and Crawl, JSON-Schema extraction, source-grounded Research over caller-supplied URL sets with keyset pagination for large results, and public-page screenshots. Tasks are resumable and tenant-scoped. ExportFlow is not a query-based web search engine or an interactive browser; agents can discover URLs separately and pass selected sources to ExportFlow.",
     "category": "DEVELOPER_TOOLS"
   },
   "tools": {
@@ -166,8 +166,8 @@
       "description": "Research a small supplied source set",
       "user_prompt": "Research https://example.com/ and https://www.iana.org/domains/reserved. Extract each page title and compare their purpose with evidence.",
       "file_attachment_urls": null,
-      "tools_triggered": "web_research",
-      "expected_output": "Researches only the two supplied URLs, returns per-source findings and evidence, and does not discover or add other websites.",
+      "tools_triggered": "web_research, web_task_status",
+      "expected_output": "Researches only the supplied URLs, returns per-source findings and evidence, and does not discover or add other websites. If the Task exposes persistence.resultPagination, uses web_task_status with resultPage=true and follows page.nextCursor until page.hasMore=false.",
       "expected_output_url": null
     }
   ],
