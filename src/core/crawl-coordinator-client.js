@@ -56,3 +56,9 @@ export function startResearchCoordinator(namespace, { taskId, tenantId, identity
 export function getResearchCoordinatorStatus(namespace, { taskId, tenantId } = {}) {
   return callResearch(getResearchStub(namespace, tenantId, taskId), "/status", { taskId, tenantId });
 }
+
+export function getResearchCoordinatorResults(namespace, { taskId, tenantId, cursor, limit = 10 } = {}) {
+  return callResearch(getResearchStub(namespace, tenantId, taskId), "/results", {
+    taskId, tenantId, cursor, limit,
+  });
+}
