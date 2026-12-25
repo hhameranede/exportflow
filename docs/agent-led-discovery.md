@@ -23,7 +23,7 @@ Do not ask ExportFlow to repeat discovery when the Agent already has suitable UR
 | Agent has no URL yet | Search using the Agent's own capability or ask the user for a URL; do not call ExportFlow to discover websites |
 | Agent has up to 8 candidate URLs and wants one task to choose/extract the strongest match | `web_research` with `urls` |
 
-`web_research` is URL-only: supply `urls` with 1–8 public HTTP(S) URLs and a schema. It revalidates and processes every supplied URL, returning independent per-source fields, evidence, missing fields, warnings, and status while preserving partial successes. The legacy selected-source fields remain available for compatibility; it does not merge facts across URLs. Query/source-based Research discovery is not supported.
+`web_research` is URL-only: supply `urls` with caller-selected public HTTP(S) URLs and a schema. There is no fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. It revalidates and processes every supplied URL, returning independent per-source fields, evidence, missing fields, warnings, and status while preserving partial successes. The legacy selected-source fields remain available for compatibility; it does not merge facts across URLs. Query/source-based Research discovery is not supported.
 
 When every source needs an independent result, use separate `web_extract` calls instead of candidate selection.
 
@@ -184,7 +184,7 @@ The REST and MCP contract is identical. The request accepts 1–8 URLs; every ca
 Before treating this as a customer-ready path, verify on the intended target runtime:
 
 - [ ] REST and MCP URL-first Extract return equivalent schema fields and source evidence for a deterministic public fixture.
-- [ ] REST and MCP URL-first Research accept 1–8 candidate URLs without invoking the internal Search provider; invalid/private/duplicate URLs are rejected.
+- [ ] REST and MCP URL-first Research accept caller-supplied candidate URLs without a fixed count ceiling or invoking the internal Search provider; invalid/private/duplicate URLs are rejected.
 - [ ] Agent-supplied unsafe/private URLs and unsafe redirect destinations are rejected before outbound access.
 - [ ] Map obeys robots and same-origin defaults; Crawl respects pages/depth/byte/time limits and returns explicit partial results.
 - [ ] Extract behavior is verified per supported HTML/JSON/CSV/PDF/DOCX/XLSX format, with unsupported/malformed inputs reported accurately.
