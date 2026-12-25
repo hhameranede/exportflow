@@ -45,6 +45,42 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
   assert.match(about, /ExportFlow is an individually operated project/i);
 });
 
+test("public website publishes current operation ceilings and EF Credits-only usage", async () => {
+  const faq = await getWebsiteResponse("/faq").text();
+  assert.match(faq, /Research accepts up to 8 supplied URLs/i);
+  assert.doesNotMatch(faq, /Research requires 1–3 supplied URLs/i);
+
+  const faqAr = await getWebsiteResponse("/ar/faq").text();
+  assert.match(faqAr, /Research حتى 8 روابط/);
+  assert.doesNotMatch(faqAr, /من رابط إلى ثلاثة روابط/);
+
+  const api = await getWebsiteResponse("/api-reference").text();
+  assert.match(api, /up to 250 discovered same-origin URLs/i);
+  assert.match(api, /up to 500 pages \(100 by default\), depth 5/i);
+  assert.match(api, /up to 8 caller-supplied URLs/i);
+  assert.match(api, /5-second parser deadline/i);
+
+  const developers = await getWebsiteResponse("/developers").text();
+  assert.match(developers, /Published execution ceilings/);
+  assert.match(developers, /250 discovered same-origin URLs/);
+  assert.match(developers, /500 pages \(100 by default\)/);
+  assert.match(developers, /100,000 text items/);
+
+  const product = await getWebsiteResponse("/product/web-intelligence").text();
+  assert.match(product, /up to 8 URLs/i);
+  assert.match(product, /500 pages/i);
+
+  const pricing = await getWebsiteResponse("/pricing").text();
+  assert.match(pricing, /URL-first Research \(up to 8 URLs\)/i);
+  assert.match(pricing, /EF Credits are the only customer usage balance/i);
+  assert.doesNotMatch(pricing, /1–3 URLs|1 to 3 URLs|10,000 pages|64 MiB\/task/i);
+
+  const pricingAr = await getWebsiteResponse("/ar/pricing").text();
+  assert.match(pricingAr, /Research المعتمد على الروابط \(حتى 8 URLs\)/);
+  assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
+  assert.doesNotMatch(pricingAr, /1–3 URLs|1 إلى 3 روابط|حصة شهرية منفصلة للطلبات حتى موعد التجديد/);
+});
+
 test("contact form opens a safely encoded email addressed to the official contact address", () => {
   assert.doesNotThrow(() => new Function(MARKETING_JS));
   assert.ok(MARKETING_JS.includes('mailto:contact@exportflow.me?subject='));
