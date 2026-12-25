@@ -14,7 +14,7 @@ const LIMITS = Object.freeze({
   maxResultPageBytes: 900_000,
 });
 const TERMINAL = new Set(["succeeded", "partial", "failed"]);
-const TRANSIENT = new Set(["UPSTREAM_TIMEOUT", "UPSTREAM_FETCH_FAILED", "TASK_TIMEOUT"]);
+const TRANSIENT = new Set(["UPSTREAM_TIMEOUT", "TASK_TIMEOUT"]);
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: {
@@ -279,10 +279,13 @@ export class ResearchCoordinator {
     const errorCode = result?.errors?.[0]?.code || result?.result?.data?.errorCode || executionError?.code;
     const firstAttempt = result?.result?.data?.attempts?.[0];
     const upstreamStatus = Number(firstAttempt?.httpStatus);
-    const retryableFailure = TRANSIENT.has(errorCode) ||
-      firstAttempt?.reason === "UPSTREAM_FETCH_FAILED" ||
-      [408, 425, 429].includes(upstreamStatus) ||
+    const transientHttpStatus = [408, 425, 429].includes(upstreamStatus) ||
       (upstreamStatus >= 500 && upstreamStatus <= 599);
+    const retryableFetchFailure = firstAttempt?.reason === "UPSTREAM_FETCH_FAILED" &&
+      (!Number.isInteger(upstreamStatus) || transientHttpStatus);
+    const retryableFailure = TRANSIENT.has(errorCode) || retryableFetchFailure ||
+      (errorCode === "UPSTREAM_FETCH_FAILED" && !Number.isInteger(upstreamStatus)) ||
+      transientHttpStatus;
     if ((!result || result.state === "failed") && retryableFailure && attempts < LIMITS.maxAttempts) {
       const retryAt = Date.now() + LIMITS.retryBaseMs * (2 ** (attempts - 1));
       this.sql.exec(

@@ -20,7 +20,7 @@ const adapter = createResearchPipeline({
       throw Object.assign(new Error("synthetic transient timeout"), { code: "UPSTREAM_TIMEOUT" });
     }
     if (input.url.includes("/permanent-failure")) {
-      throw Object.assign(new Error("synthetic non-retryable upstream failure"), { code: "UPSTREAM_HTTP_ERROR" });
+      throw Object.assign(new Error("synthetic non-retryable upstream failure"), { code: "UPSTREAM_HTTP_ERROR", httpStatus: 404 });
     }
     const body = "<html><head><title>" + new URL(input.url).hostname +
       "</title></head><body>isolated Research runtime fixture</body></html>";
