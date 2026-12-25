@@ -1,4 +1,5 @@
 import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
+import { buildExtractMeasurement } from "./extract-measurement.js";
 import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
@@ -349,6 +350,69 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
       ? new Date(source.retrievedAt).toISOString()
       : completedAt,
   });
+}
+
+function buildTaskExtractMeasurementReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+  if (operation !== "extract" || state !== "succeeded" || result?.status !== "succeeded") return null;
+  const measurement = buildExtractMeasurement({ result });
+  if (!measurement) return null;
+  const counters = measurement.counters;
+  return Object.freeze({
+    receiptId: taskId + ":extract:measurement:v1",
+    tenantId,
+    taskId,
+    operation: "extract",
+    measurementSchemaVersion: measurement.schemaVersion,
+    extractionFormat: measurement.format,
+    parser: measurement.parser,
+    parserVersion: measurement.parserVersion,
+    sourceSha256: measurement.sourceSha256,
+    sourceStatus: measurement.sourceStatus,
+    responseBytes: measurement.sourceBytes,
+    outputCharacters: measurement.outputCharacters ?? null,
+    pageCount: counters.pages ?? null,
+    dataRowCount: counters.dataRows ?? null,
+    columnCount: counters.columns ?? null,
+    sheetCount: counters.sheets ?? null,
+    measurementStatus: measurement.measurementStatus,
+    createdAt: completedAt,
+  });
+}
+
+function taskExtractMeasurementReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_extract_measurement_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,measurement_schema_version,extraction_format,parser,parser_version," +
+    "source_sha256,source_status,response_bytes,output_characters,page_count,data_row_count,column_count,sheet_count,measurement_status,created_at) " +
+    "VALUES (?1,?2,?3,'extract',?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,'measurement_only',?16)",
+  ).bind(
+    receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.measurementSchemaVersion,
+    receipt.extractionFormat, receipt.parser, receipt.parserVersion, receipt.sourceSha256,
+    receipt.sourceStatus, receipt.responseBytes, receipt.outputCharacters, receipt.pageCount,
+    receipt.dataRowCount, receipt.columnCount, receipt.sheetCount, receipt.createdAt,
+  );
+}
+
+async function verifyTaskExtractMeasurementReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,measurement_schema_version,extraction_format,parser,parser_version," +
+    "source_sha256,source_status,response_bytes,output_characters,page_count,data_row_count,column_count,sheet_count,measurement_status,created_at " +
+    "FROM task_extract_measurement_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored &&
+    stored.receipt_id === receipt.receiptId && stored.tenant_id === receipt.tenantId &&
+    stored.task_id === receipt.taskId && stored.operation === receipt.operation &&
+    Number(stored.measurement_schema_version) === receipt.measurementSchemaVersion &&
+    stored.extraction_format === receipt.extractionFormat && stored.parser === receipt.parser &&
+    stored.parser_version === receipt.parserVersion && stored.source_sha256 === receipt.sourceSha256 &&
+    Number(stored.source_status) === receipt.sourceStatus &&
+    Number(stored.response_bytes) === receipt.responseBytes &&
+    (stored.output_characters === null ? null : Number(stored.output_characters)) === receipt.outputCharacters &&
+    (stored.page_count === null ? null : Number(stored.page_count)) === receipt.pageCount &&
+    (stored.data_row_count === null ? null : Number(stored.data_row_count)) === receipt.dataRowCount &&
+    (stored.column_count === null ? null : Number(stored.column_count)) === receipt.columnCount &&
+    (stored.sheet_count === null ? null : Number(stored.sheet_count)) === receipt.sheetCount &&
+    stored.measurement_status === receipt.measurementStatus && stored.created_at === receipt.createdAt);
 }
 
 async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state, result, usage, completedAt }) {
@@ -825,6 +889,10 @@ export async function executeDurableTask({
   });
   const outputReceipts = Array.isArray(outputReceiptValue)
     ? outputReceiptValue : outputReceiptValue ? [outputReceiptValue] : [];
+  const extractMeasurementReceipt = buildTaskExtractMeasurementReceipt({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, completedAt,
+  });
   const searchOutputReceipt = await buildTaskSearchOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, usage: executed?.usage, completedAt,
@@ -903,6 +971,7 @@ export async function executeDurableTask({
       for (const receipt of outputReceipts) statements.push(taskOutputReceiptInsert(db, receipt));
     }
     if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
+    if (extractMeasurementReceipt) statements.push(taskExtractMeasurementReceiptInsert(db, extractMeasurementReceipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
@@ -930,6 +999,9 @@ export async function executeDurableTask({
           throw new Error("Task output receipt readback did not match the immutable source evidence.");
         }
       }
+    }
+    if (extractMeasurementReceipt && !(await verifyTaskExtractMeasurementReceipt(db, extractMeasurementReceipt))) {
+      throw new Error("Extract measurement receipt readback did not match the verified parser evidence.");
     }
     if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
       throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
