@@ -64,3 +64,48 @@ test("Research accepts a large caller-supplied URL set without a fixed count cei
   assert.equal(result.data.results.length, 40);
   assert.equal(result.data.successfulSourceCount, 40);
 });
+
+test("Research reuses Extract's deterministic CSV parser and preserves table provenance", async () => {
+  const url = "https://data.example.com/products.csv";
+  const pipeline = createResearchPipeline({
+    runAdapter: async () => ({
+      status: "succeeded",
+      data: { status: 200, httpStatus: 200, contentType: "text/csv; charset=utf-8", body: "tag\\nalpha\\nbeta\\n", finalUrl: url, bytes: 19 },
+      sources: [{ url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
+      warnings: [],
+    }),
+  });
+  const csvSchema = { type: "object", properties: { tags: { type: "array", items: { type: "string" }, "x-source": "csv:tag" } }, required: ["tags"] };
+  const result = await pipeline.execute({ urls: [url], schema: csvSchema });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results[0].fields.tags, ["alpha", "beta"]);
+  assert.equal(result.data.results[0].format, "csv");
+  assert.ok(result.data.results[0].extractionEvidence.some((item) => item.type === "csv_table"));
+  assert.ok(result.sources[0].evidence.some((item) => item.type === "csv_table"));
+});
+
+test("Research reuses Extract's XML and plain-text parsers", async () => {
+  const urls = ["https://data.example.com/product.xml", "https://data.example.com/readme.txt"];
+  const payloads = new Map([
+    [urls[0], { contentType: "application/xml", body: "<product><name>Widget</name></product>" }],
+    [urls[1], { contentType: "text/plain; charset=utf-8", body: "Plain text evidence" }],
+  ]);
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => ({
+      status: "succeeded",
+      data: { status: 200, httpStatus: 200, ...payloads.get(input.url), finalUrl: input.url, bytes: 64 },
+      sources: [{ url: input.url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
+      warnings: [],
+    }),
+  });
+  const xmlSchema = { type: "object", properties: { productName: { type: "string", "x-source": "xml:product.name" } }, required: ["productName"] };
+  const textSchema = { type: "object", properties: { content: { type: "string", "x-source": "txt:text" } }, required: ["content"] };
+  const xmlResult = await pipeline.execute({ urls: [urls[0]], schema: xmlSchema });
+  const textResult = await pipeline.execute({ urls: [urls[1]], schema: textSchema });
+  assert.equal(xmlResult.status, "succeeded");
+  assert.equal(xmlResult.data.results[0].fields.productName, "Widget");
+  assert.equal(xmlResult.data.results[0].format, "xml");
+  assert.equal(textResult.status, "succeeded");
+  assert.equal(textResult.data.results[0].fields.content, "Plain text evidence");
+  assert.equal(textResult.data.results[0].format, "txt");
+});
