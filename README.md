@@ -25,7 +25,7 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 | Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | Up to 250 discovered URLs; fetches the seed page plus up to 2 sitemap documents; no JavaScript execution |
 | Crawl | Resumable same-origin static-page crawl | Public MCP contract: up to 500 pages (100 by default), depth 5, 128 KiB/page and 32 MiB/task; 2,500 URL frontier |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
-| Research | Caller-supplied URLs → bounded Fetch → deterministic Extract | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume |
+| Research | Caller-supplied URLs → bounded Fetch → deterministic Extract (HTML/XHTML, JSON/JSONL, XML, TXT, CSV/TSV) | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. Binary PDF/Office inputs remain on the direct Extract path |
 
 ### Cloudflare Workers Free operating profile
 
