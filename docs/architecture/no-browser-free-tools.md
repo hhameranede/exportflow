@@ -14,9 +14,17 @@ A request-only system can retrieve public HTML, text, JSON, XML, static JavaScri
 - `web_map`: same-origin discovery through robots.txt, sitemaps and static HTML links.
 - `web_crawl`: bounded same-origin static-page crawl; robots.txt respected.
 - `web_extract`: deterministic extraction from supported static HTML/JSON, JSON-LD and metadata.
-- web_research: bounded HTTP retrieval and deterministic schema extraction from 1–3 caller-supplied URLs. It does not discover websites or execute page JavaScript.
+- web_research: bounded HTTP retrieval and deterministic schema extraction from up to 8 caller-supplied URLs. It does not discover websites or execute page JavaScript.
 
 The five operations share a request contract and operation-specific tenant scopes. Source implementation, REST/MCP exposure, Production acceptance and customer readiness must be tracked separately; a registered tool is not proof that every upstream case works.
+
+## Current public execution ceilings
+
+- Fetch: 1 MiB response body, 8-second upstream timeout, up to 3 redirects.
+- Map: up to 250 discovered same-origin URLs; fetches the seed page and up to 2 sitemap documents.
+- Resumable Crawl: up to 500 pages (100 by default), depth 5, 128 KiB per page, 32 MiB aggregate task bytes.
+- PDF text extraction: 1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, 5-second parser deadline; no OCR.
+- Research: up to 8 caller-supplied public HTTP(S) URLs plus a supported JSON Schema.
 
 ## Cost and coverage
 

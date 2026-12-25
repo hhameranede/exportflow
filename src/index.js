@@ -1044,7 +1044,7 @@ export function createWorker(options = {}) {
               agentSuppliedUrlsRequired: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts 1–3 URLs.",
+              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts up to 8 URLs.",
             },
             executionPaths: ["http"],
             adapterCatalog: getAdapterCatalog(),

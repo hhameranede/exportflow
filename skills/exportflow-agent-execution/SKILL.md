@@ -25,11 +25,12 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 
 ### Map a site
 - Call `web_map` with a caller-selected seed URL.
+- Map can discover up to 250 same-origin URLs; it fetches the seed page and up to 2 sitemap documents.
 - Explain that results are same-origin site URLs, not a list of websites across the internet.
 - Respect returned robots.txt, sitemap, and static-link limitations.
 
 ### Crawl multiple pages
-- Call `web_crawl` with the seed URL and a page/depth limit appropriate to the request. Defaults are bounded; the tool supports up to 10,000 pages and depth 3.
+- Call `web_crawl` with the seed URL and a page/depth limit appropriate to the request. Defaults to 100 pages and supports up to 500 pages at depth 5, with 128 KiB per page and 32 MiB aggregate task bytes.
 - Treat the returned task identifier as the handle for subsequent steps.
 - Poll `web_task_status` until the task reaches a terminal state; do not imply completion while it is queued or running.
 - Retrieve retained page bodies with `web_crawl_pages`. Read at most 10 pages per call and continue with the returned cursor until the requested range is covered or no cursor remains.
@@ -43,7 +44,7 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 - Preserve source evidence and distinguish extracted values from derived summaries. Never invent missing fields.
 
 ### Research a supplied source set
-- Call `web_research` only with 1–3 concrete public HTTP(S) URLs and a JSON Schema.
+- Call `web_research` with 1–8 concrete public HTTP(S) URLs and a JSON Schema.
 - Research performs bounded Fetch plus deterministic Extract over those URLs; it is not a query-based search engine.
 - If discovery is needed, perform it separately with the host's own search capability, then pass the selected URLs to ExportFlow.
 - Return per-source findings and evidence, and identify inaccessible sources or fields that were not found.

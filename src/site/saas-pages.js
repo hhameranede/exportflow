@@ -113,7 +113,7 @@ function getSaasCopy(locale) {
         ["EF Credits mensuels", "1 000", "5 000", "25 000"],
         ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
         ["Map, Crawl & Extract structuré", false, true, true],
-        ["URL-first Research (1–3 URLs)", false, true, true],
+        ["URL-first Research (up to 8 URLs)", false, true, true],
         ["Clés idempotentes & état durable (24 h)", true, true, true],
         ["Protection SSRF fail-closed", true, true, true],
         ["OAuth 2.0 / MCP multi-espaces", false, true, true],
@@ -123,6 +123,7 @@ function getSaasCopy(locale) {
       faqs: [
         ["Puis-je changer de forfait à tout moment ?", "Oui. Vous pouvez passer à une formule supérieure ou inférieure dès que vos besoins évoluent. Votre allocation mensuelle EF Credits suit la formule active."],
         ["Comment les paiements sont-ils sécurisés ?", "Les transactions commerciales sont gérées par Freemius (marchand de référence). ExportFlow ne stocke jamais vos numéros de carte bancaire."],
+        ["Existe-t-il un quota mensuel distinct de requêtes ?", "Non. Les EF Credits constituent l’unique solde d’utilisation client et l’unité d’admission/facturation des tâches. Les tâches réservent et règlent des EF Credits ; il n’existe pas de quota mensuel de requêtes séparé."],
         ["Que se passe-t-il si mon solde EF Credits est épuisé ?", "Les opérations facturables sont bloquées avant exécution jusqu’au renouvellement mensuel ou à l’ajout d’un pack EF Credits."],
 
       ],
@@ -233,7 +234,7 @@ function getSaasCopy(locale) {
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
         ["Map وCrawl وExtract المنظم", false, true, true],
-        ["Research المعتمد على الروابط (1–3 URLs)", false, true, true],
+        ["Research المعتمد على الروابط (حتى 8 URLs)", false, true, true],
         ["Idempotency وحفظ الحالة (24 ساعة)", true, true, true],
         ["حماية SSRF التلقائية", true, true, true],
         ["OAuth 2.0 / MCP متعدد المساحات", false, true, true],
@@ -243,7 +244,8 @@ function getSaasCopy(locale) {
       faqs: [
         ["هل يمكنني تغيير خطتي في أي وقت؟", "نعم، يمكنك الترقية أو التعديل بسهولة من صفحة الحساب وفق احتياجك."],
         ["هل بيانات الدفع آمنة؟", "تُعالج المدفوعات عبر Freemius ولا تخزّن ExportFlow بيانات بطاقتك."],
-        ["ماذا يحدث عند بلوغ الحد الشهري؟", "تُرفض الطلبات التي تتجاوز الحصة حتى موعد التجديد الشهري أو ترقية الخطة."],
+        ["هل توجد حصة شهرية منفصلة للطلبات؟", "لا. EF Credits هي رصيد الاستخدام الوحيد ووحدة قبول المهام واحتساب الاستهلاك. تحجز المهام EF Credits وتسوّيها فقط؛ لا توجد حصة شهرية منفصلة للطلبات."],
+        ["ماذا يحدث عند نفاد رصيد EF Credits؟", "تُرفض العمليات التي تتطلب رصيداً قبل التنفيذ حتى يتجدد رصيد EF Credits الشهري أو تضيف حزمة Top-up."],
         ["هل يمكن الإلغاء بدون رسوم؟", "نعم، جميع الاشتراكات مرنة ويمكن إلغاؤها في أي وقت."],
       ],
       checkoutTitle: "إتمام الاشتراك",
@@ -352,7 +354,7 @@ function getSaasCopy(locale) {
       ["Monthly EF Credits", "1,000", "5,000", "25,000"],
       ["Bounded HTTP Fetch (1 MiB / 8 s / 3 hops)", true, true, true],
       ["Map, Crawl & structured Extract", false, true, true],
-      ["URL-first Research (1–3 URLs)", false, true, true],
+      ["URL-first Research (up to 8 URLs)", false, true, true],
       ["Idempotency & durable state (24 h)", true, true, true],
       ["Fail-closed SSRF egress protection", true, true, true],
       ["Multi-tenant OAuth 2.0 / MCP access", false, true, true],
@@ -362,6 +364,7 @@ function getSaasCopy(locale) {
     faqs: [
       ["Can I switch plans at any time?", "Yes. Upgrade or adjust your subscription as workloads grow; your monthly EF Credits allocation follows the active plan."],
       ["How are payments handled?", "Commercial checkout is processed securely by Freemius. ExportFlow never receives or stores raw card numbers."],
+      ["Is there a separate monthly Request quota?", "No. EF Credits are the only customer usage balance and task-admission/billing unit. Tasks reserve and settle EF Credits; there is no separate monthly Request allowance."],
       ["What happens when my EF Credits balance is empty?", "Billable operations are blocked before execution until your monthly EF Credits allocation renews or you add a top-up pack."],
       ["Is there any lock-in or hidden fee?", "No. Subscriptions are flexible and can be canceled anytime from your Account page."],
     ],

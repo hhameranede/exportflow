@@ -171,7 +171,7 @@ export function isUrlFirstResearchMcpTool(tool) {
     schema?.type === "object" &&
     properties?.urls?.type === "array" &&
     properties.urls.minItems === 1 &&
-    properties.urls.maxItems === 3 &&
+    properties.urls.maxItems === 8 &&
     properties.urls.items?.format === "uri" &&
     properties?.schema?.type === "object" &&
     Array.isArray(required) &&
