@@ -146,6 +146,12 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(invalidPageCursor.body.result.isError, true);
     assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
 
+    const invalidPageCursor = await callTool(worker, env, 31, "web_task_status", {
+      taskId: task.id, resultPage: true, cursor: "not-a-research-cursor",
+    });
+    assert.equal(invalidPageCursor.body.result.isError, true);
+    assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
+
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
     ).get().count, 0);
@@ -163,6 +169,10 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
     assert.ok(listed.result.tools.every((tool) => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
     assert.equal(listed.result.tools.find((tool) => tool.name === "web_task_status").outputSchema.additionalProperties, true);
+    const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
+    assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
+    assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
+    assert.equal(taskStatusSchema.properties.limit.maximum, 10);
     const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
     assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
     assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
