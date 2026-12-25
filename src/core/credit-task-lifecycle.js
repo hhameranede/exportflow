@@ -75,27 +75,46 @@ function releaseKey(taskId) {
   return "task-release:" + taskId;
 }
 
+const RECEIPT_READ_BATCH_SIZE = 100;
+
+async function readReceiptRowsInBatches(db, selectSql, tenantId, taskId) {
+  const collected = [];
+  let cursor = "";
+  while (true) {
+    const result = await db.prepare(
+      selectSql + " AND receipt_id>?3 ORDER BY receipt_id LIMIT ?4",
+    ).bind(tenantId, taskId, cursor, RECEIPT_READ_BATCH_SIZE).all();
+    const batch = result?.results || [];
+    if (!Array.isArray(batch)) throw lifecycleError("CREDIT_TASK_RECEIPT_READ_INVALID");
+    collected.push(...batch);
+    if (batch.length < RECEIPT_READ_BATCH_SIZE) break;
+    const nextCursor = batch[batch.length - 1]?.receipt_id;
+    if (typeof nextCursor !== "string" || nextCursor <= cursor) {
+      throw lifecycleError("CREDIT_TASK_RECEIPT_PAGINATION_INVALID");
+    }
+    cursor = nextCursor;
+  }
+  return collected;
+}
+
 async function receiptRows(db, { tenantId, taskId, operation, unitCode }) {
   if (operation === "extract" && unitCode === "successful_pdf_page") {
-    const result = await db.prepare(
+    return readReceiptRowsInBatches(db,
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,extraction_format,page_count,source_digest,source_status,response_bytes,billing_status,created_at " +
-      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
-    ).bind(tenantId, taskId).all();
-    return result?.results || [];
+      "FROM task_extract_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+      tenantId, taskId);
   }
   if (operation === "search") {
-    const result = await db.prepare(
+    return readReceiptRowsInBatches(db,
       "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport," +
       "response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at " +
-      "FROM task_search_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
-    ).bind(tenantId, taskId).all();
-    return result?.results || [];
+      "FROM task_search_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+      tenantId, taskId);
   }
-  const result = await db.prepare(
+  return readReceiptRowsInBatches(db,
     "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status," +
-    "response_bytes,billing_status,created_at FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 ORDER BY receipt_id",
-  ).bind(tenantId, taskId).all();
-  return result?.results || [];
+    "response_bytes,billing_status,created_at FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    tenantId, taskId);
 }
 
 function validateReceipt(row, { tenantId, taskId, operation, unitCode }) {
