@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ResearchCoordinator } from "../src/core/research-coordinator.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { createResearchPipeline } from "../src/core/research.js";
-import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
+import { executeDurableTask, finalizeDurableResearchTask, getDurableTask } from "../src/core/task-store.js";
 import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 
 function makeSqlStorage() {
@@ -144,6 +144,43 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     assert.equal(completed.task.result.data.candidateCount, 5);
     assert.equal(completed.task.result.data.successfulSourceCount, 5);
     assert.equal(completed.task.result.sources.length, 5);
+
+    const firstPageResponse = await coordinator.fetch(request("/results", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, limit: 2,
+    }));
+    assert.equal(firstPageResponse.status, 200);
+    const firstPage = await firstPageResponse.json();
+    assert.equal(firstPage.items.length, 2);
+    assert.equal(firstPage.page.nextCursor, "r1_1");
+    assert.equal(firstPage.page.hasMore, true);
+    assert.equal(firstPage.items[0].result.result.data.results[0].url, urls[0]);
+
+    const secondPageResponse = await coordinator.fetch(request("/results", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, limit: 2, cursor: firstPage.page.nextCursor,
+    }));
+    assert.equal(secondPageResponse.status, 200);
+    const secondPage = await secondPageResponse.json();
+    assert.equal(secondPage.items.length, 2);
+    assert.equal(secondPage.page.nextCursor, "r1_3");
+
+    const lastPageResponse = await coordinator.fetch(request("/results", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, limit: 2, cursor: secondPage.page.nextCursor,
+    }));
+    assert.equal(lastPageResponse.status, 200);
+    const lastPage = await lastPageResponse.json();
+    assert.equal(lastPage.items.length, 1);
+    assert.equal(lastPage.page.nextCursor, null);
+    assert.equal(lastPage.page.hasMore, false);
+
+    const wrongTenantPage = await coordinator.fetch(request("/results", {
+      taskId: accepted.task.id, tenantId: "tenant_beta", limit: 2,
+    }));
+    assert.equal(wrongTenantPage.status, 404);
+    const invalidCursorPage = await coordinator.fetch(request("/results", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, cursor: "r1_not-a-number",
+    }));
+    assert.equal(invalidCursorPage.status, 400);
+
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(accepted.task.id).count, 5);
 
     const settledReplay = await executeDurableTask(options);
@@ -248,6 +285,107 @@ test("Research coordinator retries a transient source and recovers an interrupte
     assert.equal(fixture.sqlite.prepare("SELECT status FROM credit_reservations WHERE task_id=?").get(accepted.task.id).status, "settled");
   } finally {
     Date.now = originalDateNow;
+    storage.close();
+    fixture.close?.();
+  }
+});
+
+
+test("oversized Research aggregates retain a compact manifest and expose keyset result pages", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const now = () => "2026-12-25T10:00:00.000Z";
+  const taskId = "task_research_large_01";
+  const input = {
+    goal: "Research large source set",
+    operation: "research",
+    urls: urls.slice(0, 3),
+    schema,
+    cacheMode: "default",
+  };
+  const accepted = await executeDurableTask({
+    db: fixture.db, identity, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+    input, idempotencyKey: "research-large-result-0001",
+    idFactory: () => taskId, now,
+    executeTask: async () => { throw new Error("Research must run through its coordinator."); },
+    startResearch: async () => ({ accepted: true }),
+  });
+  assert.equal(accepted.ok, true);
+  assert.equal(accepted.task.state, "running");
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+  });
+  const retrievedAt = now();
+  const largeValue = "x".repeat(600_000);
+  const sources = input.urls.map((url, index) => ({
+    url, retrievedAt,
+    evidence: [{ type: "http_response", status: 200, bytes: 128,
+      responseSha256: createHash("sha256").update(url).digest("hex") }],
+  }));
+  const executed = {
+    id: taskId, state: "succeeded",
+    execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
+    timestamps: { createdAt: retrievedAt, startedAt: retrievedAt, completedAt: retrievedAt },
+    usage: { requestsAttempted: 3, responseBytes: 384 },
+    events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: {
+        discoveryMode: "agent_supplied_urls", candidateCount: 3, successfulSourceCount: 3,
+        fetchedSourceCount: 3, selectedUrl: input.urls[0], selectedTitle: "Large source",
+        fetchStatus: 200, fields: { payload: largeValue }, fieldEvidence: [],
+        missingFields: [], missingRequired: [],
+        results: input.urls.map((url, index) => ({ rank: index + 1, url, status: "succeeded", fields: { payload: largeValue } })),
+        attempts: input.urls.map(url => ({ url, status: "succeeded" })),
+        rendering: "static-http-only",
+      },
+      sources,
+      warnings: [],
+    },
+  };
+  try {
+    for (let index = 0; index < input.urls.length; index += 1) {
+      storage.database.prepare(
+        "INSERT INTO research_state(task_id,tenant_id,input_json,identity_json,status,source_count,completed_count,failed_count,created_at,updated_at,expires_at) VALUES(?,?,?,?, 'settling',3,3,0,?,?,?)",
+      ).run(taskId, identity.tenantId, JSON.stringify(input), JSON.stringify(identity),
+        retrievedAt, retrievedAt, "2026-12-26T10:00:00.000Z");
+      break;
+    }
+    for (let index = 0; index < input.urls.length; index += 1) {
+      const sourceTask = {
+        id: taskId, state: "succeeded", errors: [],
+        result: { status: "succeeded", data: { results: [{ rank: index + 1, url: input.urls[index], fields: { payload: largeValue } }] } },
+      };
+      storage.database.prepare(
+        "INSERT INTO research_sources(source_index,url,status,attempts,lease_until,next_attempt_at,result_json,updated_at) VALUES(?,?, 'succeeded',1,0,0,?,?)",
+      ).run(index, input.urls[index], JSON.stringify(sourceTask), retrievedAt);
+    }
+    const finalized = await finalizeDurableResearchTask({
+      db: fixture.db, identity, taskId, executed,
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, now,
+    });
+    assert.equal(finalized.ok, true, JSON.stringify(finalized));
+    assert.equal(finalized.task.persistence.resultAvailable, false);
+    assert.equal(finalized.task.persistence.resultPagination.available, true);
+    assert.equal(finalized.task.persistence.resultPagination.totalSources, 3);
+    assert.equal(finalized.task.result.data.results.length, 0);
+    assert.deepEqual(finalized.task.result.data.fields, {});
+
+    const persisted = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId, now });
+    assert.equal(persisted.ok, true);
+    assert.equal(persisted.task.persistence.resultPagination.available, true);
+    assert.equal(persisted.task.result.data.candidateCount, 3);
+
+    const pageResponse = await coordinator.fetch(request("/results", {
+      taskId, tenantId: identity.tenantId, limit: 1,
+    }));
+    assert.equal(pageResponse.status, 200);
+    const page = await pageResponse.json();
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].result.result.data.results[0].fields.payload.length, 600_000);
+    assert.equal(page.page.nextCursor, "r1_0");
+  } finally {
     storage.close();
     fixture.close?.();
   }
