@@ -247,10 +247,11 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
-  const partialResearch = operation === "research" && state === "partial" && result?.status === "partial";
+  const researchHasSourceOutput = operation === "research" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status);
   if (!["fetch", "extract", "map", "research"].includes(operation) ||
-      !(state === "succeeded" || partialResearch) ||
-      !(result?.status === "succeeded" || partialResearch) || !Array.isArray(result.sources)) return null;
+      !(state === "succeeded" || researchHasSourceOutput) ||
+      !(result?.status === "succeeded" || researchHasSourceOutput) || !Array.isArray(result.sources)) return null;
 
   if (operation === "research") {
     return result.sources.map((source, index) => {
