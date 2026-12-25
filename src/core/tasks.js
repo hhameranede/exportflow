@@ -2,7 +2,7 @@ import { chooseExecutionPath } from "./router.js";
 import { executeAdapter } from "./adapters.js";
 import { normalizeResult } from "./result.js";
 import { validatePublicHttpUrl } from "./http-fetch.js";
-import { createResearchPipeline } from "./research.js";
+import { createResearchPipeline, RESEARCH_PIPELINE_LIMITS } from "./research.js";
 import { createUsageMeter, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TASK_ID_PATTERN = /^[a-zA-Z0-9_-]{8,64}$/;
@@ -346,8 +346,8 @@ export async function executeWebTask(input, options = {}) {
     }
     const url = researchOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
-    if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > 3)) {
-      throw Object.assign(new TypeError("Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites."), { code: "INVALID_URLS" });
+    if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates)) {
+      throw Object.assign(new TypeError(`Research requires 1 to ${RESEARCH_PIPELINE_LIMITS.maxCandidates} caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.`), { code: "INVALID_URLS" });
     }
     if (researchOperation && input.url !== undefined) {
       throw Object.assign(new TypeError("Research accepts caller-supplied URLs only in the urls field."), { code: "INVALID_TASK" });
