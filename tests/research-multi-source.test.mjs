@@ -235,10 +235,11 @@ test("Research aggregation rejects multi-source executions even when their first
 
 test("Research aggregation rejects non-terminal one-source records", async () => {
   const url = "https://one.example.com/article";
+  const urls = [url];
   const pipeline = createResearchPipeline({
     runAdapter: async (_id, input) => fetched(input.url, "One"),
   });
-  const completed = await pipeline.execute({ urls: [url], schema });
+  const completed = await pipeline.execute({ urls, schema });
   assert.throws(
     () => combineResearchSourceResults({
       urls,
