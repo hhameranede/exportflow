@@ -595,12 +595,12 @@ function validateToolArguments(name, args) {
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
   if (name === "web_research") {
     if (!Array.isArray(args.urls) || args.urls.length < 1) return "web_research requires at least one caller-supplied public HTTP(S) URL; ExportFlow does not discover websites.";
-    const normalized = [];
+    const normalized = new Set();
     for (const value of args.urls) {
       if (!isValidHttpUrl(value)) return "every urls item must be a valid public HTTP(S) URL.";
       const href = new globalThis.URL(value).href;
-      if (normalized.includes(href)) return "urls must not contain duplicate destinations.";
-      normalized.push(href);
+      if (normalized.has(href)) return "urls must not contain duplicate destinations.";
+      normalized.add(href);
     }
   }
   if (name === "web_map" && args.maxUrls !== undefined && (!Number.isInteger(args.maxUrls) || args.maxUrls < 1 || args.maxUrls > 250)) return "maxUrls must be an integer from 1 to 250.";
