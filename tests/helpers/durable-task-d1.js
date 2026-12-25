@@ -188,7 +188,7 @@ export async function createDurableTaskD1WithCredits(options = {}) {
     ["extract", "successful_document", 1, 10000],
     ["extract", "successful_pdf_page", 1, 10],
     ["search", "successful_search_request", 2, 1],
-    ["research", "successful_research", 1, 1],
+    ["research", "successful_research", 1, 9007199254740991],
     ["screenshot", "successful_screenshot", 7, 1],
   ]) insertRule.run(operation, unitCode, credits, maxUnits);
   fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='test-ef-credits-v1'").run();
