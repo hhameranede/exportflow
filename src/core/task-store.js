@@ -773,12 +773,14 @@ export async function executeDurableTask({
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
-  const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
-  if (persistedOutputReceipt) {
-    const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
-    const successfulUnits = persistedOutputReceipt.unitCode === "successful_pdf_page"
-      ? persistedOutputReceipt.pageCount
-      : persistedOutputReceipt.successfulUnits;
+  const persistedOutputReceipts = outputReceipts.length > 0
+    ? outputReceipts : searchOutputReceipt ? [searchOutputReceipt] : [];
+  if (persistedOutputReceipts.length > 0) {
+    const receiptSetSha256 = await createTaskReceiptSetDigest(persistedOutputReceipts);
+    const firstReceipt = persistedOutputReceipts[0];
+    const successfulUnits = firstReceipt.unitCode === "successful_pdf_page"
+      ? persistedOutputReceipts.reduce((total, receipt) => total + Number(receipt.pageCount || 0), 0)
+      : persistedOutputReceipts.reduce((total, receipt) => total + Number(receipt.successfulUnits || 0), 0);
     responseTask.usage = {
       ...(responseTask.usage || {}),
       billableOutput: {
@@ -786,11 +788,11 @@ export async function executeDurableTask({
         schemaVersion: 1,
         billingStatus: "candidate_not_billable",
         reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
-        operation: persistedOutputReceipt.operation,
-        unitCode: persistedOutputReceipt.unitCode,
+        operation: firstReceipt.operation,
+        unitCode: firstReceipt.unitCode,
         successfulUnits,
-        sourceReceiptIds: [persistedOutputReceipt.receiptId],
-        receiptCount: 1,
+        sourceReceiptIds: persistedOutputReceipts.map((receipt) => receipt.receiptId),
+        receiptCount: persistedOutputReceipts.length,
         receiptSetSha256,
       },
     };
