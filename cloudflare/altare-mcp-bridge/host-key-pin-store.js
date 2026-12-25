@@ -35,14 +35,13 @@ export class HostKeyPinStore {
     }
 
     let outcome = "mismatch";
-    await this.storage.transaction(async (transaction) => {
-      const pinned = await transaction.get("host-key-fingerprint");
+    outcome = this.storage.transactionSync(() => {
+      const pinned = this.storage.kv.get("host-key-fingerprint");
       if (pinned === undefined) {
-        await transaction.put("host-key-fingerprint", fingerprint);
-        outcome = "pinned";
-      } else if (pinned === fingerprint) {
-        outcome = "verified";
+        this.storage.kv.put("host-key-fingerprint", fingerprint);
+        return "pinned";
       }
+      return pinned === fingerprint ? "verified" : "mismatch";
     });
 
     if (outcome === "mismatch") return response(409, { error: "host_key_changed" });
