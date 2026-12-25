@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
+import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
 import { ExtractionError, extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
@@ -25,6 +25,14 @@ test("all supported tasks use the bounded HTTP request route", () => {
   const route = chooseExecutionPath();
   assert.equal(route.path, "http");
   assert.equal(route.escalationAllowed, false);
+});
+
+test("Map and Crawl redirect ceiling leaves headroom under the Workers Free subrequest cap", () => {
+  // Crawl's request-scoped path can issue robots + 2 sitemaps + 10 page requests.
+  // At 2 redirects per URL, the conservative upper bound is 13 * 3 = 39 subrequests.
+  assert.equal(MAP_CRAWL_LIMITS.maxRedirects, 2);
+  assert.ok((1 + MAP_CRAWL_LIMITS.maxSitemaps + MAP_CRAWL_LIMITS.maxPages) *
+    (MAP_CRAWL_LIMITS.maxRedirects + 1) <= 50);
 });
 
 test("normalizes sources and warnings", () => {
