@@ -39,11 +39,11 @@ export const CAPABILITIES = Object.freeze([
     maturity: "Production Verified",
     maturityKey: "available",
     summary:
-      "Bounded research over one to three public HTTP(S) source URLs supplied by the connected AI Agent or caller.",
+      "Bounded research over up to eight public HTTP(S) source URLs supplied by the connected AI Agent or caller.",
     details:
       "ExportFlow validates each supplied destination, performs bounded Fetch and deterministic Extract, and returns source-linked evidence, missing-field reporting, and warnings.",
     limits: [
-      "One to three caller-supplied public URLs plus a supported JSON Schema",
+      "Up to eight caller-supplied public URLs plus a supported JSON Schema",
       "No automatic source discovery or client-side page JavaScript execution",
     ],
   },
@@ -59,8 +59,8 @@ export const CAPABILITIES = Object.freeze([
     details:
       "Production REST/MCP task acceptance covers bounded Map and Crawl. Operations stay on the supplied site, respect robots.txt, and use static HTTP resources rather than browser JavaScript execution.",
     limits: [
-      "Same-origin links and redirects only",
-      "Max 5 pages, depth 2, bounded per-page and total bytes",
+      "Map: up to 250 discovered same-origin URLs; seed page plus up to 2 sitemap documents",
+      "Resumable Crawl: up to 500 pages (100 default), depth 5, 128 KiB/page and 32 MiB/task",
       "Respects robots.txt; halts on 401/403/429 or 5xx",
     ],
   },
@@ -229,7 +229,7 @@ export const USE_CASES = Object.freeze([
     problem:
       "Models frequently blend snippets together without tracking redirect paths, retrieval times, or whether a page failed partway through.",
     agentRole:
-      "Uses its own source-discovery capabilities to select relevant pages, supplies one to three public URLs, evaluates the retrieved content, and synthesizes the final answer.",
+      "Uses its own source-discovery capabilities to select relevant pages, supplies up to eight public URLs, evaluates the retrieved content, and synthesizes the final answer.",
     exportflowRole:
       "Validates source URLs supplied by the connected AI Agent, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays.",
     sampleJson: {
@@ -266,7 +266,7 @@ export const USE_CASES = Object.freeze([
     agentRole:
       "Supplies the seed URL and selects which discovered routes merit deeper reading or extraction.",
     exportflowRole:
-      "Parses robots.txt under ExportFlowBot/0.1 rules, pins crawl redirects to the seed origin, caps traversal at 5 pages / depth 2, and enforces total byte ceilings.",
+      "Parses robots.txt under ExportFlowBot/0.1 rules, pins Crawl redirects to the seed origin, and enforces up to 500 pages / depth 5, 128 KiB per page, and 32 MiB per task.",
     sampleJson: {
       taskId: "ef_example_crawl_02",
       state: "succeeded",
