@@ -68,10 +68,11 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
   const adapter = makeResearchAdapter();
+  const sourceCalls = [];
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
     EF_CREDITS_BILLING_ENABLED: "true",
-    RESEARCH_EXECUTE_TASK: (input, options) => executeWebTask(input, { ...options, researchAdapter: adapter }),
+    RESEARCH_EXECUTE_TASK: (input, options) => { sourceCalls.push(input.urls[0]); return executeWebTask(input, { ...options, researchAdapter: adapter }); },
   };
   const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
   const input = { goal: "Research supplied sources", operation: "research", urls, schema, cacheMode: "default" };
@@ -105,6 +106,11 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     }))).json();
     assert.equal(progress.completedSources, 3);
     assert.equal(progress.status, "running");
+    assert.equal(sourceCalls.length, 3, "the first alarm should persist only its three-source batch");
+    const wrongTenant = await coordinator.fetch(request("/status", { taskId: accepted.task.id, tenantId: "tenant_beta" }));
+    assert.equal(wrongTenant.status, 404, "a different tenant must not observe coordinator progress");
+    const conflictingStart = await coordinator.fetch(request("/start", { taskId: accepted.task.id, tenantId: identity.tenantId, identity, input: { ...input, goal: "different manifest" } }));
+    assert.equal(conflictingStart.status, 409, "reusing a Task ID with a changed manifest must conflict");
 
     const resumed = new ResearchCoordinator({ storage: storage.storage }, env);
     await resumed.alarm();
@@ -114,6 +120,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     assert.equal(progress.status, "succeeded");
     assert.equal(progress.completedSources, 5);
     assert.equal(progress.failedSources, 0);
+    assert.equal(sourceCalls.length, 5, "recreating the Durable Object must not repeat committed source executions");
 
     const completed = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id });
     assert.equal(completed.ok, true);
