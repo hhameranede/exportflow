@@ -90,7 +90,7 @@ export async function quoteCreditTask({ env = {}, db, tenantId, taskId, now = ne
   ).bind(tenantId, taskId).first();
   if (!task) throw quoteError("CREDIT_QUOTE_TASK_NOT_FOUND");
   const quoteableState = task.state === "succeeded" ||
-    (task.operation === "crawl" && task.state === "partial");
+    ((task.operation === "crawl" || task.operation === "research") && task.state === "partial");
   if (!quoteableState) throw quoteError("CREDIT_QUOTE_TASK_NOT_SUCCESSFUL");
 
   const usage = parseUsage(task.usage_json);
