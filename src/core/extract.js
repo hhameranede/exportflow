@@ -1,4 +1,4 @@
-import { fetchPublicResource } from "./http-fetch.js";
+import { fetchPublicResource, validatePublicHttpUrl } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
 import { CONTENT_INSPECTION_LIMITS } from "./content-trust.js";
 import { CSV_PARSE_LIMITS, CSV_PARSER_VERSION, CsvParserError, parseCsvText } from "./csv-parser.js";
@@ -422,7 +422,7 @@ export async function extractHtmlPageMetadata(html, pageUrl) {
   if (typeof parsed.canonical === "string" && parsed.canonical.trim()) {
     try {
       const resolved = new URL(parsed.canonical, pageUrl || "https://invalid.example/");
-      if (resolved.protocol === "http:" || resolved.protocol === "https:") canonical = resolved.href;
+      canonical = validatePublicHttpUrl(resolved.href).href;
     } catch {}
   }
   const result = {
