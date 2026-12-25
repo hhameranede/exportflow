@@ -126,3 +126,39 @@ test("Research reuses Extract's bounded JSONL parser", async () => {
   assert.deepEqual(result.data.results[0].fields.records, [{ name: "alpha" }, { name: "beta" }]);
   assert.equal(result.data.results[0].format, "jsonl");
 });
+
+
+test("Research reports format consistently for the established HTML and JSON paths", async () => {
+  const urls = ["https://data.example.com/article.html", "https://data.example.com/item.json"];
+  const payloads = new Map([
+    [urls[0], {
+      contentType: "text/html; charset=utf-8",
+      body: "<html><head><title>HTML title</title></head><body><h1>HTML title</h1></body></html>",
+    }],
+    [urls[1], {
+      contentType: "application/ld+json",
+      body: JSON.stringify({ "@type": "Thing", "name": "JSON title" }),
+    }],
+  ]);
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => ({
+      status: "succeeded",
+      data: { status: 200, httpStatus: 200, ...payloads.get(input.url), finalUrl: input.url, bytes: 96 },
+      sources: [{ url: input.url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
+      warnings: [],
+    }),
+  });
+  const htmlResult = await pipeline.execute({ urls: [urls[0]], schema });
+  const jsonSchema = {
+    type: "object",
+    properties: { name: { type: "string", "x-source": "jsonld:name" } },
+    required: ["name"],
+  };
+  const jsonResult = await pipeline.execute({ urls: [urls[1]], schema: jsonSchema });
+
+  assert.equal(htmlResult.status, "succeeded");
+  assert.equal(htmlResult.data.results[0].format, "html");
+  assert.equal(jsonResult.status, "succeeded");
+  assert.equal(jsonResult.data.results[0].format, "json");
+  assert.equal(jsonResult.data.results[0].fields.name, "JSON title");
+});

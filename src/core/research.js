@@ -80,25 +80,29 @@ async function extractFetchedContent(fetchResult, validated, url) {
   // deterministic parser dispatch for the additional supported text formats.
   if (mime === "application/json" || mime === "application/ld+json" || mime.endsWith("+json")) {
     try {
-      return extractFromStructuredSources({
+      const extracted = extractFromStructuredSources({
         json: JSON.parse(body), url, contentType: fetchResult.data.contentType, schema: rawSchema,
       });
+      return { ...extracted, format: "json" };
     } catch {
       return {
         status: "failed", data: {}, fieldEvidence: [], missingFields,
         missingRequired: [...schema.required], warnings: ["Fetched JSON could not be parsed for extraction."],
+        format: "json",
       };
     }
   }
   if (mime === "text/html" || mime === "application/xhtml+xml") {
     try {
-      return extractFromStructuredSources({
+      const extracted = extractFromStructuredSources({
         html: body, url, contentType: fetchResult.data.contentType, schema: rawSchema,
       });
+      return { ...extracted, format: mime === "application/xhtml+xml" ? "xhtml" : "html" };
     } catch {
       return {
         status: "failed", data: {}, fieldEvidence: [], missingFields,
         missingRequired: [...schema.required], warnings: ["Fetched HTML could not be parsed for extraction."],
+        format: mime === "application/xhtml+xml" ? "xhtml" : "html",
       };
     }
   }
