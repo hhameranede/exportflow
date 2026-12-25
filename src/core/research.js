@@ -209,7 +209,10 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     results.push(ranked);
     const attempt = executionAttempts[0];
     const expectedUrl = validated.urls[index];
-    if (!attempt || attempt.url !== expectedUrl || !["fetch", "fetch-extract"].includes(attempt.stage)) {
+    const attemptRequestedUrl = attempt?.requestedUrl || attempt?.url;
+    if (!attempt || attemptRequestedUrl !== expectedUrl ||
+        !["fetch", "fetch-extract"].includes(attempt.stage) ||
+        (attempt.stage === "fetch-extract" && typeof attempt.url !== "string")) {
       throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research execution attempt is not bound to its manifest URL.");
     }
     attempts.push(attempt);
@@ -412,7 +415,7 @@ export function createResearchPipeline({
           warnings: sourceWarnings,
         });
         attempts.push({
-          url: finalUrl, stage: "fetch-extract", status: extracted.status,
+          url: finalUrl, requestedUrl: target.href, stage: "fetch-extract", status: extracted.status,
           fieldsFound: Object.keys(extracted.data).length,
           missingRequired: [...extracted.missingRequired],
         });
