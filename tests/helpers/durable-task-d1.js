@@ -107,7 +107,13 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       }
     }
   } else {
-    for (const filename of (skipScreenshotOperationMigration ? MIGRATIONS.slice(0, -1) : MIGRATIONS)) {
+    const migrationsToApply = skipScreenshotOperationMigration
+      ? MIGRATIONS.filter(filename => ![
+        "0028_research_per_url_ef_pricing.sql",
+        "0029_task_output_receipt_keyset_index.sql",
+      ].includes(filename))
+      : MIGRATIONS;
+    for (const filename of migrationsToApply) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
     }
   }
