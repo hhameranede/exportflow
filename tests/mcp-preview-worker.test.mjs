@@ -1365,7 +1365,7 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
   const crawlTool = toolList.find((tool) => tool.name === "web_crawl");
 
   assert.equal(researchTool.inputSchema.properties.urls.type, "array");
-  assert.equal(researchTool.inputSchema.properties.urls.maxItems, 8);
+  assert.equal(researchTool.inputSchema.properties.urls.maxItems, undefined);
   assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, 250);
   assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, 500);
   assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, 5);
