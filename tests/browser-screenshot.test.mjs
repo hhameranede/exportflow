@@ -4,7 +4,12 @@ import {
   capturePublicScreenshot, getOrCapturePublicScreenshot, ScreenshotError, validateScreenshotRequest,
 } from "../src/core/browser-screenshot.js";
 
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG = new Uint8Array([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x02, 0xd0,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+]);
 function namespaceFor(handler) {
   const calls = [];
   const stub = { async fetch(request) { calls.push(request); return handler(request); } };
@@ -98,4 +103,20 @@ test("Per-principal PNG cache avoids additional Browser Session usage", async ()
   } finally {
     Date.now = originalNow;
   }
+});
+
+
+test("Screenshot rejects PNG bytes whose dimensions do not match the requested viewport", async () => {
+  const { namespace } = namespaceFor(async () => new Response(PNG, {
+    headers: { "content-type": "image/png" },
+  }));
+  await assert.rejects(
+    capturePublicScreenshot({
+      sessionPoolNamespace: namespace,
+      url: "https://example.com/",
+      viewport: { width: 1024, height: 768 },
+    }),
+    (error) => error instanceof ScreenshotError &&
+      error.code === "INVALID_SCREENSHOT_RESPONSE" && error.httpStatus === 502,
+  );
 });
