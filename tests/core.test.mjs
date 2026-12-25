@@ -1749,13 +1749,16 @@ test("default Research fetches caller-supplied URLs and performs deterministic e
     idFactory: () => "task-free-research",
     fetchImpl: async (url, init) => {
       calls.push({ url, cache: init?.cache });
-      return new Response('<html><head><script type="application/ld+json">{"@type":"Thing","name":"Verified from static JSON-LD"}</script></head></html>',
+      return new Response('<html><head><title>Research page title</title><script type="application/ld+json">{"@type":"Thing","name":"Verified from static JSON-LD"}</script></head></html>',
         { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
   assert.equal(task.state, "succeeded");
   assert.equal(task.execution.adapterId, "web.research.v1");
   assert.equal(task.result.data.fields.name, "Verified from static JSON-LD");
+  assert.equal(task.result.data.selectedTitle, "Research page title");
+  assert.equal(task.result.data.results[0].title, "Research page title");
+  assert.equal(task.result.sources[0].title, "Research page title");
   assert.equal(task.result.data.rendering, "static-http-only");
   assert.equal(task.result.data.discoveryMode, "agent_supplied_urls");
   assert.equal(calls.length, 1);
