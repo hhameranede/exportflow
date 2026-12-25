@@ -114,6 +114,12 @@ test("rejects out-of-range counters and unknown parser identities", () => {
   assert.equal(buildExtractMeasurement({ result: fixture("csv", { data: { headers: Array(101).fill("x") } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("xlsx", { data: { sheetCount: 129 } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { parser: "unknown" } }) }), null);
-  assert.equal(buildExtractMeasurement({ result: fixture("csv", { data: { inputBytes: 262_145 } }) }), null);
-  assert.equal(buildExtractMeasurement({ result: fixture("docx", { data: { inputBytes: 1_048_577 } }) }), null);
+  const oversizedCsv = fixture("csv");
+  oversizedCsv.data.inputBytes = 262_145;
+  oversizedCsv.sources[0].evidence[0].bytes = 262_145;
+  assert.equal(buildExtractMeasurement({ result: oversizedCsv }), null);
+  const oversizedOffice = fixture("docx");
+  oversizedOffice.data.inputBytes = 1_048_577;
+  oversizedOffice.sources[0].evidence[0].bytes = 1_048_577;
+  assert.equal(buildExtractMeasurement({ result: oversizedOffice }), null);
 });
