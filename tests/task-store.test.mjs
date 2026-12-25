@@ -919,3 +919,64 @@ test("invalid parser evidence does not create an Extract measurement receipt or 
     fixture.close();
   }
 });
+
+
+test("Extract measurement receipt failure rolls back the generic receipt and terminal Task commit atomically", async () => {
+  const fixture = await createTaskFixture();
+  const taskId = "task_extract_measure_atomic";
+  const sourceUrl = "https://example.com/atomic.pdf";
+  const executeTask = async (_input, options) => ({
+    id: options.idFactory(), state: "succeeded",
+    execution: { path: "request", operation: "extract", adapterId: "web.extract.v1" },
+    timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+    usage: { durationMs: 5, requestsAttempted: 1, responseBytes: 100 },
+    events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: {
+        format: "pdf", parser: "unpdf", parserVersion: "1.0.0", httpStatus: 200,
+        url: sourceUrl, inputBytes: 100, characters: 30, totalPages: 2,
+        truncated: false, fields: { title: "Example" },
+        fieldEvidence: [{ field: "title", sourceType: "pdf", truncated: false }],
+      },
+      sources: [{
+        url: sourceUrl, retrievedAt: FIXED_TIME,
+        evidence: [
+          { type: "http_response", status: 200, bytes: 100, responseSha256: "a".repeat(64) },
+          { type: "pdf_document", parser: "unpdf", parserVersion: "1.0.0", characters: 30, totalPages: 2, truncated: false },
+        ],
+      }],
+      warnings: [],
+    },
+  });
+  try {
+    fixture.sqlite.exec(
+      "CREATE TRIGGER reject_extract_measurement BEFORE INSERT ON task_extract_measurement_receipts " +
+      "BEGIN SELECT RAISE(ABORT, 'INJECTED_MEASUREMENT_WRITE_FAILURE'); END;",
+    );
+    const result = await executeDurableTask({
+      db: fixture.db, identity,
+      input: makeInput({ operation: "extract", url: sourceUrl }),
+      idempotencyKey: "extract-measure-atomic-01",
+      executeTask, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+      now: () => FIXED_TIME, idFactory: () => taskId,
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 503);
+    assert.equal(result.code, "TASK_COMPLETION_PERSIST_FAILED");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT state FROM tasks WHERE tenant_id=?1 AND task_id=?2",
+    ).get("tenant_alpha", taskId).state, "running");
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get("tenant_alpha", taskId).count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_extract_measurement_receipts WHERE tenant_id=?1 AND task_id=?2",
+    ).get("tenant_alpha", taskId).count, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT status FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get("tenant_alpha", taskId).status, "reserved");
+  } finally {
+    fixture.close();
+  }
+});
