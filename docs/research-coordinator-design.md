@@ -1,89 +1,58 @@
-# Resumable Research Coordinator — implementation design
+# Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Design recorded for PR #532. This document is not an implementation or runtime acceptance claim.
+**Status:** Runtime implementation added to PR #532; exact-head CI and isolated runtime acceptance are pending. This is not a Production deployment claim.
 
 ## Goals
 
-- Remove the current single-Worker-invocation bottleneck for Research.
-- Keep the existing public REST task and MCP web_research contracts.
-- Keep caller-supplied URLs as the only source of candidates; do not add search or URL discovery.
+- Remove the single-Worker-invocation bottleneck for large Research tasks.
+- Preserve the existing Task ID, idempotency key, tenant identity, EF Credit reservation and immutable per-source receipts.
+- Keep caller-supplied URLs as the only source of candidates; do not add Search or URL discovery.
 - Use EF Credits and the tenant's plan allowance as the only commercial admission controls.
-- Settle one base EF Credit for each successfully fetched source and release reservations for failed/unprocessed URLs.
-- Preserve tenant isolation, idempotency, egress validation, provenance, partial results, and 24-hour task retention.
-- Keep execution compatible with Cloudflare Workers Free safeguards without describing infrastructure ceilings as plan quotas.
+- Charge one base EF Credit per successfully fetched source and release failed/unprocessed reservations.
+- Preserve tenant isolation, idempotency, egress validation, provenance, partial results and 24-hour retention.
 
-## Existing architecture inspected
+## Implemented in PR #532
 
-- createResearchPipeline in src/core/research.js validates every supplied URL and then processes the list sequentially in one call.
-- executeDurableTask in src/core/task-store.js already reserves Research credits from the supplied URL count, creates immutable per-source output receipts, writes/readbacks them in D1 chunks of 100, and settles from those receipts.
-- The existing CrawlCoordinator provides a repository pattern: one SQLite-backed Durable Object per tenant/task, a persisted manifest/frontier, alarm-driven batches, retries, status reads, terminal D1 reconciliation and idempotent receipt persistence.
-- The REST and MCP Workers both call executeDurableTask; the MCP Worker binds to the Platform-owned Durable Object namespace through an external binding.
-- Current task result retention is 24 hours and the normal inline result serialization limit is 1.5 MB. Large Research results therefore need cursor pagination rather than relying on one large response.
-- Current Research tasks still use the ordinary short execution lease and do not yet have a coordinator binding or persisted per-source progress.
+- Added `ResearchCoordinator`, a SQLite-backed Durable Object scoped to `tenantId:taskId`.
+- Persisted the input manifest, identity, per-source status, attempts, lease, retry time and individual one-source execution result.
+- Each alarm processes up to 3 ready URLs sequentially, then persists each outcome before scheduling the next alarm. The coordinator does not add a fixed URL-count ceiling; admission remains governed by the Task contract/body limit, plan and EF Credits.
+- Added a 60-second per-source lease. On isolate recreation, queued work resumes; an expired running lease is eligible for recovery without replaying sources whose results were already committed.
+- Added bounded retry for transient fetch/timeout failures, with exponential delay and at most 2 attempts. Permanent failures and parser/extraction outcomes are retained as terminal source outcomes.
+- Reuses `executeWebTask` for each one-URL execution and `combineResearchSourceResults` to preserve the existing deterministic aggregate, ranks, selected-source scoring, partial/failure semantics and provenance.
+- Added a D1 finalizer that writes immutable successful-source receipts in batches of 100, verifies the receipt batches and terminal Task state, then calls the existing `settleTaskCredits`. Repeated finalization is safe when D1 settlement needs retry.
+- Routed REST and MCP task creation through the shared Platform-owned Durable Object binding and exposed coordinator progress through the existing task status response. No new MCP tool was added.
+- Added the Platform SQLite DO migration `v4` and the MCP Worker external binding. Migration ordering is v1 → v2 → v3 → v4.
+- Added `tests/research-coordinator.test.mjs` covering a five-source task, 3-source alarm batching, isolate recreation, D1 terminal completion, successful-source receipts and idempotent replay.
 
-## Proposed internal runtime
+## Runtime flow
 
-1. **Acceptance:** Keep one existing Task ID, idempotency key, tenant identity and EF Credit reservation. For Research, extend the execution lease to the task retention boundary only after the coordinator start path is connected.
-2. **Coordinator identity:** Use a tenant-scoped DO ID derived from tenantId + ":" + taskId, matching the Crawl isolation pattern.
-3. **Manifest:** Persist the validated normalized URL list, schema, cache mode, total count, next source sequence, status, timestamps, retry counters and usage meter in DO SQLite. The DO must revalidate each URL through the existing Research pipeline/egress guard immediately before fetch.
-4. **Batching:** Process a small bounded batch per alarm (initial candidate: 4 URLs, subject to isolated resource measurement). Persist each source result before scheduling the next alarm. Do not keep the entire job in one Worker invocation.
-5. **Retries:** Retry only transient upstream failures with bounded exponential delay and a small fixed attempt count. Persist attempt state before scheduling retry; permanent egress, validation, unsupported-content and parser failures are terminal per-source outcomes.
-6. **Progress:** Expose queued, processed, successful-fetch, failed, retrying and remaining counts through the existing task status response. Do not add a new public tool.
-7. **Partial output:** Store each per-source result and evidence in DO SQLite. Compute the selected result deterministically across all completed sources using the same required-field coverage and field-count ordering as the current pipeline.
-8. **Receipts and settlement:** At terminal state, write one immutable task_output_receipts row for each source with successful HTTP response evidence. Use stable IDs <taskId>:research:source:<sequence>, batch writes/readbacks at 100, construct the receipt-set digest, persist the compact terminal Task response, then call the existing settleTaskCredits. Failed or unprocessed URLs receive no successful-source receipt and their unused reservation is released by the existing ledger reconciliation.
-9. **Results pagination:** Extend the existing web_task_status surface with optional cursor and limit (not a new tool). REST task reads and MCP status reads should request a bounded result slice from the coordinator. Use an opaque versioned cursor tied to the task and a strict maximum page size. Keep source sequence order stable.
-10. **Recovery and expiry:** Set an alarm before outbound work, persist a per-batch lease, make batch writes idempotent, retry D1 terminal reconciliation without repeating upstream fetches, and clean DO SQLite only after terminal Task/credit reconciliation and task expiry.
+1. `executeDurableTask` accepts the normal Research Task and reserves the EF Credit ceiling for the supplied URLs.
+2. The Task is claimed as `running` with its lease extended to the existing 24-hour task retention boundary.
+3. REST or MCP starts the same tenant/task Durable Object. Repeated start calls are idempotent and reject a changed input manifest.
+4. The DO processes a bounded batch, persists each source result, and schedules the next alarm. A restarted DO reconstructs state from SQLite.
+5. Once every manifest entry is terminal, the DO deterministically aggregates the existing Research response and persists a `settling` marker before calling the D1 finalizer.
+6. The finalizer writes and verifies immutable receipts for successful HTTP source responses, persists the terminal Task response, and settles/releases the reservation through the existing credit lifecycle.
+7. If settlement fails after the Task row becomes terminal, the DO retries finalization; the terminal branch retries settlement without repeating upstream fetches.
 
-## Integration points
+## Current limitations / next acceptance work
 
-- New internal ResearchCoordinator Durable Object class, exported by src/index.js.
-- New client helpers beside src/core/crawl-coordinator-client.js for start, status and result pages.
-- Add Platform-owned binding and a new SQLite Durable Object migration tag in wrangler.toml.
-- Add the external binding in cloudflare/mcp/wrangler.toml so REST and MCP share the same tenant/task coordinator.
-- Add the Research coordinator start/status/result-page path to executeDurableTask, REST task status and MCP task status handlers.
-- Keep web_research as the only Research execution tool. Do not add a new customer-facing tool or endpoint family.
+- Exact-head Worker CI, Usage Metering and Site UI Chromium QA are pending; do not call this implementation verified until all three pass on the same head.
+- Isolated runtime acceptance must exercise a forced isolate restart during a source lease, transient retry/backoff, partial success, D1 receipt batch failure, D1 settlement retry, tenant isolation and exact one-time EF Credit settlement.
+- The existing Task response has a 1.5 MB retention serialization limit. Large Research result pagination is not yet implemented; a result above the limit can finish and settle but may not be available through the current Task result surface. Add bounded result pagination before treating arbitrarily large Research output as fully delivered.
+- Cancellation remains unsupported because the existing task status contract is read-only and there is no established cancellation operation. Do not make status destructive or silently add a cancellation action.
+- The current coordinator stores per-source results in DO SQLite for recovery and the final aggregate in its local state while reconciliation is pending. Measure stored bytes, rows read/written, alarm count and D1 usage for representative 4/16/64/256-source workloads on Workers Free.
+- Confirm behavior for sandbox task lanes and MCP/REST integration in isolated preview. The inline path remains available when the Durable Object binding is absent in local/unit-test environments; production/preview Worker configs must bind the coordinator.
 
+## Cloudflare Free resource budget
 
-## Implementation foundation — independent source aggregation
+- SQLite Durable Objects on Workers Free have account-wide allowances: 5 million rows read/day, 100,000 rows written/day, 5 GB total stored data, and a 1 GB per-object SQLite ceiling.
+- Each `setAlarm()` and delete counts as a row write. These are infrastructure safeguards, not customer plan quotas. EF Credits remain the commercial admission/billing control, but cannot guarantee availability after account-level Cloudflare Free limits are exhausted.
+- Keep alarm-driven batches small, avoid polling loops and per-field writes, and tune batch size only from measured isolated acceptance.
 
-- `validateResearchInput` is now an exported internal validator so the coordinator can validate the complete caller-supplied manifest before scheduling work, without fetching sources during acceptance.
-- `combineResearchSourceResults` deterministically rebuilds the existing multi-source Research result from independently persisted one-URL executions. It preserves source ordering, original ranks in provenance, selected-result scoring, per-source outcomes, and aggregate success/partial/failure semantics.
-- Regression test compares independent source execution + aggregation against the existing sequential pipeline, including a failed source and non-contiguous successful-source ranks.
-- This is a coordinator prerequisite only; task execution is not yet routed through the Durable Object and no resumability claim is made until the runtime coordinator and acceptance gates are complete.
-
-## Acceptance gates
-
-- Unit tests: tenant isolation; input replay/conflict; stable source ordering; small batches; transient retry/backoff; terminal partial/success/failure; crash/restart recovery; no duplicate fetch after receipt-write retry; immutable per-source receipts; failed/unprocessed reservation release; selected-result parity with current pipeline; cursor pagination and invalid cursor rejection.
-- Integration tests: REST-created and MCP-created Research tasks use the same DO state and Task ID; status reflects progress; result pages are stable; terminal D1 state and credit ledger reconcile exactly once.
-- Resource tests: representative 4/16/64/256 URL workloads, tracking Worker subrequests/CPU, DO requests, SQLite rows read/written, stored bytes, alarm count, D1 batch size and end-to-end duration. Raise batch size only from measured evidence.
-- Cloudflare isolated Acceptance must exercise multiple alarms, forced coordinator re-instantiation/recovery, partial failures, pagination, D1 terminal persistence and credit settlement.
-- Production Worker deployment, D1 migration application, billing activation and traffic changes remain separate actions requiring explicit owner approval.
-
-## Not in this phase
+## Not in this implementation
 
 - No Search/discovery or browser JavaScript execution.
-- No new customer-facing MCP tools.
-- No claim of unlimited throughput. Request-body size, account-level Cloudflare quotas, per-source parser limits and result retention remain infrastructure/runtime safeguards.
-- Map/Crawl ceiling redesign and measured Extract pricing remain separate follow-up work.
-
-## Workers Free resource budget and control-plane constraints — verified 25 December 2026
-
-The coordinator must be designed against the actual SQLite-backed Durable Objects Free allowances, not only Worker CPU:
-
-- Durable Objects on Workers Free require SQLite storage; KV-backed Durable Objects are not available on Free.
-- Account-wide SQLite Durable Object allowances are 5 million rows read/day, 100,000 rows written/day, and 5 GB total stored data. The Free per-object SQLite storage ceiling is 1 GB.
-- Each `setAlarm()` counts as one row written; deletes also count as writes. Exceeding a daily row allowance can prevent SQLite-backed objects in the account from starting until the 00:00 UTC reset.
-- These are shared infrastructure ceilings, not customer plan quotas. EF Credits remain the only commercial admission/billing control, but cannot guarantee availability after account-level Cloudflare Free limits are exhausted.
-
-Implementation consequences:
-
-1. Keep one small alarm-driven batch per invocation (initial target: at most 4 source URLs), and schedule only one next alarm after the batch has durably committed.
-2. Batch related SQLite writes in a single synchronous transaction; avoid per-field/per-event writes and avoid polling loops.
-3. Persist compact source metadata and result digests. Store only the minimum bounded evidence needed for result pagination; enforce a documented per-source body/result byte ceiling before writing.
-4. Make every source transition idempotent and recoverable from persisted state. If a write or alarm fails, do not mark the source complete or settle its credit.
-5. Add workload acceptance that measures rows read/written and stored bytes for 4/16/64/256 URLs, including retry/recovery and pagination. Do not infer Free-tier safety from unit tests alone.
-6. Keep D1 receipt writes/readbacks chunked at 100 and avoid duplicate writes during terminal reconciliation.
-
-Control-plane gap discovered during integration review: the current public task-status surface is read-only and there is no existing task-cancellation operation. Do not silently make `web_task_status` destructive or add a new MCP tool in this PR. Until an already-reviewed cancellation contract exists, coordinator cancellation must be limited to internal expiry/terminal cleanup and safe aborts before a source begins; user-requested mid-task cancellation remains a separate contract decision.
-
-Sources: [Cloudflare Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
+- No new customer-facing MCP tool or separate endpoint family.
+- No fixed commercial URL ceiling.
+- No Map/Crawl ceiling redesign or measured Extract pricing changes.
+- No Production Worker deployment, D1 migration application, billing activation, DNS, secrets, permissions, merge or ChatGPT submission-package update.
