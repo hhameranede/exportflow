@@ -960,3 +960,106 @@ export async function executeDurableTask({
     httpStatus: 200,
   };
 }
+
+
+/** Idempotently persist and settle a Research result produced by its coordinator. */
+export async function finalizeDurableResearchTask({ db, identity, taskId, executed, creditEnv = {}, now = () => new Date().toISOString(), resultMaxBytes = TASK_RESULT_MAX_BYTES } = {}) {
+  try { db = requireDatabase(db); }
+  catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
+  if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
+      typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId) ||
+      !executed || typeof executed !== "object" || !executed.result) {
+    return { ok: false, httpStatus: 400, code: "RESEARCH_FINALIZATION_INVALID", message: "Research completion payload is invalid." };
+  }
+  let row;
+  try { row = await readRow(db, identity.tenantId, taskId); }
+  catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Research Task could not be read." }; }
+  if (!row || row.operation !== "research") return { ok: false, httpStatus: 404, code: "TASK_NOT_FOUND", message: "Research Task was not found." };
+  if (TERMINAL_STATES.has(row.state)) {
+    try {
+      await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+      const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId, now });
+      return saved.ok ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 } : saved;
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Research completed but EF Credits settlement is pending safe reconciliation." };
+    }
+  }
+  if (row.state !== "running") return { ok: false, httpStatus: 409, code: "RESEARCH_TASK_NOT_RUNNING", message: "Research Task is not running." };
+  const finalState = taskStatusForResult(executed);
+  if (!["succeeded", "partial", "failed"].includes(finalState) ||
+      !["succeeded", "partial", "failed"].includes(executed.result.status)) {
+    return { ok: false, httpStatus: 422, code: "RESEARCH_RESULT_INVALID", message: "Research result has no valid terminal state." };
+  }
+  const completedAt = typeof executed.timestamps?.completedAt === "string" && Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString() : timestampValue(now);
+  const receiptValue = buildTaskOutputReceipt({
+    taskId, tenantId: identity.tenantId, operation: "research", state: finalState,
+    result: executed.result, completedAt,
+  });
+  const outputReceipts = Array.isArray(receiptValue) ? receiptValue : receiptValue ? [receiptValue] : [];
+  let responseTask = {
+    ...executed, id: taskId, state: finalState,
+    persistence: { resultAvailable: true, expiresAt: row.expires_at, retentionHours: TASK_RESULT_RETENTION_MS / 3600000 },
+  };
+  if (outputReceipts.length) {
+    const digest = await createTaskReceiptSetDigest(outputReceipts);
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        schemaVersion: 1, billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: "research", unitCode: "successful_research",
+        successfulUnits: outputReceipts.length,
+        sourceReceiptIds: outputReceipts.map(item => item.receiptId),
+        receiptCount: outputReceipts.length, receiptSetSha256: digest,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
+  }
+  const retained = { ...responseTask };
+  delete retained.goal;
+  let responseJson = JSON.stringify(retained);
+  const resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
+  if (!resultAvailable) {
+    responseJson = null;
+    responseTask = { ...responseTask, persistence: {
+      resultAvailable: false, reason: "RESULT_STORAGE_LIMIT", expiresAt: row.expires_at,
+      retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
+    } };
+  }
+  const errorCode = executed.errors?.[0]?.code || executed.result?.data?.errorCode || null;
+  try {
+    for (let offset = 0; offset < outputReceipts.length; offset += 100) {
+      const chunk = outputReceipts.slice(offset, offset + 100);
+      await db.batch(chunk.map(receipt => taskOutputReceiptInsert(db, receipt)));
+      if (!(await verifyResearchOutputReceiptBatch(db, chunk))) throw new Error("Research receipt readback mismatch.");
+    }
+    await db.prepare(
+      "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=?4,error_code=?5,usage_json=?6,execution_json=?7,revision=revision+1 WHERE tenant_id=?8 AND task_id=?9 AND state='running'",
+    ).bind(finalState, completedAt, responseJson, resultAvailable ? 1 : 0, errorCode,
+      responseTask.usage ? JSON.stringify(responseTask.usage) : null,
+      executed.execution ? JSON.stringify(executed.execution) : null,
+      identity.tenantId, taskId).run();
+    const persisted = await readRow(db, identity.tenantId, taskId);
+    if (!persisted || persisted.state !== finalState) throw new Error("Research Task terminal state was not persisted.");
+  } catch {
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Research result or immutable receipts could not be persisted." };
+  }
+  try {
+    const settlement = await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+    if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
+      responseTask.usage.billableOutput = {
+        ...responseTask.usage.billableOutput,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
+        receiptSetSha256: settlement.receiptSetSha256,
+      };
+    }
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Research completed, but EF Credits settlement is pending safe reconciliation (" + code + ")." };
+  }
+  return { ok: true, task: responseTask, replayed: false, httpStatus: 200 };
+}
