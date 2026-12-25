@@ -51,7 +51,7 @@ test("public website publishes current operation ceilings and EF Credits-only us
   assert.doesNotMatch(faq, /Research requires 1–3 supplied URLs/i);
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
-  assert.match(faqAr, /Research يحاسب لكل رابط ناجح بـ EF Credit أساسي، ولا يفرض سقفاً ثابتاً لعدد الروابط/);
+  assert.match(faqAr, /لا يفرض Research سقفاً ثابتاً لعدد الروابط؛ EF Credits والخطة تحددان حجم العمل/);
   assert.doesNotMatch(faqAr, /من رابط إلى ثلاثة روابط/);
 
   const api = await getWebsiteResponse("/api-reference").text();
