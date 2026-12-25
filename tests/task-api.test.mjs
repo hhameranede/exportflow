@@ -3,6 +3,7 @@ import test from "node:test";
 import { createWorker } from "../src/index.js";
 import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
+import { executeDurableTask, finalizeDurableResearchTask } from "../src/core/task-store.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
 
 const identityA = Object.freeze({
@@ -899,6 +900,101 @@ test("REST Crawl shares the Task lifecycle and reads tenant-scoped paginated pag
     assert.equal(otherTenant.status, 404);
     assert.deepEqual(calls.map(call => call.path), ["/start", "/start", "/status", "/pages"]);
     assert.ok(calls.every(call => call.tenantId === "tenant_alpha"));
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("REST exposes tenant-authenticated keyset pages for oversized Research results", async () => {
+  const fixture = await createDurableTaskD1WithCredits({ tenantIds: ["tenant_alpha", "tenant_beta"] });
+  const taskId = "task_research_pages_01";
+  const now = () => "2026-12-25T10:00:00.000Z";
+  const identity = identityA;
+  const input = {
+    goal: "Large paginated Research result",
+    operation: "research",
+    urls: ["https://one.example.com/", "https://two.example.com/"],
+    schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+  };
+  const accepted = await executeDurableTask({
+    db: fixture.db, identity, input, now,
+    idempotencyKey: "rest-research-pagination-0001",
+    idFactory: () => taskId,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+    executeTask: async () => { throw new Error("Research should be coordinator-backed."); },
+    startResearch: async () => ({ accepted: true }),
+  });
+  assert.equal(accepted.ok, true);
+  const urls = input.urls;
+  const completedAt = now();
+  const executed = {
+    id: taskId, state: "succeeded",
+    execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
+    timestamps: { createdAt: completedAt, startedAt: completedAt, completedAt },
+    usage: { requestsAttempted: 2, responseBytes: 256 },
+    events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: {
+        discoveryMode: "agent_supplied_urls", candidateCount: 2, successfulSourceCount: 2,
+        fetchedSourceCount: 2, selectedUrl: urls[0], selectedTitle: "Large result",
+        fetchStatus: 200, fields: { content: "x".repeat(20_000) }, fieldEvidence: [],
+        missingFields: [], missingRequired: [],
+        results: urls.map((url, index) => ({ rank: index + 1, url, fields: { content: "x".repeat(20_000) } })),
+        attempts: urls.map(url => ({ url, status: "succeeded" })),
+        rendering: "static-http-only",
+      },
+      sources: urls.map(url => ({
+        url, retrievedAt: completedAt,
+        evidence: [{ type: "http_response", status: 200, bytes: 128,
+          responseSha256: "a".repeat(64) }],
+      })),
+      warnings: [],
+    },
+  };
+  const finalized = await finalizeDurableResearchTask({
+    db: fixture.db, identity, taskId, executed,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, now, resultMaxBytes: 3_000,
+  });
+  assert.equal(finalized.ok, true, JSON.stringify(finalized));
+  assert.equal(finalized.task.persistence.resultPagination.available, true);
+
+  const calls = [];
+  const namespace = {
+    idFromName: value => value,
+    get: taskName => ({
+      async fetch(request) {
+        const body = await request.json();
+        calls.push({ taskName, path: new URL(request.url).pathname, body });
+        return new Response(JSON.stringify({
+          taskId, operation: "research",
+          items: [{ sourceIndex: 0, url: urls[0], status: "succeeded", attempts: 1,
+            result: { status: "succeeded", data: { results: [{ rank: 1, url: urls[0] }] } } }],
+          page: { limit: body.limit, nextCursor: "r1_0", hasMore: true },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    }),
+  };
+  const worker = createWorker({ tenantTaskGateway: makeGateway() });
+  try {
+    const response = await worker.fetch(new Request(
+      "https://exportflow.me/api/v1/tasks/" + taskId + "/results?limit=1",
+      { headers: { authorization: "Bearer alpha" } },
+    ), {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      RESEARCH_COORDINATOR: namespace,
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.equal(body.items.length, 1);
+    assert.equal(body.page.nextCursor, "r1_0");
+    assert.equal(body.manifest.data.candidateCount, 2);
+    assert.equal(body.persistence.resultPagination.available, true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].path, "/results");
+    assert.equal(calls[0].body.tenantId, identity.tenantId);
   } finally {
     fixture.close();
   }
