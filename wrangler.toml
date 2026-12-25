@@ -127,20 +127,20 @@ tag = "v2"
 new_sqlite_classes = [ "CrawlCoordinator" ]
 
 [[durable_objects.bindings]]
-name = "RESEARCH_COORDINATOR"
-class_name = "ResearchCoordinator"
-
-[[migrations]]
-tag = "v4"
-new_sqlite_classes = [ "ResearchCoordinator" ]
-
-[[durable_objects.bindings]]
 name = "BROWSER_SESSION_POOL"
 class_name = "BrowserSessionPool"
 
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = [ "BrowserSessionPool" ]
+
+[[durable_objects.bindings]]
+name = "RESEARCH_COORDINATOR"
+class_name = "ResearchCoordinator"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = [ "ResearchCoordinator" ]
 
 [triggers]
 crons = ["* * * * *"]
