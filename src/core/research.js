@@ -209,7 +209,7 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
     results.push(ranked);
     const attempt = executionAttempts[0];
     const expectedUrl = validated.urls[index];
-    if (!attempt || attempt.url !== expectedUrl || attempt.stage !== "fetch") {
+    if (!attempt || attempt.url !== expectedUrl || !["fetch", "fetch-extract"].includes(attempt.stage)) {
       throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research execution attempt is not bound to its manifest URL.");
     }
     attempts.push(attempt);
