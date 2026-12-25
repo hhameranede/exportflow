@@ -70,6 +70,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   const adapter = makeResearchAdapter();
   const sourceCalls = [];
   let coordinatorStartResponse = null;
+  let coordinatorStartError = null;
   const env = {
     EXPORTFLOW_AUTH_DB: fixture.db,
     EF_CREDITS_BILLING_ENABLED: "true",
@@ -96,7 +97,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
   };
   try {
     const accepted = await executeDurableTask(options);
-    assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify({ accepted, coordinatorStartResponse }));
+    assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify({ accepted, coordinatorStartResponse, coordinatorStartError }));
     assert.equal(coordinatorStartResponse?.status, 202, "Coordinator rejected the start request: " + JSON.stringify(coordinatorStartResponse));
     assert.equal(accepted.httpStatus, 202);
     assert.equal(accepted.task.state, "running");
