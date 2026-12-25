@@ -309,7 +309,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts 1–3 URLs.</p>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts up to 8 URLs.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, EF Credits &amp; Burst Limits</h2>
@@ -343,12 +343,12 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research accepts 1–3 URLs.</td>
+                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research accepts up to 8 URLs.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>research</code></td>
-                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–3) and a schema.</td>
+                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–8) and a schema.</td>
                 </tr>
                 <tr>
                   <td><code>schema</code></td>
@@ -368,6 +368,20 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
               ${copyButtonHtml("dev-req-json", "Copy request JSON")}
             </div>
             <pre class="ef-code-pre ef-code-pre-compact"><code id="dev-req-json">${escapeHtml(sampleRequest)}</code></pre>
+          </div>
+          <h3 class="ef-mt-20">Published execution ceilings</h3>
+          <p>These are the current bounded public-task limits. They are operation ceilings, not a promise that every workload reaches every cap simultaneously.</p>
+          <div class="ef-table-wrap">
+            <table class="ef-spec-table">
+              <thead><tr><th scope="col">Operation</th><th scope="col">Published ceiling</th></tr></thead>
+              <tbody>
+                <tr><td><code>Fetch</code></td><td>1 MiB response body, 8-second upstream timeout, up to 3 redirects.</td></tr>
+                <tr><td><code>Map</code></td><td>Up to 250 discovered same-origin URLs; fetches the seed page and up to 2 sitemap documents. No JavaScript execution.</td></tr>
+                <tr><td><code>Crawl</code></td><td>Up to 500 pages (100 by default), depth 5, 128 KiB per page, 32 MiB aggregate task bytes.</td></tr>
+                <tr><td><code>PDF Extract</code></td><td>1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, 5-second parser deadline. Text layer only; no OCR.</td></tr>
+                <tr><td><code>Research</code></td><td>Up to 8 caller-supplied public HTTP(S) URLs plus a supported JSON Schema.</td></tr>
+              </tbody>
+            </table>
           </div>
         </section>
 
@@ -577,7 +591,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
-        details: "The connected AI Agent supplies public source URLs. Fetch, Map, Crawl, Extract, and Research operate on those caller-supplied URLs; Research accepts 1–3 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        details: "The connected AI Agent supplies public source URLs. Fetch, Map, Crawl, Extract, and Research operate on those caller-supplied URLs; Research accepts up to 8 URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",
