@@ -1,6 +1,6 @@
 # Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. Exact PR head `2392ccc5d6ea54020c0e4346a1ee2c8afa79737a` passed Worker CI (1124/1124), Usage Metering and Site UI Chromium QA. Research Workerd restart/retry acceptance passed on that same head. This is not a Production deployment claim.
+**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. Source-code head `2392ccc5d6ea54020c0e4346a1ee2c8afa79737a` passed all three PR workflows. The Workerd acceptance is now being expanded to apply the real repository D1 migrations locally, enter through `executeDurableTask`, reserve EF Credits, persist 101 per-source receipts across an interrupted second D1 batch, settle the partial result once, and verify restart recovery. The expanded harness is implemented on the current PR branch and is awaiting exact-head CI; it is not yet a verified pass and is not a Production deployment claim.
 
 ## Goals
 
