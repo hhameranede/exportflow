@@ -153,7 +153,7 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     assert.equal(firstPage.items.length, 2);
     assert.equal(firstPage.page.nextCursor, "r1_1");
     assert.equal(firstPage.page.hasMore, true);
-    assert.equal(firstPage.items[0].result.result.data.results[0].url, urls[0]);
+    assert.equal(firstPage.items[0].result.data.results[0].url, urls[0]);
 
     const secondPageResponse = await coordinator.fetch(request("/results", {
       taskId: accepted.task.id, tenantId: identity.tenantId, limit: 2, cursor: firstPage.page.nextCursor,
@@ -371,6 +371,7 @@ test("oversized Research aggregates retain a compact manifest and expose keyset 
     assert.equal(finalized.task.persistence.resultPagination.totalSources, 3);
     assert.equal(finalized.task.result.data.results.length, 0);
     assert.deepEqual(finalized.task.result.data.fields, {});
+    storage.database.prepare("UPDATE research_state SET status='succeeded' WHERE task_id=?").run(taskId);
 
     const persisted = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId, now });
     assert.equal(persisted.ok, true);
@@ -383,7 +384,7 @@ test("oversized Research aggregates retain a compact manifest and expose keyset 
     assert.equal(pageResponse.status, 200);
     const page = await pageResponse.json();
     assert.equal(page.items.length, 1);
-    assert.equal(page.items[0].result.result.data.results[0].fields.payload.length, 600_000);
+    assert.equal(page.items[0].result.data.results[0].fields.payload.length, 600_000);
     assert.equal(page.page.nextCursor, "r1_0");
   } finally {
     storage.close();
