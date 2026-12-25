@@ -309,7 +309,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts up to 8 URLs.</p>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research volume is governed by EF Credits and the tenant's plan allowance.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, EF Credits &amp; Burst Limits</h2>
@@ -343,7 +343,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research accepts up to 8 URLs.</td>
+                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research volume is governed by EF Credits and the tenant's plan allowance.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
