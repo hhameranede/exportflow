@@ -269,6 +269,25 @@ test("Research aggregation rejects an attempt whose URL differs from its manifes
   );
 });
 
+test("Research aggregation rejects an attempt outcome that disagrees with its source result", async () => {
+  const url = "https://one.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, "One"),
+  });
+  const completed = await pipeline.execute({ urls: [url], schema });
+  const tampered = {
+    ...completed,
+    data: {
+      ...completed.data,
+      attempts: completed.data.attempts.map(attempt => ({ ...attempt, status: "failed" })),
+    },
+  };
+  assert.throws(
+    () => combineResearchSourceResults({ urls: [url], sourceResults: [tampered], schema }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
+
 test("Research aggregation preserves requested URL provenance across a safe redirect", async () => {
   const requestedUrl = "https://one.example.com/article";
   const finalUrl = "https://cdn.example.com/article";
