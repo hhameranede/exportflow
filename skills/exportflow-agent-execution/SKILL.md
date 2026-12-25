@@ -70,6 +70,7 @@ Never claim a monitor was created, updated, paused, resumed, or deleted unless t
 
 - Use `web_task_status` to read only the authenticated tenant's task.
 - Use `web_crawl_pages` for retained Crawl bodies and cursor-based pagination.
+- For a Research Task whose status includes `persistence.resultPagination.available=true`, call `web_task_status` with `resultPage: true` and an optional `limit` (1–10). Continue with the returned `page.nextCursor` until `page.hasMore=false`. Each page contains source-level extraction results, errors, and source identity; the task manifest retains aggregate counts and selected-source summary. Do not treat an empty inline `results` array in the compact manifest as an empty Research run.
 - Use `web_credit_quote` only with a valid completed task ID when the user asks about its EF Credit cost or remaining balance. It is read-only; do not describe it as reserving or charging credits.
 - Do not retry non-idempotent task or monitor creation blindly. Reuse a supplied idempotency key when retrying the same operation.
 - Report the tool's actual error and recovery path. Never fabricate successful output.
