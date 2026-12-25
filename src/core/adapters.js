@@ -1,6 +1,6 @@
 import { fetchPublicResource, HTTP_FETCH_LIMITS } from "./http-fetch.js";
 import { normalizeResult } from "./result.js";
-import { extractAdapter } from "./extract.js";
+import { extractAdapter, extractHtmlPageMetadata } from "./extract.js";
 import { mapWebsite, crawlWebsite, MAP_CRAWL_LIMITS } from "./map-crawl.js";
 
 const registry = new Map();
@@ -78,9 +78,14 @@ registerAdapter({
     if (options?.signal) fetchOptions.signal = options.signal;
     if (typeof options?.onUsageReceipt === "function") fetchOptions.onUsageReceipt = options.onUsageReceipt;
     const response = await fetchPublicResource(input.url, fetchOptions);
+    const isHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(response.contentType || ""));
+    const pageMetadata = response.ok && isHtml
+      ? await extractHtmlPageMetadata(response.body, response.finalUrl)
+      : null;
     return normalizeResult({
       status: response.ok ? "succeeded" : "failed",
       data: {
+        ...(pageMetadata ? { pageMetadata } : {}),
         status: response.status,
         httpStatus: response.status,
         contentType: response.contentType,
@@ -96,7 +101,8 @@ registerAdapter({
       sources: [{
         url: response.finalUrl,
         retrievedAt: response.retrievedAt,
-        title: null,
+        title: pageMetadata?.title ?? null,
+        ...(pageMetadata ? { pageMetadata } : {}),
         evidence: [{
           type: "http_response",
           status: response.status,
