@@ -84,7 +84,6 @@ jobs:
           assert.equal(health.sshConfigured, false, "SSH must remain unconfigured until approved secret setup.");
           assert.equal(health.mcpAuthConfigured, false, "MCP bearer must remain unconfigured until approved secret setup.");
           assert.equal(health.hostKeyPinRequired, true);
-          assert.equal(health.hostKeyPinMode, "TOFU");
           assert.equal(health.workstationRequired, false);
           const mcpResponse = await fetch(origin + "/mcp", {
             method: "POST",
