@@ -155,3 +155,100 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     fixture.close?.();
   }
 });
+
+
+test("Research coordinator retries a transient source and recovers an interrupted D1 receipt finalization", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const originalDateNow = Date.now;
+  let clockMs = Date.parse("2026-12-25T20:00:00.000Z");
+  Date.now = () => clockMs;
+  let sourceCalls = 0;
+  let failNextBatch = false;
+  const originalBatch = fixture.db.batch.bind(fixture.db);
+  fixture.db.batch = async statements => {
+    if (failNextBatch) {
+      failNextBatch = false;
+      throw new Error("simulated D1 batch interruption");
+    }
+    return originalBatch(statements);
+  };
+  const adapter = createResearchPipeline({
+    runAdapter: async (_id, input) => {
+      sourceCalls += 1;
+      if (sourceCalls === 1) {
+        throw Object.assign(new Error("temporary upstream timeout"), { code: "UPSTREAM_TIMEOUT" });
+      }
+      const body = "<html><head><title>Recovered source</title></head><body>source content</body></html>";
+      const digest = createHash("sha256").update(body).digest("hex");
+      return {
+        status: "succeeded",
+        data: { status: 200, httpStatus: 200, contentType: "text/html; charset=utf-8", body,
+          finalUrl: input.url, bytes: Buffer.byteLength(body), responseSha256: digest },
+        sources: [{ url: input.url, retrievedAt: new Date(clockMs).toISOString(),
+          evidence: [{ type: "http_response", status: 200, bytes: Buffer.byteLength(body), responseSha256: digest }] }],
+        warnings: [],
+      };
+    },
+    now: () => new Date(clockMs).toISOString(),
+  });
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    RESEARCH_EXECUTE_TASK: (input, options) => executeWebTask(input, { ...options, researchAdapter: adapter }),
+  };
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
+  const input = { goal: "Recover transient Research source", operation: "research",
+    urls: ["https://retry-source.example.com/article"], schema, cacheMode: "default" };
+  const now = () => new Date(clockMs).toISOString();
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input, now,
+    idempotencyKey: "research-retry-recovery-0001",
+    idFactory: () => "task_research_retry_01",
+    executeTask: executeWebTask,
+    startResearch: async payload => {
+      const response = await coordinator.fetch(request("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    assert.equal(accepted.task.state, "running");
+
+    await coordinator.alarm();
+    let progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.completedSources, 0);
+    assert.equal(sourceCalls, 1, "the transient source should be attempted once before backoff");
+
+    clockMs += 5_000;
+    failNextBatch = true;
+    await coordinator.alarm();
+    progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.status, "settling", "D1 interruption must leave a durable settling marker");
+    assert.equal(sourceCalls, 2, "the successful source must not be fetched again during settlement retry");
+
+    clockMs += 5_000;
+    await coordinator.alarm();
+    progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.status, "succeeded");
+    assert.equal(sourceCalls, 2, "settlement recovery must not repeat upstream work");
+
+    const completed = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id, now });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.state, "succeeded");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(accepted.task.id).count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT status FROM credit_reservations WHERE task_id=?").get(accepted.task.id).status, "settled");
+  } finally {
+    Date.now = originalDateNow;
+    storage.close();
+    fixture.close?.();
+  }
+});
