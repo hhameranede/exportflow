@@ -376,8 +376,10 @@ export function createAltareSshBridge(dependencies) {
         if (request.method !== "GET" && request.method !== "HEAD") {
           return json({ error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
         }
-        const configured = ["SSH_HOST", "SSH_USER", "SSH_PORT", "SSH_PRIVATE_KEY"]
-          .every((key) => typeof env[key] === "string" && env[key].length > 0);
+        const hostKeyPinStoreConfigured = Boolean(env.HOST_KEY_PINS);
+        const configured = hostKeyPinStoreConfigured &&
+          ["SSH_HOST", "SSH_USER", "SSH_PORT", "SSH_PRIVATE_KEY"]
+            .every((key) => typeof env[key] === "string" && env[key].length > 0);
         return json({
           status: "ok",
           service: "altare-ssh-mcp-bridge-preview",
@@ -387,6 +389,7 @@ export function createAltareSshBridge(dependencies) {
           mcpAuthConfigured: Boolean(env.MCP_ACCESS_TOKEN),
           hostKeyPinRequired: true,
           hostKeyPinMode: "TOFU",
+          hostKeyPinStoreConfigured,
           workstationRequired: false,
         });
       }
