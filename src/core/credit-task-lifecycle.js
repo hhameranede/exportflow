@@ -370,7 +370,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     metadata: {
       unitCode,
       successfulUnits: billableUnits,
-      sourceReceiptIds: rows.slice(0, 100).map((row) => row.receipt_id),
+      sourceReceiptIds: rows.slice(0, 12).map((row) => row.receipt_id),
     },
   });
   return {
