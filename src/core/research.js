@@ -188,9 +188,21 @@ export function combineResearchSourceResults({ urls, sourceResults, schema } = {
   for (let index = 0; index < urls.length; index += 1) {
     const rank = index + 1;
     const execution = sourceResults[index];
-    const item = execution?.data?.results?.[0];
-    if (!item || typeof item !== "object") {
-      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research source is missing its terminal result.");
+    const executionData = execution?.data;
+    const executionResults = executionData?.results;
+    const executionAttempts = executionData?.attempts;
+    const item = executionResults?.[0];
+    if (!execution || !["succeeded", "partial", "failed"].includes(execution.status) ||
+        executionData?.discoveryMode !== "agent_supplied_urls" ||
+        executionData?.candidateCount !== 1 ||
+        !Array.isArray(executionResults) || executionResults.length !== 1 ||
+        !Array.isArray(executionAttempts) || executionAttempts.length !== 1 ||
+        !item || typeof item !== "object" ||
+        !["succeeded", "partial", "failed"].includes(item.status)) {
+      throw new ResearchPipelineError(
+        "INVALID_SOURCE_RESULTS",
+        "Each Research manifest entry must contain exactly one completed, independently executed source result.",
+      );
     }
     const ranked = { ...item, rank };
     results.push(ranked);
