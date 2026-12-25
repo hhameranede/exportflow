@@ -249,3 +249,35 @@ test("Research aggregation rejects non-terminal one-source records", async () =>
     error => error.code === "INVALID_SOURCE_RESULTS",
   );
 });
+
+test("Research aggregation rejects an attempt whose URL differs from its manifest entry", async () => {
+  const url = "https://one.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, "One"),
+  });
+  const completed = await pipeline.execute({ urls: [url], schema });
+  const tampered = {
+    ...completed,
+    data: {
+      ...completed.data,
+      attempts: completed.data.attempts.map(attempt => ({ ...attempt, url: "https://other.example.com/" })),
+    },
+  };
+  assert.throws(
+    () => combineResearchSourceResults({ urls: [url], sourceResults: [tampered], schema }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
+
+test("Research aggregation rejects a terminal status that disagrees with its source result", async () => {
+  const url = "https://one.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, "One"),
+  });
+  const completed = await pipeline.execute({ urls: [url], schema });
+  const tampered = { ...completed, status: "partial" };
+  assert.throws(
+    () => combineResearchSourceResults({ urls: [url], sourceResults: [tampered], schema }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
