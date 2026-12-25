@@ -1,4 +1,5 @@
 import { validatePublicHttpUrl, fetchPublicResource } from "./http-fetch.js";
+import { extractHtmlPageMetadata } from "./extract.js";
 
 export const MAP_CRAWL_LIMITS = Object.freeze({
   maxPages: 10,
@@ -371,11 +372,12 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   return { urls, fetched };
 }
 
-function makeSource(url, response, evidenceType) {
+function makeSource(url, response, evidenceType, pageMetadata = null) {
   return {
     url: response.finalUrl || url,
     retrievedAt: response.retrievedAt,
-    title: null,
+    title: pageMetadata?.title ?? null,
+    ...(pageMetadata ? { pageMetadata } : {}),
     evidence: [{
       type: evidenceType,
       status: response.status,
@@ -469,8 +471,11 @@ async function createSiteContext(input, options) {
     warnings.push("Starting page returned HTTP " + homepage.status + ".");
   }
 
-  const links = homepage.status >= 200 && homepage.status < 300 &&
-    String(homepage.contentType || "").toLowerCase().includes("text/html")
+  const homepageIsHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(homepage.contentType || ""));
+  const homepageMetadata = homepage.status >= 200 && homepage.status < 300 && homepageIsHtml
+    ? await extractHtmlPageMetadata(homepage.body, homepageFinal.href)
+    : null;
+  const links = homepage.status >= 200 && homepage.status < 300 && homepageIsHtml
     ? await pageLinks(homepage.body, homepageFinal.href, origin, robots.policy, parser, options.maxLinkCandidates ?? MAP_CRAWL_LIMITS.maxUrls)
     : [];
 
@@ -480,6 +485,7 @@ async function createSiteContext(input, options) {
     robots,
     sitemap,
     homepage: { ...homepage, finalUrl: homepageFinal.href },
+    homepageMetadata,
     links,
     warnings,
     fetchResource,
@@ -733,11 +739,12 @@ export async function mapWebsite(input, options = {}) {
       bytes: context.homepage.bytes,
       contentType: context.homepage.contentType,
       cacheStatus: context.homepage.cacheStatus ?? null,
+      ...(context.homepageMetadata ? { pageMetadata: context.homepageMetadata } : {}),
     },
     sitemaps: context.sitemap.fetched,
     urls,
     sources: [
-      makeSource(context.requestedUrl, context.homepage, "map_start_page"),
+      makeSource(context.requestedUrl, context.homepage, "map_start_page", context.homepageMetadata),
       ...context.sitemap.fetched.map((item) => ({
         url: item.url,
         retrievedAt: item.retrievedAt,
@@ -828,18 +835,21 @@ export async function crawlWebsite(input, options = {}) {
       break;
     }
 
+    const pageIsHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(response.contentType || ""));
+    const pageMetadata = pageIsHtml ? await extractHtmlPageMetadata(response.body, pageFinal.href) : null;
     const page = {
       url: pageFinal.href,
       status: response.status,
       contentType: response.contentType,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
+      ...(pageMetadata ? { title: pageMetadata.title, pageMetadata } : {}),
       depth: item.depth,
       discoveredFrom: item.discoveredFrom,
       body: response.body,
     };
     pages.push(page);
-    sources.push(makeSource(item.url, response, "crawl_page"));
+    sources.push(makeSource(item.url, response, "crawl_page", pageMetadata));
 
     if (item.depth >= maxDepth || !String(response.contentType || "").toLowerCase().includes("text/html")) {
       continue;
