@@ -70,7 +70,7 @@ test("Research reuses Extract's deterministic CSV parser and preserves table pro
   const pipeline = createResearchPipeline({
     runAdapter: async () => ({
       status: "succeeded",
-      data: { status: 200, httpStatus: 200, contentType: "text/csv; charset=utf-8", body: "tag\\nalpha\\nbeta\\n", finalUrl: url, bytes: 19 },
+      data: { status: 200, httpStatus: 200, contentType: "text/csv; charset=utf-8", body: "tag\nalpha\nbeta\n", finalUrl: url, bytes: 19 },
       sources: [{ url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
       warnings: [],
     }),
