@@ -10,12 +10,18 @@ INSERT OR IGNORE INTO credit_rate_rules
   (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status)
 SELECT 'research-per-url-2026-12-25',operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status
 FROM credit_rate_rules
-WHERE policy_version=(SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1);
+WHERE policy_version=(SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1)
+  AND NOT (operation='research' AND unit_code='successful_research');
 
-UPDATE credit_rate_rules
-SET max_units=9007199254740991
-WHERE policy_version='research-per-url-2026-12-25'
-  AND operation='research' AND unit_code='successful_research' AND status='active';
+-- Rate rules are immutable even while a policy is active. Insert the successor
+-- Research rule with its unbounded-by-plan unit ceiling instead of updating it.
+INSERT OR IGNORE INTO credit_rate_rules
+  (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status)
+SELECT 'research-per-url-2026-12-25',operation,unit_code,credits_per_unit,rounding_mode,min_charge,
+       9007199254740991,status
+FROM credit_rate_rules
+WHERE policy_version=(SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1)
+  AND operation='research' AND unit_code='successful_research';
 
 INSERT OR IGNORE INTO credit_plan_grants
   (plan_code,policy_version,monthly_allowance,effective_at,status)
