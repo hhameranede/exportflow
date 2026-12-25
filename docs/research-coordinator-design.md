@@ -65,3 +65,25 @@
 - No new customer-facing MCP tools.
 - No claim of unlimited throughput. Request-body size, account-level Cloudflare quotas, per-source parser limits and result retention remain infrastructure/runtime safeguards.
 - Map/Crawl ceiling redesign and measured Extract pricing remain separate follow-up work.
+
+## Workers Free resource budget and control-plane constraints — verified 25 December 2026
+
+The coordinator must be designed against the actual SQLite-backed Durable Objects Free allowances, not only Worker CPU:
+
+- Durable Objects on Workers Free require SQLite storage; KV-backed Durable Objects are not available on Free.
+- Account-wide SQLite Durable Object allowances are 5 million rows read/day, 100,000 rows written/day, and 5 GB total stored data. The Free per-object SQLite storage ceiling is 1 GB.
+- Each `setAlarm()` counts as one row written; deletes also count as writes. Exceeding a daily row allowance can prevent SQLite-backed objects in the account from starting until the 00:00 UTC reset.
+- These are shared infrastructure ceilings, not customer plan quotas. EF Credits remain the only commercial admission/billing control, but cannot guarantee availability after account-level Cloudflare Free limits are exhausted.
+
+Implementation consequences:
+
+1. Keep one small alarm-driven batch per invocation (initial target: at most 4 source URLs), and schedule only one next alarm after the batch has durably committed.
+2. Batch related SQLite writes in a single synchronous transaction; avoid per-field/per-event writes and avoid polling loops.
+3. Persist compact source metadata and result digests. Store only the minimum bounded evidence needed for result pagination; enforce a documented per-source body/result byte ceiling before writing.
+4. Make every source transition idempotent and recoverable from persisted state. If a write or alarm fails, do not mark the source complete or settle its credit.
+5. Add workload acceptance that measures rows read/written and stored bytes for 4/16/64/256 URLs, including retry/recovery and pagination. Do not infer Free-tier safety from unit tests alone.
+6. Keep D1 receipt writes/readbacks chunked at 100 and avoid duplicate writes during terminal reconciliation.
+
+Control-plane gap discovered during integration review: the current public task-status surface is read-only and there is no existing task-cancellation operation. Do not silently make `web_task_status` destructive or add a new MCP tool in this PR. Until an already-reviewed cancellation contract exists, coordinator cancellation must be limited to internal expiry/terminal cleanup and safe aborts before a source begins; user-requested mid-task cancellation remains a separate contract decision.
+
+Sources: [Cloudflare Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/).
