@@ -1,4 +1,5 @@
 import { CONTENT_INSPECTION_LIMITS, createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
+import { extractHtmlPageMetadata } from "./extract.js";
 import { settleTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
@@ -445,13 +446,19 @@ export class CrawlCoordinator {
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
-    const pages = selected.map(page => ({
-      ...page,
-      seq: Number(page.seq),
-      bytes: Number(page.bytes),
-      depth: Number(page.depth),
-      contentBoundary: UNTRUSTED_CONTENT,
-      contentFragmentId: "crawl-page-" + Number(page.seq),
+    const pages = await Promise.all(selected.map(async page => {
+      const pageMetadata = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(page.contentType || ""))
+        ? await extractHtmlPageMetadata(page.body, page.url)
+        : null;
+      return {
+        ...page,
+        seq: Number(page.seq),
+        bytes: Number(page.bytes),
+        depth: Number(page.depth),
+        ...(pageMetadata ? { title: pageMetadata.title, pageMetadata } : {}),
+        contentBoundary: UNTRUSTED_CONTENT,
+        contentFragmentId: "crawl-page-" + Number(page.seq),
+      };
     }));
     const perPageInspectionBudget = Math.min(
       CONTENT_INSPECTION_LIMITS.maxCharacters,
