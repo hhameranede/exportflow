@@ -210,11 +210,7 @@ function validateSshConfig(env) {
   const privateKey = requireString(env.SSH_PRIVATE_KEY, "SSH_PRIVATE_KEY", 32_768);
   const port = Number(env.SSH_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("SSH_PORT is invalid.");
-  const expectedFingerprint = requireString(env.SSH_HOST_KEY_FINGERPRINT, "SSH_HOST_KEY_FINGERPRINT", 80).trim();
-  if (!/^SHA256:[A-Za-z0-9+/]{43}$/.test(expectedFingerprint)) {
-    throw new Error("SSH_HOST_KEY_FINGERPRINT must be a pinned OpenSSH SHA-256 fingerprint.");
-  }
-  return { hostname, username, privateKey, port, expectedFingerprint };
+  return { hostname, username, privateKey, port };
 }
 
 function safeError(error) {
@@ -240,7 +236,15 @@ async function withSftp(env, dependencies, callback) {
         : {}),
     },
     hostKey: {
-      verify: async (_keyType, key) => (await dependencies.fingerprint(key)) === config.expectedFingerprint,
+      verify: async (_keyType, key) => {
+        if (typeof dependencies.pinHostKey !== "function") return false;
+        const observedFingerprint = await dependencies.fingerprint(key);
+        return dependencies.pinHostKey({
+          hostname: config.hostname,
+          port: config.port,
+          fingerprint: observedFingerprint,
+        }, env);
+      },
     },
     timeoutMs: 12_000,
   };
@@ -372,7 +376,7 @@ export function createAltareSshBridge(dependencies) {
         if (request.method !== "GET" && request.method !== "HEAD") {
           return json({ error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
         }
-        const configured = ["SSH_HOST", "SSH_USER", "SSH_PORT", "SSH_PRIVATE_KEY", "SSH_HOST_KEY_FINGERPRINT"]
+        const configured = ["SSH_HOST", "SSH_USER", "SSH_PORT", "SSH_PRIVATE_KEY"]
           .every((key) => typeof env[key] === "string" && env[key].length > 0);
         return json({
           status: "ok",
@@ -382,6 +386,7 @@ export function createAltareSshBridge(dependencies) {
           sshConfigured: configured,
           mcpAuthConfigured: Boolean(env.MCP_ACCESS_TOKEN),
           hostKeyPinRequired: true,
+          hostKeyPinMode: "TOFU",
           workstationRequired: false,
         });
       }
