@@ -1,6 +1,6 @@
 # Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Runtime implementation and a Research-specific local Workerd acceptance harness are added to PR #532. Exact-head CI is pending; no successful runtime acceptance is claimed until the new Workerd step passes. This is not a Production deployment claim.
+**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. The Workerd runtime harness passed on exact head `936fdef`; pagination/MCP changes are awaiting exact-head CI. This is not a Production deployment claim.
 
 ## Goals
 
@@ -36,9 +36,9 @@
 
 ## Current limitations / next acceptance work
 
-- Exact-head Worker CI, Usage Metering and Site UI Chromium QA must all pass on the same head. A dedicated local Workerd harness now exercises the real SQLite-backed Research Durable Object, transient retry, tenant isolation, persistent state across Worker restart and no-refetch settlement recovery. Its CI result is pending.
-- The new Workerd harness currently tests transient retry/backoff, persisted source completion, tenant isolation and recovery after Worker restart without repeating committed source fetches. Separate Node/D1 integration tests cover interrupted receipt-batch recovery and idempotent EF Credit settlement. Full real-Workerd + D1 end-to-end settlement and partial-failure acceptance remain open.
-- The existing Task response has a 1.5 MB retention serialization limit. Large Research result pagination is not yet implemented; a result above the limit can finish and settle but may not be available through the current Task result surface. Add bounded result pagination before treating arbitrarily large Research output as fully delivered.
+- Exact-head Worker CI and Usage Metering passed on `936fdef`; the Workerd Research DO harness passed on that same head. Site UI Chromium QA failed on an unrelated synthetic account sign-in redirect assertion (`An authenticated sign-in visit must redirect to Account`); investigate and rerun before marking the overall PR green. Pagination and MCP updates were added after that head and require a new exact-head run.
+- The Workerd harness tests transient retry/backoff, persisted source completion, tenant isolation and recovery after Worker restart without repeating committed source fetches. Node/D1 integration tests cover interrupted receipt-batch recovery and idempotent EF Credit settlement. A single real-Workerd + D1 end-to-end settlement acceptance and broader partial-failure acceptance remain open.
+- The inline Task response retains the existing 1.5 MB serialization bound. Oversized Research results now persist a compact manifest and are available through tenant-scoped keyset pages at `GET /api/v1/tasks/{taskId}/results?limit=10&cursor=r1_<index>`. Each page returns source-level result records, with a 900 KB response budget, a maximum of 10 records, and a numeric keyset cursor. The existing `web_task_status` MCP tool now accepts `resultPage=true`, optional `cursor`, and `limit` to retrieve the same pages. The compact manifest preserves aggregate counts and selected-source summary; page records contain each source's extraction result and errors. Single-source results exceeding the page budget fail closed with HTTP 413 rather than emitting an oversized response.
 - Cancellation remains unsupported because the existing task status contract is read-only and there is no established cancellation operation. Do not make status destructive or silently add a cancellation action.
 - The current coordinator stores per-source results in DO SQLite for recovery and the final aggregate in its local state while reconciliation is pending. Measure stored bytes, rows read/written, alarm count and D1 usage for representative 4/16/64/256-source workloads on Workers Free.
 - Confirm behavior for sandbox task lanes and MCP/REST integration in isolated preview. The inline path remains available when the Durable Object binding is absent in local/unit-test environments; production/preview Worker configs must bind the coordinator.
@@ -52,7 +52,7 @@
 ## Not in this implementation
 
 - No Search/discovery or browser JavaScript execution.
-- No new customer-facing MCP tool or separate endpoint family.
+- No new customer-facing MCP tool; pagination extends the existing `web_task_status` tool and adds one bounded REST result route.
 - No fixed commercial URL ceiling.
 - No Map/Crawl ceiling redesign or measured Extract pricing changes.
 - No Production Worker deployment, D1 migration application, billing activation, DNS, secrets, permissions, merge or ChatGPT submission-package update.
