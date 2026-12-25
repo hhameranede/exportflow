@@ -86,13 +86,13 @@ test("Research coordinator batches sources, resumes after isolate recreation and
       const response = await coordinator.fetch(request("/start", payload));
       const body = await response.json();
       coordinatorStartResponse = { status: response.status, body };
-      assert.equal(response.status, 202, JSON.stringify(coordinatorStartResponse));
       return body;
     },
   };
   try {
     const accepted = await executeDurableTask(options);
     assert.equal(accepted.ok, true, "Research task acceptance failed: " + JSON.stringify(accepted));
+    assert.equal(coordinatorStartResponse?.status, 202, "Coordinator rejected the start request: " + JSON.stringify(coordinatorStartResponse));
     assert.equal(accepted.httpStatus, 202);
     assert.equal(accepted.task.state, "running");
     assert.equal(accepted.task.progress.totalSources, 5);
