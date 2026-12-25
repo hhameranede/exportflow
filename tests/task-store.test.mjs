@@ -776,3 +776,138 @@ test("Search without matching grounded URL source creates no durable receipt", a
     ).get().count, 0);
   } finally { fixture.close(); }
 });
+
+
+test("successful Extract persists immutable parser measurements without changing document-unit billing", async () => {
+  const cases = [
+    {
+      format: "pdf", parser: "unpdf", data: { characters: 30, totalPages: 2 },
+      parserEvidence: { type: "pdf_document", parser: "unpdf", parserVersion: "1.0.0", characters: 30, totalPages: 2, truncated: false },
+      expected: { output_characters: 30, page_count: 2, data_row_count: null, column_count: null, sheet_count: null },
+    },
+    {
+      format: "csv", parser: "papaparse", data: { headers: ["name", "email"], rowCount: 4 },
+      parserEvidence: { type: "csv_table", parser: "papaparse", parserVersion: "1.0.0", headers: ["name", "email"], rowCount: 4, truncated: false },
+      expected: { output_characters: null, page_count: null, data_row_count: 4, column_count: 2, sheet_count: null },
+    },
+    {
+      format: "xlsx", parser: "officeparser", data: { characters: 30, sheetCount: 2 },
+      parserEvidence: { type: "office_document", format: "xlsx", parser: "officeparser", parserVersion: "1.0.0", characters: 30, sheetCount: 2, truncated: false },
+      expected: { output_characters: 30, page_count: null, data_row_count: null, column_count: null, sheet_count: 2 },
+    },
+  ];
+
+  for (let index = 0; index < cases.length; index += 1) {
+    const item = cases[index];
+    const fixture = await createTaskFixture();
+    const taskId = "task_extract_measure_" + String(index + 1).padStart(2, "0");
+    const sourceUrl = "https://example.com/" + item.format;
+    const sourceDigest = String(index + 1).repeat(64);
+    const executeTask = async (_input, options) => ({
+      id: options.idFactory(),
+      state: "succeeded",
+      execution: { path: "request", operation: "extract", adapterId: "web.extract.v1" },
+      timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+      usage: { durationMs: 5, requestsAttempted: 1, responseBytes: 100 },
+      events: [], errors: [],
+      result: {
+        status: "succeeded",
+        data: {
+          format: item.format, parser: item.parser, parserVersion: "1.0.0",
+          httpStatus: 200, url: sourceUrl, inputBytes: 100, truncated: false,
+          fields: { title: "Example" },
+          fieldEvidence: [{ field: "title", sourceType: item.format, truncated: false }],
+          ...item.data,
+        },
+        sources: [{
+          url: sourceUrl, retrievedAt: FIXED_TIME,
+          evidence: [
+            { type: "http_response", status: 200, bytes: 100, responseSha256: sourceDigest },
+            item.parserEvidence,
+          ],
+        }],
+        warnings: [],
+      },
+    });
+    try {
+      const completed = await executeDurableTask({
+        db: fixture.db, identity,
+        input: makeInput({ operation: "extract", url: sourceUrl }),
+        idempotencyKey: "extract-measure-key-" + String(index + 1).padStart(2, "0"),
+        executeTask, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+        now: () => FIXED_TIME, idFactory: () => taskId,
+      });
+      assert.equal(completed.ok, true);
+      const receipt = fixture.sqlite.prepare(
+        "SELECT measurement_schema_version,extraction_format,parser,parser_version,source_sha256,source_status,response_bytes," +
+        "output_characters,page_count,data_row_count,column_count,sheet_count,measurement_status " +
+        "FROM task_extract_measurement_receipts WHERE tenant_id=?1 AND task_id=?2",
+      ).get("tenant_alpha", taskId);
+      assert.ok(receipt);
+      assert.equal(receipt.measurement_schema_version, 1);
+      assert.equal(receipt.extraction_format, item.format);
+      assert.equal(receipt.parser, item.parser);
+      assert.equal(receipt.parser_version, "1.0.0");
+      assert.equal(receipt.source_sha256, sourceDigest);
+      assert.equal(receipt.source_status, 200);
+      assert.equal(receipt.response_bytes, 100);
+      assert.equal(receipt.measurement_status, "measurement_only");
+      for (const [key, value] of Object.entries(item.expected)) assert.equal(receipt[key], value);
+      const reservation = fixture.sqlite.prepare(
+        "SELECT status,settled_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      ).get("tenant_alpha", taskId);
+      assert.deepEqual({ ...reservation }, { status: "settled", settled_amount: 1 });
+      assert.equal(Object.hasOwn(completed.task.usage?.billableOutput || {}, "workUnits"), false);
+    } finally {
+      fixture.close();
+    }
+  }
+});
+
+test("invalid parser evidence does not create an Extract measurement receipt or alter legacy document-unit settlement", async () => {
+  const fixture = await createTaskFixture();
+  const taskId = "task_extract_measure_bad";
+  const executeTask = async (_input, options) => ({
+    id: options.idFactory(), state: "succeeded",
+    execution: { path: "request", operation: "extract", adapterId: "web.extract.v1" },
+    timestamps: { createdAt: FIXED_TIME, startedAt: FIXED_TIME, completedAt: FIXED_TIME },
+    usage: { durationMs: 5, requestsAttempted: 1, responseBytes: 100 },
+    events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: {
+        format: "pdf", parser: "unpdf", parserVersion: "1.0.0", httpStatus: 200,
+        url: "https://example.com/document", inputBytes: 100, characters: 30,
+        totalPages: 2, truncated: false, fields: { title: "Example" },
+        fieldEvidence: [{ field: "title", sourceType: "pdf", truncated: false }],
+      },
+      sources: [{
+        url: "https://example.com/document", retrievedAt: FIXED_TIME,
+        evidence: [
+          { type: "http_response", status: 200, bytes: 100, responseSha256: "a".repeat(64) },
+          { type: "pdf_document", parser: "unpdf", parserVersion: "1.0.0", characters: 30, totalPages: 3, truncated: false },
+        ],
+      }],
+      warnings: [],
+    },
+  });
+  try {
+    const completed = await executeDurableTask({
+      db: fixture.db, identity,
+      input: makeInput({ operation: "extract", url: "https://example.com/document" }),
+      idempotencyKey: "extract-measure-invalid-01",
+      executeTask, creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+      now: () => FIXED_TIME, idFactory: () => taskId,
+    });
+    assert.equal(completed.ok, true);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM task_extract_measurement_receipts WHERE task_id=?1",
+    ).get(taskId).count, 0);
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,settled_amount FROM credit_reservations WHERE task_id=?1",
+    ).get(taskId);
+    assert.deepEqual({ ...reservation }, { status: "settled", settled_amount: 1 });
+  } finally {
+    fixture.close();
+  }
+});
