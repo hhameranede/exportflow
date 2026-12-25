@@ -87,7 +87,9 @@ test("rejects partial, truncated, missing-provenance and unsupported results", (
 });
 
 test("rejects tampered parser metrics, response digest and duplicate evidence", () => {
-  assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { totalPages: 3 } }) }), null);
+  const mismatchedPdf = fixture("pdf");
+  mismatchedPdf.data.totalPages = 3;
+  assert.equal(buildExtractMeasurement({ result: mismatchedPdf }), null);
   const mismatchedCsv = fixture("csv");
   mismatchedCsv.sources[0].evidence[1].rowCount = 4;
   assert.equal(buildExtractMeasurement({ result: mismatchedCsv }), null);
