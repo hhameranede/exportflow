@@ -39,13 +39,13 @@ The primary integration pattern is:
 
 `AI Agent discovery → caller-supplied source URLs → ExportFlow Fetch / Map / Crawl / Extract / Research → evidence-backed results → AI Agent synthesis`
 
-The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts up to 8 Agent-supplied URLs.
+The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts caller-supplied URLs; EF Credits and the tenant's plan allowance govern volume.
 
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
-- For up to 8 candidate URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
-- web_research is URL-only: it requires 1–8 URLs supplied by the Agent/user plus an extraction schema.
+- For caller-supplied URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
+- web_research is URL-only: it requires one or more URLs supplied by the Agent/user plus an extraction schema. Each successfully fetched source incurs 1 base EF Credit; the tenant's available EF Credits and plan allowance govern volume.
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 
