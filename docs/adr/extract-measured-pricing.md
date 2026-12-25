@@ -36,8 +36,8 @@ Each successful Extract receipt should bind:
 - source SHA-256, successful HTTP status, and actual input response bytes;
 - parser-specific measured counters where applicable:
   - PDF: pages successfully processed;
-  - CSV/TSV: data rows, columns, and parsed cells;
-  - Office: sheets, parsed cells, and bounded uncompressed bytes;
+  - CSV/TSV: the existing parser exposes bounded `rowCount`, `headers` (column count), and `inputBytes`; define whether `rowCount` includes the header before using it in a billing formula.
+  - Office: the existing parser exposes `sheetCount`, output `characters`, `truncated`, and parser version. It does **not** currently expose parsed-cell count; do not claim or bill by cells until trusted instrumentation is added. The parser already enforces 1 MiB input, 8 MiB uncompressed bytes, 25,000 table cells, 100,000 XML elements, 65,536 output characters, and a 5-second deadline.
   - HTML/JSON/JSONL/XML/TXT: bounded parser work counter(s), such as parsed nodes/records and output characters;
 - final deterministic `workUnits`, computed from those counters by a pure, versioned function.
 
@@ -53,7 +53,7 @@ Keep the first pricing revision simple and auditable:
 - `byteUnits = ceil(inputBytes / 65,536)`.
 - `parserUnits` is format-specific and derived only from parser-returned counters (for example PDF pages, CSV parsed cells per fixed block, or Office parsed cells per fixed block).
 
-The exact parser-unit divisors and per-format counters are **not approved yet**. They must be calibrated against measured CPU/runtime and Cloudflare Free budgets before a pricing policy is proposed. Do not infer Office sheet/cell counts from output shape if the parser does not expose trustworthy counters. A format without a trustworthy bounded metric should remain on the existing document unit until instrumentation exists.
+The exact parser-unit divisors and per-format counters are **not approved yet**. Current inspected limits include PDF 1 MiB/10 pages/65,536 output characters/100,000 text items; CSV 256 KiB/1,000 rows/100 columns; and Office 1 MiB compressed input/8 MiB uncompressed/25,000 table cells/100,000 XML elements/65,536 output characters. These are safety ceilings, not proposed prices. Divisors must be calibrated against measured CPU/runtime and Cloudflare Free budgets. Do not infer Office cell counts from output shape. A format without a trustworthy bounded metric should remain on the existing document unit until instrumentation exists.
 
 The formula, counter names, rounding, and meter schema must be versioned. Never silently change the calculation behind an existing unit code.
 
