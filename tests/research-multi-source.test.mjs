@@ -162,3 +162,44 @@ test("Research reports format consistently for the established HTML and JSON pat
   assert.equal(jsonResult.data.results[0].format, "json");
   assert.equal(jsonResult.data.results[0].fields.name, "JSON title");
 });
+
+
+test("Research source results can be combined deterministically after independent execution", async () => {
+  const urls = [
+    "https://one.example.com/article",
+    "https://two.example.com/article",
+    "https://three.example.com/article",
+  ];
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => input.url === urls[1]
+      ? { status: "failed", data: { status: 503, httpStatus: 503 } }
+      : fetched(input.url, input.url === urls[0] ? "First" : "Third"),
+  });
+  const combinedPipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => input.url === urls[1]
+      ? { status: "failed", data: { status: 503, httpStatus: 503 } }
+      : fetched(input.url, input.url === urls[0] ? "First" : "Third"),
+  });
+  const sequential = await pipeline.execute({ urls, schema });
+  const independent = await Promise.all(urls.map(url =>
+    combinedPipeline.execute({ urls: [url], schema })
+  ));
+  const combined = combineResearchSourceResults({ urls, sourceResults: independent, schema });
+
+  assert.equal(combined.status, sequential.status);
+  assert.equal(combined.data.candidateCount, sequential.data.candidateCount);
+  assert.equal(combined.data.successfulSourceCount, sequential.data.successfulSourceCount);
+  assert.equal(combined.data.fetchedSourceCount, sequential.data.fetchedSourceCount);
+  assert.deepEqual(combined.data.results.map(item => ({
+    url: item.url, status: item.status, fields: item.fields, httpStatus: item.httpStatus,
+  })), sequential.data.results.map(item => ({
+    url: item.url, status: item.status, fields: item.fields, httpStatus: item.httpStatus,
+  })));
+  assert.deepEqual(combined.data.fields, sequential.data.fields);
+  assert.deepEqual(combined.sources.map(source => source.url), sequential.sources.map(source => source.url));
+  assert.deepEqual(
+    combined.sources.map(source => source.evidence.find(item => item.type === "agent_supplied_url")?.rank),
+    [1, 3],
+  );
+  assert.equal(combined.data.selectedUrl, sequential.data.selectedUrl);
+});

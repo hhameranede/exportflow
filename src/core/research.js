@@ -12,7 +12,7 @@ export class ResearchPipelineError extends Error {
   }
 }
 
-function validateInput(input) {
+export function validateResearchInput(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
@@ -169,6 +169,107 @@ async function extractFetchedContent(fetchResult, validated, url) {
 
 
 /**
+ * Reassembles independently persisted, one-URL Research executions into the
+ * same deterministic aggregate returned by a multi-URL pipeline run. The
+ * coordinator uses this only after every source has a terminal outcome.
+ */
+export function combineResearchSourceResults({ urls, sourceResults, schema } = {}) {
+  if (!Array.isArray(urls) || urls.length < 1 || !Array.isArray(sourceResults) ||
+      sourceResults.length !== urls.length || !schema || typeof schema !== "object") {
+    throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "Research source results do not match the supplied URL manifest.");
+  }
+  const validated = validateResearchInput({ urls, schema, cacheMode: "default" });
+  const results = [];
+  const attempts = [];
+  const sources = [];
+  const warnings = [];
+  let best = null;
+
+  for (let index = 0; index < urls.length; index += 1) {
+    const rank = index + 1;
+    const execution = sourceResults[index];
+    const item = execution?.data?.results?.[0];
+    if (!item || typeof item !== "object") {
+      throw new ResearchPipelineError("INVALID_SOURCE_RESULTS", "A Research source is missing its terminal result.");
+    }
+    const ranked = { ...item, rank };
+    results.push(ranked);
+    const attempt = execution?.data?.attempts?.[0];
+    if (attempt) attempts.push(attempt);
+    const source = execution?.sources?.[0];
+    if (source && typeof source.url === "string") {
+      const evidence = Array.isArray(source.evidence) ? source.evidence.map(entry =>
+        entry?.type === "agent_supplied_url" ? { ...entry, rank } : entry
+      ) : [];
+      if (!evidence.some(entry => entry?.type === "agent_supplied_url")) {
+        evidence.unshift({ type: "agent_supplied_url", rank });
+      }
+      sources.push({ ...source, evidence });
+    }
+    for (const warning of Array.isArray(item.warnings) ? item.warnings : []) {
+      warnings.push("Source " + rank + ": " + warning);
+    }
+
+    const requiredFound = validated.schema.required.length -
+      (Array.isArray(item.missingRequired) ? item.missingRequired.length : validated.schema.required.length);
+    const bestRequiredFound = best
+      ? validated.schema.required.length - (Array.isArray(best.item.missingRequired) ? best.item.missingRequired.length : validated.schema.required.length)
+      : -1;
+    const fieldsFound = item.fields && typeof item.fields === "object" && !Array.isArray(item.fields)
+      ? Object.keys(item.fields).length : 0;
+    const bestFieldsFound = best && best.item.fields && typeof best.item.fields === "object" && !Array.isArray(best.item.fields)
+      ? Object.keys(best.item.fields).length : -1;
+    if (!best || requiredFound > bestRequiredFound ||
+        (requiredFound === bestRequiredFound && fieldsFound > bestFieldsFound)) {
+      best = { item, execution };
+    }
+  }
+
+  const fetchedSourceCount = sources.length;
+  const successfulSourceCount = results.filter(item =>
+    item.status === "succeeded" || item.status === "partial"
+  ).length;
+  const fullySuccessfulCount = results.filter(item => item.status === "succeeded").length;
+  const status = successfulSourceCount === 0 ? "failed"
+    : fullySuccessfulCount === urls.length ? "succeeded" : "partial";
+  if (!best) warnings.push("No supplied Research URL could be fetched and extracted successfully.");
+  else if (Array.isArray(best.item.missingRequired) && best.item.missingRequired.length) {
+    warnings.push("Some requested fields were absent from static HTML/JSON; JavaScript rendering is not supported.");
+  }
+  const selectedFields = best?.item.fields && typeof best.item.fields === "object" && !Array.isArray(best.item.fields)
+    ? best.item.fields : {};
+  const selectedEvidence = Array.isArray(best?.item.fieldEvidence) ? best.item.fieldEvidence : [];
+  const missingFields = Array.isArray(best?.item.missingFields)
+    ? best.item.missingFields : validated.schema.fields.map(field => field.name);
+  const missingRequired = Array.isArray(best?.item.missingRequired)
+    ? best.item.missingRequired : [...validated.schema.required];
+  const selectedSource = best?.execution?.sources?.[0];
+
+  return normalizeResult({
+    status,
+    data: {
+      discoveryMode: "agent_supplied_urls",
+      candidateCount: urls.length,
+      successfulSourceCount,
+      fetchedSourceCount,
+      selectedUrl: best?.item.url || null,
+      selectedTitle: selectedSource?.title || null,
+      fetchStatus: best?.item.httpStatus || null,
+      fields: selectedFields,
+      fieldEvidence: selectedEvidence,
+      missingFields,
+      missingRequired,
+      results,
+      attempts,
+      rendering: "static-http-only",
+    },
+    sources,
+    warnings,
+  });
+}
+
+
+/**
  * Creates a bounded Research workflow for caller-supplied public URLs only.
  *
  * ExportFlow does not discover websites or perform general web search. Every
@@ -193,7 +294,7 @@ export function createResearchPipeline({
       "no-browser-runtime",
     ],
     async execute(input = {}) {
-      const validated = validateInput(input);
+      const validated = validateResearchInput(input);
       const signal = input.signal;
       const throwIfCancelled = () => {
         if (signal?.aborted) throw Object.assign(new Error("Task was cancelled."), { code: "TASK_CANCELLED" });
