@@ -85,36 +85,39 @@ test("billing flag off leaves task balances and ledger untouched", async () => {
   } finally { fixture.close(); }
 });
 
-test("Research reserves and settles exactly one EF Credit for one successful output receipt", async () => {
+test("Research reserves one EF Credit per supplied URL and settles per successful source receipt", async () => {
   const fixture = createDurableTaskD1();
   try {
-    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 1 });
+    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 9007199254740991 });
     await seedAccount(fixture);
     const taskId = "task_research_ef_001";
-    const receiptId = taskId + ":research:source:1";
+    const urls = [1, 2, 3].map((index) => `https://research-${index}.example.com/`);
+    const receiptIds = urls.map((_, index) => taskId + ":research:source:" + (index + 1));
+    const digests = ["d", "e", "f"].map((value) => value.repeat(64));
+    const sources = urls.map((url, index) => ({
+      url, retrievedAt: NOW,
+      evidence: [{ type: "http_response", status: 200, bytes: 128 + index, responseSha256: digests[index] }],
+    }));
     const executeTask = async (_input, options) => ({
       id: options.idFactory(),
       state: "succeeded",
       execution: { path: "request", operation: "research", adapterId: "web.research.v1" },
       timestamps: { createdAt: NOW, startedAt: NOW, completedAt: NOW },
-      usage: { billableOutput: candidate("research", "successful_research", [receiptId], { digest: "d".repeat(64), responseBytes: 128 }) },
+      usage: { billableOutput: candidate("research", "successful_research", receiptIds, { digests, responseBytes: 128 }) },
       events: [],
       errors: [],
       result: {
         status: "succeeded",
-        data: { selectedUrl: "https://example.com/", fields: { title: "Example" } },
-        sources: [{
-          url: "https://example.com/",
-          retrievedAt: NOW,
-          evidence: [{ type: "http_response", status: 200, bytes: 128, responseSha256: "d".repeat(64) }],
-        }],
+        data: { selectedUrl: urls[0], fields: { title: "Example" } },
+        sources,
         warnings: [],
       },
     });
+    const input = { goal: "Research three supplied URLs", operation: "research", urls, schema: { fields: [{ name: "title", type: "string" }] } };
     const result = await executeDurableTask({
       db: fixture.db,
       identity: { tenantId: TENANT, planCode: "developer", policyVersion: "test-v1", quotaPeriod: "daily", requestLimit: 1 },
-      input: { goal: "Research one supplied URL", operation: "research", urls: ["https://example.com/"], schema: { fields: [{ name: "title", type: "string" }] } },
+      input,
       idempotencyKey: "research-credit-idem-001",
       executeTask,
       now: () => NOW,
@@ -124,19 +127,20 @@ test("Research reserves and settles exactly one EF Credit for one successful out
     assert.equal(result.ok, true);
     assert.equal(result.task.state, "succeeded");
     assert.equal(result.task.usage.billableOutput.unitCode, "successful_research");
-    assert.equal(result.task.usage.billableOutput.receiptCount, 1);
+    assert.equal(result.task.usage.billableOutput.successfulUnits, 3);
+    assert.equal(result.task.usage.billableOutput.receiptCount, 3);
     const reservation = fixture.sqlite.prepare(
-      "SELECT operation,status,reserved_amount,settled_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+      "SELECT operation,status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
     ).get(TENANT, taskId);
-    assert.deepEqual({ ...reservation }, { operation: "research", status: "settled", reserved_amount: 1, settled_amount: 1 });
+    assert.deepEqual({ ...reservation }, { operation: "research", status: "settled", reserved_amount: 3, settled_amount: 3, released_amount: 0 });
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
-    assert.equal(account.available_balance, 999);
+    assert.equal(account.available_balance, 997);
     assert.equal(account.reserved_balance, 0);
-    assert.equal(account.consumed_lifetime, 1);
+    assert.equal(account.consumed_lifetime, 3);
     const replay = await executeDurableTask({
       db: fixture.db,
       identity: { tenantId: TENANT, planCode: "developer", policyVersion: "test-v1", quotaPeriod: "daily", requestLimit: 1 },
-      input: { goal: "Research one supplied URL", operation: "research", urls: ["https://example.com/"], schema: { fields: [{ name: "title", type: "string" }] } },
+      input,
       idempotencyKey: "research-credit-idem-001",
       executeTask,
       now: () => NOW,
@@ -145,50 +149,70 @@ test("Research reserves and settles exactly one EF Credit for one successful out
     });
     assert.equal(replay.ok, true);
     assert.equal(replay.replayed, true);
-    assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT)).consumed_lifetime, 1);
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT)).consumed_lifetime, 3);
   } finally { fixture.close(); }
 });
 
-test("partial and failed Research release the full one-credit reservation", async () => {
-  for (const state of ["partial", "failed"]) {
-    const fixture = createDurableTaskD1();
-    try {
-      seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 1 });
-      await seedAccount(fixture);
-      const taskId = state === "partial" ? "task_research_partial_01" : "task_research_failed_01";
-      const receiptId = taskId + ":research:source:1";
-      const reservation = await reserveTaskCredits({
-        env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
-        taskId, operation: "research", input: { urls: ["https://example.com/"] },
-        expiresAt: EXPIRY, now: () => NOW,
-      });
-      assert.equal(reservation.reservedAmount, 1);
-      seedTask(fixture.sqlite, {
-        taskId, operation: "research", state,
-        usage: state === "partial"
-          ? { billableOutput: candidate("research", "successful_research", [receiptId], { digest: "d".repeat(64) }) }
-          : undefined,
-      });
-      if (state === "partial") {
-        insertSourceReceipt(fixture.sqlite, {
-          id: receiptId, taskId, operation: "research", unitCode: "successful_research", digest: "d".repeat(64),
-        });
-      }
+test("partial Research settles only successful URL receipts and releases the unused reservation", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 9007199254740991 });
+    await seedAccount(fixture);
+    const taskId = "task_research_partial_01";
+    const urls = ["https://one.example.com/", "https://two.example.com/"];
+    const receiptId = taskId + ":research:source:1";
+    const reservation = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+      taskId, operation: "research", input: { urls }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    assert.equal(reservation.reservedAmount, 2);
+    seedTask(fixture.sqlite, {
+      taskId, operation: "research", state: "partial",
+      usage: { billableOutput: candidate("research", "successful_research", [receiptId], { digest: "d".repeat(64) }) },
+    });
+    insertSourceReceipt(fixture.sqlite, {
+      id: receiptId, taskId, operation: "research", unitCode: "successful_research", digest: "d".repeat(64),
+    });
+    const result = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+    assert.equal(result.settled, true);
+    assert.equal(result.settledAmount, 1);
+    assert.equal(result.releasedAmount, 1);
+    const stored = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.deepEqual({ ...stored }, { status: "settled", reserved_amount: 2, settled_amount: 1, released_amount: 1 });
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 999);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 1);
+  } finally { fixture.close(); }
+});
 
-      const result = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
-      assert.equal(result.settled, false);
-      assert.equal(result.released, true);
-      assert.equal(result.reason, "research_not_successful");
-      const stored = fixture.sqlite.prepare(
-        "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
-      ).get(TENANT, taskId);
-      assert.deepEqual({ ...stored }, { status: "released", reserved_amount: 1, settled_amount: 0, released_amount: 1 });
-      const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
-      assert.equal(account.available_balance, 1000);
-      assert.equal(account.reserved_balance, 0);
-      assert.equal(account.consumed_lifetime, 0);
-    } finally { fixture.close(); }
-  }
+test("failed Research releases all URL reservations when no source succeeded", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 9007199254740991 });
+    await seedAccount(fixture);
+    const taskId = "task_research_failed_01";
+    const urls = ["https://one.example.com/", "https://two.example.com/"];
+    const reservation = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
+      taskId, operation: "research", input: { urls }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    assert.equal(reservation.reservedAmount, 2);
+    seedTask(fixture.sqlite, { taskId, operation: "research", state: "failed" });
+    const result = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
+    assert.equal(result.settled, false);
+    assert.equal(result.released, true);
+    const stored = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.deepEqual({ ...stored }, { status: "released", reserved_amount: 2, settled_amount: 0, released_amount: 2 });
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 1000);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.consumed_lifetime, 0);
+  } finally { fixture.close(); }
 });
 
 test("Fetch reserves before work and settles only against a persisted verified receipt", async () => {
