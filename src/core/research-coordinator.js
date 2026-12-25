@@ -1,6 +1,7 @@
 import { executeWebTask } from "./tasks.js";
 import { combineResearchSourceResults } from "./research.js";
 import { finalizeDurableResearchTask } from "./task-store.js";
+import { normalizeResult } from "./result.js";
 
 const LIMITS = Object.freeze({
   batchSize: 3,
@@ -234,11 +235,38 @@ export class ResearchCoordinator {
         schema: input.schema,
       });
     } catch {
-      this.sql.exec("UPDATE research_state SET status='failed',updated_at=? WHERE task_id=?", new Date().toISOString(), state.task_id);
-      return false;
+      const required = Array.isArray(input.schema?.required) ? input.schema.required : [];
+      const fields = Object.keys(input.schema?.properties || {});
+      aggregate = normalizeResult({
+        status: "failed",
+        data: {
+          discoveryMode: "agent_supplied_urls",
+          candidateCount: input.urls.length,
+          successfulSourceCount: 0,
+          fetchedSourceCount: 0,
+          selectedUrl: null,
+          selectedTitle: null,
+          fetchStatus: null,
+          fields: {},
+          fieldEvidence: [],
+          missingFields: fields,
+          missingRequired: required,
+          results: input.urls.map((url, index) => ({
+            rank: index + 1, url, status: "failed", reason: "SOURCE_RESULT_UNAVAILABLE",
+            fields: {}, fieldEvidence: [], missingFields: fields, missingRequired: required,
+            warnings: ["Persisted source result could not be reconciled."],
+          })),
+          attempts: input.urls.map(url => ({
+            url, requestedUrl: url, stage: "fetch", status: "failed", reason: "SOURCE_RESULT_UNAVAILABLE",
+          })),
+          rendering: "static-http-only",
+        },
+        sources: [],
+        warnings: ["One or more persisted Research source records could not be reconciled; no successful-source receipts were created for the fallback result."],
+      });
     }
 
-    const usageItems = sourceTasks.map(task => task.usage || {});
+    const usageItems = sourceTasks.map(task => task?.usage || {});
     const snapshots = usageItems.map(item => item.receipts).filter(item => item && typeof item === "object");
     const byAdapter = {};
     const sumMap = (target, source) => {
