@@ -1233,8 +1233,8 @@ export function createExportFlowPreviewWorker({
           transport: "Streamable HTTP",
           authentication: "OAuth 2.1 for ChatGPT; direct tenant API keys remain supported",
           tools: TOOL_DEFINITIONS.filter((tool) => env?.WEBSITE_MONITORING_ENABLED === "true" || !tool.name.startsWith("monitor_")).map((tool) => tool.name),
-           discoveryPolicy: "The connected AI Agent or caller supplies public HTTP(S) source URLs. ExportFlow validates destinations and performs bounded HTTP execution; web_research accepts 1–8 URLs.",
-           note: "For Fetch, Map, Crawl, Extract, and Research, supply public HTTP(S) URLs; Research accepts 1–8 URLs. ExportFlow validates destinations and performs bounded HTTP execution. web_screenshot provides static PNG capture through Cloudflare Browser Sessions; general browser interaction is not supported. Task execution requires a provisioned tenant and EXPORTFLOW_AUTH_DB binding.",
+           discoveryPolicy: "The connected AI Agent or caller supplies public HTTP(S) source URLs. ExportFlow validates destinations and performs bounded HTTP execution; web_research uses EF Credits-based per-source billing with no fixed URL-count ceiling.",
+           note: "For Fetch, Map, Crawl, Extract, and Research, supply public HTTP(S) URLs; Research has no fixed URL-count ceiling; EF Credits and the plan allowance govern volume. ExportFlow validates destinations and performs bounded HTTP execution. web_screenshot provides static PNG capture through Cloudflare Browser Sessions; general browser interaction is not supported. Task execution requires a provisioned tenant and EXPORTFLOW_AUTH_DB binding.",
         });
       }
       if (url.pathname === "/.well-known/oauth-protected-resource" ||
