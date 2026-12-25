@@ -227,6 +227,7 @@ export function createResearchPipeline({
           httpStatus: Number.isInteger(fetched.data.httpStatus ?? fetched.data.status)
             ? (fetched.data.httpStatus ?? fetched.data.status) : null,
           contentType: fetched.data.contentType || null,
+          title: fetched.sources?.[0]?.title || null,
           bytes: Number.isSafeInteger(fetched.data.bytes) ? fetched.data.bytes : null,
           fields: extracted.data, fieldEvidence: extracted.fieldEvidence,
           missingFields: extracted.missingFields, missingRequired: extracted.missingRequired,
@@ -279,7 +280,7 @@ export function createResearchPipeline({
         data: {
           discoveryMode: validated.discoveryMode, candidateCount: candidates.length,
           successfulSourceCount, fetchedSourceCount, selectedUrl: best?.finalUrl || null,
-          selectedTitle: best?.candidate.title || null, fetchStatus: best?.fetched.data.status || null,
+          selectedTitle: best?.fetched.sources?.[0]?.title || best?.candidate.title || null, fetchStatus: best?.fetched.data.status || null,
           fields: best?.extracted.data || {}, fieldEvidence: best?.extracted.fieldEvidence || [],
           missingFields: best?.extracted.missingFields || validated.schema.fields.map((field) => field.name),
           missingRequired: best?.extracted.missingRequired || [...validated.schema.required],
