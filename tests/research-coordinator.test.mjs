@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { ResearchCoordinator } from "../src/core/research-coordinator.js";
+import { executeWebTask } from "../src/core/tasks.js";
+import { createResearchPipeline } from "../src/core/research.js";
+import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
+import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
+
+function makeSqlStorage() {
+  const database = new DatabaseSync(":memory:");
+  const sql = {
+    exec(query, ...params) {
+      const trimmed = query.trimStart();
+      if (/^(CREATE|DROP|ALTER)\\b/i.test(trimmed)) {
+        database.exec(query);
+        return { toArray: () => [] };
+      }
+      const statement = database.prepare(query);
+      const reads = /^(SELECT|PRAGMA|WITH)\\b/i.test(trimmed) || /\\bRETURNING\\b/i.test(query);
+      const result = reads ? statement.all(...params) : statement.run(...params);
+      return { toArray: () => Array.isArray(result) ? result : [] };
+    },
+  };
+  const storage = {
+    sql,
+    transactionSync(callback) {
+      database.exec("BEGIN");
+      try { const value = callback(); database.exec("COMMIT"); return value; }
+      catch (error) { database.exec("ROLLBACK"); throw error; }
+    },
+    async setAlarm() {},
+  };
+  return { database, storage, close: () => database.close() };
+}
+function request(path, payload) {
+  return new Request("https://research-coordinator.internal" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+const identity = Object.freeze({
+  tenantId: "tenant_alpha", planCode: "developer", policyVersion: "test-v1",
+  quotaPeriod: "monthly", requestLimit: 0, scopes: ["tasks:research", "tasks:read"],
+});
+const urls = Array.from({ length: 5 }, (_, index) => "https://source-" + index + ".example.com/article");
+const schema = { type: "object", properties: { title: { type: "string", "x-source": "page:title" } }, required: ["title"] };
+
+function makeResearchAdapter() {
+  return createResearchPipeline({
+    runAdapter: async (_id, input) => {
+      const body = "<html><head><title>" + new URL(input.url).hostname + "</title></head><body>source content</body></html>";
+      const digest = createHash("sha256").update(body).digest("hex");
+      return {
+        status: "succeeded",
+        data: { status: 200, httpStatus: 200, contentType: "text/html; charset=utf-8", body,
+          finalUrl: input.url, bytes: Buffer.byteLength(body), responseSha256: digest },
+        sources: [{ url: input.url, retrievedAt: "2026-12-25T10:00:00.000Z",
+          evidence: [{ type: "http_response", status: 200, bytes: Buffer.byteLength(body), responseSha256: digest }] }],
+        warnings: [],
+      };
+    },
+    now: () => "2026-12-25T10:00:00.000Z",
+  });
+}
+
+test("Research coordinator batches sources, resumes after isolate recreation and settles EF receipts once", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const adapter = makeResearchAdapter();
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    RESEARCH_EXECUTE_TASK: (input, options) => executeWebTask(input, { ...options, researchAdapter: adapter }),
+  };
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
+  const input = { goal: "Research supplied sources", operation: "research", urls, schema, cacheMode: "default" };
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input,
+    idempotencyKey: "research-durable-replay-0001",
+    idFactory: () => "task_research_alpha_01",
+    executeTask: executeWebTask,
+    startResearch: async payload => {
+      const response = await coordinator.fetch(request("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.httpStatus, 202);
+    assert.equal(accepted.task.state, "running");
+    assert.equal(accepted.task.progress.totalSources, 5);
+    assert.equal(accepted.task.progress.completedSources, 0);
+
+    const replay = await executeDurableTask(options);
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.task.id, accepted.task.id);
+
+    await coordinator.alarm();
+    let progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.completedSources, 3);
+    assert.equal(progress.status, "running");
+
+    const resumed = new ResearchCoordinator({ storage: storage.storage }, env);
+    await resumed.alarm();
+    progress = await (await resumed.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.status, "succeeded");
+    assert.equal(progress.completedSources, 5);
+    assert.equal(progress.failedSources, 0);
+
+    const completed = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.state, "succeeded");
+    assert.equal(completed.task.result.data.candidateCount, 5);
+    assert.equal(completed.task.result.data.successfulSourceCount, 5);
+    assert.equal(completed.task.result.sources.length, 5);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(accepted.task.id).count, 5);
+
+    const settledReplay = await executeDurableTask(options);
+    assert.equal(settledReplay.ok, true);
+    assert.equal(settledReplay.replayed, true);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(accepted.task.id).count, 5);
+  } finally {
+    storage.close();
+    fixture.close?.();
+  }
+});
