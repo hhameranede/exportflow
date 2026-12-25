@@ -10,6 +10,7 @@ function fixture(format, overrides = {}) {
     parser: format === "pdf" ? "unpdf" : ["csv", "tsv"].includes(format) ? "papaparse" : "officeparser",
     parserVersion: "1.0.0",
     httpStatus: 200,
+    url: "https://example.com/document",
     inputBytes: 100,
     characters: 20,
     truncated: false,
