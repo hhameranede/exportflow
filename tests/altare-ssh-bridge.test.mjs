@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { posix } from "node:path";
 import { createAltareSshBridge } from "../cloudflare/altare-mcp-bridge/bridge-core.js";
+import { HostKeyPinStore } from "../cloudflare/altare-mcp-bridge/host-key-pin-store.js";
 
 const TOKEN = "test-only-mcp-token";
 const FINGERPRINT = "SHA256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -11,7 +12,6 @@ const BASE_ENV = {
   SSH_PORT: "2222",
   SSH_USER: "deploy",
   SSH_PRIVATE_KEY: "-----BEGIN OPENSSH PRIVATE KEY-----\\ntest\\n-----END OPENSSH PRIVATE KEY-----",
-  SSH_HOST_KEY_FINGERPRINT: FINGERPRINT,
 };
 
 function createFakeSftp() {
@@ -84,6 +84,7 @@ function createHarness(overrides = {}) {
   const calls = { connected: 0, options: null };
   const bridge = createAltareSshBridge({
     fingerprint: async () => FINGERPRINT,
+    pinHostKey: async ({ fingerprint }) => fingerprint === FINGERPRINT && overrides.PIN_ACCEPT !== false,
     connectSftp: async (options) => {
       calls.connected += 1;
       calls.options = options;
@@ -127,6 +128,7 @@ test("health reports configuration without exposing credentials", async () => {
   assert.equal(body.status, "ok");
   assert.equal(body.sshConfigured, true);
   assert.equal(body.hostKeyPinRequired, true);
+  assert.equal(body.hostKeyPinMode, "TOFU");
   assert.equal(JSON.stringify(body).includes(TOKEN), false);
   assert.equal(JSON.stringify(body).includes("BEGIN OPENSSH"), false);
 });
@@ -213,11 +215,11 @@ test("creates a directory without replacing an existing path", async () => {
   assert.equal(duplicate.isError, true);
 });
 
-test("requires a verified host-key fingerprint before connecting", async () => {
-  const { callTool, calls } = createHarness({ SSH_HOST_KEY_FINGERPRINT: "" });
+test("fails closed when the persistent TOFU pin store rejects a changed host key", async () => {
+  const { callTool, calls } = createHarness({ PIN_ACCEPT: false });
   const result = await toolData(await callTool("altare_ssh_status"));
   assert.equal(result.isError, true);
-  assert.equal(calls.connected, 0);
+  assert.equal(calls.connected, 1);
 });
 
 test("rejects symlink targets that resolve outside the user's starting directory", async () => {
@@ -256,4 +258,54 @@ test("refuses writes larger than 64 KiB", async () => {
   const result = await toolData(await callTool("altare_ssh_write_file", { path: "too-large.txt", content: "x".repeat(64 * 1024 + 1) }));
   assert.equal(result.isError, true);
   assert.equal(fake.state.writes, 0);
+});
+
+
+test("TOFU store pins the first key, accepts exact matches, and rejects changes", async () => {
+  const values = new Map();
+  const storage = {
+    async transaction(callback) {
+      return callback({
+        get: async (key) => values.get(key),
+        put: async (key, value) => values.set(key, value),
+      });
+    },
+  };
+  const store = new HostKeyPinStore({ storage });
+  const request = (fingerprint) => store.fetch(new Request("https://pin.internal/pin", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ fingerprint }),
+  }));
+
+  const first = await request(FINGERPRINT);
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).status, "pinned");
+  const same = await request(FINGERPRINT);
+  assert.equal(same.status, 200);
+  assert.equal((await same.json()).status, "verified");
+  const changed = await request("SHA256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  assert.equal(changed.status, 409);
+  assert.equal(values.get("host-key-fingerprint"), FINGERPRINT);
+});
+
+test("TOFU store refuses invalid fingerprints and has no reset endpoint", async () => {
+  const values = new Map();
+  const store = new HostKeyPinStore({
+    storage: {
+      async transaction(callback) {
+        return callback({
+          get: async (key) => values.get(key),
+          put: async (key, value) => values.set(key, value),
+        });
+      },
+    },
+  });
+  const invalid = await store.fetch(new Request("https://pin.internal/pin", {
+    method: "POST",
+    body: JSON.stringify({ fingerprint: "not-a-fingerprint" }),
+  }));
+  assert.equal(invalid.status, 400);
+  const reset = await store.fetch(new Request("https://pin.internal/reset", { method: "POST" }));
+  assert.equal(reset.status, 404);
 });
