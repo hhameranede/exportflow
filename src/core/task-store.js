@@ -444,6 +444,28 @@ async function verifyTaskOutputReceipt(db, receipt) {
     stored.created_at === receipt.createdAt);
 }
 
+async function verifyResearchOutputReceiptBatch(db, receipts) {
+  if (!Array.isArray(receipts) || receipts.length < 1) return true;
+  const tenantId = receipts[0].tenantId;
+  const taskId = receipts[0].taskId;
+  if (receipts.some((receipt) => receipt.tenantId !== tenantId || receipt.taskId !== taskId ||
+      receipt.operation !== "research" || receipt.unitCode !== "successful_research")) return false;
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+    "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id IN (SELECT value FROM json_each(?2))",
+  ).bind(tenantId, JSON.stringify(receipts.map((receipt) => receipt.receiptId))).all();
+  const byId = new Map((stored?.results || []).map((row) => [row.receipt_id, row]));
+  return receipts.every((receipt) => {
+    const row = byId.get(receipt.receiptId);
+    return Boolean(row && row.tenant_id === tenantId && row.task_id === taskId &&
+      row.operation === "research" && row.unit_code === "successful_research" &&
+      Number(row.successful_units) === 1 && row.source_digest === receipt.sourceDigest &&
+      Number(row.source_status) === receipt.sourceStatus &&
+      Number(row.response_bytes) === receipt.responseBytes &&
+      row.billing_status === receipt.billingStatus && row.created_at === receipt.createdAt);
+  });
+}
+
 async function verifyTaskSearchOutputReceipt(db, receipt) {
   const stored = await db.prepare(
     "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at " +
@@ -820,8 +842,23 @@ export async function executeDurableTask({
 
   const errorCode = executed?.errors?.[0]?.code || executed?.result?.data?.errorCode || null;
   try {
+    if (row.operation === "research") {
+      // Large Research tasks can produce many source receipts. Chunk D1 writes
+      // and readbacks so a large, credit-funded task never creates an oversized
+      // single D1 batch. Stable receipt IDs make retries idempotent.
+      const receiptBatchSize = 100;
+      for (let offset = 0; offset < outputReceipts.length; offset += receiptBatchSize) {
+        const chunk = outputReceipts.slice(offset, offset + receiptBatchSize);
+        await db.batch(chunk.map((receipt) => taskOutputReceiptInsert(db, receipt)));
+        if (!(await verifyResearchOutputReceiptBatch(db, chunk))) {
+          throw new Error("Research output receipt batch readback did not match immutable source evidence.");
+        }
+      }
+    }
     const statements = [];
-    for (const receipt of outputReceipts) statements.push(taskOutputReceiptInsert(db, receipt));
+    if (row.operation !== "research") {
+      for (const receipt of outputReceipts) statements.push(taskOutputReceiptInsert(db, receipt));
+    }
     if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
@@ -844,9 +881,11 @@ export async function executeDurableTask({
     if (!persistedTask || persistedTask.state !== finalState) {
       throw new Error("Task completion state was not updated.");
     }
-    for (const receipt of outputReceipts) {
-      if (!(await verifyTaskOutputReceipt(db, receipt))) {
-        throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    if (row.operation !== "research") {
+      for (const receipt of outputReceipts) {
+        if (!(await verifyTaskOutputReceipt(db, receipt))) {
+          throw new Error("Task output receipt readback did not match the immutable source evidence.");
+        }
       }
     }
     if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
