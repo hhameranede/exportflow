@@ -194,6 +194,71 @@ test("Research coordinator batches sources, resumes after isolate recreation and
 });
 
 
+test("Research coordinator ignores a stale source attempt after a newer lease commits", async () => {
+  const storage = makeSqlStorage();
+  const originalDateNow = Date.now;
+  let clockMs = Date.parse("2026-12-25T19:00:00.000Z");
+  Date.now = () => clockMs;
+  let calls = 0;
+  let releaseStaleAttempt;
+  const staleAttempt = new Promise(resolve => { releaseStaleAttempt = resolve; });
+  const successfulAdapter = makeResearchAdapter();
+  const env = {
+    RESEARCH_EXECUTE_TASK: (input, options) => {
+      calls += 1;
+      if (calls === 1) return staleAttempt;
+      return executeWebTask(input, { ...options, researchAdapter: successfulAdapter });
+    },
+  };
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
+  const taskId = "task_research_lease_01";
+  const input = { goal: "Exercise stale lease recovery", operation: "research",
+    urls: ["https://lease-race.example.com/article"], schema, cacheMode: "default" };
+  try {
+    const started = await coordinator.fetch(request("/start", {
+      taskId, tenantId: identity.tenantId, identity, input,
+    }));
+    assert.equal(started.status, 202);
+    const state = coordinator.one("SELECT * FROM research_state WHERE task_id=?", taskId);
+    const source = coordinator.one("SELECT * FROM research_sources WHERE source_index=0");
+    const staleRun = coordinator.runSource(state, source);
+    await Promise.resolve();
+    assert.equal(calls, 1);
+
+    clockMs += 60_001;
+    const newerState = coordinator.one("SELECT * FROM research_state WHERE task_id=?", taskId);
+    const newerSource = coordinator.one("SELECT * FROM research_sources WHERE source_index=0");
+    await coordinator.runSource(newerState, newerSource);
+    const committed = coordinator.one("SELECT status,attempts,result_json FROM research_sources WHERE source_index=0");
+    assert.equal(committed.status, "succeeded");
+    assert.equal(committed.attempts, 2);
+    assert.ok(committed.result_json);
+
+    releaseStaleAttempt({
+      id: taskId, state: "failed",
+      result: { status: "failed", data: {}, sources: [], warnings: [] },
+      errors: [{ code: "PERMANENT_FAILURE", message: "stale attempt" }],
+      usage: { requestsAttempted: 1, responseBytes: 0, receipts: [] },
+      execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
+      timestamps: { completedAt: new Date(clockMs).toISOString() },
+    });
+    await staleRun;
+
+    const finalSource = coordinator.one("SELECT status,attempts,result_json FROM research_sources WHERE source_index=0");
+    const finalState = coordinator.one("SELECT completed_count,failed_count FROM research_state WHERE task_id=?", taskId);
+    assert.equal(finalSource.status, "succeeded");
+    assert.equal(finalSource.attempts, 2);
+    assert.equal(finalSource.result_json, committed.result_json);
+    assert.equal(finalState.completed_count, 1);
+    assert.equal(finalState.failed_count, 0);
+    assert.equal(calls, 2);
+  } finally {
+    Date.now = originalDateNow;
+    storage.close();
+  }
+});
+
+
 test("Research coordinator retries a transient source and recovers an interrupted D1 receipt finalization", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();

@@ -304,10 +304,13 @@ export class ResearchCoordinator {
       timestamps: { completedAt: new Date().toISOString() },
     };
     this.ctx.storage.transactionSync(() => {
-      this.sql.exec(
-        "UPDATE research_sources SET status=?,lease_until=0,result_json=?,updated_at=? WHERE source_index=? AND status='running' AND lease_until=?",
+      const committed = this.one(
+        "UPDATE research_sources SET status=?,lease_until=0,result_json=?,updated_at=? WHERE source_index=? AND status='running' AND lease_until=? RETURNING source_index",
         terminal, JSON.stringify(normalized), new Date().toISOString(), source.source_index, leaseUntil,
       );
+      // A worker whose lease expired must not update task progress after a newer
+      // attempt has claimed or committed this source.
+      if (!committed) return;
       this.sql.exec(
         "UPDATE research_state SET completed_count=completed_count+1,failed_count=failed_count+?,status='running',updated_at=? WHERE task_id=?",
         terminal === "failed" ? 1 : 0, new Date().toISOString(), state.task_id,
