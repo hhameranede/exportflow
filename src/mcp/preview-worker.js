@@ -3,7 +3,7 @@ import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
 import { quoteCreditTask } from "../core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "../core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "../core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -878,6 +878,15 @@ export function createExportFlowPreviewWorker({
       });
       if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
       let task = found.task;
+      if (task.execution?.operation === "research" && task.state === "running") {
+        try {
+          task = { ...task, progress: await getResearchCoordinatorStatus(env?.RESEARCH_COORDINATOR, {
+            taskId: task.id, tenantId: taskIdentity.tenantId,
+          }) };
+        } catch {
+          return toolContent({ error: "RESEARCH_COORDINATOR_UNAVAILABLE", message: "Research progress is temporarily unavailable." }, true);
+        }
+      }
       if (task.execution?.operation === "crawl" && task.state === "running") {
         try {
           task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
@@ -935,6 +944,7 @@ export function createExportFlowPreviewWorker({
       signal: request.signal,
       executeTask: executeWebTask,
       startCrawl: ({ taskId, tenantId, input: crawlInput }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input: crawlInput }),
+      ...(env?.RESEARCH_COORDINATOR ? { startResearch: ({ taskId, tenantId, identity, input: researchInput }) => startResearchCoordinator(env.RESEARCH_COORDINATOR, { taskId, tenantId, identity, input: researchInput }) } : {}),
       executeOptions: { geminiApiKey: env?.GEMINI_API_KEY, geminiModel: env?.GEMINI_LIVE_MODEL },
     });
     if (!outcome.ok) {
