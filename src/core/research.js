@@ -3,11 +3,6 @@ import { executeAdapter } from "./adapters.js";
 import { DEFAULT_EXPORTFLOW_USER_AGENT, validatePublicHttpUrl } from "./http-fetch.js";
 import { extractFromStructuredSources, validateExtractionSchema } from "./extract.js";
 
-export const RESEARCH_PIPELINE_LIMITS = Object.freeze({
-  maxCandidates: 8,
-  defaultCandidates: 2,
-});
-
 export class ResearchPipelineError extends Error {
   constructor(code, message, httpStatus = 400) {
     super(message);
@@ -22,11 +17,10 @@ function validateInput(input) {
     throw new ResearchPipelineError("INVALID_INPUT", "Research input must be an object.");
   }
   if (input.query !== undefined || input.source !== undefined || input.limit !== undefined || input.candidateLimit !== undefined) {
-    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply 1 to 8 public HTTP(S) URLs in urls.");
+    throw new ResearchPipelineError("INVALID_INPUT", "ExportFlow does not search or discover websites. Supply caller-selected public HTTP(S) URLs in urls.");
   }
-  if (!Array.isArray(input.urls) || input.urls.length < 1 ||
-      input.urls.length > RESEARCH_PIPELINE_LIMITS.maxCandidates) {
-    throw new ResearchPipelineError("INVALID_URLS", "Research requires 1 to 8 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites.");
+  if (!Array.isArray(input.urls) || input.urls.length < 1) {
+    throw new ResearchPipelineError("INVALID_URLS", "Research requires at least one caller-supplied public HTTP(S) URL. ExportFlow does not discover websites.");
   }
   const seen = new Set();
   const urls = input.urls.map((candidate) => {
@@ -57,7 +51,6 @@ function validateInput(input) {
     urls,
     discoveryMode: "agent_supplied_urls",
     cacheMode,
-    candidateLimit: urls.length,
     schema,
     rawSchema: input.schema,
   };
@@ -144,13 +137,9 @@ export function createResearchPipeline({
     family: "web",
     capabilities: ["caller-supplied-urls", "fetch", "extract", "source-evidence"],
     authMode: "injected-internal-adapters",
-    limits: {
-      maxCandidates: RESEARCH_PIPELINE_LIMITS.maxCandidates,
-    },
     restrictions: [
       "caller-supplied-urls-only",
       "no-website-discovery",
-      "bounded-candidates",
       "supplied-urls-revalidated",
       "no-LLM-inference",
       "static-http-only",
