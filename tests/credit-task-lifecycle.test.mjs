@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
@@ -85,21 +86,41 @@ test("billing flag off leaves task balances and ledger untouched", async () => {
   } finally { fixture.close(); }
 });
 
-test("per-URL Research pricing migration removes the fixed one-unit ceiling in shared and customer D1", () => {
-  for (const options of [{}, { customerTenantMigrations: true, customerPdfPageMigrations: true }]) {
-    const fixture = createDurableTaskD1(options);
-    try {
-      const activeRule = fixture.sqlite.prepare(
-        "SELECT r.credits_per_unit,r.max_units FROM credit_rate_rules r " +
-        "JOIN credit_rate_policies p ON p.policy_version=r.policy_version " +
-        "WHERE p.status='active' AND r.status='active' AND r.operation='research' " +
-        "AND r.unit_code='successful_research' LIMIT 1",
-      ).get();
-      assert.equal(Number(activeRule.credits_per_unit), 1);
-      assert.equal(Number(activeRule.max_units), 9007199254740991);
-    } finally { fixture.close(); }
-  }
+test("Research per-URL pricing migration removes the old one-unit ceiling", () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const priorPolicy = "research-prior-policy-v1";
+    sqlitePolicySeed(fixture.sqlite, priorPolicy, NOW);
+    fixture.sqlite.exec(readFileSync(
+      new URL("../migrations/0028_research_per_url_ef_pricing.sql", import.meta.url),
+      "utf8",
+    ));
+    const activeRule = fixture.sqlite.prepare(
+      "SELECT r.credits_per_unit,r.max_units FROM credit_rate_rules r " +
+      "JOIN credit_rate_policies p ON p.policy_version=r.policy_version " +
+      "WHERE p.status='active' AND r.status='active' AND r.operation='research' " +
+      "AND r.unit_code='successful_research' LIMIT 1",
+    ).get();
+    assert.equal(Number(activeRule.credits_per_unit), 1);
+    assert.equal(Number(activeRule.max_units), 9007199254740991);
+  } finally { fixture.close(); }
 });
+
+function sqlitePolicySeed(sqlite, policyVersion, timestamp) {
+  sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'draft',?2,?2)",
+  ).run(policyVersion, timestamp);
+  sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES (?1,'research','successful_research',1,'exact',0,1,'active')",
+  ).run(policyVersion);
+  sqlite.prepare(
+    "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
+    "VALUES ('developer',?1,5000,?2,'draft')",
+  ).run(policyVersion, timestamp);
+  sqlite.prepare("UPDATE credit_plan_grants SET status='active' WHERE policy_version=?1").run(policyVersion);
+  sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1").run(policyVersion);
+}
 
 test("Research reserves one EF Credit per supplied URL and settles per successful source receipt", async () => {
   const fixture = createDurableTaskD1();
