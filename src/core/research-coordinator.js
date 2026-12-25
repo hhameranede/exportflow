@@ -278,7 +278,7 @@ export class ResearchCoordinator {
     const attempts = Number(claimed.attempts);
     const errorCode = result?.errors?.[0]?.code || result?.result?.data?.errorCode || executionError?.code;
     const firstAttempt = result?.result?.data?.attempts?.[0];
-    const upstreamStatus = Number(firstAttempt?.httpStatus);
+    const upstreamStatus = Number.isInteger(firstAttempt?.httpStatus) ? firstAttempt.httpStatus : null;
     const transientHttpStatus = [408, 425, 429].includes(upstreamStatus) ||
       (upstreamStatus >= 500 && upstreamStatus <= 599);
     const retryableFetchFailure = firstAttempt?.reason === "UPSTREAM_FETCH_FAILED" &&
