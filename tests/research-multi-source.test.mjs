@@ -307,6 +307,31 @@ test("Research aggregation preserves requested URL provenance across a safe redi
   assert.equal(combined.sources[0].evidence.find(item => item.type === "agent_supplied_url").requestedUrl, requestedUrl);
 });
 
+test("Research aggregation rejects source and final-attempt URL disagreement", async () => {
+  const url = "https://one.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, "One"),
+  });
+  const completed = await pipeline.execute({ urls: [url], schema });
+  const tamperedSource = {
+    ...completed,
+    sources: completed.sources.map(source => ({ ...source, url: "https://other.example.com/" })),
+  };
+  const tamperedAttempt = {
+    ...completed,
+    data: {
+      ...completed.data,
+      attempts: completed.data.attempts.map(attempt => ({ ...attempt, url: "https://other.example.com/" })),
+    },
+  };
+  for (const tampered of [tamperedSource, tamperedAttempt]) {
+    assert.throws(
+      () => combineResearchSourceResults({ urls: [url], sourceResults: [tampered], schema }),
+      error => error.code === "INVALID_SOURCE_RESULTS",
+    );
+  }
+});
+
 test("Research aggregation rejects a terminal status that disagrees with its source result", async () => {
   const url = "https://one.example.com/article";
   const pipeline = createResearchPipeline({
