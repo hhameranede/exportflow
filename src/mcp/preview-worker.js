@@ -147,7 +147,6 @@ const READ_ONLY_TOOL_NAMES = new Set([
 const RESEARCH_URLS_SCHEMA = {
   type: "array",
   minItems: 1,
-  maxItems: 8,
   items: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH },
 };
 const CACHE_MODE_SCHEMA = { type: "string", enum: ["default", "bypass"] };
@@ -404,7 +403,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Extracts explicit fields from a caller-supplied public URL. Supported inputs include static HTML/XHTML, JSON, JSON Lines (NDJSON), XML/SVG, TXT, CSV/TSV, PDF text, DOCX, XLSX, PPTX, ODT, ODS, ODP, ODG, RTF, Markdown, EPUB and LaTeX. Use x-source prefixes matching the format (for example json:path.to.value, jsonl:records.id, xml:root.child, csv:Column Name, pdf:text, docx:text, pptx:text, md:text or epub:text). JSONL is limited to 1,000 non-empty records; TSV uses the bounded CSV parser and preserves values as strings. Office-family documents are parsed to bounded text only; macros, attachments and OCR are not processed, and spreadsheet formulas are never executed. PDF extraction returns bounded PDF text from its text layer only (1 MiB input, 10 pages, 65,536 output characters, 5-second parser deadline); scanned pages are not OCR-processed. CSV values remain strings, including formula-looking cells. For HTML, set includeArticle: true to add optional Mozilla Readability article text (up to 20,000 characters) with source provenance. Missing fields are never guessed. Requires tasks:extract.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, schema: SCHEMA_SCHEMA, includeArticle: { type: "boolean", description: "Add up to 20,000 characters of Mozilla Readability article text for HTML responses." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url", "schema"], additionalProperties: false } },
   { name: "web_research", title: "Research supplied public URLs",
-    description: "Requires 1–8 public HTTP(S) URLs supplied by the caller or AI Agent. ExportFlow does not search the web, discover websites, or find URLs. It validates the supplied candidates, performs bounded Fetch and deterministic Extract, and returns source evidence. If no URL is available, use your own discovery capability first and ask the caller for a URL when needed. JavaScript rendering is not supported. Requires tasks:research.",
+    description: "Accepts caller-supplied public HTTP(S) URLs; the number of URLs is governed by the tenant's available EF Credits and plan allowance, not a fixed per-task URL cap. ExportFlow does not search the web or discover URLs. Processes sources in resumable batches and returns per-source extraction evidence and usage. If no URL is available, use your own discovery capability first. JavaScript rendering is not supported. Requires tasks:research.",
     inputSchema: {
       type: "object",
       properties: { urls: RESEARCH_URLS_SCHEMA, schema: SCHEMA_SCHEMA, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } },
@@ -595,7 +594,7 @@ function validateToolArguments(name, args) {
   if (name === "web_extract" && args.includeArticle !== undefined && typeof args.includeArticle !== "boolean") return "includeArticle must be a boolean.";
   if (args.cacheMode !== undefined && !["default", "bypass"].includes(args.cacheMode)) return "cacheMode must be default or bypass.";
   if (name === "web_research") {
-    if (!Array.isArray(args.urls) || args.urls.length < 1 || args.urls.length > 8) return "web_research requires 1 to 8 caller-supplied public HTTP(S) URLs; ExportFlow does not discover websites.";
+    if (!Array.isArray(args.urls) || args.urls.length < 1) return "web_research requires at least one caller-supplied public HTTP(S) URL; ExportFlow does not discover websites.";
     const normalized = [];
     for (const value of args.urls) {
       if (!isValidHttpUrl(value)) return "every urls item must be a valid public HTTP(S) URL.";
@@ -713,7 +712,7 @@ export function createExportFlowPreviewWorker({
         unavailable: [],
         browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, cacheTtlSec: 600 },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 500, defaultCrawlPages: 100, maxCrawlDepth: 5, maxCrawlPageBytes: 131_072, maxCrawlTotalBytes: 33_554_432, maxCrawlPageRead: 10, maxMapUrls: 250, maxResearchCandidates: 8 },
+        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPages: 500, defaultCrawlPages: 100, maxCrawlDepth: 5, maxCrawlPageBytes: 131_072, maxCrawlTotalBytes: 33_554_432, maxCrawlPageRead: 10, maxMapUrls: 250 },
         limitScope: {
           adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
           publicTasks: "limits describes the exposed MCP task contract. web_crawl uses a Durable Object coordinator with separate public-task page and depth ceilings; these are not the low-level web.crawl.v1 adapter ceilings.",
