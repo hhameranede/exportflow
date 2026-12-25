@@ -216,3 +216,35 @@ test("Research aggregation rejects source results assigned to the wrong manifest
     error => error.code === "INVALID_SOURCE_RESULTS",
   );
 });
+
+
+test("Research aggregation rejects multi-source executions even when their first URL matches the manifest slot", async () => {
+  const urls = ["https://one.example.com/article", "https://two.example.com/article"];
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, input.url.includes("one.") ? "One" : "Two"),
+  });
+  const multiSourceResults = await Promise.all([
+    pipeline.execute({ urls: [urls[0], urls[1]], schema }),
+    pipeline.execute({ urls: [urls[1], urls[0]], schema }),
+  ]);
+  assert.throws(
+    () => combineResearchSourceResults({ urls, sourceResults: multiSourceResults, schema }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
+
+test("Research aggregation rejects non-terminal one-source records", async () => {
+  const url = "https://one.example.com/article";
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, "One"),
+  });
+  const completed = await pipeline.execute({ urls: [url], schema });
+  assert.throws(
+    () => combineResearchSourceResults({
+      urls,
+      sourceResults: [{ ...completed, status: "running" }],
+      schema,
+    }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
