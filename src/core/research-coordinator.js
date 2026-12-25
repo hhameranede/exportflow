@@ -117,7 +117,7 @@ export class ResearchCoordinator {
     let body;
     try { body = await this.payload(request); }
     catch (error) { return json({ error: error.message }, error.status || 400); }
-    if (!isResearchInput(body.input) || body.input.urls.length > 500 ||
+    if (!isResearchInput(body.input) ||
         !body.identity || body.identity.tenantId !== body.tenantId) {
       return json({ error: "invalid_research_input" }, 400);
     }
@@ -180,7 +180,13 @@ export class ResearchCoordinator {
     }
     const attempts = Number(claimed.attempts);
     const errorCode = result?.errors?.[0]?.code || result?.result?.data?.errorCode;
-    if ((!result || result.state === "failed") && TRANSIENT.has(errorCode) && attempts < LIMITS.maxAttempts) {
+    const firstAttempt = result?.result?.data?.attempts?.[0];
+    const upstreamStatus = Number(firstAttempt?.httpStatus);
+    const retryableFailure = TRANSIENT.has(errorCode) ||
+      firstAttempt?.reason === "UPSTREAM_FETCH_FAILED" ||
+      [408, 425, 429].includes(upstreamStatus) ||
+      (upstreamStatus >= 500 && upstreamStatus <= 599);
+    if ((!result || result.state === "failed") && retryableFailure && attempts < LIMITS.maxAttempts) {
       const retryAt = Date.now() + LIMITS.retryBaseMs * (2 ** (attempts - 1));
       this.sql.exec(
         "UPDATE research_sources SET status='queued',lease_until=0,next_attempt_at=?,updated_at=? WHERE source_index=? AND status='running' AND lease_until=?",
