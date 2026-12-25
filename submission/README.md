@@ -7,13 +7,13 @@ This package connects ChatGPT to ExportFlow's public Production MCP service and 
 - `plugin.json` — listing metadata, onboarding skill reference, review prompts, and exactly five positive / three negative reviewer test cases.
 - `chatgpt-app-submission.json` — Apps submission import metadata with explicit tool annotations, per-hint justifications, and five positive / three negative test cases.
 - `mcp.json` — Production Streamable HTTP MCP endpoint and OAuth Dynamic Client Registration configuration.
-- `skills/exportflow-agent-execution/SKILL.md` — agent operating guide for URL-first execution, Fetch, Map, Crawl, Extract, Research, Screenshot, optional Monitoring, task retrieval, and safe handling.
+- `skills/exportflow-agent-execution/SKILL.md` — agent operating guide for URL-first execution, Fetch, Map, Crawl, Extract, paginated Research, Screenshot, optional Monitoring, task retrieval, and safe handling.
 - `assets/exportflow-mark.svg` — ExportFlow app icon.
 - `README.md` — this package guide.
 
 ## Product boundary
 
-ExportFlow executes against specific public HTTP(S) URLs selected by the user or agent. It is not a query-based web search engine or an unrestricted interactive browser. Agents can perform discovery separately using their host capabilities, then pass selected URLs to ExportFlow. The skill instructs the agent to inspect the live capability catalog and use feature-gated tools only when actually exposed.
+ExportFlow executes against specific public HTTP(S) URLs selected by the user or agent. It is not a query-based web search engine or an unrestricted interactive browser. Agents can perform discovery separately using their host capabilities, then pass selected URLs to ExportFlow. The skill instructs the agent to inspect the live capability catalog and use feature-gated tools only when actually exposed. Large Research results retain a compact Task manifest and can be read through bounded keyset pages using the existing `web_task_status` tool.
 
 ## Production connection
 
