@@ -42,6 +42,7 @@ jobs:
         run: |
           node --check cloudflare/altare-mcp-bridge/bridge-core.js
           node --check cloudflare/altare-mcp-bridge/worker.js
+          node --check cloudflare/altare-mcp-bridge/host-key-pin-store.js
       - name: Build isolated Preview Worker bundle
         run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir "$RUNNER_TEMP/altare-ssh-bridge-bundle" --config cloudflare/altare-mcp-bridge/wrangler.toml
       - name: Create compressed Worker payload for the connected Cloudflare account
@@ -83,6 +84,7 @@ jobs:
           assert.equal(health.sshConfigured, false, "SSH must remain unconfigured until approved secret setup.");
           assert.equal(health.mcpAuthConfigured, false, "MCP bearer must remain unconfigured until approved secret setup.");
           assert.equal(health.hostKeyPinRequired, true);
+          assert.equal(health.hostKeyPinMode, "TOFU");
           assert.equal(health.workstationRequired, false);
           const mcpResponse = await fetch(origin + "/mcp", {
             method: "POST",
