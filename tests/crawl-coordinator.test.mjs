@@ -6,7 +6,7 @@ import { CrawlCoordinator, determineCrawlTerminalState } from "../src/core/crawl
 import { executeDurableTask } from "../src/core/task-store.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
-import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed } from "../src/core/map-crawl.js";
+import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed, fetchCrawlCoordinatorPage } from "../src/core/map-crawl.js";
 
 function makeSqlStorage() {
   const database = new DatabaseSync(":memory:");
@@ -1020,3 +1020,40 @@ test("Crawl follows a bounded sitemap index and deduplicates tracking variants b
   assert.equal(seed.queue.filter(item => item.url === "https://example.com/docs").length, 1);
   assert.equal(seed.queue.some(item => item.url.endsWith("sitemap-child.xml")), false);
 });
+
+
+test("Crawl page fetch classifies transient HTTP statuses for bounded retry and permanent statuses as terminal", async () => {
+  const session = {
+    origin: "https://example.com",
+    robots: { policy: { productToken: "ExportFlowBot", sitemaps: [], rules: [] } },
+    maxPageBytes: CRAWL_COORDINATOR_LIMITS.maxPageBytes,
+    maxTotalBytes: CRAWL_COORDINATOR_LIMITS.maxTotalBytes,
+    totalBytes: 0,
+    cacheMode: "bypass",
+  };
+  for (const status of [408, 425, 429, 500, 503, 599]) {
+    const result = await fetchCrawlCoordinatorPage(
+      { url: "https://example.com/transient-" + status, depth: 1 },
+      session,
+      { fetchResource: async url => ({
+        status, finalUrl: url, contentType: "text/plain", bytes: 0, body: "",
+      }) },
+    );
+    assert.equal(result.page, null, "HTTP " + status + " must not produce a page");
+    assert.equal(result.retryable, true, "HTTP " + status + " must use bounded retry");
+    assert.deepEqual(result.warnings, []);
+  }
+  for (const status of [400, 401, 403, 404, 410]) {
+    const result = await fetchCrawlCoordinatorPage(
+      { url: "https://example.com/permanent-" + status, depth: 1 },
+      session,
+      { fetchResource: async url => ({
+        status, finalUrl: url, contentType: "text/plain", bytes: 0, body: "",
+      }) },
+    );
+    assert.equal(result.page, null, "HTTP " + status + " must not produce a page");
+    assert.equal(result.retryable, false, "HTTP " + status + " must not consume another attempt");
+    assert.deepEqual(result.warnings, ["A page returned HTTP " + status + "."]);
+  }
+});
+
