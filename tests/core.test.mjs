@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
-import { ExtractionError, extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
+import { ExtractionError, extractFromStructuredSources, extractHtmlPageMetadata, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
 import { normalizeResult } from "../src/core/result.js";
@@ -2232,4 +2232,33 @@ test("Sitemap location extraction removes duplicate URLs while preserving order"
   assert.equal(new Set(result).size, 200);
   assert.equal(result[0], "https://example.com/page-0");
   assert.equal(result.at(-1), "https://example.com/page-199");
+});
+
+
+test("HTML page metadata is bounded, entity-decoded, and resolves canonical URLs", async () => {
+  const html = '<html><head><title>Example &amp; Co</title>' +
+    '<meta name="description" content="A useful &amp; concise description">' +
+    '<meta property="og:site_name" content="Example">' +
+    '<link rel="canonical" href="../canonical?ref=main"></head>' +
+    '<body><h1>Welcome &amp; learn</h1></body></html>';
+  const metadata = await extractHtmlPageMetadata(html, "https://example.com/docs/page");
+  assert.deepEqual(metadata, {
+    title: "Example & Co",
+    heading: "Welcome & learn",
+    description: "A useful & concise description",
+    siteName: "Example",
+    canonical: "https://example.com/canonical?ref=main",
+  });
+});
+
+test("Fetch includes bounded HTML page metadata and source title", async () => {
+  const html = '<html><head><title>Fetched page</title>' +
+    '<meta name="description" content="Fetch metadata fixture"></head><body>Body</body></html>';
+  const result = await executeAdapter("http.fetch.v1", { url: "https://example.com/page" }, {
+    fetchImpl: async () => response(html, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.pageMetadata.title, "Fetched page");
+  assert.equal(result.data.pageMetadata.description, "Fetch metadata fixture");
+  assert.equal(result.sources[0].title, "Fetched page");
 });
