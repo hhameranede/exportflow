@@ -11,6 +11,7 @@ const LIMITS = Object.freeze({
   alarmDelayMs: 250,
   retentionMs: 24 * 60 * 60 * 1000,
   maxPayloadBytes: 65_536,
+  maxResultPageBytes: 900_000,
 });
 const TERMINAL = new Set(["succeeded", "partial", "failed"]);
 const TRANSIENT = new Set(["UPSTREAM_TIMEOUT", "UPSTREAM_FETCH_FAILED", "TASK_TIMEOUT"]);
@@ -105,6 +106,7 @@ export class ResearchCoordinator {
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname === "/start") return this.start(request);
     if (url.pathname === "/status") return this.status(request);
+    if (url.pathname === "/results") return this.results(request);
     return json({ error: "not_found" }, 404);
   }
 
@@ -168,6 +170,86 @@ export class ResearchCoordinator {
     const state = this.one("SELECT * FROM research_state WHERE task_id=? AND tenant_id=? LIMIT 1", body.taskId, body.tenantId);
     if (!state) return json({ error: "task_not_found" }, 404);
     return json({ ...summarize(state), ...(state.final_result_json ? { resultAvailable: true } : { resultAvailable: false }) });
+  }
+
+  async results(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const state = this.one(
+      "SELECT * FROM research_state WHERE task_id=? AND tenant_id=? LIMIT 1",
+      body.taskId, body.tenantId,
+    );
+    if (!state) return json({ error: "task_not_found" }, 404);
+    if (!TERMINAL.has(state.status)) {
+      return json({ error: "research_result_not_ready", status: state.status }, 409);
+    }
+    const rawLimit = body.limit === undefined ? 10 : Number(body.limit);
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 10) {
+      return json({ error: "invalid_result_page_limit" }, 400);
+    }
+    let afterIndex = -1;
+    if (body.cursor !== undefined && body.cursor !== null && body.cursor !== "") {
+      if (typeof body.cursor !== "string" || !/^r1_[0-9]{1,12}$/.test(body.cursor)) {
+        return json({ error: "invalid_result_cursor" }, 400);
+      }
+      afterIndex = Number(body.cursor.slice(3));
+      if (!Number.isSafeInteger(afterIndex)) return json({ error: "invalid_result_cursor" }, 400);
+    }
+    const candidates = rows(this.sql.exec(
+      "SELECT source_index,url,status,attempts,result_json FROM research_sources " +
+      "WHERE source_index>? ORDER BY source_index LIMIT ?",
+      afterIndex, rawLimit + 1,
+    ));
+    const items = [];
+    let lastIndex = afterIndex;
+    for (const source of candidates) {
+      if (items.length >= rawLimit) break;
+      const task = safeJson(source.result_json, null);
+      if (!task || typeof task !== "object" || !task.result) {
+        return json({ error: "research_source_result_unavailable" }, 503);
+      }
+      const item = {
+        sourceIndex: Number(source.source_index),
+        url: source.url,
+        status: source.status,
+        attempts: Number(source.attempts) || 0,
+        result: task.result,
+        ...(Array.isArray(task.errors) && task.errors.length ? { errors: task.errors } : {}),
+      };
+      const proposed = [...items, item];
+      const proposedCursor = "r1_" + source.source_index;
+      const hasMore = candidates.some(row => Number(row.source_index) > Number(source.source_index));
+      const payload = {
+        taskId: body.taskId,
+        operation: "research",
+        items: proposed,
+        page: {
+          limit: rawLimit,
+          nextCursor: hasMore ? proposedCursor : null,
+          hasMore,
+        },
+      };
+      if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > LIMITS.maxResultPageBytes) {
+        if (items.length === 0) {
+          return json({ error: "research_source_result_too_large", maxPageBytes: LIMITS.maxResultPageBytes }, 413);
+        }
+        break;
+      }
+      items.push(item);
+      lastIndex = Number(source.source_index);
+    }
+    const hasMore = candidates.some(row => Number(row.source_index) > lastIndex);
+    return json({
+      taskId: body.taskId,
+      operation: "research",
+      items,
+      page: {
+        limit: rawLimit,
+        nextCursor: hasMore && items.length ? "r1_" + lastIndex : null,
+        hasMore,
+      },
+    });
   }
 
   async runSource(state, source) {
