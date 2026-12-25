@@ -159,7 +159,9 @@ function failureResult(code, requestedUrl = null) {
 }
 
 function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
-  if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
+  const researchHasPartialOutput = operation === "research" && state === "partial" && result?.status === "partial";
+  if (!(state === "succeeded" || researchHasPartialOutput) || !result ||
+      !(result.status === "succeeded" || researchHasPartialOutput)) return null;
 
   let unitCode;
   let successfulUnits = 1;
@@ -184,16 +186,28 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
       unitCode = "successful_document";
     }
   } else if (operation === "research") {
-    if (!result.data?.fields || typeof result.data.fields !== "object" ||
-        Array.isArray(result.data.fields) || typeof result.data.selectedUrl !== "string" ||
-        !Array.isArray(result.sources) || result.sources.length !== 1 ||
-        result.sources[0]?.url !== result.data.selectedUrl ||
-        !Array.isArray(result.sources[0]?.evidence) ||
-        !result.sources[0].evidence.some((item) => item?.type === "http_response" &&
-          Number.isInteger(item.status) && item.status >= 200 && item.status < 300 &&
-          Number.isSafeInteger(item.bytes) && item.bytes >= 0 &&
-          typeof item.responseSha256 === "string" && /^[a-f0-9]{64}$/.test(item.responseSha256))) return null;
+    if (!Array.isArray(result.sources)) return null;
+    const billableSources = result.sources.map((source, index) => ({ source, index })).filter(({ source }) => {
+      const evidence = Array.isArray(source?.evidence)
+        ? source.evidence.find((item) => item?.type === "http_response")
+        : null;
+      return typeof source?.url === "string" && Number.isInteger(evidence?.status) &&
+        evidence.status >= 200 && evidence.status < 300 &&
+        Number.isSafeInteger(evidence.bytes) && evidence.bytes >= 0 &&
+        typeof evidence.responseSha256 === "string" && /^[a-f0-9]{64}$/.test(evidence.responseSha256);
+    });
+    if (billableSources.length < 1) return null;
     unitCode = "successful_research";
+    successfulUnits = billableSources.length;
+    return Object.freeze({
+      schemaVersion: 1,
+      billingStatus: "candidate_not_billable",
+      reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+      operation,
+      unitCode,
+      successfulUnits,
+      sourceReceiptIds: billableSources.map(({ index }) => id + ":research:source:" + (index + 1)),
+    });
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
