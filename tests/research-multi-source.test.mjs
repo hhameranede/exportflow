@@ -109,3 +109,20 @@ test("Research reuses Extract's XML and plain-text parsers", async () => {
   assert.equal(textResult.data.results[0].fields.content, "Plain text evidence");
   assert.equal(textResult.data.results[0].format, "txt");
 });
+
+test("Research reuses Extract's bounded JSONL parser", async () => {
+  const url = "https://data.example.com/products.ndjson";
+  const pipeline = createResearchPipeline({
+    runAdapter: async () => ({
+      status: "succeeded",
+      data: { status: 200, httpStatus: 200, contentType: "application/x-ndjson", body: "{\\"name\\":\\"alpha\\"}\\n{\\"name\\":\\"beta\\"}\\n", finalUrl: url, bytes: 36 },
+      sources: [{ url, retrievedAt: "2026-12-24T00:00:00.000Z", evidence: [{ type: "http_response", status: 200 }] }],
+      warnings: [],
+    }),
+  });
+  const jsonlSchema = { type: "object", properties: { records: { type: "array", items: { type: "object" }, "x-source": "jsonl:records" } }, required: ["records"] };
+  const result = await pipeline.execute({ urls: [url], schema: jsonlSchema });
+  assert.equal(result.status, "succeeded");
+  assert.deepEqual(result.data.results[0].fields.records, [{ name: "alpha" }, { name: "beta" }]);
+  assert.equal(result.data.results[0].format, "jsonl");
+});
