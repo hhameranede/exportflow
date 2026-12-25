@@ -60,7 +60,7 @@ The Agent or user must provide the candidate URLs. ExportFlow does not perform w
 }
 ```
 
-The tool accepts at most 8 URLs and evaluates every supplied candidate. It returns per-source fields, missing fields, warnings, and evidence for each URL, including failed sources. The legacy `selectedUrl` and `fields` fields identify the strongest extraction for compatibility; Research does not synthesize or merge facts across pages.
+The tool has no fixed per-task URL-count ceiling; the tenant's available EF Credits and plan allowance govern volume. Each successfully fetched URL incurs 1 base EF Credit. It returns per-source fields, missing fields, warnings, and evidence for each URL, including failed sources. The legacy `selectedUrl` and `fields` fields identify the strongest extraction for compatibility; Research does not synthesize or merge facts across pages.
 
 ### Extract fields from a page found by the Agent
 
