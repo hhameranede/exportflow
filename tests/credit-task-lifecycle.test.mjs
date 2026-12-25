@@ -188,6 +188,55 @@ test("partial Research settles only successful URL receipts and releases the unu
   } finally { fixture.close(); }
 });
 
+test("failed Research still bills each source that was fetched successfully", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "research", unitCode: "successful_research", creditsPerUnit: 1, maxUnits: 9007199254740991 });
+    await seedAccount(fixture);
+    const taskId = "task_research_fetch_success_01";
+    const urls = ["https://one.example.com/", "https://two.example.com/"];
+    const receiptId = taskId + ":research:source:1";
+    const executeTask = async (_input, options) => ({
+      id: options.idFactory(),
+      state: "failed",
+      execution: { path: "request", operation: "research", adapterId: "web.research.v1" },
+      timestamps: { createdAt: NOW, startedAt: NOW, completedAt: NOW },
+      usage: null,
+      events: [],
+      errors: [{ code: "NO_EXTRACTABLE_FIELDS", message: "No fields were extracted." }],
+      result: {
+        status: "failed",
+        data: { errorCode: "NO_EXTRACTABLE_FIELDS", fields: {}, selectedUrl: null },
+        sources: [{
+          url: urls[0], retrievedAt: NOW,
+          evidence: [{ type: "http_response", status: 200, bytes: 256, responseSha256: "a".repeat(64) }],
+        }],
+        warnings: ["The second URL could not be extracted."],
+      },
+    });
+    const result = await executeDurableTask({
+      db: fixture.db,
+      identity: { tenantId: TENANT, planCode: "developer", policyVersion: "test-v1", quotaPeriod: "daily", requestLimit: 1 },
+      input: { goal: "Research two supplied URLs", operation: "research", urls, schema: { fields: [{ name: "title", type: "string" }] } },
+      idempotencyKey: "research-fetch-success-idem-01",
+      executeTask,
+      now: () => NOW,
+      idFactory: () => taskId,
+      creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.task.state, "failed");
+    assert.deepEqual(result.task.usage.billableOutput.sourceReceiptIds, [receiptId]);
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.deepEqual({ ...reservation }, { status: "settled", reserved_amount: 2, settled_amount: 1, released_amount: 1 });
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.available_balance, 999);
+    assert.equal(account.consumed_lifetime, 1);
+  } finally { fixture.close(); }
+});
+
 test("failed Research releases all URL reservations when no source succeeded", async () => {
   const fixture = createDurableTaskD1();
   try {
