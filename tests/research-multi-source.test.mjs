@@ -203,3 +203,16 @@ test("Research source results can be combined deterministically after independen
   );
   assert.equal(combined.data.selectedUrl, sequential.data.selectedUrl);
 });
+
+
+test("Research aggregation rejects source results assigned to the wrong manifest URL", async () => {
+  const urls = ["https://one.example.com/article", "https://two.example.com/article"];
+  const pipeline = createResearchPipeline({
+    runAdapter: async (_id, input) => fetched(input.url, input.url.includes("one.") ? "One" : "Two"),
+  });
+  const independent = await Promise.all(urls.map(url => pipeline.execute({ urls: [url], schema })));
+  assert.throws(
+    () => combineResearchSourceResults({ urls, sourceResults: [...independent].reverse(), schema }),
+    error => error.code === "INVALID_SOURCE_RESULTS",
+  );
+});
