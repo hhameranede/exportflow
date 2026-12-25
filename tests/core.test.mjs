@@ -2190,3 +2190,46 @@ test("direct Crawl follows same-origin links when the sitemap is unavailable", a
   ]);
   assert.ok(fetched.includes("https://example.com/article"));
 });
+
+
+test("Map deduplicates large repeated link frontiers without changing first-seen order", async () => {
+  const originalFetch = globalThis.fetch;
+  const links = Array.from({ length: 1_200 }, (_, index) =>
+    '<a href="/item-' + (index % 300) + '">Item ' + index + '</a>'
+  ).join("");
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/robots.txt") {
+      return response("User-agent: *", { headers: { "content-type": "text/plain" } });
+    }
+    if (url.pathname === "/sitemap.xml") {
+      return response("", { status: 404, headers: { "content-type": "text/plain" } });
+    }
+    if (url.pathname === "/start") {
+      return response(links, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    throw new Error("Unexpected map request: " + url.href);
+  };
+
+  try {
+    const result = await mapWebsite({ url: "https://example.com/start" }, { maxUrls: 250 });
+    const urls = result.urls.map((item) => item.url);
+    assert.equal(urls.length, 250);
+    assert.equal(new Set(urls).size, 250);
+    assert.equal(urls[0], "https://example.com/item-0");
+    assert.equal(urls.at(-1), "https://example.com/item-249");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Sitemap location extraction removes duplicate URLs while preserving order", () => {
+  const locations = Array.from({ length: 1_000 }, (_, index) =>
+    "<loc>https://example.com/page-" + (index % 200) + "</loc>"
+  ).join("");
+  const result = extractSitemapLocations("<urlset>" + locations + "</urlset>", "https://example.com/sitemap.xml", 500);
+  assert.equal(result.length, 200);
+  assert.equal(new Set(result).size, 200);
+  assert.equal(result[0], "https://example.com/page-0");
+  assert.equal(result.at(-1), "https://example.com/page-199");
+});
