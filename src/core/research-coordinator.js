@@ -231,15 +231,43 @@ export class ResearchCoordinator {
     }
 
     const usageItems = sourceTasks.map(task => task.usage || {});
-    const receipts = usageItems.flatMap(usage => Array.isArray(usage.receipts?.receipts)
-      ? usage.receipts.receipts : Array.isArray(usage.receipts) ? usage.receipts : []);
+    const snapshots = usageItems.map(item => item.receipts).filter(item => item && typeof item === "object");
+    const byAdapter = {};
+    const sumMap = (target, source) => {
+      for (const [key, value] of Object.entries(source || {})) {
+        if (typeof value === "number" && Number.isFinite(value)) target[key] = (target[key] || 0) + value;
+      }
+    };
+    for (const snapshot of snapshots) {
+      for (const [adapterId, metric] of Object.entries(snapshot.byAdapter || {})) {
+        const target = byAdapter[adapterId] ||= {};
+        for (const key of ["receiptCount","requestsAttempted","responseBytes","declaredResponseBytes","ioElapsedMs","ioElapsedObservedMs","ioElapsedKnownReceiptCount","ioElapsedUnknownReceiptCount","groundedResultCount","searchQueryCount"]) {
+          if (Number.isFinite(metric[key])) target[key] = (target[key] || 0) + metric[key];
+        }
+        for (const key of ["byOutcome","byTransport","byHttpStatusClass","byContentType","byCacheStatus","byErrorCode"]) {
+          target[key] ||= {};
+          sumMap(target[key], metric[key]);
+        }
+        target.searchQueryCountKnown = target.searchQueryCountKnown === undefined
+          ? metric.searchQueryCountKnown : target.searchQueryCountKnown && metric.searchQueryCountKnown;
+        target.bytesSource = target.bytesSource || metric.bytesSource;
+      }
+    }
+    const receiptCount = snapshots.reduce((sum, item) => sum + (Number(item.receiptCount) || 0), 0);
+    const requestCount = usageItems.reduce((sum, item) => sum + (Number(item.requestsAttempted) || 0), 0);
+    const byteCount = usageItems.reduce((sum, item) => sum + (Number(item.responseBytes) || 0), 0);
+    const usageReceipts = {
+      schemaVersion: 1, billingStatus: "observational_not_billable",
+      receiptCount, requestsAttempted: requestCount, responseBytes: byteCount,
+      byAdapter, providerTokenUsage: null,
+      notMeasured: ["worker_cpu_ms","d1_rows_read","d1_rows_written","durable_object_requests","durable_object_duration","provider_invoice_cost"],
+    };
     const usage = {
       schemaVersion: 2,
       durationMs: usageItems.reduce((sum, item) => sum + (Number(item.durationMs) || 0), 0),
-      requestsAttempted: usageItems.reduce((sum, item) => sum + (Number(item.requestsAttempted) || 0), 0),
-      responseBytes: usageItems.every(item => Number.isSafeInteger(item.responseBytes))
-        ? usageItems.reduce((sum, item) => sum + item.responseBytes, 0) : null,
-      receipts: { schemaVersion: 1, receiptCount: receipts.length, requestsAttempted: receipts.length, responseBytes: usageItems.reduce((sum, item) => sum + (Number(item.responseBytes) || 0), 0), receipts },
+      requestsAttempted: requestCount,
+      responseBytes: usageItems.every(item => Number.isSafeInteger(item.responseBytes)) ? byteCount : null,
+      receipts: usageReceipts,
       resourceMetrics: { workerCpuMs: null, d1RowsRead: null, d1RowsWritten: null, durableObjectRequests: null, durableObjectDurationGbSeconds: null, providerTokenUsage: null, providerInvoiceCostUsd: null },
       cost: null,
     };
