@@ -68,6 +68,7 @@ test("PDF measurement captures verified page and byte counters without pricing",
 test("CSV measurement counts parsed data rows and columns from matching parser evidence", () => {
   const measurement = buildExtractMeasurement({ result: fixture("csv") });
   assert.deepEqual(measurement.counters, { dataRows: 3, columns: 2 });
+  assert.equal(Object.hasOwn(measurement, "outputCharacters"), false);
 });
 
 test("Office measurement captures only counters actually emitted by the parser", () => {
@@ -87,7 +88,9 @@ test("rejects partial, truncated, missing-provenance and unsupported results", (
 
 test("rejects tampered parser metrics, response digest and duplicate evidence", () => {
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { totalPages: 3 } }) }), null);
-  assert.equal(buildExtractMeasurement({ result: fixture("csv", { data: { rowCount: 4 } }) }), null);
+  const mismatchedCsv = fixture("csv");
+  mismatchedCsv.sources[0].evidence[1].rowCount = 4;
+  assert.equal(buildExtractMeasurement({ result: mismatchedCsv }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("docx", { data: { parserVersion: "" } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { result: { sources: [{
     url: "https://example.com/document",
@@ -107,4 +110,6 @@ test("rejects out-of-range counters and unknown parser identities", () => {
   assert.equal(buildExtractMeasurement({ result: fixture("csv", { data: { headers: Array(101).fill("x") } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("xlsx", { data: { sheetCount: 129 } }) }), null);
   assert.equal(buildExtractMeasurement({ result: fixture("pdf", { data: { parser: "unknown" } }) }), null);
+  assert.equal(buildExtractMeasurement({ result: fixture("csv", { data: { inputBytes: 262_145 } }) }), null);
+  assert.equal(buildExtractMeasurement({ result: fixture("docx", { data: { inputBytes: 1_048_577 } }) }), null);
 });
