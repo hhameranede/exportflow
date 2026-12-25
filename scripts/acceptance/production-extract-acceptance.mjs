@@ -736,7 +736,7 @@ async function runUnifiedCapabilityAcceptance() {
   const researchTool = listed.result?.tools?.find((tool) => tool.name === "web_research");
   assert.ok(
     isUrlFirstResearchMcpTool(researchTool),
-    "PRODUCTION_RESEARCH_CONTRACT_OUTDATED: Production MCP web_research does not require 1–3 caller-supplied urls plus schema. Refusing to send a legacy query/source request or claim URL-first Research acceptance.",
+    "PRODUCTION_RESEARCH_CONTRACT_OUTDATED: Production MCP web_research does not require up to 8 caller-supplied urls plus schema. Refusing to send a legacy query/source request or claim URL-first Research acceptance.",
   );
 
   const capabilities = await mcpCall(7001, "exportflow_capabilities", {});
