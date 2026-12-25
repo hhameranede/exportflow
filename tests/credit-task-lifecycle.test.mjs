@@ -85,6 +85,22 @@ test("billing flag off leaves task balances and ledger untouched", async () => {
   } finally { fixture.close(); }
 });
 
+test("per-URL Research pricing migration removes the fixed one-unit ceiling in shared and customer D1", () => {
+  for (const options of [{}, { customerTenantMigrations: true, customerPdfPageMigrations: true }]) {
+    const fixture = createDurableTaskD1(options);
+    try {
+      const activeRule = fixture.sqlite.prepare(
+        "SELECT r.credits_per_unit,r.max_units FROM credit_rate_rules r " +
+        "JOIN credit_rate_policies p ON p.policy_version=r.policy_version " +
+        "WHERE p.status='active' AND r.status='active' AND r.operation='research' " +
+        "AND r.unit_code='successful_research' LIMIT 1",
+      ).get();
+      assert.equal(Number(activeRule.credits_per_unit), 1);
+      assert.equal(Number(activeRule.max_units), 9007199254740991);
+    } finally { fixture.close(); }
+  }
+});
+
 test("Research reserves one EF Credit per supplied URL and settles per successful source receipt", async () => {
   const fixture = createDurableTaskD1();
   try {
