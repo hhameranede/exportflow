@@ -264,11 +264,10 @@ test("refuses writes larger than 64 KiB", async () => {
 test("TOFU store pins the first key, accepts exact matches, and rejects changes", async () => {
   const values = new Map();
   const storage = {
-    async transaction(callback) {
-      return callback({
-        get: async (key) => values.get(key),
-        put: async (key, value) => values.set(key, value),
-      });
+    transactionSync(callback) { return callback(); },
+    kv: {
+      get: (key) => values.get(key),
+      put: (key, value) => values.set(key, value),
     },
   };
   const store = new HostKeyPinStore({ storage });
@@ -293,11 +292,10 @@ test("TOFU store refuses invalid fingerprints and has no reset endpoint", async 
   const values = new Map();
   const store = new HostKeyPinStore({
     storage: {
-      async transaction(callback) {
-        return callback({
-          get: async (key) => values.get(key),
-          put: async (key, value) => values.set(key, value),
-        });
+      transactionSync(callback) { return callback(); },
+      kv: {
+        get: (key) => values.get(key),
+        put: (key, value) => values.set(key, value),
       },
     },
   });
