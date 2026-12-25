@@ -112,7 +112,7 @@
       },
       "justifications": {
         "read_only_justification": "Starts a bounded Research task over the supplied URLs and persists task results, so it changes ExportFlow state.",
-        "open_world_justification": "Retrieves and processes one to three caller-supplied public websites.",
+        "open_world_justification": "Retrieves and processes caller-supplied public websites; large source sets can be retrieved through bounded keyset result pages.",
         "destructive_justification": "Research adds a task and result; it does not publish, delete, or overwrite content on source websites."
       }
     },
