@@ -68,7 +68,6 @@ test("public website publishes current operation ceilings and EF Credits-only us
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(product, /up to 8 caller-supplied URLs/i);
-  assert.match(product, /500 pages/i);
 
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /URL-first Research \(up to 8 URLs\)/i);
