@@ -107,6 +107,12 @@ test("Research coordinator batches sources, resumes after isolate recreation and
     assert.equal(progress.completedSources, 3);
     assert.equal(progress.status, "running");
     assert.equal(sourceCalls.length, 3, "the first alarm should persist only its three-source batch");
+    const reorderedStart = await coordinator.fetch(request("/start", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, identity,
+      input: { schema, urls, cacheMode: "default", operation: "research", goal: "Research supplied sources" },
+    }));
+    assert.equal(reorderedStart.status, 202, "equivalent manifests with reordered object keys must remain idempotent");
+    assert.equal((await reorderedStart.json()).replayed, true);
     const wrongTenant = await coordinator.fetch(request("/status", { taskId: accepted.task.id, tenantId: "tenant_beta" }));
     assert.equal(wrongTenant.status, 404, "a different tenant must not observe coordinator progress");
     const conflictingStart = await coordinator.fetch(request("/start", { taskId: accepted.task.id, tenantId: identity.tenantId, identity, input: { ...input, goal: "different manifest" } }));
