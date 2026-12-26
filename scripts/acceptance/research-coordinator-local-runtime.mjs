@@ -105,7 +105,7 @@ async function waitForTerminal(taskId, tenantId) {
   while (Date.now() < deadline) {
     // Deterministically dispatch a due Durable Object alarm in local Workerd.
     // The production runtime dispatches the same alarm through the platform.
-    const pumped = await post("/__pump_due_alarm", {});
+    const pumped = await post("/__pump_due_alarm", { now: Date.now() });
     assert.equal(pumped.status, 200, JSON.stringify(pumped.payload));
     latest = await post("/status", { taskId, tenantId });
     assert.equal(latest.status, 200, JSON.stringify(latest.payload));
