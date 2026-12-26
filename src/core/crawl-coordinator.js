@@ -8,7 +8,6 @@ import {
   createMapSeedContext,
   fetchMapSitemapDocument,
   getRobotsPolicy,
-  makeSource,
 } from "./map-crawl.js";
 import { fetchPublicResource } from "./http-fetch.js";
 import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
