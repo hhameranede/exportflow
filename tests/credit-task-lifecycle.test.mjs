@@ -459,6 +459,57 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
   } finally { fixture.close(); }
 });
 
+test("rolling Crawl settlement applies min_charge once across all reservation tranches", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "crawl",
+      unitCode: "successful_crawl_page",
+      creditsPerUnit: 2,
+      minCharge: 30,
+      maxUnits: Number.MAX_SAFE_INTEGER,
+    });
+    await seedAccount(fixture);
+    const taskId = "task_crawl_minimum_once";
+    const initial = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, taskId, operation: "crawl",
+      input: { maxPages: 10 }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    await reserveCrawlCreditBatch({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, taskId, sequence: 1,
+      units: 2, expiresAt: EXPIRY, now: () => NOW,
+    });
+    seedTask(fixture.sqlite, {
+      taskId, operation: "crawl", state: "succeeded",
+      usage: candidate("crawl", "successful_crawl_page",
+        Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1))),
+    });
+    for (let index = 1; index <= 10; index += 1) {
+      insertSourceReceipt(fixture.sqlite, {
+        id: taskId + ":crawl:page:" + index,
+        taskId,
+        operation: "crawl",
+        unitCode: "successful_crawl_page",
+        digest: String(index).padStart(64, "a"),
+      });
+    }
+    const result = await settleTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, taskId, now: () => NOW,
+    });
+    assert.equal(initial.reservedAmount, 30, "initial tranche must reserve the Task minimum");
+    assert.equal(result.settledAmount, 30, "the Task minimum must be charged once, not once per tranche");
+    assert.equal(result.successfulUnits, 10);
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.consumed_lifetime, 30);
+    assert.equal(account.reserved_balance, 0);
+    assert.equal(account.available_balance, 70);
+    assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).reconcile(TENANT)).ok, true);
+  } finally { fixture.close(); }
+});
+
 test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-unit cap", async () => {
   const fixture = createDurableTaskD1();
   try {
