@@ -313,7 +313,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 
     // Task replay after completion returns the stored D1 result, not another Crawl.
     const terminalReplay = await executeDurableTask(options);
-    assert.equal(terminalReplay.ok, true, JSON.stringify(terminalReplay));
+    assert.equal(terminalReplay.ok, true, JSON.stringify({ terminalReplay, reservations: fixture.sqlite.prepare("SELECT status,reserved_amount,settled_amount,released_amount,idempotency_key FROM credit_reservations WHERE task_id=? ORDER BY created_at,reservation_id").all(accepted.task.id), account: await createCreditLedger({ db: fixture.db, now: () => FIXED_TIME }).getAccount(identity.tenantId) }));
     assert.equal(terminalReplay.replayed, true);
     assert.equal(terminalReplay.task.id, accepted.task.id);
     assert.equal(fetcher.calls.filter(url => new URL(url).pathname.startsWith("/page-")).length, 9);
