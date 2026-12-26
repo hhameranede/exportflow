@@ -209,12 +209,12 @@ export function validateTaskRequest(payload) {
   const cacheMode = payload.cacheMode === undefined ? "default" : payload.cacheMode;
   if (!["default", "bypass"].includes(cacheMode)) throw new TaskContractError("INVALID_CACHE_MODE", "cacheMode must be 'default' or 'bypass'.", 400);
   const bounded = (name, value, min, max) => {
-    if (value !== undefined && (!Number.isInteger(value) || value < min || value > max)) throw new TaskContractError("INVALID_LIMIT", name + " must be an integer between " + min + " and " + max + ".", 400);
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < min || value > max)) throw new TaskContractError("INVALID_LIMIT", name + " must be an integer between " + min + " and " + max + ".", 400);
     return value;
   };
-  const maxUrls = bounded("maxUrls", payload.maxUrls, 1, 250);
-  const maxPages = bounded("maxPages", payload.maxPages, 1, 500);
-  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, 5);
+  const maxUrls = bounded("maxUrls", payload.maxUrls, 1, Number.MAX_SAFE_INTEGER);
+  const maxPages = bounded("maxPages", payload.maxPages, 1, Number.MAX_SAFE_INTEGER);
+  const maxDepth = bounded("maxDepth", payload.maxDepth, 0, Number.MAX_SAFE_INTEGER);
   if (payload.maxUrls !== undefined && operation !== "map") throw new TaskContractError("INVALID_LIMIT", "maxUrls is only supported for map.", 400);
   if ((payload.maxPages !== undefined || payload.maxDepth !== undefined) && operation !== "crawl") throw new TaskContractError("INVALID_LIMIT", "maxPages and maxDepth are only supported for crawl.", 400);
   let schema;
