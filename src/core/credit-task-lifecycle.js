@@ -193,13 +193,6 @@ async function findTaskReservations(db, tenantId, taskId) {
   return (result?.results || []).sort((left, right) => sequence(left) - sequence(right));
 }
 
-async function findTaskReservationByKey") + ":batch:(\\d+)$").exec(row.idempotency_key)
-      : null;
-    return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
-  };
-  return (result?.results || []).sort((left, right) => sequence(left) - sequence(right));
-}
-
 async function findTaskReservationByKey(db, tenantId, taskId, idempotencyKey) {
   const rows = await findTaskReservations(db, tenantId, taskId);
   return rows.find(row => row.idempotency_key === idempotencyKey) || null;
