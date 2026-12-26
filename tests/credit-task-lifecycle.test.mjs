@@ -432,7 +432,7 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
     insertRule.run(priorPolicy, "crawl", "successful_crawl_page", 1, 5, 500);
     fixture.sqlite.prepare(
       "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
-      "VALUES ('developer',?1,5000,?2,'draft'),('free',?1,1000,?2,'draft'),('pro',?1,25000,?2,'draft')",
+      "VALUES ('developer',?1,5000,?2,'draft')",
     ).run(priorPolicy, NOW);
     fixture.sqlite.prepare("UPDATE credit_plan_grants SET status='active' WHERE policy_version=?1").run(priorPolicy);
     fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1").run(priorPolicy);
