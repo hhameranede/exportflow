@@ -143,7 +143,7 @@ try {
   assert.equal(metrics.payload.calls["/sitemaps/child-a.xml"], 1);
   assert.equal(metrics.payload.calls["/robots.txt"], 1);
   assert.equal(metrics.payload.calls["/"], 1);
-  assert.equal(metrics.payload.calls["https://evil.example/sitemap.xml"], undefined);
+  assert.equal(metrics.payload.calls["/sitemap.xml"], undefined, "off-origin sitemap locations must never be fetched");
 
   const collected = [];
   let cursor;
