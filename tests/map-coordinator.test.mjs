@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { MapCoordinator } from "../src/core/map-coordinator.js";
+import { executeDurableTask } from "../src/core/task-store.js";
+import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
+
+function makeSqlStorage() {
+  const database = new DatabaseSync(":memory:");
+  const alarms = [];
+  const sql = {
+    databaseSize: 0,
+    exec(query, ...params) {
+      const trimmed = query.trimStart();
+      if (/^(CREATE|DROP|ALTER)\\b/i.test(trimmed)) {
+        database.exec(query);
+        return { toArray: () => [] };
+      }
+      const statement = database.prepare(query);
+      const reads = /^(SELECT|PRAGMA|WITH)\\b/i.test(trimmed) || /\\bRETURNING\\b/i.test(query);
+      const result = reads ? statement.all(...params) : statement.run(...params);
+      return { toArray: () => Array.isArray(result) ? result : [] };
+    },
+  };
+  const storage = {
+    sql,
+    transactionSync(callback) {
+      database.exec("BEGIN");
+      try { const value = callback(); database.exec("COMMIT"); return value; }
+      catch (error) { database.exec("ROLLBACK"); throw error; }
+    },
+    async setAlarm(timestamp) { alarms.push(timestamp); },
+  };
+  return { database, storage, alarms, close: () => database.close() };
+}
+function request(path, payload) {
+  return new Request("https://map-coordinator.internal" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+  });
+}
+function makeFetcher() {
+  const calls = [];
+  const encoder = new TextEncoder();
+  const documents = {
+    "/": ["<html><head><title>Example</title></head><body><a href='/about'>About</a></body></html>", "text/html; charset=utf-8"],
+    "/robots.txt": ["User-agent: *\\nAllow: /\\nSitemap: https://example.com/sitemaps/index.xml", "text/plain"],
+    "/sitemaps/index.xml": ["<sitemapindex><sitemap><loc>https://example.com/sitemaps/child-index.xml</loc></sitemap><sitemap><loc>https://example.com/sitemaps/child-b.xml</loc></sitemap><sitemap><loc>https://example.com/sitemaps/child-index.xml</loc></sitemap><sitemap><loc>https://evil.example/sitemap.xml</loc></sitemap></sitemapindex>", "application/xml"],
+    "/sitemaps/child-index.xml": ["<sitemapindex><sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap></sitemapindex>", "application/xml"],
+    "/sitemaps/child-b.xml": ["<urlset><url><loc>https://example.com/b</loc></url><url><loc>https://example.com/c</loc></url><url><loc>https://example.com/about</loc></url></urlset>", "application/xml"],
+    "/sitemaps/child-a.xml": ["<urlset><url><loc>https://example.com/a</loc></url><url><loc>https://example.com/d</loc></url></urlset>", "application/xml"],
+  };
+  return {
+    calls,
+    async fetch(url, options = {}) {
+      calls.push(url);
+      const parsed = new URL(url);
+      const [body = "", contentType = "text/plain"] = documents[parsed.pathname] || ["", "text/plain"];
+      const bytes = encoder.encode(body);
+      options.onUsageReceipt?.({ responseBodyBytesRead: bytes.byteLength });
+      return {
+        status: documents[parsed.pathname] ? 200 : 404,
+        finalUrl: url, contentType, bytes: bytes.byteLength,
+        responseSha256: createHash("sha256").update(bytes).digest("hex"),
+        body, cacheStatus: "miss", retrievedAt: new Date().toISOString(),
+      };
+    },
+  };
+}
+
+const identity = Object.freeze({
+  tenantId: "tenant_map_alpha", planCode: "developer", policyVersion: "test-v1",
+  quotaPeriod: "daily", requestLimit: 10, scopes: ["tasks:map", "tasks:read"],
+});
+
+test("Durable Map recursively processes sitemap indexes, deduplicates URLs, recovers after restart and paginates", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    MAP_FETCH_RESOURCE: fetcher.fetch,
+  };
+  const coordinator = new MapCoordinator({ storage: storage.storage }, env);
+  const input = { goal: "Map a public site", operation: "map", url: "https://example.com/", maxUrls: 20 };
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input,
+    idempotencyKey: "map-durable-recursion-0001",
+    now: () => new Date().toISOString(),
+    idFactory: () => "task_map_alpha_01",
+    executeTask: async () => { throw new Error("Map must run through its Durable Object."); },
+    startMap: async payload => {
+      const response = await coordinator.fetch(request("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.httpStatus, 202);
+    assert.equal(accepted.task.state, "running");
+    assert.equal(accepted.task.progress.state, "seeding");
+
+    await coordinator.alarm();
+    let progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "queued");
+    assert.equal(progress.pendingSitemaps, 1);
+    assert.equal(progress.urlCount, 2);
+
+    await coordinator.alarm();
+    progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.pendingSitemaps, 2);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM map_sitemaps").get().count, 3);
+
+    const resumed = new MapCoordinator({ storage: storage.storage }, env);
+    await resumed.alarm();
+    progress = await (await resumed.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.pendingSitemaps, 1);
+
+    await resumed.alarm();
+    progress = await (await resumed.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "succeeded");
+    assert.equal(progress.pendingSitemaps, 0);
+    assert.equal(progress.urlCount, 6);
+    assert.equal(progress.sitemapCount, 4);
+    assert.ok(!fetcher.calls.some(url => url.includes("evil.example")));
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE operation='map'").get().count, 1);
+
+    const first = await (await resumed.fetch(request("/urls", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, limit: 3,
+    }))).json();
+    assert.equal(first.urls.length, 3);
+    assert.equal(first.hasMore, true);
+    const second = await (await resumed.fetch(request("/urls", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, cursor: first.nextCursor, limit: 10,
+    }))).json();
+    assert.equal(second.urls.length, 3);
+    assert.equal(second.hasMore, false);
+    const all = [...first.urls, ...second.urls].map(item => item.url);
+    assert.equal(new Set(all).size, 6);
+    assert.ok(all.includes("https://example.com/a"));
+    assert.ok(all.includes("https://example.com/d"));
+
+    const replay = await executeDurableTask(options);
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.task.state, "succeeded");
+  } finally {
+    storage.close();
+    fixture.close();
+  }
+});
+
+test("Durable Map pauses before outbound sitemap work at its SQLite storage budget", async () => {
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const env = { MAP_FETCH_RESOURCE: fetcher.fetch };
+  const coordinator = new MapCoordinator({ storage: storage.storage }, env);
+  const payload = { taskId: "task_map_storage_01", tenantId: identity.tenantId,
+    input: { operation: "map", url: "https://example.com/" } };
+  try {
+    const started = await coordinator.fetch(request("/start", payload));
+    assert.equal(started.status, 202);
+    await coordinator.alarm();
+    const before = fetcher.calls.length;
+    storage.storage.sql.databaseSize = 1_000_000_000 - 67_108_864;
+    await coordinator.alarm();
+    const progress = await (await coordinator.fetch(request("/status", {
+      taskId: payload.taskId, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "partial");
+    assert.ok(progress.warnings.some(value => value.includes("SQLite storage ceiling")));
+    assert.equal(fetcher.calls.length, before);
+  } finally {
+    storage.close();
+  }
+});
