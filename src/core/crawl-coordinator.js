@@ -11,7 +11,6 @@ import {
   makeSource,
 } from "./map-crawl.js";
 import { fetchPublicResource } from "./http-fetch.js";
-import { finalizeDurableMapTask } from "./task-store.js";
 import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
