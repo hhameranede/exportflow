@@ -7,7 +7,7 @@ import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { executeDurableTask } from "../src/core/task-store.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { createSyntheticPdf } from "./fixtures/synthetic-pdf.mjs";
-import { createTaskReceiptSetDigest, reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits } from "../src/core/credit-task-lifecycle.js";
+import { createTaskReceiptSetDigest, reserveTaskCredits, reserveCrawlCreditBatch, settleTaskCredits, releaseExpiredTaskCredits, getCrawlCreditReservationBudget } from "../src/core/credit-task-lifecycle.js";
 
 const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
@@ -457,7 +457,8 @@ test("Crawl reserves the requested page ceiling and releases unused units after 
       env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db, tenantId: TENANT,
       taskId: "task_lifecycle_003", operation: "crawl", input: { maxPages: 50 }, expiresAt: EXPIRY, now: () => NOW,
     });
-    assert.equal(reservation.reservedAmount, 100);
+    assert.equal(reservation.reservedAmount, 16);
+    assert.equal(reservation.reservedUnits, 8);
     const ids = ["task_lifecycle_003:crawl:page:1", "task_lifecycle_003:crawl:page:2"];
     seedTask(fixture.sqlite, { taskId: "task_lifecycle_003", operation: "crawl", state: "partial",
       usage: { billableOutput: candidate("crawl", "successful_crawl_page", ids, { digests: ["d".repeat(64), "e".repeat(64)] }) } });
