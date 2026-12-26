@@ -246,9 +246,9 @@ export class CrawlCoordinator {
     const now = Date.now();
     const createdAt = new Date(now).toISOString();
     const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
-    const maxPages = input.maxPages ?? LIMITS.defaultPages;
+    const maxPages = input.maxPages ?? Number.MAX_SAFE_INTEGER;
     const maxDepth = input.maxDepth ?? 2;
-    const maxUrls = Math.min(LIMITS.maxUrls, Math.max(100, maxPages * (LIMITS.maxLinksPerPage + 1)));
+    const maxUrls = Number.MAX_SAFE_INTEGER;
     this.sql.exec(
       "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,url_count,queued_count,max_page_bytes,max_total_bytes,page_count,failed_count,total_bytes,requests_attempted,response_bytes,warnings_json,created_at,updated_at,completed_at,expires_at,seed_attempts,seed_lease_until) " +
       "VALUES (?1,?2,?3,'seeding',?4,?5,'{}',?6,?7,?8,1,0,?9,?10,0,0,0,0,0,'[]',?11,?11,NULL,?12,0,0)",
@@ -562,6 +562,28 @@ export class CrawlCoordinator {
       totalBytes,
       cacheMode: safeJson(state.input_json, {}).cacheMode || "default",
     };
+    // Storage-aware backpressure replaces a per-task aggregate-byte/frontier
+    // quota. Stop before another batch when this SQLite DO approaches the
+    // documented 1 GiB Workers Free per-object ceiling, preserving headroom
+    // for terminal receipts, alarms, indexes and cleanup.
+    const storage = this.one("PRAGMA page_count") || {};
+    const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
+    const storageBytes = (Number(storage.page_count) || 0) * pageSize;
+    const maxSqliteBytes = 1_073_741_824;
+    const storageHeadroomBytes = 67_108_864;
+    if (storageBytes >= maxSqliteBytes - storageHeadroomBytes) {
+      const warning = "Crawl paused because its Durable Object is approaching the Cloudflare Free SQLite storage ceiling; persisted pages remain available.";
+      if (!warnings.includes(warning) && warnings.length < 100) warnings.push(warning);
+      const updatedAt = new Date().toISOString();
+      this.sql.exec(
+        "UPDATE crawl_state SET status='partial',warnings_json=?,updated_at=?,completed_at=? WHERE task_id=?",
+        JSON.stringify(warnings), updatedAt, updatedAt, state.task_id,
+      );
+      const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+      await this.persistTerminalWithRetry(state.task_id, finalRow);
+      return;
+    }
+
     const batch = rows(this.sql.exec(
       "SELECT seq,url,depth,discovered_from AS discoveredFrom,attempts FROM crawl_urls WHERE state='queued' AND next_attempt_at<=? ORDER BY seq LIMIT ?",
       Date.now(),
@@ -569,7 +591,7 @@ export class CrawlCoordinator {
     ));
 
     for (const item of batch) {
-      if (pageCount >= Number(state.max_pages) || totalBytes >= Number(state.max_total_bytes)) break;
+      if (pageCount >= Number(state.max_pages)) break;
       try {
         const result = await fetchCrawlCoordinatorPage(item, { ...session, totalBytes }, {
           ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
@@ -680,10 +702,6 @@ export class CrawlCoordinator {
           this.sql.exec("UPDATE crawl_urls SET state='done',attempts=attempts+1 WHERE seq=?", item.seq);
           if (insertedPage) {
             for (const discovered of links) {
-              if (nextUrlCount >= Number(state.max_urls)) {
-                if (!this.one("SELECT seq FROM crawl_urls WHERE url=? LIMIT 1", discovered)) frontierTruncated = true;
-                continue;
-              }
               const insertedUrl = this.one(
                 "INSERT INTO crawl_urls (url,depth,discovered_from) VALUES (?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
                 discovered,
@@ -751,9 +769,7 @@ export class CrawlCoordinator {
       "SELECT COUNT(*) AS count FROM crawl_urls WHERE state='queued' AND next_attempt_at<=?",
       Date.now(),
     )?.count) || 0;
-    const terminal = queuedCount === 0 ||
-      pageCount >= Number(state.max_pages) ||
-      totalBytes >= Number(state.max_total_bytes);
+    const terminal = queuedCount === 0 || pageCount >= Number(state.max_pages);
     const frontierTruncated = warnings.some(warning => /frontier|total response byte limit/i.test(warning));
     const seedIncomplete = warnings.some(warning => /^Starting page returned HTTP /i.test(warning));
     // Remaining URLs are intentionally out of scope once the requested
