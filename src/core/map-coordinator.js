@@ -230,6 +230,9 @@ export class MapCoordinator {
       await this.persistTerminal(state);
       return;
     }
+    if (state.status === "queued") {
+      this.sql.exec("UPDATE map_state SET status='running',updated_at=? WHERE task_id=? AND status='queued'", new Date().toISOString(), state.task_id);
+    }
     const storageBytes = Number(this.ctx.storage.sql.databaseSize) || 0;
     if (storageBytes >= LIMITS.maxSqliteBytes - LIMITS.storageHeadroomBytes) {
       const warnings = safeJson(state.warnings_json, []);
@@ -326,7 +329,10 @@ export class MapCoordinator {
         result: {
           status: state.status, data: {
             requestedUrl: state.requested_url, origin: state.origin,
-            robots: safeJson(state.robots_json, {}), homepage,
+            robots: (() => {
+              const value = safeJson(state.robots_json, {});
+              return { status: value.status ?? null, unavailable: value.unavailable === true, allowedRules: Number(value.allowedRules) || 0 };
+            })(), homepage,
             sitemapCount: Number(state.sitemap_count) || 0,
             urlCount: Number(state.url_count) || 0,
             urls: [], urlsEndpoint, pageSize: LIMITS.maxUrlsPerRead,
