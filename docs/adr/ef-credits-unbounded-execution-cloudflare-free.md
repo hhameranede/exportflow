@@ -1,6 +1,6 @@
 # ADR: EF Credits-bounded unbounded tool execution on Cloudflare Workers Free
 
-- **Status:** Accepted direction; durable Map, Crawl and Research implementations are in PR #532. Latest exact PR head `c4adf27c3d3849b28a48796e2d3f16a086d20e49` passed Worker CI [#51991412799](https://github.com/hhameranede/exportflow/actions/runs/51991412799) (1,158/1,158 tests), Usage Metering [#51991412802](https://github.com/hhameranede/exportflow/actions/runs/51991412802), and Site UI Chromium QA [#51991412798](https://github.com/hhameranede/exportflow/actions/runs/51991412798). No Production acceptance, migration, deployment, merge or billing activation is implied.
+- **Status:** Accepted direction; durable Map, Crawl and Research implementations are in PR #532. Latest verified code head before this documentation-only follow-up: `be778acfba6239f95d2d19d930f1887c9a057f19`. Worker CI [#51995824955](https://github.com/hhameranede/exportflow/actions/runs/51995824955), Usage Metering [#51995825051](https://github.com/hhameranede/exportflow/actions/runs/51995825051), and Site UI Chromium QA [#51995825261](https://github.com/hhameranede/exportflow/actions/runs/51995825261) all passed. This documentation follow-up requires its own exact-head CI. No Production acceptance, migration, deployment, merge or billing activation is implied.
 - **Date:** 2026-12-26
 - **Scope:** ExportFlow Fetch, Map, Crawl, Extract, Research and Screenshot.
 - **Non-goal:** Re-enable Search, add browser automation, or move workloads to paid infrastructure.
@@ -75,7 +75,7 @@ These are not customer-plan quotas and must not be removed just to claim unlimit
 3. **Durable Map — implemented:** recursive sitemap/link coordination, same-origin/robots checks, URL deduplication, storage backpressure and keyset pagination are in PR #532.
 4. **Chunked Research — implemented:** bounded manifest chunks, stable indexes, restart recovery, source receipts, partial settlement and paginated results are in PR #532.
 5. **Extract parser evolution — deferred:** design and benchmark incremental CSV/PDF/Office parsing before raising parser safety ceilings; do not remove them blindly.
-6. **Remaining cross-tool acceptance:** cover concurrent Map/Crawl/Research tasks, explicit storage-pressure recovery, exhausted EF Credits, and Cloudflare Free capacity exhaustion. Measure stored bytes, rows read/written, alarm count and D1 usage for representative Research workloads. Distinguish infrastructure backpressure from credit depletion.
+6. **Acceptance status and remaining capacity proof:** cross-tool concurrent Research/Map/Crawl acceptance and deterministic storage-pressure recovery for all three coordinators now pass on code head `be778acfba6239f95d2d19d930f1887c9a057f19` (Worker CI #51995824955, Usage Metering #51995825051, Site UI QA #51995825261). The recovery tests include transient D1 failure during terminal reconciliation and verify no upstream refetch of committed work. Still outstanding: an explicit depleted-EF-balance acceptance case for each durable coordinator, plus safe measurement/modeling of account-wide Cloudflare Free storage/row/alarm consumption. Do not deliberately exhaust a shared Cloudflare account or Production to prove quota behavior. Per-DO SQLite guards do not enforce the 5 GB account-wide aggregate storage ceiling.
 
 ## Acceptance rules
 
