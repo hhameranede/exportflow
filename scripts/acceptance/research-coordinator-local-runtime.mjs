@@ -81,7 +81,13 @@ async function post(path, body) {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
   });
-  const payload = await response.json();
+  const raw = await response.text();
+  let payload;
+  try { payload = JSON.parse(raw); }
+  catch {
+    throw new Error("Expected JSON from " + path + " but received HTTP " +
+      response.status + " (" + response.headers.get("content-type") + "): " + raw.slice(0, 500));
+  }
   return { status: response.status, payload };
 }
 async function get(path) {
