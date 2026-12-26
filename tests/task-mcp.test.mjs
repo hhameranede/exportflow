@@ -263,7 +263,7 @@ test("MCP web_task_status retrieves bounded Research result pages", async () => 
     scopes: [...identity.scopes, "tasks:research"],
   });
   const taskId = "task_mcp_research_pages_01";
-  const timestamp = "2026-12-25T10:00:00.000Z";
+  const timestamp = new Date().toISOString();
   const now = () => timestamp;
   const input = {
     goal: "MCP Research pagination",
