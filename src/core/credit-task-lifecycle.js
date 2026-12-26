@@ -59,7 +59,7 @@ function requestedUnits(operation, input = {}) {
   }
   if (operation !== "crawl") return 1;
   const value = input.maxPages === undefined ? 100 : input.maxPages;
-  if (!Number.isSafeInteger(value) || value < 1 || value > 10_000) {
+  if (!Number.isSafeInteger(value) || value < 1) {
     throw lifecycleError("CREDIT_TASK_MAX_UNITS_INVALID");
   }
   return value;
