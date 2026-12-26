@@ -3,6 +3,7 @@ import { createResearchPipeline } from "../../src/core/research.js";
 import { executeWebTask } from "../../src/core/tasks.js";
 import { executeDurableTask } from "../../src/core/task-store.js";
 import { createCreditLedger } from "../../src/core/credit-ledger.js";
+import { startResearchCoordinator } from "../../src/core/crawl-coordinator-client.js";
 
 const calls = new Map();
 let receiptBatchCalls = 0;
@@ -119,18 +120,7 @@ async function startTask(env, body) {
     idempotencyKey: "research-runtime-full-path-0001",
     idFactory: () => taskId,
     executeTask: executeWebTask,
-    startResearch: async payload => {
-      const stub = env.RESEARCH_COORDINATOR.get(
-        env.RESEARCH_COORDINATOR.idFromName(payload.tenantId + ":" + payload.taskId),
-      );
-      const response = await stub.fetch(new Request("https://research-acceptance.internal/start", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      }));
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Research coordinator start failed");
-      return result;
-    },
+    startResearch: payload => startResearchCoordinator(env.RESEARCH_COORDINATOR, payload),
   });
   return outcome;
 }
