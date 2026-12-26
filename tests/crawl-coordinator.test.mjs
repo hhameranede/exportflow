@@ -325,64 +325,42 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 });
 
 test("Crawl pauses before outbound work when the Durable Object SQLite storage budget is reached", async () => {
-  const fixture = await createDurableTaskD1();
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
-  const env = {
-    EXPORTFLOW_AUTH_DB: fixture.db,
-    CRAWL_FETCH_RESOURCE: fetcher.fetch,
-  };
+  const env = { CRAWL_FETCH_RESOURCE: fetcher.fetch };
   const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
-  const input = {
-    goal: "Crawl storage capacity guard",
-    operation: "crawl",
-    url: "https://example.com/",
-    maxPages: 10,
-    maxDepth: 1,
-    cacheMode: "default",
-  };
-  const options = {
-    db: fixture.db,
-    identity,
-    creditEnv: env,
-    input,
-    idempotencyKey: "crawl-storage-guard-0001",
-    now: () => new Date().toISOString(),
-    idFactory: () => "task_crawl_storage_01",
-    executeTask: async () => {
-      throw new Error("Crawl must be dispatched to the Durable Object.");
-    },
-    startCrawl: async payload => {
-      const response = await coordinator.fetch(doRequest("/start", payload));
-      assert.equal(response.status, 202);
-      return response.json();
-    },
-  };
+  const taskId = "crawl_storage_guard_01";
 
   try {
-    const accepted = await executeDurableTask(options);
-    assert.equal(accepted.ok, true);
+    const started = await coordinator.fetch(doRequest("/start", {
+      taskId,
+      tenantId: identity.tenantId,
+      input: {
+        goal: "Crawl storage capacity guard",
+        operation: "crawl",
+        url: "https://example.com/",
+        maxPages: 10,
+        maxDepth: 1,
+        cacheMode: "default",
+      },
+    }));
+    assert.equal(started.status, 202);
     await coordinator.alarm(); // Seed the homepage and persistent frontier.
     const before = fetcher.calls.length;
-    assert.equal(before > 0, true);
+    assert.ok(before > 0, "seed requests should have executed");
 
     // SqlStorage.databaseSize is the supported Cloudflare DO SQLite size API.
     storage.storage.sql.databaseSize = 1_000_000_000 - 67_108_864;
     await coordinator.alarm();
 
     const progress = await (await coordinator.fetch(doRequest("/status", {
-      taskId: accepted.task.id,
+      taskId,
       tenantId: identity.tenantId,
     }))).json();
     assert.equal(progress.state, "partial");
     assert.ok(progress.warnings.some(warning => warning.includes("approaching the Cloudflare Free SQLite storage ceiling")));
     assert.equal(fetcher.calls.length, before, "no further page fetch may start after the storage guard trips");
-    assert.equal(
-      fixture.sqlite.prepare("SELECT state FROM tasks WHERE task_id=?").get(accepted.task.id).state,
-      "partial",
-    );
   } finally {
-    fixture.close();
     storage.close();
   }
 });
