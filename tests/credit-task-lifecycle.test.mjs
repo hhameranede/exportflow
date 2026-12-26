@@ -417,25 +417,19 @@ test("Fetch reserves before work and settles only against a persisted verified r
 });
 
 test("Map and Crawl successor policy preserves rates while removing legacy unit ceilings", () => {
-  const fixture = createDurableTaskD1();
+  const fixture = createDurableTaskD1({ skipMapCrawlAdmission: true });
   try {
-    const priorPolicy = "map-crawl-prior-policy-v1";
-    fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'draft',?2,?2)",
-    ).run(priorPolicy, NOW);
-    const insertRule = fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
-      "VALUES (?1,?2,?3,?4,'exact',?5,?6,'active')",
-    );
-    insertRule.run(priorPolicy, "research", "successful_research", 1, 0, 1);
-    insertRule.run(priorPolicy, "map", "successful_map", 1, 5, 250);
-    insertRule.run(priorPolicy, "crawl", "successful_crawl_page", 1, 5, 500);
-    fixture.sqlite.prepare(
-      "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
-      "VALUES ('developer',?1,5000,?2,'draft'),('free',?1,1000,?2,'draft'),('pro',?1,25000,?2,'draft')",
-    ).run(priorPolicy, NOW);
-    fixture.sqlite.prepare("UPDATE credit_plan_grants SET status='active' WHERE policy_version=?1").run(priorPolicy);
-    fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1").run(priorPolicy);
+    const prior = fixture.sqlite.prepare(
+      "SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1",
+    ).get();
+    assert.equal(prior.policy_version, "research-per-url-2026-12-25");
+    const previousRules = new Map(fixture.sqlite.prepare(
+      "SELECT operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status " +
+      "FROM credit_rate_rules WHERE policy_version=? AND status='active'",
+    ).all(prior.policy_version).map(row => [row.operation + ":" + row.unit_code, { ...row }]));
+    assert.ok(previousRules.has("map:successful_map"));
+    assert.ok(previousRules.has("crawl:successful_crawl_page"));
+
     fixture.sqlite.exec(readFileSync(
       new URL("../migrations/0031_map_crawl_credit_admission.sql", import.meta.url),
       "utf8",
@@ -445,7 +439,7 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
     ).get();
     assert.equal(active.policy_version, "map-crawl-credit-admission-2026-12-26");
     assert.equal(
-      fixture.sqlite.prepare("SELECT status FROM credit_rate_policies WHERE policy_version='research-per-url-2026-12-25'").get().status,
+      fixture.sqlite.prepare("SELECT status FROM credit_rate_policies WHERE policy_version=?").get(prior.policy_version).status,
       "retired",
     );
 
@@ -457,26 +451,23 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
         "SELECT credits_per_unit,rounding_mode,min_charge,max_units,status FROM credit_rate_rules " +
         "WHERE policy_version=? AND operation=? AND unit_code=?",
       ).get(active.policy_version, operation, unitCode);
-      const previous = fixture.sqlite.prepare(
-        "SELECT credits_per_unit,rounding_mode,min_charge,max_units,status FROM credit_rate_rules " +
-        "WHERE policy_version='research-per-url-2026-12-25' AND operation=? AND unit_code=?",
-      ).get(operation, unitCode);
+      const previous = previousRules.get(operation + ":" + unitCode);
       assert.equal(current.status, "active");
-      assert.equal(previous.status, "active");
       assert.equal(current.credits_per_unit, previous.credits_per_unit);
       assert.equal(current.rounding_mode, previous.rounding_mode);
       assert.equal(current.min_charge, previous.min_charge);
+      assert.equal(previous.max_units, operation === "map" ? 250 : Number.MAX_SAFE_INTEGER);
       assert.equal(current.max_units, Number.MAX_SAFE_INTEGER);
     }
 
     const oldGrants = fixture.sqlite.prepare(
       "SELECT plan_code,monthly_allowance FROM credit_plan_grants " +
-      "WHERE policy_version='research-per-url-2026-12-25' AND status='active' ORDER BY plan_code",
-    ).all();
+      "WHERE policy_version=? AND status='active' ORDER BY plan_code",
+    ).all(prior.policy_version).map(row => ({ ...row }));
     const newGrants = fixture.sqlite.prepare(
       "SELECT plan_code,monthly_allowance FROM credit_plan_grants " +
       "WHERE policy_version=? AND status='active' ORDER BY plan_code",
-    ).all(active.policy_version);
+    ).all(active.policy_version).map(row => ({ ...row }));
     assert.deepEqual(newGrants, oldGrants, "monthly EF Credit grants must not change with execution ceilings");
   } finally { fixture.close(); }
 });
