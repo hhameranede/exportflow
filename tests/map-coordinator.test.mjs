@@ -81,7 +81,6 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
     EXPORTFLOW_AUTH_DB: fixture.db,
     EF_CREDITS_BILLING_ENABLED: "true",
     MAP_FETCH_RESOURCE: fetcher.fetch,
-    MAP_COORDINATOR_TEST_MODE: true,
   };
   const coordinator = new MapCoordinator({ storage: storage.storage }, env);
   const input = { goal: "Map a public site", operation: "map", url: "https://example.com/", maxUrls: 20 };
@@ -95,21 +94,11 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
       const response = await coordinator.fetch(request("/start", payload));
       assert.equal(response.status, 202);
       const result = await response.json();
-      assert.ok(result.status, JSON.stringify({ result, rows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all() }));
+      assert.ok(result.status, JSON.stringify(result));
       return result;
     },
   };
   try {
-    const directStart = await coordinator.fetch(request("/start", {
-      taskId: "task_map_alpha_01", tenantId: identity.tenantId, input,
-    }));
-    const directBody = await directStart.json();
-    assert.equal(directStart.status, 202, JSON.stringify(directBody));
-    assert.ok(directBody.status, JSON.stringify({
-      directBody,
-      rawRows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all(),
-      cursorRows: coordinator.sql.exec("SELECT task_id,tenant_id,status FROM map_state").toArray(),
-    }));
     const accepted = await executeDurableTask(options);
     assert.equal(accepted.ok, true, JSON.stringify(accepted));
     assert.equal(accepted.httpStatus, 202);
@@ -178,7 +167,7 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
 test("Durable Map pauses before outbound sitemap work at its SQLite storage budget", async () => {
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
-  const env = { MAP_FETCH_RESOURCE: fetcher.fetch, MAP_COORDINATOR_TEST_MODE: true };
+  const env = { MAP_FETCH_RESOURCE: fetcher.fetch };
   const coordinator = new MapCoordinator({ storage: storage.storage }, env);
   const payload = { taskId: "task_map_storage_01", tenantId: identity.tenantId,
     input: { operation: "map", url: "https://example.com/" } };
