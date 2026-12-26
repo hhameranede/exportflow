@@ -267,8 +267,10 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
       namespaceCalls.push({ method: "get", id });
       return {
         async fetch(request) {
+          namespaceCalls.push({ method: "fetch-enter", url: request.url });
           const url = new URL(request.url);
-          const body = await request.json();
+          const rawBody = await request.text();
+          const body = JSON.parse(rawBody);
           namespaceCalls.push({ method: "fetch", path: url.pathname, body });
           if (url.pathname === "/start") {
             startPayload = { id, ...body };
