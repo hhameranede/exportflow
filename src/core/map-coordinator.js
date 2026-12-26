@@ -201,9 +201,9 @@ export class MapCoordinator {
             allowedRules: seed.robots.policy.rules.length,
             policy: serializeRobotsPolicy(seed.robots.policy, { maxSitemaps: Number.MAX_SAFE_INTEGER }) }),
           JSON.stringify(homepage), JSON.stringify(warnings), requests, bytes, new Date().toISOString(), state.task_id, leaseUntil);
-        const homepageUrl = canonicalCrawlUrl(homepage.url);
+        const homepageUrl = canonicalCrawlUrl(new URL(homepage.url));
         this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) VALUES (?,'link')", homepageUrl);
-        for (const link of seed.links || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'link' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(link), state.task_id);
+        for (const link of seed.links || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'link' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(new URL(link)), state.task_id);
         for (const sitemapUrl of sitemapUrls) this.sql.exec("INSERT OR IGNORE INTO map_sitemaps (url) VALUES (?)", sitemapUrl);
         const counts = this.one("SELECT (SELECT COUNT(*) FROM map_urls) AS urls,(SELECT COUNT(*) FROM map_sitemaps WHERE state='queued') AS pending");
         this.sql.exec("UPDATE map_state SET url_count=?,pending_sitemaps=? WHERE task_id=?", Number(counts.urls), Number(counts.pending), state.task_id);
@@ -278,7 +278,7 @@ export class MapCoordinator {
             this.ctx.storage.transactionSync(() => {
               this.sql.exec("UPDATE map_sitemaps SET state='done' WHERE seq=?", item.seq);
               for (const child of result.childSitemaps || []) this.sql.exec("INSERT OR IGNORE INTO map_sitemaps (url) VALUES (?)", child);
-              for (const url of result.urls || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'sitemap' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(url), state.task_id);
+              for (const url of result.urls || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'sitemap' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(new URL(url)), state.task_id);
               const counts = this.one("SELECT (SELECT COUNT(*) FROM map_urls) AS urls,(SELECT COUNT(*) FROM map_sitemaps WHERE state='queued') AS pending");
               this.sql.exec("UPDATE map_state SET sitemap_count=sitemap_count+1,url_count=?,pending_sitemaps=?,updated_at=? WHERE task_id=?",
                 Number(counts.urls), Number(counts.pending), new Date().toISOString(), state.task_id);
