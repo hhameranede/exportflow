@@ -253,7 +253,7 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_map_urls", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
   assert.equal(calls.tasks.length, 0);
 });
 
@@ -442,14 +442,14 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.equal(response.status, 200);
   assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
   assert.equal(body.result.ttlMs, undefined);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
-  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_history"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_map_urls", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
+  const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_map_urls", "monitor_list", "monitor_get", "monitor_history"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
     assert.equal(tool.annotations.destructiveHint, tool.name === "monitor_delete", `${tool.name} destructiveHint`);
     assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
-    assert.equal(tool.annotations.openWorldHint, !readOnly || tool.name === "web_crawl_pages", `${tool.name} openWorldHint`);
+    assert.equal(tool.annotations.openWorldHint, !readOnly || ["web_crawl_pages", "web_map_urls"].includes(tool.name), `${tool.name} openWorldHint`);
   }
   const crawlTool = tools.find((tool) => tool.name === "web_crawl");
   assert.equal(crawlTool.outputSchema.oneOf.length, 2);
@@ -479,6 +479,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_research: "tasks:research",
       web_task_status: "tasks:read",
       web_crawl_pages: "tasks:read",
+      web_map_urls: "tasks:read",
       web_credit_quote: "tasks:read",
       web_screenshot: "tasks:screenshot",
       monitor_list: "monitors:read",
@@ -530,7 +531,7 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
     name: "ExportFlow",
     version: "0.5.0-preview",
   });
-  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_map_urls", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
 });
 
 test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
