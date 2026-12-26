@@ -419,6 +419,22 @@ test("Fetch reserves before work and settles only against a persisted verified r
 test("Map and Crawl successor policy preserves rates while removing legacy unit ceilings", () => {
   const fixture = createDurableTaskD1();
   try {
+    const priorPolicy = "map-crawl-prior-policy-v1";
+    sqlitePolicySeed(fixture.sqlite, priorPolicy, NOW);
+    const insertRule = fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES (?1,?2,?3,?4,'exact',?5,?6,'active')",
+    );
+    insertRule.run(priorPolicy, "map", "successful_map", 1, 5, 250);
+    insertRule.run(priorPolicy, "crawl", "successful_crawl_page", 1, 5, 500);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
+      "VALUES ('free',?1,1000,?2,'active'),('pro',?1,25000,?2,'active')",
+    ).run(priorPolicy, NOW);
+    fixture.sqlite.exec(readFileSync(
+      new URL("../migrations/0031_map_crawl_credit_admission.sql", import.meta.url),
+      "utf8",
+    ));
     const active = fixture.sqlite.prepare(
       "SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1",
     ).get();
@@ -484,9 +500,9 @@ test("rolling Crawl settlement applies min_charge once across all reservation tr
     });
     seedTask(fixture.sqlite, {
       taskId, operation: "crawl", state: "succeeded",
-      usage: candidate("crawl", "successful_crawl_page",
+      usage: { billableOutput: candidate("crawl", "successful_crawl_page",
         Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1)),
-        { digests: Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(64, "a")) }),
+        { digests: Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(64, "a")) }) },
     });
     for (let index = 1; index <= 10; index += 1) {
       insertSourceReceipt(fixture.sqlite, {
