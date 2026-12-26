@@ -271,7 +271,9 @@ export async function reserveTaskCredits({
     policyVersion: gate.policyVersion,
     idempotencyKey: reservationKey(taskId, reservationSequence),
     expiresAt,
-    metadata: {},
+    // The durable Crawl coordinator reads this immutable reserve-entry field
+    // after restarts to know how many page units are already covered.
+    metadata: { successfulUnits: units },
   });
   const reservation = await findTaskReservationByKey(
     db, tenantId, taskId, reservationKey(taskId, reservationSequence),
