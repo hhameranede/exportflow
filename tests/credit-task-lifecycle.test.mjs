@@ -677,6 +677,17 @@ test("rolling Crawl reservations stay pinned to the task's original pricing poli
     assert.equal(initial.policyVersion, "lifecycle-v1");
     assert.equal(budget.policyVersion, "lifecycle-v1");
     assert.equal(batch.policyVersion, "lifecycle-v1");
+    await assert.rejects(
+      createCreditLedger({ db: fixture.db, now: () => NOW }).reserve({
+        tenantId: TENANT, taskId: "task_without_original_reservation",
+        operation: "crawl", units: 1, unitCode: "successful_crawl_page",
+        policyVersion: "lifecycle-v1",
+        idempotencyKey: "reserve-no-parent-retired-policy",
+        expiresAt: EXPIRY, metadata: {}, allowRetiredPolicy: true,
+      }),
+      /CREDIT_PRICING_POLICY_NOT_ACTIVE/,
+      "a retired policy may only continue a Task that already has an open reservation",
+    );
 
     const receiptIds = Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1));
     seedTask(fixture.sqlite, {

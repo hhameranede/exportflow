@@ -284,6 +284,7 @@ export async function reserveTaskCredits({
     policyVersion: gate.policyVersion,
     idempotencyKey: reservationKey(taskId, reservationSequence),
     expiresAt,
+    allowRetiredPolicy: Boolean(pricingPolicyVersion),
     // The durable Crawl coordinator reads this immutable reserve-entry field
     // after restarts to know how many page units are already covered.
     metadata: { successfulUnits: units },
