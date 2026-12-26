@@ -342,8 +342,8 @@ test("Durable Map refuses admission with depleted EF Credits before coordinator 
   const env = { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true" };
   let coordinatorDispatches = 0;
   let outboundFetches = 0;
-  fixture.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id=?").run(identity.tenantId);
-  fixture.sqlite.prepare("UPDATE credit_grant_lots SET available_amount=0 WHERE tenant_id=?").run(identity.tenantId);
+  fixture.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=0, consumed_lifetime=consumed_lifetime+100000 WHERE tenant_id=?").run(identity.tenantId);
+  fixture.sqlite.prepare("UPDATE credit_grant_lots SET available_amount=0, consumed_amount=consumed_amount+100000 WHERE tenant_id=?").run(identity.tenantId);
   try {
     const result = await executeDurableTask({
       db: fixture.db, identity, creditEnv: env,
