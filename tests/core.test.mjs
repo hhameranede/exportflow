@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
+import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, createMapSeedContext, extractSitemapLocations, fetchMapSitemapDocument, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
 import { ExtractionError, extractFromStructuredSources, extractHtmlPageMetadata, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
@@ -2299,4 +2299,109 @@ test("Fetch includes bounded HTML page metadata and source title", async () => {
   assert.equal(result.data.pageMetadata.title, "Fetched page");
   assert.equal(result.data.pageMetadata.description, "Fetch metadata fixture");
   assert.equal(result.sources[0].title, "Fetched page");
+});
+
+
+test("Durable Map seed retains every same-origin robots sitemap declaration without fetching them inline", async () => {
+  const calls = [];
+  const robots = [
+    "User-agent: *",
+    "Allow: /",
+    "Sitemap: https://example.com/sitemaps/index-a.xml",
+    "Sitemap: https://example.com/sitemaps/index-b.xml",
+    "Sitemap: https://example.com/sitemaps/index-c.xml",
+    "Sitemap: https://example.com/sitemaps/index-a.xml",
+    "Sitemap: https://other.example/sitemap.xml",
+  ].join("\\n");
+  const fetchResource = async (url) => {
+    calls.push(url);
+    const body = url.endsWith("/robots.txt")
+      ? robots
+      : "<html><head><title>Map seed</title></head><body><a href='/about'>About</a></body></html>";
+    return {
+      status: 200,
+      finalUrl: url,
+      contentType: url.endsWith("/robots.txt") ? "text/plain" : "text/html; charset=utf-8",
+      body,
+      bytes: new TextEncoder().encode(body).byteLength,
+      responseSha256: "a".repeat(64),
+      retrievedAt: "2026-12-26T00:00:00.000Z",
+    };
+  };
+
+  const seed = await createMapSeedContext(
+    { url: "https://example.com/" },
+    { fetchResource },
+  );
+
+  assert.deepEqual(seed.sitemap.pending, [
+    "https://example.com/sitemaps/index-a.xml",
+    "https://example.com/sitemaps/index-b.xml",
+    "https://example.com/sitemaps/index-c.xml",
+  ]);
+  assert.deepEqual(calls, [
+    "https://example.com/robots.txt",
+    "https://example.com/",
+  ]);
+  assert.deepEqual(seed.links, ["https://example.com/about"]);
+});
+
+test("Durable Map sitemap document helper expands recursive sitemap indexes and forwards usage receipts", async () => {
+  const calls = [];
+  const receipt = { responseBodyBytesRead: 128 };
+  const indexXml = [
+    "<sitemapindex>",
+    "<sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap>",
+    "<sitemap><loc>https://example.com/sitemaps/child-b.xml</loc></sitemap>",
+    "<sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap>",
+    "<sitemap><loc>https://other.example/sitemap.xml</loc></sitemap>",
+    "</sitemapindex>",
+  ].join("");
+  const fetchResource = async (url, options) => {
+    calls.push({ url, options });
+    options.onUsageReceipt?.(receipt);
+    return {
+      status: 200,
+      finalUrl: url,
+      contentType: "application/xml",
+      body: indexXml,
+      bytes: new TextEncoder().encode(indexXml).byteLength,
+      retrievedAt: "2026-12-26T00:00:00.000Z",
+    };
+  };
+  let observed;
+  const result = await fetchMapSitemapDocument({
+    sitemapUrl: "https://example.com/sitemaps/index.xml",
+    origin: "https://example.com",
+    policy: parseRobotsTxt("User-agent: *\\nAllow: /"),
+    fetchResource,
+    onUsageReceipt: value => { observed = value; },
+  });
+
+  assert.deepEqual(result.childSitemaps, [
+    "https://example.com/sitemaps/child-a.xml",
+    "https://example.com/sitemaps/child-b.xml",
+  ]);
+  assert.deepEqual(result.urls, []);
+  assert.equal(result.fetched.url, "https://example.com/sitemaps/index.xml");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.maxBytes, MAP_CRAWL_LIMITS.maxSitemapBytes);
+  assert.equal(typeof calls[0].options.onUsageReceipt, "function");
+  assert.equal(observed, receipt);
+});
+
+test("Durable Map marks transient sitemap HTTP failures retryable without changing permanent 404 handling", async () => {
+  const policy = parseRobotsTxt("User-agent: *\\nAllow: /");
+  for (const [status, expected] of [[503, true], [429, true], [404, false], [403, false]]) {
+    const result = await fetchMapSitemapDocument({
+      sitemapUrl: "https://example.com/sitemap.xml",
+      origin: "https://example.com",
+      policy,
+      fetchResource: async url => ({
+        status, finalUrl: url, contentType: "text/plain", body: "", bytes: 0,
+        retrievedAt: "2026-12-26T00:00:00.000Z",
+      }),
+    });
+    assert.equal(result.retryable === true, expected, "HTTP " + status);
+  }
 });
