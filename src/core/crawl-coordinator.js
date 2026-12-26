@@ -566,9 +566,9 @@ export class CrawlCoordinator {
     // quota. Stop before another batch when this SQLite DO approaches the
     // documented 1 GiB Workers Free per-object ceiling, preserving headroom
     // for terminal receipts, alarms, indexes and cleanup.
-    const storage = this.one("PRAGMA page_count") || {};
-    const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
-    const storageBytes = (Number(storage.page_count) || 0) * pageSize;
+    // Cloudflare exposes the embedded SQLite database size directly.
+    // page_count/page_size PRAGMAs are not authorized by the DO SQLite SQL API.
+    const storageBytes = Number(this.ctx.storage.sql.databaseSize) || 0;
     const maxSqliteBytes = 1_000_000_000;
     const storageHeadroomBytes = 67_108_864;
     if (storageBytes >= maxSqliteBytes - storageHeadroomBytes) {
