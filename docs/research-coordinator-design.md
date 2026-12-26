@@ -51,11 +51,11 @@
 
 ## Map/Crawl scale follow-up — 26 December 2026
 
-- Map no longer validates a fixed URL-count maximum. It returns discovered URL entries up to a 1.2 MiB result envelope; the current invocation still fetches the seed and at most two sitemap documents to stay within Workers Free subrequest/CPU constraints.
-- Durable Crawl no longer imposes the former 500-page or depth-5 ceiling. Requested page counts are safe integers and EF Credit reservation is sized from the requested page count; the default remains 100 pages.
-- Free-tier storage safeguards remain explicit: 128 KiB/page, 512 MiB stored page-body budget per task, 65,536-URL persisted frontier guard, 100 discovered links/page, 8-page alarm batches, and 10-page result reads. These are resource-safety boundaries, not plan quotas.
-- The 512 MiB task byte budget intentionally leaves headroom below the Workers Free SQLite Durable Object per-object storage ceiling for URL rows, indexes, and state. Account-wide daily Durable Object request, row-read, row-write, compute and aggregate-storage allowances remain shared constraints.
-- This is a source-branch change only. Exact-head CI and Workerd stress tests are required; no Production acceptance or deployment is claimed.
+- Map no longer validates a fixed URL-count maximum and its synchronous result is bounded by a 1.2 MiB response envelope. It still fetches at most two sitemap documents per invocation; durable recursive sitemap-index processing and URL-result pagination remain pending.
+- Durable Crawl removes fixed page-count, depth, URL-frontier-count and aggregate-byte task ceilings. If the caller supplies no stopping criteria, it continues until its persisted frontier is exhausted, the next page batch cannot be reserved with EF Credits, or physical Durable Object storage pressure requires a partial result.
+- Crawl retains a 128 KiB per-page body cap, same-origin/robots/egress protections, 8-page alarm batches, and 10-page result pagination. Its storage backpressure reads SQLite page-count/page-size and pauses with an explicit partial state before reaching the Workers Free 1 GiB per-DO SQLite ceiling (64 MiB reserved headroom); this is infrastructure capacity, not a customer quota.
+- EF Credits are reserved in rolling batches of up to 8 pages before outbound fetch work. The coordinator reads durable reservation coverage after every restart; immutable page receipts are persisted and verified before settlement. Settlement walks each reservation with deterministic per-batch allocation, idempotent reservation-scoped keys, and releases unused holds. If a later settlement batch fails, already-settled tranches replay safely and unfinished tranches remain reserved for retry.
+- Exact-head CI and stress tests are still required for this follow-up. This is a source-branch change only; no Production acceptance, migration application, billing activation, merge, or deployment is claimed.
 
 ## Not in this implementation
 
