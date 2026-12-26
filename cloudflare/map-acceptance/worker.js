@@ -184,10 +184,14 @@ export default {
     if (request.method === "POST" && url.pathname === "/status") {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-      const status = await getMapCoordinatorStatus(env.MAP_COORDINATOR, {
-        taskId: body.taskId, tenantId: body.tenantId,
-      });
-      return json(status);
+      try {
+        const status = await getMapCoordinatorStatus(env.MAP_COORDINATOR, {
+          taskId: body.taskId, tenantId: body.tenantId,
+        });
+        return json(status);
+      } catch (error) {
+        return json({ error: error?.code || "MAP_STATUS_UNAVAILABLE" }, error?.httpStatus || 503);
+      }
     }
     if (request.method === "POST" && url.pathname === "/urls") {
       let body;
