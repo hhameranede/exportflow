@@ -71,7 +71,7 @@ export class MapCoordinator {
         requested_url TEXT NOT NULL, origin TEXT NOT NULL DEFAULT '',
         robots_json TEXT NOT NULL DEFAULT '{}', homepage_json TEXT NOT NULL DEFAULT '{}',
         sitemap_count INTEGER NOT NULL DEFAULT 0, pending_sitemaps INTEGER NOT NULL DEFAULT 0,
-        url_count INTEGER NOT NULL DEFAULT 0, requests_attempted INTEGER NOT NULL DEFAULT 0,
+        url_count INTEGER NOT NULL DEFAULT 0, max_urls INTEGER NOT NULL DEFAULT 9007199254740991, requests_attempted INTEGER NOT NULL DEFAULT 0,
         response_bytes INTEGER NOT NULL DEFAULT 0, warnings_json TEXT NOT NULL DEFAULT '[]',
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT,
         expires_at TEXT NOT NULL, seed_attempts INTEGER NOT NULL DEFAULT 0,
@@ -133,8 +133,8 @@ export class MapCoordinator {
     const createdAt = new Date(now).toISOString();
     const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
     this.sql.exec(
-      "INSERT INTO map_state (task_id,tenant_id,input_json,status,requested_url,created_at,updated_at,expires_at) VALUES (?,?,?,'seeding',?,?,?,?)",
-      body.taskId, body.tenantId, inputJson, input.url, createdAt, createdAt, expiresAt,
+      "INSERT INTO map_state (task_id,tenant_id,input_json,status,requested_url,max_urls,created_at,updated_at,expires_at) VALUES (?,?,?,'seeding',?,?,?,?,?)",
+      body.taskId, body.tenantId, inputJson, input.url, body.input.maxUrls ?? Number.MAX_SAFE_INTEGER, createdAt, createdAt, expiresAt,
     );
     await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
     return json({ accepted: true, replayed: false, status: this.statusFor(body.taskId, body.tenantId) }, 202);
@@ -201,7 +201,7 @@ export class MapCoordinator {
           JSON.stringify(homepage), JSON.stringify(warnings), requests, bytes, new Date().toISOString(), state.task_id, leaseUntil);
         const homepageUrl = canonicalCrawlUrl(homepage.url);
         this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) VALUES (?,'link')", homepageUrl);
-        for (const link of seed.links || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) VALUES (?,'link')", canonicalCrawlUrl(link));
+        for (const link of seed.links || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'link' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(link), state.task_id);
         for (const sitemapUrl of sitemapUrls) this.sql.exec("INSERT OR IGNORE INTO map_sitemaps (url) VALUES (?)", sitemapUrl);
         const counts = this.one("SELECT (SELECT COUNT(*) FROM map_urls) AS urls,(SELECT COUNT(*) FROM map_sitemaps WHERE state='queued') AS pending");
         this.sql.exec("UPDATE map_state SET url_count=?,pending_sitemaps=? WHERE task_id=?", Number(counts.urls), Number(counts.pending), state.task_id);
@@ -265,11 +265,14 @@ export class MapCoordinator {
               continue;
             }
             this.sql.exec("UPDATE map_sitemaps SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
+            const failedWarnings = safeJson(state.warnings_json, []);
+            if (failedWarnings.length < 100) failedWarnings.push("A sitemap failed after bounded transient retries.");
+            this.sql.exec("UPDATE map_state SET warnings_json=? WHERE task_id=?", JSON.stringify(failedWarnings), state.task_id);
           } else {
             this.ctx.storage.transactionSync(() => {
               this.sql.exec("UPDATE map_sitemaps SET state='done' WHERE seq=?", item.seq);
               for (const child of result.childSitemaps || []) this.sql.exec("INSERT OR IGNORE INTO map_sitemaps (url) VALUES (?)", child);
-              for (const url of result.urls || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) VALUES (?,'sitemap')", canonicalCrawlUrl(url));
+              for (const url of result.urls || []) this.sql.exec("INSERT OR IGNORE INTO map_urls (url,discovered_by) SELECT ?,'sitemap' WHERE (SELECT COUNT(*) FROM map_urls) < (SELECT max_urls FROM map_state WHERE task_id=?)", canonicalCrawlUrl(url), state.task_id);
               const counts = this.one("SELECT (SELECT COUNT(*) FROM map_urls) AS urls,(SELECT COUNT(*) FROM map_sitemaps WHERE state='queued') AS pending");
               this.sql.exec("UPDATE map_state SET sitemap_count=sitemap_count+1,url_count=?,pending_sitemaps=?,updated_at=? WHERE task_id=?",
                 Number(counts.urls), Number(counts.pending), new Date().toISOString(), state.task_id);
@@ -281,7 +284,12 @@ export class MapCoordinator {
         } catch {
           const attempts = Number(item.attempts) + 1;
           if (attempts < LIMITS.maxAttempts) this.sql.exec("UPDATE map_sitemaps SET attempts=?,next_attempt_at=? WHERE seq=?", attempts, Date.now() + attempts * LIMITS.retryBaseMs, item.seq);
-          else this.sql.exec("UPDATE map_sitemaps SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
+          else {
+            this.sql.exec("UPDATE map_sitemaps SET state='failed',attempts=? WHERE seq=?", attempts, item.seq);
+            const failedWarnings = safeJson(state.warnings_json, []);
+            if (failedWarnings.length < 100) failedWarnings.push("A sitemap could not be retrieved after bounded retries.");
+            this.sql.exec("UPDATE map_state SET warnings_json=? WHERE task_id=?", JSON.stringify(failedWarnings), state.task_id);
+          }
         }
       }
       const counts = this.one("SELECT COUNT(*) AS pending FROM map_sitemaps WHERE state='queued'");
