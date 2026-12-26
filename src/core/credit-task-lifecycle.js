@@ -65,14 +65,16 @@ function requestedUnits(operation, input = {}) {
   return value;
 }
 
-function reservationKey(taskId) {
-  return "task-reserve:" + taskId;
+const CRAWL_CREDIT_RESERVATION_BATCH_SIZE = 8;
+
+function reservationKey(taskId, sequence = 0) {
+  return sequence === 0 ? "task-reserve:" + taskId : "task-reserve:" + taskId + ":batch:" + sequence;
 }
-function settlementKey(taskId) {
-  return "task-settle:" + taskId;
+function settlementKey(taskId, reservationId, multiple = false) {
+  return multiple ? "task-settle:" + taskId + ":" + reservationId : "task-settle:" + taskId;
 }
-function releaseKey(taskId) {
-  return "task-release:" + taskId;
+function releaseKey(taskId, reservationId, multiple = false) {
+  return multiple ? "task-release:" + taskId + ":" + reservationId : "task-release:" + taskId;
 }
 
 const RECEIPT_READ_BATCH_SIZE = 100;
@@ -168,11 +170,37 @@ export async function createTaskReceiptSetDigest(receipts) {
   }));
 }
 
-async function findTaskReservation(db, tenantId, taskId) {
-  return db.prepare(
-    "SELECT reservation_id,tenant_id,task_id,operation,reserved_amount,status,pricing_policy_version,expires_at " +
-    "FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2 ORDER BY created_at DESC LIMIT 1",
+async function findTaskReservations(db, tenantId, taskId) {
+  const result = await db.prepare(
+    "SELECT r.reservation_id,r.tenant_id,r.task_id,r.operation,r.reserved_amount,r.settled_amount," +
+    "r.released_amount,r.status,r.pricing_policy_version,r.expires_at,r.created_at,r.idempotency_key," +
+    "l.metadata_json AS reservation_metadata_json " +
+    "FROM credit_reservations r JOIN credit_ledger_entries l " +
+    "ON l.reservation_id=r.reservation_id AND l.tenant_id=r.tenant_id AND l.entry_type='reserve' " +
+    "WHERE r.tenant_id=?1 AND r.task_id=?2 ORDER BY r.created_at,r.reservation_id",
+  ).bind(tenantId, taskId).all();
+  return result?.results || [];
+}
+
+async function findTaskReservationByKey(db, tenantId, taskId, idempotencyKey) {
+  const rows = await findTaskReservations(db, tenantId, taskId);
+  return rows.find(row => row.idempotency_key === idempotencyKey) || null;
+}
+
+/** Read durable Crawl reservation coverage; source of truth survives DO restarts. */
+export async function getCrawlCreditReservationBudget({ db, tenantId, taskId } = {}) {
+  if (!db || typeof db.prepare !== "function") throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
+  const result = await db.prepare(
+    "SELECT COUNT(*) AS reservation_count," +
+    "COALESCE(SUM(CAST(json_extract(l.metadata_json,'$.successfulUnits') AS INTEGER)),0) AS reserved_units " +
+    "FROM credit_reservations r JOIN credit_ledger_entries l " +
+    "ON l.reservation_id=r.reservation_id AND l.tenant_id=r.tenant_id AND l.entry_type='reserve' " +
+    "WHERE r.tenant_id=?1 AND r.task_id=?2 AND r.operation='crawl'",
   ).bind(tenantId, taskId).first();
+  return {
+    reservationCount: Number(result?.reservation_count) || 0,
+    reservedUnits: Number(result?.reserved_units) || 0,
+  };
 }
 
 /**
@@ -180,7 +208,10 @@ async function findTaskReservation(db, tenantId, taskId) {
  * fails closed unless EF_CREDITS_BILLING_ENABLED is explicitly true. EF Credits
  * are the only commercial usage meter; burst limiting remains a separate abuse guard.
  */
-export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString() } = {}) {
+export async function reserveTaskCredits({
+  env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString(),
+  reservationSequence = 0, reservationUnits,
+} = {}) {
   if (!BILLABLE_OPERATIONS.has(operation)) {
     return { enabled: false, reserved: false };
   }
@@ -198,8 +229,17 @@ export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, opera
     const table = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_extract_output_receipts' LIMIT 1").first();
     if (!table) throw lifecycleError("CREDIT_PDF_PAGE_RECEIPT_SCHEMA_UNAVAILABLE");
   }
+  if (!Number.isSafeInteger(reservationSequence) || reservationSequence < 0) {
+    throw lifecycleError("CREDIT_RESERVATION_SEQUENCE_INVALID");
+  }
   const unitCode = pdfPageMeteringEnabled ? "successful_pdf_page" : UNIT_BY_OPERATION[operation];
-  const units = pdfPageMeteringEnabled ? 10 : operation === "extract" ? 1 : requestedUnits(operation, input);
+  const requested = pdfPageMeteringEnabled ? 10 : operation === "extract" ? 1 : requestedUnits(operation, input);
+  const units = reservationUnits === undefined
+    ? operation === "crawl" ? Math.min(requested, CRAWL_CREDIT_RESERVATION_BATCH_SIZE) : requested
+    : reservationUnits;
+  if (!Number.isSafeInteger(units) || units < 1 || units > requested) {
+    throw lifecycleError("CREDIT_RESERVATION_UNITS_INVALID");
+  }
   const timestamp = now();
   const gate = await resolveCreditBillingGate({ env, db, operation, unitCode, now: timestamp });
   if (pdfPageMeteringEnabled) {
@@ -218,11 +258,13 @@ export async function reserveTaskCredits({ env = {}, db, tenantId, taskId, opera
     units,
     unitCode,
     policyVersion: gate.policyVersion,
-    idempotencyKey: reservationKey(taskId),
+    idempotencyKey: reservationKey(taskId, reservationSequence),
     expiresAt,
     metadata: {},
   });
-  const reservation = await findTaskReservation(db, tenantId, taskId);
+  const reservation = await findTaskReservationByKey(
+    db, tenantId, taskId, reservationKey(taskId, reservationSequence),
+  );
   if (!reservation || reservation.status !== "reserved" ||
       reservation.operation !== operation || reservation.task_id !== taskId) {
     throw lifecycleError("CREDIT_RESERVATION_READBACK_FAILED");
