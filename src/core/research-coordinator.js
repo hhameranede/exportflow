@@ -399,6 +399,33 @@ export class ResearchCoordinator {
   }
 
   async finalize(state) {
+    // A failed D1 completion must replay the exact immutable payload captured
+    // before the first attempt. Rebuilding it would change completedAt and can
+    // make receipt/settlement retries non-deterministic.
+    const pendingExecuted = state.status === "settling"
+      ? safeJson(state.final_result_json, null)
+      : null;
+    if (pendingExecuted && pendingExecuted.id === state.task_id && pendingExecuted.result) {
+      const identity = safeJson(state.identity_json, {});
+      const finalized = await finalizeDurableResearchTask({
+        db: this.env.EXPORTFLOW_AUTH_DB, identity, taskId: state.task_id,
+        executed: pendingExecuted, creditEnv: this.env,
+      });
+      if (!finalized.ok) {
+        await this.ctx.storage.setAlarm(Date.now() + 5_000);
+        return false;
+      }
+      const finalizedAt = new Date().toISOString();
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          "UPDATE research_state SET status=?,completed_at=?,updated_at=?,identity_json='{}',final_result_json=NULL WHERE task_id=?",
+          finalized.task.state, finalizedAt, finalizedAt, state.task_id,
+        );
+      });
+      await this.ctx.storage.setAlarm(Date.parse(state.expires_at));
+      return true;
+    }
+
     const sourceRows = rows(this.sql.exec("SELECT source_index,url,status,attempts,result_json FROM research_sources ORDER BY source_index"));
     if (sourceRows.length !== Number(state.source_count)) return false;
     const allowMissing = state.status === "partial" || state.status === "settling";

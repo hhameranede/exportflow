@@ -481,6 +481,10 @@ test("Research coordinator retries a transient source and recovers an interrupte
     }))).json();
     assert.equal(progress.status, "settling", "D1 interruption must leave a durable settling marker");
     assert.equal(sourceCalls, 2, "the successful source must not be fetched again during settlement retry");
+    const pendingState = coordinator.one("SELECT final_result_json FROM research_state WHERE task_id=?", accepted.task.id);
+    assert.ok(pendingState.final_result_json, "the exact terminal result must be persisted before D1 retry");
+    const pendingExecuted = JSON.parse(pendingState.final_result_json);
+    const pendingCompletedAt = pendingExecuted.timestamps.completedAt;
 
     clockMs += 5_000;
     await coordinator.alarm();
@@ -490,6 +494,11 @@ test("Research coordinator retries a transient source and recovers an interrupte
     assert.equal(progress.status, "succeeded");
     assert.equal(sourceCalls, 2, "settlement recovery must not repeat upstream work");
 
+    const persistedCompletion = fixture.sqlite.prepare(
+      "SELECT completed_at FROM tasks WHERE tenant_id=?1 AND task_id=?2",
+    ).get(identity.tenantId, accepted.task.id);
+    assert.equal(persistedCompletion.completed_at, pendingCompletedAt,
+      "D1 recovery must commit the exact previously persisted terminal payload");
     const completed = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id, now });
     assert.equal(completed.ok, true);
     assert.equal(completed.task.state, "succeeded");
