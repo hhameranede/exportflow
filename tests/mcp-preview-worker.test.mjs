@@ -267,17 +267,20 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     get(id) {
       namespaceCalls.push({ method: "get", id });
       return {
-        async fetch() {
+        async fetch(requestUrl, init) {
           fetchCount += 1;
-          namespaceCalls.push({ method: "fetch", count: fetchCount });
+          namespaceCalls.push({ method: "fetch", requestUrl, methodName: init?.method, count: fetchCount });
+          const body = JSON.parse(init.body);
           const taskId = id.slice(id.indexOf(":") + 1);
-          if (fetchCount === 1) {
-            startPayload = { id, taskId };
+          if (requestUrl.endsWith("/start")) {
+            startPayload = { id, ...body };
             return new Response(JSON.stringify({
               accepted: true, replayed: false,
               status: { taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
             }), { status: 202, headers: { "content-type": "application/json" } });
           }
+          assert.equal(requestUrl.endsWith("/urls"), true);
+          assert.equal(body.taskId, taskId);
           return new Response(JSON.stringify({
             taskId,
             urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
@@ -301,6 +304,9 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     assert.equal(task.progress.state, "seeding");
     assert.ok(startPayload.taskId);
     assert.equal(startPayload.id, "tenant_test_001:" + task.id);
+    assert.equal(startPayload.input.operation, "map");
+    assert.equal(startPayload.input.url, "https://example.com/");
+    assert.equal(startPayload.tenantId, "tenant_test_001");
     assert.equal(fetchCount, 1);
 
     const page = await worker.fetch(makeModernRequest("tools/call", {
