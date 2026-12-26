@@ -138,7 +138,7 @@ async function makeWorker(options = {}) {
       },
     },
   };
-  return { worker, env, calls };
+  return { worker, env, calls, taskFixture };
 }
 
 test("Streamable HTTP negotiates media types exactly and accepts valid quality parameters", async () => {
@@ -255,6 +255,69 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(body.endpoint, "/mcp");
   assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_task_status", "web_crawl_pages", "web_map_urls", "monitor_list", "monitor_get", "monitor_create", "monitor_update", "monitor_delete", "monitor_history", "web_fetch", "web_map", "web_crawl", "web_extract", "web_research", "web_screenshot"]);
   assert.equal(calls.tasks.length, 0);
+});
+
+test("web_map starts the Durable Object coordinator and web_map_urls reads keyset pages", async () => {
+  const { worker, env, calls, taskFixture } = await makeWorker();
+  let startPayload;
+  const namespace = {
+    idFromName(name) { return name; },
+    get(id) {
+      return {
+        async fetch(request) {
+          const url = new URL(request.url);
+          const body = await request.json();
+          if (url.pathname === "/start") {
+            startPayload = { id, ...body };
+            return new Response(JSON.stringify({
+              accepted: true, replayed: false,
+              status: { taskId: body.taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
+            }), { status: 202, headers: { "content-type": "application/json" } });
+          }
+          if (url.pathname === "/urls") {
+            return new Response(JSON.stringify({
+              taskId: body.taskId,
+              urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
+                { seq: 2, url: "https://example.com/about", discoveredBy: "link" }],
+              nextCursor: null, hasMore: false,
+            }), { status: 200, headers: { "content-type": "application/json" } });
+          }
+          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+        },
+      };
+    },
+  };
+  env.MAP_COORDINATOR = namespace;
+  try {
+    const start = await worker.fetch(makeModernRequest("tools/call", {
+      name: "web_map", arguments: { url: "https://example.com/" },
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
+    assert.equal(start.status, 200);
+    const startBody = await start.json();
+    assert.equal(startBody.result.isError, undefined);
+    const task = JSON.parse(startBody.result.content[0].text);
+    assert.equal(task.state, "running");
+    assert.equal(task.progress.state, "seeding");
+    assert.equal(startPayload.input.operation, "map");
+    assert.equal(startPayload.input.url, "https://example.com/");
+    assert.equal(startPayload.tenantId, "tenant_test_001");
+
+    const page = await worker.fetch(makeModernRequest("tools/call", {
+      name: "web_map_urls", arguments: { taskId: task.id, limit: 10 },
+    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
+    assert.equal(page.status, 200);
+    const pageBody = await page.json();
+    assert.equal(pageBody.result.isError, undefined);
+    const result = JSON.parse(pageBody.result.content[0].text);
+    assert.equal(result.urls.length, 2);
+    assert.equal(result.hasMore, false);
+    assert.equal(result.urls[1].url, "https://example.com/about");
+    assert.equal(calls.auth[0].requiredScope, "tasks:map");
+    assert.equal(calls.auth[1].requiredScope, "tasks:read");
+    assert.equal(taskFixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
+  } finally {
+    taskFixture.close();
+  }
 });
 
 test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
