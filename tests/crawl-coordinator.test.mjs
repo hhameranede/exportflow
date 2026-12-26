@@ -344,6 +344,7 @@ test("Crawl pauses before outbound work when the Durable Object SQLite storage b
   const options = {
     db: fixture.db,
     identity,
+    creditEnv: env,
     input,
     idempotencyKey: "crawl-storage-guard-0001",
     now: () => new Date().toISOString(),
