@@ -45,39 +45,52 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
   assert.match(about, /ExportFlow is an individually operated project/i);
 });
 
-test("public website publishes current operation ceilings and EF Credits-only usage", async () => {
+test("public website publishes EF Credits-only metering and durable tool limits", async () => {
   const faq = await getWebsiteResponse("/faq").text();
-  assert.match(faq, /Research accepts caller-supplied URLs with per-source EF Credits billing and no fixed URL-count ceiling/i);
-  assert.doesNotMatch(faq, /Research requires 1–3 supplied URLs/i);
+  assert.match(faq, /EF Credits are the only commercial usage meter/i);
+  assert.match(faq, /no fixed product-level URL, page, depth, frontier, or aggregate-task quota/i);
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
-  assert.match(faqAr, /لا يفرض Research سقفاً ثابتاً لعدد الروابط؛ EF Credits والخطة تحددان حجم العمل/);
-  assert.doesNotMatch(faqAr, /من رابط إلى ثلاثة روابط/);
+  assert.match(faqAr, /EF Credits هي مقياس الاستهلاك التجاري الوحيد/);
+  assert.match(faqAr, /لا توجد حصص ثابتة لعدد الروابط أو الصفحات أو العمق أو حجم المهمة/);
 
   const api = await getWebsiteResponse("/api-reference").text();
-  assert.match(api, /up to 250 discovered same-origin URLs/i);
-  assert.match(api, /up to 500 pages \(100 by default\), depth 5/i);
-  assert.match(api, /no fixed URL-count ceiling/i);
+  assert.match(api, /Durable Map has no fixed total URL or sitemap-count ceiling/i);
+  assert.match(api, /Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/i);
+  assert.match(api, /1 EF Credit per successfully fetched source/i);
   assert.match(api, /5-second parser deadline/i);
+  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \\(100 by default\\), depth 5/i);
+
+  const apiAr = await getWebsiteResponse("/ar/api-reference").text();
+  assert.match(apiAr, /لا يوجد سقف إجمالي ثابت للروابط أو ملفات sitemap/);
+  assert.match(apiAr, /لا يوجد سقف ثابت لعدد الصفحات أو العمق أو frontier/);
 
   const developers = await getWebsiteResponse("/developers").text();
-  assert.match(developers, /Published execution ceilings/);
-  assert.match(developers, /250 discovered same-origin URLs/);
-  assert.match(developers, /500 pages \(100 by default\)/);
+  assert.match(developers, /Execution, billing &amp; safety boundaries/);
+  assert.match(developers, /No fixed total URL or sitemap-count ceiling/);
+  assert.match(developers, /No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
+  assert.match(developers, /1 EF Credit per successfully fetched source/);
   assert.match(developers, /100,000 text items/);
+  assert.doesNotMatch(developers, /250 discovered same-origin URLs|500 pages \\(100 by default\\)/);
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(product, /no fixed URL-count ceiling/i);
+  assert.match(product, /no fixed task-level URL or page quotas/i);
+  assert.match(product, /no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/i);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /URL-first Research \(EF Credits-based per-source billing\)/i);
   assert.match(pricing, /EF Credits are the only customer usage balance/i);
-  assert.doesNotMatch(pricing, /1–3 URLs|1 to 3 URLs|10,000 pages|64 MiB\/task/i);
+  assert.match(pricing, /All 5 operations \\(Fetch, Map, Crawl, Extract, Research\\)/i);
+  assert.match(pricing, /No fixed task-level URL or page quotas/i);
+  assert.doesNotMatch(pricing, /Website monitoring readiness|Website monitoring|1–3 URLs|1 to 3 URLs/i);
+  assert.match(pricing, /Map, Crawl &amp; structured Extract/);
+  assert.match(pricing, /URL-first Research \\(1 EF Credit per successfully fetched source\\)/i);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /Research المعتمد على الروابط \(فوترة EF Credits لكل مصدر ناجح\)/);
   assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
-  assert.doesNotMatch(pricingAr, /1–3 URLs|1 إلى 3 روابط|حصة شهرية منفصلة للطلبات حتى موعد التجديد/);
+  assert.match(pricingAr, /العمليات الخمس \\(Fetch, Map, Crawl, Extract, Research\\)/);
+  assert.doesNotMatch(pricingAr, /مراقبة المواقع الإلكترونية|1–3 URLs|1 إلى 3 روابط/i);
+  assert.match(pricingAr, /Map وCrawl وExtract المنظم/);
+  assert.match(pricingAr, /1 EF Credit لكل مصدر ناجح/);
 });
 
 test("contact form opens a safely encoded email addressed to the official contact address", () => {
