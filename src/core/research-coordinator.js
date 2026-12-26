@@ -36,8 +36,8 @@ function stableJson(value) {
 }
 function isResearchInput(input) {
   return input && typeof input === "object" && input.operation === "research" &&
-    Array.isArray(input.urls) && input.urls.length > 0 &&
-    input.urls.every(url => typeof url === "string" && url.length <= 2048) &&
+    (input.urls === undefined || (Array.isArray(input.urls) &&
+      input.urls.every(url => typeof url === "string" && url.length > 0 && url.length <= 2048))) &&
     input.schema && typeof input.schema === "object" && !Array.isArray(input.schema);
 }
 function summarize(row) {
