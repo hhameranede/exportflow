@@ -50,8 +50,27 @@ async function callResearch(stub, path, payload) {
   }
   return result;
 }
-export function startResearchCoordinator(namespace, { taskId, tenantId, identity, input } = {}) {
-  return callResearch(getResearchStub(namespace, tenantId, taskId), "/start", { taskId, tenantId, identity, input });
+export async function startResearchCoordinator(namespace, { taskId, tenantId, identity, input } = {}) {
+  const stub = getResearchStub(namespace, tenantId, taskId);
+  if (!input || !Array.isArray(input.urls) || input.urls.length < 1) {
+    throw new Error("Research coordinator requires caller-supplied source URLs.");
+  }
+  const urls = input.urls;
+  const definition = { ...input };
+  delete definition.urls;
+
+  // Keep each DO RPC comfortably below the 64 KiB request envelope. The
+  // source index is deterministic, so a retry after a partial upload is safe.
+  const started = await callResearch(stub, "/start", {
+    taskId, tenantId, identity, input: definition, sourceCount: urls.length,
+  });
+  const chunkSize = 16;
+  for (let offset = 0; offset < urls.length; offset += chunkSize) {
+    await callResearch(stub, "/sources", {
+      taskId, tenantId, offset, urls: urls.slice(offset, offset + chunkSize),
+    });
+  }
+  return started;
 }
 export function getResearchCoordinatorStatus(namespace, { taskId, tenantId } = {}) {
   return callResearch(getResearchStub(namespace, tenantId, taskId), "/status", { taskId, tenantId });
