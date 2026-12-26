@@ -386,7 +386,7 @@ test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm
       "SELECT status,reserved_amount FROM credit_reservations WHERE task_id=?",
     ).get(accepted.task.id);
     assert.equal(initialReservation.status, "reserved");
-    assert.equal(initialReservation.reserved_amount, 20);
+    assert.equal(initialReservation.reserved_amount, 16);
 
     await coordinator.alarm();
     await coordinator.alarm();
@@ -421,12 +421,13 @@ test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm
 
     env.EXPORTFLOW_AUTH_DB = fixture.db;
     await coordinator.alarm();
-    const settledReservation = fixture.sqlite.prepare(
-      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
-    ).get(accepted.task.id);
-    assert.equal(settledReservation.status, "settled");
-    assert.equal(settledReservation.settled_amount, 20);
-    assert.equal(settledReservation.released_amount, 0);
+    const settledReservations = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE task_id=? ORDER BY created_at,reservation_id",
+    ).all(accepted.task.id);
+    assert.equal(settledReservations.length, 3);
+    assert.ok(settledReservations.every(item => ["settled", "released"].includes(item.status)));
+    assert.equal(settledReservations.reduce((sum, item) => sum + item.settled_amount, 0), 20);
+    assert.equal(settledReservations.reduce((sum, item) => sum + item.released_amount, 0), 0);
     account = await ledger.getAccount(identity.tenantId);
     assert.equal(account.available_balance, 980);
     assert.equal(account.reserved_balance, 0);
@@ -628,12 +629,12 @@ test("Map and resumable Crawl expose count-flexible, Cloudflare-Free resource bu
   assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
   assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 4_194_304);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, Number.MAX_SAFE_INTEGER);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, Number.MAX_SAFE_INTEGER);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, Number.MAX_SAFE_INTEGER);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 65_536);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 100);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, Number.MAX_SAFE_INTEGER);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, Number.MAX_SAFE_INTEGER);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 131_072);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 536_870_912);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, Number.MAX_SAFE_INTEGER);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 3);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
@@ -654,10 +655,7 @@ test("Crawl seed accepts credit-sized page counts and depths", async () => {
   assert.equal(seed.maxPages, 501);
   assert.equal(seed.maxDepth, 8);
   assert.equal(seed.maxTotalBytes, CRAWL_COORDINATOR_LIMITS.maxTotalBytes);
-  assert.equal(seed.maxUrls, Math.min(
-    CRAWL_COORDINATOR_LIMITS.maxUrls,
-    501 * (CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1),
-  ));
+  assert.equal(seed.maxUrls, Number.MAX_SAFE_INTEGER);
 });
 
 test("Crawl seed accepts page bodies above 64 KiB within the Free-compatible 128 KiB budget", async () => {
