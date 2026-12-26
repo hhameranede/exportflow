@@ -555,7 +555,10 @@ export function createWorker(options = {}) {
             batchSize: 5,
             billing,
             billingEnabled: true,
-            maxConcurrentChecksPerTenant: 2, // owner-approved Monitoring v1 per-tenant concurrency cap
+            maxConcurrentChecksPerTenant:
+              env?.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT === undefined
+                ? undefined
+                : Number(env.WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT),
           });
           if (summary.status === "ok" && summary.completed > 0) {
             console.log("[exportflow-website-monitoring]", JSON.stringify({
