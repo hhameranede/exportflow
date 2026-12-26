@@ -5,7 +5,13 @@ import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
   fetchCrawlCoordinatorPage,
+  createMapSeedContext,
+  fetchMapSitemapDocument,
+  getRobotsPolicy,
+  makeSource,
 } from "./map-crawl.js";
+import { fetchPublicResource } from "./http-fetch.js";
+import { finalizeDurableMapTask } from "./task-store.js";
 import { createUsageMeter, normalizeUsageMeterElapsedCoverage, recordUsageReceipt, snapshotUsageMeter } from "./usage-metering.js";
 
 const TERMINAL = new Set(["succeeded", "partial", "failed", "cancelled"]);
@@ -68,6 +74,49 @@ function normalizeInput(input) {
     ...(input.maxPages !== undefined ? { maxPages: input.maxPages } : {}),
     ...(input.maxDepth !== undefined ? { maxDepth: input.maxDepth } : {}),
     cacheMode: input.cacheMode || "default",
+  };
+}
+
+function normalizeMapInput(input) {
+  return {
+    operation: "map",
+    url: input.url,
+    ...(input.maxUrls !== undefined ? { maxUrls: input.maxUrls } : {}),
+    cacheMode: input.cacheMode || "default",
+  };
+}
+
+function validMapInput(input) {
+  return Boolean(input && typeof input === "object" && !Array.isArray(input) &&
+    input.operation === "map" &&
+    typeof input.url === "string" && input.url.length > 0 && input.url.length <= 2_048 &&
+    (input.maxUrls === undefined || (Number.isSafeInteger(input.maxUrls) && input.maxUrls >= 1)) &&
+    (input.cacheMode === undefined || ["default", "bypass"].includes(input.cacheMode)));
+}
+
+function parseMapCursor(value) {
+  if (value === undefined || value === null || value === "") return 0;
+  if (typeof value !== "string" || !/^m1_[0-9]{1,12}$/.test(value)) return null;
+  const number = Number(value.slice(3));
+  return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+
+function mapSummary(row) {
+  return {
+    taskId: row.task_id,
+    status: row.status,
+    urlCount: Number(row.url_count) || 0,
+    queuedSitemaps: Number(row.queued_sitemaps) || 0,
+    fetchedSitemaps: Number(row.fetched_sitemaps) || 0,
+    failedSitemaps: Number(row.failed_sitemaps) || 0,
+    requestsAttempted: Number(row.requests_attempted) || 0,
+    responseBytes: Number(row.response_bytes) || 0,
+    maxUrls: Number(row.max_urls) || Number.MAX_SAFE_INTEGER,
+    warnings: safeJson(row.warnings_json, []),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    completedAt: row.completed_at || null,
+    expiresAt: row.expires_at,
   };
 }
 
@@ -187,6 +236,57 @@ export class CrawlCoordinator {
     if (!crawlPageColumns.some(column => column.name === "response_sha256")) {
       this.sql.exec("ALTER TABLE crawl_pages ADD COLUMN response_sha256 TEXT");
     }
+
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS map_state (
+        task_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        input_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('seeding','running','settling','succeeded','partial','failed')),
+        requested_url TEXT NOT NULL,
+        origin TEXT,
+        homepage_json TEXT,
+        homepage_metadata_json TEXT,
+        robots_json TEXT,
+        max_urls INTEGER NOT NULL,
+        url_count INTEGER NOT NULL DEFAULT 0,
+        queued_sitemaps INTEGER NOT NULL DEFAULT 0,
+        fetched_sitemaps INTEGER NOT NULL DEFAULT 0,
+        failed_sitemaps INTEGER NOT NULL DEFAULT 0,
+        requests_attempted INTEGER NOT NULL DEFAULT 0,
+        response_bytes INTEGER NOT NULL DEFAULT 0,
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        final_result_json TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        completed_at TEXT,
+        expires_at TEXT NOT NULL,
+        seed_attempts INTEGER NOT NULL DEFAULT 0,
+        seed_lease_until INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS map_sitemaps (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL UNIQUE,
+        depth INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','done','failed')),
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_attempt_at INTEGER NOT NULL DEFAULT 0,
+        fetched_status INTEGER,
+        fetched_bytes INTEGER NOT NULL DEFAULT 0,
+        retrieved_at TEXT
+      )
+    `);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS idx_map_sitemaps_ready ON map_sitemaps(state,next_attempt_at,seq)");
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS map_urls (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        url TEXT NOT NULL UNIQUE,
+        discovered_by TEXT NOT NULL CHECK (discovered_by IN ('link','sitemap')),
+        source_sitemap TEXT
+      )
+    `);
   }
 
   one(statement, ...params) {
@@ -199,6 +299,9 @@ export class CrawlCoordinator {
     if (url.pathname === "/start") return this.start(request);
     if (url.pathname === "/status") return this.status(request);
     if (url.pathname === "/pages") return this.pages(request);
+    if (url.pathname === "/map/start") return this.startMap(request);
+    if (url.pathname === "/map/status") return this.mapStatus(request);
+    if (url.pathname === "/map/urls") return this.mapUrls(request);
     return json({ error: "not_found" }, 404);
   }
 
