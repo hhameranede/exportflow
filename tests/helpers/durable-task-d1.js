@@ -38,7 +38,7 @@ const MIGRATIONS = [
   "0031_map_crawl_credit_admission.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, skipMapCrawlAdmission = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   const timestamp = "2026-11-24T10:00:00.000Z";
   const timestampForMigration = timestamp;
@@ -111,12 +111,13 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0022_map_crawl_credit_admission.sql"), "utf8"));
     }
   } else {
-    const migrationsToApply = skipScreenshotOperationMigration
-      ? MIGRATIONS.filter(filename => ![
+    const migrationsToApply = MIGRATIONS.filter(filename => (
+      !(skipScreenshotOperationMigration && [
         "0028_research_per_url_ef_pricing.sql",
         "0029_task_output_receipt_keyset_index.sql",
-      ].includes(filename))
-      : MIGRATIONS;
+      ].includes(filename)) &&
+      !(skipMapCrawlAdmission && filename === "0031_map_crawl_credit_admission.sql")
+    ));
     for (const filename of migrationsToApply) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
     }
