@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, createMapSeedContext, extractSitemapLocations, fetchMapSitemapDocument, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
+import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, createMapSeedContext, extractSitemapLocations, fetchMapSitemapDocument, isAllowedByRobots, mapWebsite, parseRobotsSitemaps, parseRobotsTxt, restoreRobotsPolicy, serializeRobotsPolicy } from "../src/core/map-crawl.js";
 import { ExtractionError, extractFromStructuredSources, extractHtmlPageMetadata, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
@@ -2404,4 +2404,22 @@ test("Durable Map marks transient sitemap HTTP failures retryable without changi
     });
     assert.equal(result.retryable === true, expected, "HTTP " + status);
   }
+});
+
+
+test("Durable Map robots policy serialization preserves all same-origin sitemap declarations", () => {
+  const policy = parseRobotsTxt([
+    "User-agent: *",
+    "Sitemap: https://example.com/sitemap-a.xml",
+    "Sitemap: https://example.com/sitemap-b.xml",
+    "Sitemap: https://example.com/sitemap-c.xml",
+    "Sitemap: https://example.com/sitemap-d.xml",
+  ].join("\n"));
+  assert.equal(parseRobotsSitemaps(policy, "https://example.com").length, MAP_CRAWL_LIMITS.maxSitemaps);
+  const serialized = serializeRobotsPolicy(policy, { maxSitemaps: Number.MAX_SAFE_INTEGER });
+  assert.equal(serialized.sitemaps.length, 4);
+  assert.equal(serializeRobotsPolicy(policy).sitemaps.length, MAP_CRAWL_LIMITS.maxSitemaps);
+  const restored = restoreRobotsPolicy(serialized, { maxSitemaps: Number.MAX_SAFE_INTEGER });
+  assert.equal(restored.sitemaps.length, 4);
+  assert.equal(restoreRobotsPolicy(serialized).sitemaps.length, MAP_CRAWL_LIMITS.maxSitemaps);
 });
