@@ -1180,3 +1180,130 @@ export async function finalizeDurableResearchTask({ db, identity, taskId, execut
   }
   return { ok: true, task: responseTask, replayed: false, httpStatus: 200 };
 }
+
+
+/** Idempotently persist and settle a Map result while retaining URL rows in its Durable Object. */
+export async function finalizeDurableMapTask({
+  db, identity, taskId, executed, creditEnv = {},
+  now = () => new Date().toISOString(),
+} = {}) {
+  try { db = requireDatabase(db); }
+  catch {
+    return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." };
+  }
+  if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
+      typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId) ||
+      !executed || typeof executed !== "object" || !executed.result) {
+    return { ok: false, httpStatus: 400, code: "MAP_FINALIZATION_INVALID", message: "Map completion payload is invalid." };
+  }
+  let row;
+  try { row = await readRow(db, identity.tenantId, taskId); }
+  catch {
+    return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map Task could not be read." };
+  }
+  if (!row || row.operation !== "map") {
+    return { ok: false, httpStatus: 404, code: "TASK_NOT_FOUND", message: "Map Task was not found." };
+  }
+  if (TERMINAL_STATES.has(row.state)) {
+    try {
+      await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+      const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId, now });
+      return saved.ok ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 } : saved;
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Map completed but EF Credits settlement is pending safe reconciliation." };
+    }
+  }
+  if (row.state !== "running") {
+    return { ok: false, httpStatus: 409, code: "MAP_TASK_NOT_RUNNING", message: "Map Task is not running." };
+  }
+  const finalState = taskStatusForResult(executed);
+  if (!["succeeded", "partial", "failed"].includes(finalState) ||
+      !["succeeded", "partial", "failed"].includes(executed.result.status)) {
+    return { ok: false, httpStatus: 422, code: "MAP_RESULT_INVALID", message: "Map result has no valid terminal state." };
+  }
+  const completedAt = typeof executed.timestamps?.completedAt === "string" &&
+      Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString() : timestampValue(now);
+  const receiptValue = buildTaskOutputReceipt({
+    taskId, tenantId: identity.tenantId, operation: "map", state: finalState,
+    result: executed.result, completedAt,
+  });
+  const outputReceipts = receiptValue ? [receiptValue] : [];
+  const pagination = executed.result.data?.resultPagination;
+  const responseTask = {
+    ...executed,
+    id: taskId,
+    state: finalState,
+    persistence: {
+      resultAvailable: true,
+      expiresAt: row.expires_at,
+      retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
+      ...(pagination && pagination.available === true ? { resultPagination: pagination } : {}),
+    },
+  };
+  if (outputReceipts.length) {
+    const digest = await createTaskReceiptSetDigest(outputReceipts);
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: "map",
+        unitCode: "successful_map",
+        successfulUnits: 1,
+        sourceReceiptIds: outputReceipts.map(item => item.receiptId),
+        receiptCount: outputReceipts.length,
+        receiptSetSha256: digest,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
+  }
+  const retained = { ...responseTask };
+  delete retained.goal;
+  const responseJson = JSON.stringify(retained);
+  if (new TextEncoder().encode(responseJson).byteLength > TASK_RESULT_MAX_BYTES) {
+    return { ok: false, httpStatus: 503, code: "MAP_RESULT_MANIFEST_TOO_LARGE", message: "Map result manifest exceeded the durable storage limit." };
+  }
+  const errorCode = executed.errors?.[0]?.code || executed.result?.data?.errorCode || null;
+  try {
+    if (outputReceipts.length) {
+      await db.batch(outputReceipts.map(receipt => taskOutputReceiptInsert(db, receipt)));
+      const verified = await db.prepare(
+        "SELECT receipt_id,source_digest,source_status,response_bytes FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='map'",
+      ).bind(identity.tenantId, taskId).all();
+      if (!Array.isArray(verified.results) || verified.results.length !== outputReceipts.length ||
+          verified.results[0]?.receipt_id !== outputReceipts[0].receiptId ||
+          verified.results[0]?.source_digest !== outputReceipts[0].sourceDigest) {
+        throw new Error("Map output receipt readback mismatch.");
+      }
+    }
+    await db.prepare(
+      "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=1,error_code=?4,usage_json=?5,execution_json=?6,revision=revision+1 WHERE tenant_id=?7 AND task_id=?8 AND state='running'",
+    ).bind(finalState, completedAt, responseJson, errorCode,
+      responseTask.usage ? JSON.stringify(responseTask.usage) : null,
+      executed.execution ? JSON.stringify(executed.execution) : null,
+      identity.tenantId, taskId).run();
+    const persisted = await readRow(db, identity.tenantId, taskId);
+    if (!persisted || persisted.state !== finalState) throw new Error("Map Task terminal state was not persisted.");
+  } catch {
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Map result or immutable output receipt could not be persisted." };
+  }
+  try {
+    const settlement = await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+    if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
+      responseTask.usage.billableOutput = {
+        ...responseTask.usage.billableOutput,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
+        receiptSetSha256: settlement.receiptSetSha256,
+      };
+    }
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Map completed, but EF Credits settlement is pending safe reconciliation (" + code + ")." };
+  }
+  return { ok: true, task: responseTask, replayed: false, httpStatus: 200 };
+}
