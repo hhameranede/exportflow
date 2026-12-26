@@ -82,12 +82,17 @@ test("quotes Research using its durable output receipt at exactly one EF Credit"
     const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
     await ledger.grant({ tenantId: TENANT, amount: 10, idempotencyKey: "quote-research-grant-001", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
     const before = await ledger.getAccount(TENANT);
-    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_research_001", now: NOW });
+    const quote = await quoteCreditTask({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, taskId: "task_quote_research_001", now: NOW,
+    });
     assert.equal(quote.mode, "read_only_quote");
     assert.equal(quote.operation, "research");
     assert.equal(quote.unitCode, "successful_research");
     assert.equal(quote.credits, 1);
     assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.billingEnabled, true);
+    assert.equal(quote.chargeAllowed, false);
     assert.equal(quote.remainingEfCredits, 10);
     assert.equal(quote.balance.projectedAvailableIfCharged, 9);
     assert.deepEqual(await ledger.getAccount(TENANT), before);
