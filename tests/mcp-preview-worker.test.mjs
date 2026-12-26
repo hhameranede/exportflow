@@ -294,7 +294,7 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
     assert.equal(start.status, 200);
     const startBody = await start.json();
-    assert.equal(startBody.result.isError, undefined);
+    assert.equal(startBody.result.isError, undefined, JSON.stringify(startBody));
     const task = JSON.parse(startBody.result.content[0].text);
     assert.equal(task.state, "running");
     assert.equal(task.progress.state, "seeding");
