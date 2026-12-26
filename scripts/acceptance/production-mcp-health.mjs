@@ -5,6 +5,7 @@ const EXPECTED_TOOLS = [
   "web_crawl_pages",
   "web_fetch",
   "web_map",
+  "web_map_urls",
   "web_crawl",
   "web_extract",
   "web_research",
