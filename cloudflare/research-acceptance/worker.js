@@ -81,6 +81,14 @@ export class ResearchAcceptanceCoordinator extends ResearchCoordinator {
         alarmAt: await this.ctx.storage.getAlarm(),
       });
     }
+    // Workerd's local test runtime persists alarms but does not consistently
+    // dispatch them while the harness is polling. Pump only alarms whose
+    // scheduled timestamp is due; production uses the platform alarm event.
+    if (request.method === "POST" && url.pathname === "/__pump_due_alarm") {
+      const alarmAt = await this.ctx.storage.getAlarm();
+      if (alarmAt !== null && alarmAt <= Date.now()) await this.alarm();
+      return json({ alarmAt, now: Date.now(), due: alarmAt !== null && alarmAt <= Date.now() });
+    }
     return super.fetch(request);
   }
 }
@@ -190,6 +198,14 @@ export default {
       );
       return stub.fetch(new Request("https://research-acceptance.internal/__diagnostics", {
         method: "GET",
+      }));
+    }
+    if (request.method === "POST" && url.pathname === "/__pump_due_alarm") {
+      const stub = env.RESEARCH_COORDINATOR.get(
+        env.RESEARCH_COORDINATOR.idFromName(tenantId + ":" + taskId),
+      );
+      return stub.fetch(new Request("https://research-acceptance.internal/__pump_due_alarm", {
+        method: "POST",
       }));
     }
     if (request.method === "POST" && ["/status", "/results"].includes(url.pathname)) {
