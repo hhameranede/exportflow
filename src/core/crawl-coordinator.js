@@ -1,6 +1,6 @@
 import { CONTENT_INSPECTION_LIMITS, createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
 import { extractHtmlPageMetadata } from "./extract.js";
-import { settleTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
+import { settleTaskCredits, createTaskReceiptSetDigest, getCrawlCreditReservationBudget, reserveCrawlCreditBatch } from "./credit-task-lifecycle.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -589,6 +589,53 @@ export class CrawlCoordinator {
       Date.now(),
       LIMITS.batchSize,
     ));
+
+    // EF Credits are reserved in small durable batches, not against a fixed
+    // task-wide page maximum. The reservation ledger is the restart-safe
+    // source of truth; never begin a batch that is not fully reserved.
+    if (batch.length > 0 && this.env.EXPORTFLOW_AUTH_DB) {
+      const reservationBudget = await getCrawlCreditReservationBudget({
+        db: this.env.EXPORTFLOW_AUTH_DB,
+        tenantId: state.tenant_id,
+        taskId: state.task_id,
+      });
+      const reservedRemaining = Math.max(0, reservationBudget.reservedUnits - pageCount);
+      const requestedRemaining = Math.max(0, Number(state.max_pages) - pageCount);
+      const batchUnits = Math.min(batch.length, requestedRemaining);
+      const additionalUnits = Math.max(0, batchUnits - reservedRemaining);
+      if (additionalUnits > 0) {
+        try {
+          await reserveCrawlCreditBatch({
+            env: this.env,
+            db: this.env.EXPORTFLOW_AUTH_DB,
+            tenantId: state.tenant_id,
+            taskId: state.task_id,
+            sequence: reservationBudget.reservationCount,
+            units: additionalUnits,
+            expiresAt: state.expires_at,
+            now: () => new Date().toISOString(),
+          });
+        } catch (error) {
+          const code = typeof error?.code === "string" ? error.code : error?.message;
+          if (code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE") {
+            const warning = "Crawl paused: available EF Credits cannot reserve the next page batch. Successful pages remain available and only verified pages will be charged.";
+            if (!warnings.includes(warning) && warnings.length < 100) warnings.push(warning);
+            const updatedAt = new Date().toISOString();
+            this.sql.exec(
+              "UPDATE crawl_state SET status='partial',warnings_json=?,updated_at=?,completed_at=? WHERE task_id=?",
+              JSON.stringify(warnings), updatedAt, updatedAt, state.task_id,
+            );
+            const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+            await this.persistTerminalWithRetry(state.task_id, finalRow);
+            return;
+          }
+          // D1/billing infrastructure errors are transient: keep the frontier,
+          // schedule a retry and do not fetch a source without its EF hold.
+          await this.ctx.storage.setAlarm(Date.now() + 10_000);
+          return;
+        }
+      }
+    }
 
     for (const item of batch) {
       if (pageCount >= Number(state.max_pages)) break;
