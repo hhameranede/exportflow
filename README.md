@@ -22,7 +22,7 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 | Operation | Current behavior | Important limits |
 | --- | --- | --- |
 | Fetch | Public HTTP(S) GET with response normalization and provenance | 1 MiB body, 8 s upstream timeout, up to 3 redirects |
-| Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | No fixed URL-count ceiling; output is capped at 1.2 MiB, and each invocation reads the seed plus up to 2 sitemap documents; no JavaScript execution |
+| Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | No fixed URL-count ceiling; output is capped at 800 KiB, and each invocation reads the seed plus up to 2 sitemap documents; no JavaScript execution |
 | Crawl | Resumable same-origin static-page crawl | No fixed page-count, depth, frontier-count or aggregate-byte quota; defaults to credit/infrastructure-limited continuation. 128 KiB/page, SQLite storage-aware backpressure below the 1 GiB Free per-DO ceiling, rolling EF Credit reservations before batches of 8, and 10-page result reads |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
 | Research | Caller-supplied URLs → bounded Fetch → deterministic Extract (HTML/XHTML, JSON/JSONL, XML, TXT, CSV/TSV) | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. Binary PDF/Office inputs remain on the direct Extract path |
