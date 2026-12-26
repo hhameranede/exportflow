@@ -93,7 +93,9 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
     startMap: async payload => {
       const response = await coordinator.fetch(request("/start", payload));
       assert.equal(response.status, 202);
-      return response.json();
+      const result = await response.json();
+      assert.ok(result.status, JSON.stringify({ result, rows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all() }));
+      return result;
     },
   };
   try {
@@ -172,6 +174,7 @@ test("Durable Map pauses before outbound sitemap work at its SQLite storage budg
   try {
     const started = await coordinator.fetch(request("/start", payload));
     assert.equal(started.status, 202);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM map_state").get().count, 1);
     await coordinator.alarm();
     const before = fetcher.calls.length;
     storage.storage.sql.databaseSize = 1_000_000_000 - 67_108_864;
