@@ -102,7 +102,7 @@ async function waitForTerminal(taskId, tenantId) {
     if (["succeeded", "partial", "failed"].includes(latest.payload.status)) return latest.payload;
     await new Promise(resolve => setTimeout(resolve, 250));
   }
-  const diagnostics = await post("/__diagnostics", {});
+  const diagnostics = await get("/__diagnostics");
   throw new Error("Research did not reach a terminal state: " +
     JSON.stringify(latest?.payload) + "\nCoordinator diagnostics: " +
     JSON.stringify(diagnostics.payload) + "\n" + output);
