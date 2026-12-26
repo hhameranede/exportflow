@@ -201,3 +201,91 @@ test("Durable Map pauses before outbound sitemap work at its SQLite storage budg
     storage.close();
   }
 });
+
+
+test("Durable Map discovers and paginates more than 250 URLs without a product ceiling", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const sourceUrls = Array.from({ length: 320 }, (_, index) =>
+    "https://example.com/articles/" + String(index + 1).padStart(3, "0"));
+  const sitemap = "<urlset>" + sourceUrls.map(url =>
+    "<url><loc>" + url + "</loc></url>").join("") + "</urlset>";
+  const calls = [];
+  const fetcher = async (url, options = {}) => {
+    calls.push(url);
+    const path = new URL(url).pathname;
+    let status = 200;
+    let body = "";
+    let contentType = "text/html; charset=utf-8";
+    if (path === "/robots.txt") {
+      body = "User-agent: *\\nAllow: /\\nSitemap: https://example.com/sitemap.xml";
+      contentType = "text/plain";
+    } else if (path === "/") {
+      body = "<html><head><title>Example</title></head><body>Map stress fixture</body></html>";
+    } else if (path === "/sitemap.xml") {
+      body = sitemap;
+      contentType = "application/xml";
+    } else {
+      status = 404;
+      contentType = "text/plain";
+    }
+    const bytes = new TextEncoder().encode(body);
+    options.onUsageReceipt?.({ responseBodyBytesRead: bytes.byteLength });
+    return {
+      status, finalUrl: url, contentType, bytes: bytes.byteLength, body,
+      responseSha256: createHash("sha256").update(bytes).digest("hex"),
+      cacheStatus: "miss", retrievedAt: new Date().toISOString(),
+    };
+  };
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    MAP_FETCH_RESOURCE: fetcher,
+  };
+  const coordinator = new MapCoordinator({ storage: storage.storage }, env);
+  const input = { goal: "Map more than 250 URLs", operation: "map", url: "https://example.com/" };
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input,
+    idempotencyKey: "map-over-250-urls-0001",
+    now: () => new Date().toISOString(),
+    idFactory: () => "task_map_over_250_01",
+    executeTask: async () => { throw new Error("Map must run through its Durable Object."); },
+    startMap: async payload => {
+      const response = await coordinator.fetch(request("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    await coordinator.alarm(); // persist seed and every sitemap declaration
+    await coordinator.alarm(); // process the sitemap in a bounded alarm
+    const progress = await (await coordinator.fetch(request("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "succeeded", JSON.stringify(progress));
+    assert.equal(progress.urlCount, 321, "homepage plus 320 sitemap URLs must be retained");
+    assert.equal(progress.sitemapCount, 1);
+    assert.ok(calls.includes("https://example.com/sitemap.xml"));
+
+    const collected = [];
+    let cursor = null;
+    let hasMore = true;
+    while (hasMore) {
+      const page = await (await coordinator.fetch(request("/urls", {
+        taskId: accepted.task.id, tenantId: identity.tenantId, cursor, limit: 10,
+      }))).json();
+      assert.equal(page.urls.length, Math.min(10, 321 - collected.length));
+      collected.push(...page.urls.map(item => item.url));
+      cursor = page.nextCursor;
+      hasMore = page.hasMore;
+    }
+    assert.equal(collected.length, 321);
+    assert.equal(new Set(collected).size, 321);
+    assert.ok(sourceUrls.every(url => collected.includes(url)));
+  } finally {
+    storage.close();
+    fixture.close();
+  }
+});
