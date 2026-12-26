@@ -70,7 +70,7 @@ export async function startResearchCoordinator(namespace, { taskId, tenantId, id
       taskId, tenantId, offset, urls: urls.slice(offset, offset + chunkSize),
     });
   }
-  return started;
+  return { ...started, sourcesReceived: urls.length };
 }
 export function getResearchCoordinatorStatus(namespace, { taskId, tenantId } = {}) {
   return callResearch(getResearchStub(namespace, tenantId, taskId), "/status", { taskId, tenantId });
