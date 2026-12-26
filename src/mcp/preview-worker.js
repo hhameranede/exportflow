@@ -738,7 +738,7 @@ export function createExportFlowPreviewWorker({
         limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPageBytes: 131_072, maxCrawlAlarmBatchPages: 8, maxCrawlPageRead: 10, maxMapResultBytes: 800_000, maxMapSitemapDocumentsPerCall: 2 },
         limitScope: {
           adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
-          publicTasks: "EF Credits admit requested task volume; Map and Crawl do not impose fixed per-task URL/page/depth/frontier or aggregate-byte quotas. Per-resource, response-envelope, per-alarm, and Cloudflare storage/request budgets remain infrastructure safeguards.",
+          publicTasks: "EF Credits are the only commercial usage/admission meter. Crawl and Research are durable and have no fixed task page/source/depth/frontier-count quotas; they pause on EF Credit exhaustion or Cloudflare per-object storage backpressure. Crawl caps each fetched page at 128 KiB, processes at most 8 pages per alarm, and reads 10 pages per result request. Map has no fixed URL-count input ceiling, but its current synchronous invocation reads the seed plus at most 2 sitemap documents and returns within an 800 KiB envelope; durable recursive sitemap continuation is not yet implemented. Extract retains format-specific parser safety limits pending incremental parsing. Fetch and Screenshot remain single-resource operations per call.",
         },
       });
     }
