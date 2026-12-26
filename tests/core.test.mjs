@@ -2312,7 +2312,7 @@ test("Durable Map seed retains every same-origin robots sitemap declaration with
     "Sitemap: https://example.com/sitemaps/index-c.xml",
     "Sitemap: https://example.com/sitemaps/index-a.xml",
     "Sitemap: https://other.example/sitemap.xml",
-  ].join("\\n");
+  ].join("\n");
   const fetchResource = async (url) => {
     calls.push(url);
     const body = url.endsWith("/robots.txt")
@@ -2373,7 +2373,7 @@ test("Durable Map sitemap document helper expands recursive sitemap indexes and 
   const result = await fetchMapSitemapDocument({
     sitemapUrl: "https://example.com/sitemaps/index.xml",
     origin: "https://example.com",
-    policy: parseRobotsTxt("User-agent: *\\nAllow: /"),
+    policy: parseRobotsTxt("User-agent: *\nAllow: /"),
     fetchResource,
     onUsageReceipt: value => { observed = value; },
   });
@@ -2391,7 +2391,7 @@ test("Durable Map sitemap document helper expands recursive sitemap indexes and 
 });
 
 test("Durable Map marks transient sitemap HTTP failures retryable without changing permanent 404 handling", async () => {
-  const policy = parseRobotsTxt("User-agent: *\\nAllow: /");
+  const policy = parseRobotsTxt("User-agent: *\nAllow: /");
   for (const [status, expected] of [[503, true], [429, true], [404, false], [403, false]]) {
     const result = await fetchMapSitemapDocument({
       sitemapUrl: "https://example.com/sitemap.xml",
