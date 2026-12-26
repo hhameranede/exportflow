@@ -39,7 +39,7 @@ export const CAPABILITIES = Object.freeze([
     maturity: "Production Verified",
     maturityKey: "available",
     summary:
-      "Bounded research over up to eight public HTTP(S) source URLs supplied by the connected AI Agent or caller.",
+      "Durable URL-first research over caller-supplied public HTTP(S) sources, with no fixed source-count ceiling.",
     details:
       "ExportFlow validates each supplied destination, performs bounded Fetch and deterministic Extract, and returns source-linked evidence, missing-field reporting, and warnings.",
     limits: [
@@ -55,12 +55,12 @@ export const CAPABILITIES = Object.freeze([
     maturity: "Production Verified",
     maturityKey: "available",
     summary:
-      "Same-origin URL discovery via robots.txt, sitemaps, and bounded breadth-first page traversal.",
+      "Same-origin URL discovery via robots.txt, recursive sitemaps, and durable frontier-based page traversal.",
     details:
-      "Production REST/MCP task acceptance covers bounded Map and Crawl. Operations stay on the supplied site, respect robots.txt, and use static HTTP resources rather than browser JavaScript execution.",
+      "Production REST/MCP acceptance covers durable Map and Crawl. Operations stay on the supplied site, respect robots.txt, process work in resumable batches, and use static HTTP resources rather than browser JavaScript execution.",
     limits: [
-      "Map: up to 250 discovered same-origin URLs; seed page plus up to 2 sitemap documents",
-      "Resumable Crawl: up to 500 pages (100 default), depth 5, 128 KiB/page and 32 MiB/task",
+      "Map: no fixed total URL or sitemap-count ceiling on the durable path; optional caller-supplied maxUrls and keyset pagination",
+      "Crawl: no fixed task page, depth, frontier, or aggregate-byte quota; 128 KiB per-page safety cap, rolling EF Credit reservations, and storage-aware partial completion",
       "Respects robots.txt; halts on 401/403/429 or 5xx",
     ],
   },
@@ -93,7 +93,7 @@ export const CAPABILITIES = Object.freeze([
     details:
       "The REST/MCP task path enforces tenant credentials, per-operation scopes, shared burst limits, EF Credit reservation and settlement, idempotency, and tenant-scoped task status and results.",
     limits: [
-      "Tasks execute inline; no background queue, automatic resume, or resumable Crawl",
+      "Durable Map/Crawl/Research use persisted work state, bounded alarm batches, resumable execution, and rolling EF Credit reservations; Cloudflare account capacity and technical safety safeguards still apply",
       "Task result/status availability is logically limited to 24 hours (1.5 MB retained-result ceiling)",
     ],
   },
@@ -229,9 +229,9 @@ export const USE_CASES = Object.freeze([
     problem:
       "Models frequently blend snippets together without tracking redirect paths, retrieval times, or whether a page failed partway through.",
     agentRole:
-      "Uses its own source-discovery capabilities to select relevant pages, supplies up to eight public URLs, evaluates the retrieved content, and synthesizes the final answer.",
+      "Uses its own source-discovery capabilities to select relevant pages and supplies caller-selected public URLs without a fixed source-count ceiling.",
     exportflowRole:
-      "Validates source URLs supplied by the connected AI Agent, executes bounded Fetch and deterministic Extract, and returns source-linked evidence arrays.",
+      "Validates source URLs supplied by the connected AI Agent, executes durable URL-first Research, charges 1 EF Credit per successfully fetched source, releases failed or unprocessed sources, and returns source-linked evidence arrays.",
     sampleJson: {
       taskId: "ef_example_research_01",
       state: "partial",
@@ -260,13 +260,13 @@ export const USE_CASES = Object.freeze([
     maturity: "Production Verified (same-origin Map/Crawl)",
     maturityKey: "available",
     summary:
-      "An agent maps a public site structure via robots.txt and sitemaps before retrieving targeted pages inside strict crawl bounds.",
+      "An agent maps a public site structure via robots.txt and recursive sitemaps before retrieving targeted pages through durable same-origin crawling.",
     problem:
       "Unbounded scrapers wander off-origin, ignore robots rules, or exhaust compute budgets chasing infinite calendar links.",
     agentRole:
       "Supplies the seed URL and selects which discovered routes merit deeper reading or extraction.",
     exportflowRole:
-      "Parses robots.txt under ExportFlowBot/0.1 rules, pins Crawl redirects to the seed origin, and enforces up to 500 pages / depth 5, 128 KiB per page, and 32 MiB per task.",
+      "Parses robots.txt under ExportFlowBot/0.1 rules, pins Crawl redirects to the seed origin, persists the crawl frontier, and applies a 128 KiB per-page safety cap with rolling EF Credit reservations and storage-aware partial completion; there is no fixed task page/depth/frontier/aggregate-byte quota.",
     sampleJson: {
       taskId: "ef_example_crawl_02",
       state: "succeeded",
@@ -286,7 +286,7 @@ export const USE_CASES = Object.freeze([
   {
     id: "durable-task-lifecycle",
     title: "Durable Task Tracking",
-    maturity: "Production Verified (inline execution)",
+    maturity: "Production Verified (durable execution)",
     maturityKey: "available",
     summary:
       "Tenant-scoped task records, idempotent submission, EF Credit reservation and settlement, lifecycle events, and status/result reads.",
@@ -295,7 +295,7 @@ export const USE_CASES = Object.freeze([
     agentRole:
       "Submits a bounded task, retains its task ID, reads status/results with the tasks:read scope, and uses idempotency for safe retries.",
     exportflowRole:
-      "Persists tenant-scoped task metadata, bounded result JSON, usage, and lifecycle events with 24-hour logical availability. Tasks still execute inline; there are no background queues, automatic resume, or resumable Crawl.",
+      "Persists tenant-scoped task metadata, bounded result JSON, usage, and lifecycle events with 24-hour logical availability. Durable Map/Crawl/Research coordinators persist work state, process bounded alarm batches, reserve EF Credits before work, and expose paginated results; actual completion remains subject to available credits, Cloudflare Free capacity, and technical safety safeguards.",
     sampleJson: {
       taskId: "ef_example_lifecycle_04",
       state: "succeeded",
