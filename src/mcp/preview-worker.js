@@ -735,10 +735,10 @@ export function createExportFlowPreviewWorker({
         unavailable: [],
         browserPolicy: { provider: "Cloudflare Browser Sessions", allowedOperation: "Screenshot only", browserSessions: true, individualRequestReuse: true, perRequestIsolatedContext: true, browserInteraction: false, browserFetch: false, browserCrawl: false, browserExtract: false, cacheTtlSec: 600 },
         removedCapabilities: ["browser_sessions", "browser_interaction", "browser_fetch", "browser_crawl", "browser_extract"],
-        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, defaultCrawlPages: 100, maxCrawlPageBytes: 131_072, maxCrawlTotalBytes: 536_870_912, maxCrawlFrontierUrls: 65_536, maxCrawlPageRead: 10, maxMapResultBytes: 1_200_000 },
+        limits: { maxResponseBytes: 1_048_576, timeoutMs: 8_000, maxCrawlPageBytes: 131_072, maxCrawlAlarmBatchPages: 8, maxCrawlPageRead: 10, maxMapResultBytes: 1_200_000, maxMapSitemapDocumentsPerCall: 2 },
         limitScope: {
           adapterCatalog: "adapterCatalog.limits describes the low-level Core adapter ceilings.",
-          publicTasks: "limits describes the exposed MCP task contract. web_crawl uses a Durable Object coordinator with separate public-task page and depth ceilings; these are not the low-level web.crawl.v1 adapter ceilings.",
+          publicTasks: "EF Credits admit requested task volume; Map and Crawl do not impose fixed per-task URL/page/depth/frontier or aggregate-byte quotas. Per-resource, response-envelope, per-alarm, and Cloudflare storage/request budgets remain infrastructure safeguards.",
         },
       });
     }
