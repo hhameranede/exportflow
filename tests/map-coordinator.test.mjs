@@ -335,3 +335,35 @@ test("Durable Map retries terminal EF settlement after storage backpressure and 
     fixture.close();
   }
 });
+
+test("Durable Map refuses admission with depleted EF Credits before coordinator dispatch", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const taskId = "task_map_noef_01";
+  const env = { EXPORTFLOW_AUTH_DB: fixture.db, EF_CREDITS_BILLING_ENABLED: "true" };
+  let coordinatorDispatches = 0;
+  let outboundFetches = 0;
+  fixture.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id=?").run(identity.tenantId);
+  fixture.sqlite.prepare("UPDATE credit_grant_lots SET available_amount=0 WHERE tenant_id=?").run(identity.tenantId);
+  try {
+    const result = await executeDurableTask({
+      db: fixture.db, identity, creditEnv: env,
+      input: { goal: "Map without credits", operation: "map", url: "https://example.com/" },
+      idempotencyKey: "map-no-credits-0001",
+      idFactory: () => taskId,
+      now: () => new Date().toISOString(),
+      executeTask: async () => { outboundFetches += 1; },
+      startMap: async () => { coordinatorDispatches += 1; outboundFetches += 1; },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.httpStatus, 402);
+    assert.equal(result.code, "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE");
+    assert.equal(coordinatorDispatches, 0, "Map coordinator must not be dispatched without a reservation");
+    assert.equal(outboundFetches, 0, "no upstream request may start without EF Credits");
+    assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_reservations WHERE task_id=?").get(taskId).count, 0);
+    const task = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId });
+    assert.equal(task.ok, true);
+    assert.equal(task.task.state, "accepted", "a refused task remains retryable after a future top-up");
+  } finally {
+    fixture.close();
+  }
+});
