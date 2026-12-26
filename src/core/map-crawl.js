@@ -499,14 +499,14 @@ export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
   // No fixed page-count ceiling: EF Credits admit the requested work. These byte,
   // frontier and per-alarm budgets keep each tenant-scoped DO inside Free storage.
   maxPages: Number.MAX_SAFE_INTEGER,
-  defaultPages: 100,
+  defaultPages: Number.MAX_SAFE_INTEGER,
   maxDepth: Number.MAX_SAFE_INTEGER,
-  maxUrls: 65_536,
-  maxLinksPerPage: 100,
+  maxUrls: Number.MAX_SAFE_INTEGER,
+  maxLinksPerPage: Number.MAX_SAFE_INTEGER,
   maxPageBytes: 131_072,
   // Leave headroom below the 1 GiB Workers Free SQLite DO ceiling for indexes
   // and frontier metadata. This is an infrastructure budget, not a plan quota.
-  maxTotalBytes: 536_870_912,
+  maxTotalBytes: Number.MAX_SAFE_INTEGER,
   batchSize: 8,
   maxAttempts: 3,
   maxPageRead: 10,
@@ -556,10 +556,7 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 0) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
   }
-  const maxUrls = Math.min(
-    CRAWL_COORDINATOR_LIMITS.maxUrls,
-    Math.max(100, maxPages * (CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1)),
-  );
+  const maxUrls = CRAWL_COORDINATOR_LIMITS.maxUrls;
   const context = await createSiteContext(input, {
     ...options,
     maxUrls,
@@ -585,18 +582,15 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
   const queue = [];
   const seen = new Set([homepageUrl]);
   const encoder = new TextEncoder();
-  let queueBytes = 0;
   let queueTruncated = false;
   const add = (url, depth, discoveredFrom) => {
     if (depth > maxDepth || seen.has(url)) return;
-    const bytes = encoder.encode(url).byteLength + 48;
-    if (queue.length + 1 >= maxUrls || queueBytes + bytes > 1_400_000) {
+    if (queue.length + 1 >= maxUrls) {
       queueTruncated = true;
       return;
     }
     seen.add(url);
     queue.push({ url, depth, discoveredFrom });
-    queueBytes += bytes;
   };
 
   if (maxPages > 1 && maxDepth >= 1) {
@@ -772,7 +766,7 @@ export async function mapWebsite(input, options = {}) {
 }
 
 export async function crawlWebsite(input, options = {}) {
-  const maxPages = validateOptions(options.maxPages, MAP_CRAWL_LIMITS.maxPages, 5, "maxPages");
+  const maxPages = validateOptions(options.maxPages, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, "maxPages");
   const maxDepth = options.maxDepth === undefined ? 1 : options.maxDepth;
   if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > MAP_CRAWL_LIMITS.maxDepth) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
