@@ -104,7 +104,11 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
     }));
     const directBody = await directStart.json();
     assert.equal(directStart.status, 202, JSON.stringify(directBody));
-    assert.ok(directBody.status, JSON.stringify({ directBody, rows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all() }));
+    assert.ok(directBody.status, JSON.stringify({
+      directBody,
+      rawRows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all(),
+      cursorRows: coordinator.sql.exec("SELECT task_id,tenant_id,status FROM map_state").toArray(),
+    }));
     const accepted = await executeDurableTask(options);
     assert.equal(accepted.ok, true, JSON.stringify(accepted));
     assert.equal(accepted.httpStatus, 202);
