@@ -247,7 +247,7 @@ export class CrawlCoordinator {
     const createdAt = new Date(now).toISOString();
     const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
     const maxPages = input.maxPages ?? Number.MAX_SAFE_INTEGER;
-    const maxDepth = input.maxDepth ?? 2;
+    const maxDepth = input.maxDepth ?? Number.MAX_SAFE_INTEGER;
     const maxUrls = Number.MAX_SAFE_INTEGER;
     this.sql.exec(
       "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,url_count,queued_count,max_page_bytes,max_total_bytes,page_count,failed_count,total_bytes,requests_attempted,response_bytes,warnings_json,created_at,updated_at,completed_at,expires_at,seed_attempts,seed_lease_until) " +
