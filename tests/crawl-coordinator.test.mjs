@@ -3,7 +3,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { CrawlCoordinator, determineCrawlTerminalState } from "../src/core/crawl-coordinator.js";
-import { executeDurableTask } from "../src/core/task-store.js";
+import { executeDurableTask, getDurableTask } from "../src/core/task-store.js";
 import { createCreditLedger } from "../src/core/credit-ledger.js";
 import { createDurableTaskD1, createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 import { CRAWL_COORDINATOR_LIMITS, MAP_CRAWL_LIMITS, createCrawlCoordinatorSeed, fetchCrawlCoordinatorPage } from "../src/core/map-crawl.js";
@@ -1303,5 +1303,68 @@ test("Durable Crawl persists a frontier above 2,500 URLs without a fixed frontie
     assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().maxDepth, 1);
   } finally {
     storage.close();
+  }
+});
+
+test("Crawl retries terminal EF settlement after storage backpressure and transient D1 outage", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const fetcher = makeFetcher();
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    CRAWL_FETCH_RESOURCE: fetcher.fetch,
+  };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+  const input = {
+    goal: "Recover Crawl after storage pressure",
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 10,
+    maxDepth: 1,
+    cacheMode: "default",
+  };
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input,
+    idempotencyKey: "crawl-storage-recovery-0001",
+    now: () => new Date().toISOString(),
+    idFactory: () => "task_crawl_storage_recovery_01",
+    executeTask: async () => { throw new Error("Crawl must run through its Durable Object."); },
+    startCrawl: async payload => {
+      const response = await coordinator.fetch(doRequest("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    await coordinator.alarm(); // Seed homepage and persistent frontier.
+    const before = fetcher.calls.length;
+    assert.ok(before > 0);
+
+    storage.storage.sql.databaseSize = 1_000_000_000 - 67_108_864;
+    env.EXPORTFLOW_AUTH_DB = undefined; // Simulate a transient D1 reconciliation outage.
+    await coordinator.alarm();
+    let progress = await (await coordinator.fetch(doRequest("/status", {
+      taskId: accepted.task.id, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "partial");
+    assert.equal(fetcher.calls.length, before, "storage backpressure must prevent another page batch");
+
+    env.EXPORTFLOW_AUTH_DB = fixture.db;
+    await coordinator.alarm(); // Terminal DO state must retry its D1/EF finalization.
+    const task = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId: accepted.task.id });
+    assert.equal(task.ok, true);
+    assert.equal(task.task.state, "partial");
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
+    ).get(accepted.task.id);
+    assert.equal(reservation.status, "settled");
+    assert.ok(reservation.settled_amount >= 1);
+    assert.equal(fetcher.calls.length, before, "reconciliation recovery must not replay upstream work");
+  } finally {
+    storage.close();
+    fixture.close();
   }
 });
