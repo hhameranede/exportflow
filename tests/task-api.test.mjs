@@ -909,7 +909,7 @@ test("REST Crawl shares the Task lifecycle and reads tenant-scoped paginated pag
 test("REST exposes tenant-authenticated keyset pages for oversized Research results", async () => {
   const fixture = await createDurableTaskD1WithCredits({ tenantIds: ["tenant_alpha", "tenant_beta"] });
   const taskId = "task_research_pages_01";
-  const now = () => "2026-12-25T10:00:00.000Z";
+  const now = () => new Date().toISOString();
   const identity = identityA;
   const input = {
     goal: "Large paginated Research result",
@@ -976,7 +976,7 @@ test("REST exposes tenant-authenticated keyset pages for oversized Research resu
       },
     }),
   };
-  const worker = createWorker({ tenantTaskGateway: makeGateway() });
+  const worker = createWorker({ tenantTaskGateway: makeGateway(), now });
   try {
     const response = await worker.fetch(new Request(
       "https://exportflow.me/api/v1/tasks/" + taskId + "/results?limit=1",
