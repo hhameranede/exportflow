@@ -81,6 +81,7 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
     EXPORTFLOW_AUTH_DB: fixture.db,
     EF_CREDITS_BILLING_ENABLED: "true",
     MAP_FETCH_RESOURCE: fetcher.fetch,
+    MAP_COORDINATOR_TEST_MODE: true,
   };
   const coordinator = new MapCoordinator({ storage: storage.storage }, env);
   const input = { goal: "Map a public site", operation: "map", url: "https://example.com/", maxUrls: 20 };
@@ -177,7 +178,7 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
 test("Durable Map pauses before outbound sitemap work at its SQLite storage budget", async () => {
   const storage = makeSqlStorage();
   const fetcher = makeFetcher();
-  const env = { MAP_FETCH_RESOURCE: fetcher.fetch };
+  const env = { MAP_FETCH_RESOURCE: fetcher.fetch, MAP_COORDINATOR_TEST_MODE: true };
   const coordinator = new MapCoordinator({ storage: storage.storage }, env);
   const payload = { taskId: "task_map_storage_01", tenantId: identity.tenantId,
     input: { operation: "map", url: "https://example.com/" } };
