@@ -596,12 +596,12 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/execution-orchestration": {
         state: "available",
         summary: "Validates structured requests, authenticates tenant keys, enforces operation scopes and abuse rate limits, reserves EF Credits, and persists idempotent tenant-scoped task state.",
-        details: "Tasks execute within the request lifecycle. Status and results remain available for 24 hours, subject to the documented result-size ceiling. Background queues, resumable execution, streaming progress, and webhooks are outside the current service scope.",
+        details: "Task submission is accepted within the request lifecycle. Durable Map, Crawl, and Research then continue through persisted coordinators in bounded alarm batches with rolling EF Credit reservations and paginated results. Single-resource Fetch and Extract retain their documented per-resource safety bounds. Task status and results remain logically available for 24 hours, subject to the documented result-size ceiling; generic browser sessions, arbitrary scripts, and webhooks are not part of the service.",
       },
       "/product/persistent-intelligence": {
         state: "available",
         summary: "Tenant-scoped task persistence, idempotency, EF Credit reservation and settlement, lifecycle events, and status reads with 24-hour logical result availability.",
-        details: "This provides durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks are not part of the current service.",
+        details: "This provides durable task state and persisted Map/Crawl/Research work coordination, not persistent agent memory. Map and Crawl persist their work state and resume through bounded coordinator batches; Research persists source manifests and settles EF Credits per successfully fetched source. Task status/results have 24-hour logical availability; durable webhooks are not part of the current service.",
       },
     }[routePath];
 
