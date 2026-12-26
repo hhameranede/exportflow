@@ -44,7 +44,7 @@ function makeFetcher() {
   const encoder = new TextEncoder();
   const documents = {
     "/": ["<html><head><title>Example</title></head><body><a href='/about'>About</a></body></html>", "text/html; charset=utf-8"],
-    "/robots.txt": ["User-agent: *\\nAllow: /\\nSitemap: https://example.com/sitemaps/index.xml", "text/plain"],
+    "/robots.txt": ["User-agent: *\nAllow: /\nSitemap: https://example.com/sitemaps/index.xml", "text/plain"],
     "/sitemaps/index.xml": ["<sitemapindex><sitemap><loc>https://example.com/sitemaps/child-index.xml</loc></sitemap><sitemap><loc>https://example.com/sitemaps/child-b.xml</loc></sitemap><sitemap><loc>https://example.com/sitemaps/child-index.xml</loc></sitemap><sitemap><loc>https://evil.example/sitemap.xml</loc></sitemap></sitemapindex>", "application/xml"],
     "/sitemaps/child-index.xml": ["<sitemapindex><sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap></sitemapindex>", "application/xml"],
     "/sitemaps/child-b.xml": ["<urlset><url><loc>https://example.com/b</loc></url><url><loc>https://example.com/c</loc></url><url><loc>https://example.com/about</loc></url></urlset>", "application/xml"],
