@@ -569,7 +569,7 @@ export class CrawlCoordinator {
     const storage = this.one("PRAGMA page_count") || {};
     const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
     const storageBytes = (Number(storage.page_count) || 0) * pageSize;
-    const maxSqliteBytes = 1_073_741_824;
+    const maxSqliteBytes = 1_000_000_000;
     const storageHeadroomBytes = 67_108_864;
     if (storageBytes >= maxSqliteBytes - storageHeadroomBytes) {
       const warning = "Crawl paused because its Durable Object is approaching the Cloudflare Free SQLite storage ceiling; persisted pages remain available.";
