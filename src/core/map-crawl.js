@@ -271,7 +271,7 @@ export async function getRobotsPolicy(origin, fetchResource) {
   }
 }
 
-function canonicalCrawlUrl(url) {
+export function canonicalCrawlUrl(url) {
   url.hash = "";
   url.hostname = url.hostname.toLowerCase();
   if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
