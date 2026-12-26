@@ -75,8 +75,8 @@ function validInput(input) {
   return Boolean(input && typeof input === "object" && !Array.isArray(input) &&
     input.operation === "crawl" &&
     typeof input.url === "string" && input.url.length > 0 && input.url.length <= 2_048 &&
-    (input.maxPages === undefined || (Number.isInteger(input.maxPages) && input.maxPages >= 1 && input.maxPages <= LIMITS.maxPages)) &&
-    (input.maxDepth === undefined || (Number.isInteger(input.maxDepth) && input.maxDepth >= 0 && input.maxDepth <= LIMITS.maxDepth)) &&
+    (input.maxPages === undefined || (Number.isSafeInteger(input.maxPages) && input.maxPages >= 1)) &&
+    (input.maxDepth === undefined || (Number.isSafeInteger(input.maxDepth) && input.maxDepth >= 0)) &&
     (input.cacheMode === undefined || ["default", "bypass"].includes(input.cacheMode)));
 }
 
@@ -248,7 +248,7 @@ export class CrawlCoordinator {
     const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
     const maxPages = input.maxPages ?? LIMITS.defaultPages;
     const maxDepth = input.maxDepth ?? 2;
-    const maxUrls = Math.min(LIMITS.maxUrls, Math.max(100, maxPages * 5));
+    const maxUrls = Math.min(LIMITS.maxUrls, Math.max(100, maxPages * (LIMITS.maxLinksPerPage + 1)));
     this.sql.exec(
       "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,url_count,queued_count,max_page_bytes,max_total_bytes,page_count,failed_count,total_bytes,requests_attempted,response_bytes,warnings_json,created_at,updated_at,completed_at,expires_at,seed_attempts,seed_lease_until) " +
       "VALUES (?1,?2,?3,'seeding',?4,?5,'{}',?6,?7,?8,1,0,?9,?10,0,0,0,0,0,'[]',?11,?11,NULL,?12,0,0)",
