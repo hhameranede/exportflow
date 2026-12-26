@@ -553,9 +553,9 @@ export class ResearchCoordinator {
     if (TERMINAL.has(state.status)) return;
     const received = Number(this.one("SELECT COUNT(*) AS count FROM research_sources")?.count) || 0;
     if (received !== Number(state.source_count)) return;
-    const storage = this.one("PRAGMA page_count") || {};
-    const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
-    const storageBytes = (Number(storage.page_count) || 0) * pageSize;
+    // Cloudflare exposes the embedded SQLite database's byte size directly.
+    // PRAGMA page_count/page_size are not authorized by the DO SQLite SQL API.
+    const storageBytes = Number(this.ctx.storage.sql.databaseSize) || 0;
     const storageLimitBytes = 1_000_000_000;
     const reservedHeadroomBytes = 67_108_864;
     if (storageBytes >= storageLimitBytes - reservedHeadroomBytes) {
