@@ -559,6 +559,7 @@ export async function executeDurableTask({
   signal,
   executeTask,
   startCrawl,
+  startMap,
   startResearch,
   now = () => new Date().toISOString(),
   idFactory = makeId,
@@ -730,6 +731,46 @@ export async function executeDurableTask({
         ? "The tenant does not have enough available EF Credits for this Task."
         : "EF Credits could not be safely reserved; the Task was not executed. Retry with the same Idempotency-Key." };
     }
+  }
+
+  if (row.operation === "map") {
+    if (typeof startMap !== "function") return { ok: false, httpStatus: 503, code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "The resumable Map coordinator is not configured." };
+    const wasRunning = row.state === "running";
+    if (row.state === "accepted") {
+      try {
+        const claimed = await db.prepare(
+          "UPDATE tasks SET state='running', started_at=?1, lease_expires_at=?2, attempt_count=attempt_count+1, revision=revision+1, updated_at=?1 WHERE tenant_id=?3 AND task_id=?4 AND state='accepted' RETURNING task_id",
+        ).bind(timestamp, row.expires_at, identity.tenantId, row.task_id).first();
+        if (!claimed) {
+          const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+          if (!latest.ok) return latest;
+          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
+          if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "CRAWL_TASK_CLAIM_FAILED", message: "Map task could not be claimed." };
+        }
+        row = await readRow(db, identity.tenantId, row.task_id);
+      } catch {
+        return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map task could not be claimed." };
+      }
+      if (!row) return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map task record is missing." };
+    }
+    if (row.state !== "running") {
+      const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+      return latest.ok ? { ok: true, task: latest.task, replayed: true, httpStatus: 200 } : latest;
+    }
+    let accepted;
+    try {
+      accepted = await startMap({ taskId: row.task_id, tenantId: identity.tenantId, input });
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "Map was accepted but its coordinator could not be reached. Retry with the same Idempotency-Key." };
+    }
+    const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    if (!current.ok) return current;
+    return {
+      ok: true,
+      task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
+      replayed: wasRunning || !inserted,
+      httpStatus: 202,
+    };
   }
 
   if (row.operation === "crawl") {
