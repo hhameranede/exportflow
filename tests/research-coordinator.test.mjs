@@ -70,7 +70,7 @@ test("Research client uploads source manifests in idempotent chunks below the 64
   const storage = makeSqlStorage();
   const coordinator = new ResearchCoordinator({ storage: storage.storage }, {});
   const taskId = "task_research_chunked_01";
-  const sourceUrls = Array.from({ length: 40 }, (_, index) =>
+  const sourceUrls = Array.from({ length: 256 }, (_, index) =>
     "https://example.com/research/" + index + "?q=" + "x".repeat(1_800) + "&n=" + index
   );
   const payloadSizes = [];
