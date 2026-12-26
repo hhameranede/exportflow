@@ -56,6 +56,27 @@ Official references:
 - https://developers.cloudflare.com/durable-objects/platform/limits/
 - https://developers.cloudflare.com/durable-objects/platform/pricing/
 
+### 3.1 Account-wide capacity model and why no static page ceiling is safe
+
+The Free-tier limits are **shared account ceilings**, not per ExportFlow Worker or per ExportFlow task. The usable remainder is affected by every Worker/DO namespace in the Cloudflare account, including unrelated projects. The application code can observe its own task/object state, but that state is not proof of total account consumption.
+
+For any interval, sustainable work is bounded by the minimum remaining budget across:
+- Workers HTTP requests and per-invocation CPU/subrequest limits;
+- Durable Object requests and duration;
+- SQLite rows read and rows written (including `setAlarm()` calls and deletes);
+- aggregate SQLite storage across every DO namespace, plus the 1 GB Free per-object ceiling;
+- per-invocation connection, memory, and alarm wall-time constraints.
+
+A conceptual admission envelope is:
+
+`safe_work <= min(remaining_worker_requests / measured_worker_requests_per_unit, remaining_do_requests / measured_do_requests_per_unit, remaining_rows_written / measured_rows_written_per_unit, remaining_rows_read / measured_rows_read_per_unit, remaining_storage_bytes / measured_bytes_per_unit)`
+
+This is intentionally a formula, not a current numeric capacity claim: the per-unit coefficients vary with sitemap shape, page size, retries, duplicate rate, response payloads, retention, and task state transitions. The remaining account budgets also cannot be inferred from one task's SQLite database. We have not queried live account usage, and Production Monitoring remains disabled by owner decision.
+
+**Engineering consequence:** do not invent a per-task page/URL ceiling and call it an account-capacity guard. Keep resumable batches and per-object storage backpressure; handle Cloudflare quota exhaustion and `SQLITE_FULL` as infrastructure-capacity outcomes, never as EF Credit depletion. A true account-aware admission controller would first need a trustworthy account-wide usage source covering all DO namespaces and all account consumers, plus measured per-operation coefficients and headroom. Without that, any numeric per-task limit would be a heuristic, not a guarantee.
+
+Cloudflare documents the current Free ceilings in [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/), [Durable Object pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) and [Workers limits](https://developers.cloudflare.com/workers/platform/limits/). Do not run deliberate exhaustion tests against the shared account or Production.
+
 ### 4. Safety invariants that remain
 
 These are not customer-plan quotas and must not be removed just to claim unlimited operation:
