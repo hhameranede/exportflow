@@ -169,9 +169,19 @@ test("Research pauses safely at the 1 GB Durable Object storage budget and relea
       },
     });
     assert.equal(accepted.ok, true, JSON.stringify(accepted));
-    await coordinator.alarm();
 
-    const state = await (await coordinator.fetch(request("/status", {
+    // Storage backpressure must finalize a partial Task, but a transient D1
+    // outage during that finalization must leave a durable settling state.
+    env.EXPORTFLOW_AUTH_DB = undefined;
+    await coordinator.alarm();
+    let state = await (await coordinator.fetch(request("/status", {
+      taskId, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(state.status, "settling");
+
+    env.EXPORTFLOW_AUTH_DB = fixture.db;
+    await coordinator.alarm(); // Retry the immutable result/EF settlement after D1 recovers.
+    state = await (await coordinator.fetch(request("/status", {
       taskId, tenantId: identity.tenantId,
     }))).json();
     assert.equal(state.status, "failed");
