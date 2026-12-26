@@ -99,6 +99,12 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
     },
   };
   try {
+    const directStart = await coordinator.fetch(request("/start", {
+      taskId: "task_map_alpha_01", tenantId: identity.tenantId, input,
+    }));
+    const directBody = await directStart.json();
+    assert.equal(directStart.status, 202, JSON.stringify(directBody));
+    assert.ok(directBody.status, JSON.stringify({ directBody, rows: storage.database.prepare("SELECT task_id,tenant_id,status FROM map_state").all() }));
     const accepted = await executeDurableTask(options);
     assert.equal(accepted.ok, true, JSON.stringify(accepted));
     assert.equal(accepted.httpStatus, 202);
@@ -175,6 +181,7 @@ test("Durable Map pauses before outbound sitemap work at its SQLite storage budg
     const started = await coordinator.fetch(request("/start", payload));
     assert.equal(started.status, 202);
     assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM map_state").get().count, 1);
+    assert.equal(storage.database.prepare("SELECT tenant_id FROM map_state").get().tenant_id, identity.tenantId);
     await coordinator.alarm();
     const before = fetcher.calls.length;
     storage.storage.sql.databaseSize = 1_000_000_000 - 67_108_864;
