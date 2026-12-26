@@ -57,7 +57,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /Durable Map has no fixed total URL or sitemap-count ceiling/i);
   assert.match(api, /Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/i);
-  assert.match(api, /1 EF Credit per successfully fetched source/i);
+  assert.match(api, /each successfully fetched source costs 1 EF Credit/i);
   assert.match(api, /5-second parser deadline/i);
   assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \\(100 by default\\), depth 5/i);
 
@@ -331,8 +331,9 @@ test("Platform and workflow pages reflect current Production maturity and remain
 
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(web, /REST and MCP support bounded Fetch, same-origin Map\/Crawl, and structured Extract/);
+  assert.match(web, /Map\\/Crawl have no fixed task-level URL or page quotas/);
   assert.doesNotMatch(web, /ExportFlow Search|web_search|tasks:search/);
+  assert.doesNotMatch(web, /up to 250 discovered same-origin URLs|up to 500 pages|32 MiB per task/i);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
@@ -368,7 +369,10 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   assert.match(api, /POST \/api\/v1\/tasks/);
   assert.match(api, /GET \/api\/v1\/tasks\/\{taskId\}/);
   assert.doesNotMatch(api, /ExportFlow Search|web_search|tasks:search/);
-  assert.match(api, /32 KiB maximum/);
+  assert.match(api, /32 KiB per request/);
+  assert.match(api, /Durable Map has no fixed total URL or sitemap-count ceiling/);
+  assert.match(api, /Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
+  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \\(100 by default\\), depth 5/i);
   assert.match(api, /3 redirects/);
 
   const apiAr = await getWebsiteResponse("/ar/api-reference").text();
