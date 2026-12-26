@@ -1063,7 +1063,7 @@ export function createWorker(options = {}) {
             signal: request.signal,
             executeTask: executeWebTask,
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
-            startMap: ({ taskId, tenantId, input }) => startMapCoordinator(env?.MAP_COORDINATOR, { taskId, tenantId, input }),
+            ...(env?.MAP_COORDINATOR ? { startMap: ({ taskId, tenantId, input }) => startMapCoordinator(env.MAP_COORDINATOR, { taskId, tenantId, input }) } : {}),
             ...(env?.RESEARCH_COORDINATOR ? { startResearch: ({ taskId, tenantId, identity, input }) => startResearchCoordinator(env.RESEARCH_COORDINATOR, { taskId, tenantId, identity, input }) } : {}),
             executeOptions: {
               fetchImpl: options.fetchImpl,
