@@ -412,9 +412,11 @@ export class ResearchCoordinator {
         executed: pendingExecuted, creditEnv: this.env,
       });
       if (!finalized.ok) {
+        this.lastFinalizationFailure = { code: finalized.code || "UNKNOWN", httpStatus: finalized.httpStatus || null };
         await this.ctx.storage.setAlarm(Date.now() + 5_000);
         return false;
       }
+      this.lastFinalizationFailure = null;
       const finalizedAt = new Date().toISOString();
       this.ctx.storage.transactionSync(() => {
         this.sql.exec(

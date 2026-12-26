@@ -491,7 +491,7 @@ test("Research coordinator retries a transient source and recovers an interrupte
     progress = await (await coordinator.fetch(request("/status", {
       taskId: accepted.task.id, tenantId: identity.tenantId,
     }))).json();
-    assert.equal(progress.status, "succeeded");
+    assert.equal(progress.status, "succeeded", JSON.stringify(coordinator.lastFinalizationFailure));
     assert.equal(sourceCalls, 2, "settlement recovery must not repeat upstream work");
 
     const persistedCompletion = fixture.sqlite.prepare(
