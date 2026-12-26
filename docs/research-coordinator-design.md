@@ -1,13 +1,13 @@
 # Resumable Research Coordinator — implementation and acceptance
 
-**Status:** Research Durable Object runtime acceptance and bounded result pagination are implemented in PR #532. Source-code head `2392ccc5d6ea54020c0e4346a1ee2c8afa79737a` passed all three PR workflows. The Workerd acceptance is now being expanded to apply the real repository D1 migrations locally, enter through `executeDurableTask`, reserve EF Credits, persist 101 per-source receipts across an interrupted second D1 batch, settle the partial result once, and verify restart recovery. The expanded harness is implemented on the current PR branch and is awaiting exact-head CI; it is not yet a verified pass and is not a Production deployment claim.
+**Status (26 December 2026):** Research Durable Object execution, chunked source-manifest intake, restart recovery and bounded result pagination are implemented in PR #532. Exact-head Worker CI is still being iterated; only claim success when Worker CI, Usage Metering Focused Tests and Site UI Chromium QA all pass on the same HEAD. No Production deployment or D1 migration is claimed.
 
 ## Goals
 
 - Remove the single-Worker-invocation bottleneck for large Research tasks.
 - Preserve the existing Task ID, idempotency key, tenant identity, EF Credit reservation and immutable per-source receipts.
 - Keep caller-supplied URLs as the only source of candidates; do not add Search or URL discovery.
-- Use EF Credits and the tenant's plan allowance as the only commercial admission controls.
+- Use EF Credits as the only commercial admission control; subscription plans determine monthly EF Credit grants, not per-operation URL/page allowances.
 - Charge one base EF Credit per successfully fetched source and release failed/unprocessed reservations.
 - Preserve tenant isolation, idempotency, egress validation, provenance, partial results and 24-hour retention.
 
@@ -15,7 +15,7 @@
 
 - Added `ResearchCoordinator`, a SQLite-backed Durable Object scoped to `tenantId:taskId`.
 - Persisted the input manifest, identity, per-source status, attempts, lease, retry time and individual one-source execution result.
-- Each alarm processes up to 3 ready URLs sequentially, then persists each outcome before scheduling the next alarm. The coordinator does not add a fixed URL-count ceiling; admission remains governed by the Task contract/body limit, plan and EF Credits.
+- Each alarm processes up to 3 ready URLs sequentially, then persists each outcome before scheduling the next alarm. The coordinator does not add a fixed URL-count ceiling; admission is governed by the caller's source manifest, available EF Credits and Cloudflare infrastructure capacity; subscription plans determine monthly EF Credit grants.
 - Added a 60-second per-source lease. On isolate recreation, queued work resumes; an expired running lease is eligible for recovery without replaying sources whose results were already committed.
 - Added bounded retry for transient fetch/timeout failures, with exponential delay and at most 2 attempts. Permanent failures and parser/extraction outcomes are retained as terminal source outcomes.
 - Reuses `executeWebTask` for each one-URL execution and `combineResearchSourceResults` to preserve the existing deterministic aggregate, ranks, selected-source scoring, partial/failure semantics and provenance.
@@ -51,7 +51,7 @@
 
 ## Map/Crawl scale follow-up — 26 December 2026
 
-- Map no longer validates a fixed URL-count maximum and its synchronous result is bounded by a 1.2 MiB response envelope. It still fetches at most two sitemap documents per invocation; durable recursive sitemap-index processing and URL-result pagination remain pending.
+- Map no longer validates a fixed URL-count maximum and its synchronous result is bounded by an 800 KiB response envelope. It still fetches at most two sitemap documents per invocation; durable recursive sitemap-index processing and URL-result pagination remain pending.
 - Durable Crawl removes fixed page-count, depth, URL-frontier-count and aggregate-byte task ceilings. If the caller supplies no stopping criteria, it continues until its persisted frontier is exhausted, the next page batch cannot be reserved with EF Credits, or physical Durable Object storage pressure requires a partial result.
 - Crawl retains a 128 KiB per-page body cap, same-origin/robots/egress protections, 8-page alarm batches, and 10-page result pagination. Its storage backpressure reads SQLite page-count/page-size and pauses with an explicit partial state before reaching the Workers Free 1 GB per-DO SQLite ceiling (64 MiB reserved headroom); this is infrastructure capacity, not a customer quota.
 - EF Credits are reserved in rolling batches of up to 8 pages before outbound fetch work. The coordinator reads durable reservation coverage after every restart; immutable page receipts are persisted and verified before settlement. Settlement walks each reservation with deterministic per-batch allocation, idempotent reservation-scoped keys, and releases unused holds. If a later settlement batch fails, already-settled tranches replay safely and unfinished tranches remain reserved for retry.
