@@ -396,7 +396,7 @@ test("Crawl receipt-set digest survives a failed EF Credits settlement and alarm
       prepare: query => fixture.db.prepare(query),
       batch: async statements => {
         settlementBatches += 1;
-        if (settlementBatches === 2) throw new Error("simulated transient D1 credit settlement failure");
+        if (settlementBatches === 3) throw new Error("simulated transient D1 credit settlement failure");
         return fixture.db.batch(statements);
       },
     };
@@ -485,6 +485,7 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
         }
         return fixture.db.prepare(query);
       },
+      batch: statements => fixture.db.batch(statements),
     };
     coordinator.env.EXPORTFLOW_AUTH_DB = unavailableDb;
 
