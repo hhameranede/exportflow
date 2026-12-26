@@ -85,17 +85,28 @@ export class ResearchAcceptanceCoordinator extends ResearchCoordinator {
     // dispatch them while the harness is polling. Pump only alarms whose
     // scheduled timestamp is due; production uses the platform alarm event.
     if (request.method === "POST" && url.pathname === "/__pump_due_alarm") {
+      let body = {};
+      try { body = await request.json(); } catch {}
+      const pumpNow = Number(body?.now);
       const alarmAt = await this.ctx.storage.getAlarm();
-      const due = alarmAt !== null && alarmAt <= Date.now();
+      const due = alarmAt !== null && Number.isFinite(pumpNow) && alarmAt <= pumpNow;
+      let alarmError = null;
       if (due) {
+        // Workerd's local test clock can remain fixed while the Node harness
+        // advances. Use the harness wall clock only around this local alarm
+        // invocation so lease and retry timestamps progress deterministically.
+        const originalNow = Date.now;
+        Date.now = () => pumpNow;
         try { await this.alarm(); }
-        catch (error) {
-          return json({ error: error?.message || "research_alarm_failed",
-            name: error?.name || "Error", stack: String(error?.stack || "").slice(0, 4000),
-            alarmAt, now: Date.now() }, 500);
-        }
+        catch (error) { alarmError = error; }
+        finally { Date.now = originalNow; }
       }
-      return json({ alarmAt, now: Date.now(), due });
+      if (alarmError) {
+        return json({ error: alarmError?.message || "research_alarm_failed",
+          name: alarmError?.name || "Error", stack: String(alarmError?.stack || "").slice(0, 4000),
+          alarmAt, now: pumpNow }, 500);
+      }
+      return json({ alarmAt, now: pumpNow, due });
     }
     return super.fetch(request);
   }
