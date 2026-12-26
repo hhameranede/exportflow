@@ -260,13 +260,16 @@ test("health route describes the read-only MCP preview", async () => {
 test("web_map starts the Durable Object coordinator and web_map_urls reads keyset pages", async () => {
   const { worker, env, calls, taskFixture } = await makeWorker();
   let startPayload;
+  const namespaceCalls = [];
   const namespace = {
-    idFromName(name) { return name; },
+    idFromName(name) { namespaceCalls.push({ method: "idFromName", name }); return name; },
     get(id) {
+      namespaceCalls.push({ method: "get", id });
       return {
         async fetch(request) {
           const url = new URL(request.url);
           const body = await request.json();
+          namespaceCalls.push({ method: "fetch", path: url.pathname, body });
           if (url.pathname === "/start") {
             startPayload = { id, ...body };
             return new Response(JSON.stringify({
@@ -294,7 +297,7 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
     assert.equal(start.status, 200);
     const startBody = await start.json();
-    assert.equal(startBody.result.isError, undefined, JSON.stringify(startBody));
+    assert.equal(startBody.result.isError, undefined, JSON.stringify({ startBody, namespaceCalls }));
     const task = JSON.parse(startBody.result.content[0].text);
     assert.equal(task.state, "running");
     assert.equal(task.progress.state, "seeding");
