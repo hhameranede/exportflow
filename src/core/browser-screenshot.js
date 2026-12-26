@@ -68,6 +68,25 @@ export function validateScreenshotRequest(input) {
   return Object.freeze({ url: target.href, viewport: Object.freeze({ ...viewport }) });
 }
 
+function readPngDimensions(bytes) {
+  if (!isPngBytes(bytes) || bytes.byteLength < 33) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8, false) !== 13 ||
+      bytes[12] !== 0x49 || bytes[13] !== 0x48 ||
+      bytes[14] !== 0x44 || bytes[15] !== 0x52) return null;
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  if (!width || !height ||
+      width > SCREENSHOT_LIMITS.maxViewportWidth ||
+      height > SCREENSHOT_LIMITS.maxViewportHeight) return null;
+  return { width, height };
+}
+
+function isPngForViewport(bytes, viewport) {
+  const dimensions = readPngDimensions(bytes);
+  return Boolean(dimensions && dimensions.width === viewport?.width && dimensions.height === viewport?.height);
+}
+
 function isPngBytes(bytes) {
   return bytes instanceof Uint8Array && bytes.byteLength >= 8 &&
     bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e &&
@@ -97,7 +116,7 @@ function asUint8Array(value) {
   return null;
 }
 
-async function readBoundedImage(response) {
+async function readBoundedImage(response, viewport) {
   const declaredLength = response.headers.get("content-length");
   if (declaredLength !== null &&
       (!/^\d+$/.test(declaredLength) || Number(declaredLength) > SCREENSHOT_LIMITS.maxImageBytes)) {
@@ -134,8 +153,8 @@ async function readBoundedImage(response) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  if (!isPngBytes(bytes)) {
-    throw new ScreenshotError("INVALID_SCREENSHOT_RESPONSE", "Browser Session did not return a valid PNG image.", 502);
+  if (!isPngForViewport(bytes, viewport)) {
+    throw new ScreenshotError("INVALID_SCREENSHOT_RESPONSE", "Browser Session PNG dimensions did not match the requested viewport.", 502);
   }
   return bytes;
 }
@@ -146,7 +165,7 @@ async function readScreenshotCache(cache, key, request, nowMs) {
     const entry = await cache.getWithMetadata(key, "arrayBuffer");
     const metadata = entry?.metadata;
     const bytes = asUint8Array(entry?.value);
-    if (!bytes || !isPngBytes(bytes) || !metadata || metadata.version !== 2 ||
+    if (!bytes || !isPngForViewport(bytes, request.viewport) || !metadata || metadata.version !== 2 ||
         !Number.isSafeInteger(metadata.createdAtMs) || !Number.isSafeInteger(metadata.expiresAtMs) ||
         metadata.expiresAtMs <= nowMs || metadata.createdAtMs > nowMs ||
         metadata.host !== new URL(request.url).hostname ||
@@ -171,7 +190,7 @@ async function readScreenshotCache(cache, key, request, nowMs) {
 }
 
 async function writeScreenshotCache(cache, key, capture, nowMs) {
-  if (!cache || typeof cache.put !== "function" || !key || !isPngBytes(capture.bytes)) return false;
+  if (!cache || typeof cache.put !== "function" || !key || !isPngForViewport(capture.bytes, capture.viewport)) return false;
   const metadata = {
     version: 2,
     createdAtMs: nowMs,
@@ -220,7 +239,7 @@ export async function getOrCapturePublicScreenshot({
     throw new ScreenshotError("BROWSER_SESSION_CAPTURE_FAILED", "Cloudflare Browser Session could not capture this page.", 502);
   }
 
-  if (!captured || !isPngBytes(captured.bytes)) {
+  if (!captured || !isPngForViewport(captured.bytes, request.viewport)) {
     throw new ScreenshotError("INVALID_SCREENSHOT_RESPONSE", "Browser Session did not return a valid PNG image.", 502);
   }
 
@@ -291,7 +310,7 @@ export async function capturePublicScreenshot({ sessionPoolNamespace, url, viewp
     try { await response.body?.cancel(); } catch {}
     throw new ScreenshotError("INVALID_SCREENSHOT_RESPONSE", "Browser Session returned an unexpected content type.", 502);
   }
-  const bytes = await readBoundedImage(response);
+  const bytes = await readBoundedImage(response, request.viewport);
   const numberHeader = (name) => {
     const raw = response.headers.get(name);
     if (!raw || !/^\d+$/.test(raw)) return null;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createExportFlowPreviewWorker } from "../src/mcp/preview-worker.js";
 import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
+import { executeDurableTask, finalizeDurableResearchTask } from "../src/core/task-store.js";
 
 const identity = Object.freeze({
   tenantId: "tenant_alpha",
@@ -140,6 +141,12 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(status.body.result.structuredContent.id, task.id);
     assert.equal(status.body.result.structuredContent.result.data.body, "mcp durable result");
 
+    const invalidPageCursor = await callTool(worker, env, 31, "web_task_status", {
+      taskId: task.id, resultPage: true, cursor: "not-a-research-cursor",
+    });
+    assert.equal(invalidPageCursor.body.result.isError, true);
+    assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
+
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS count FROM tenant_request_usage WHERE tenant_id = 'tenant_alpha'",
     ).get().count, 0);
@@ -157,6 +164,10 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
     assert.ok(listed.result.tools.every((tool) => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
     assert.equal(listed.result.tools.find((tool) => tool.name === "web_task_status").outputSchema.additionalProperties, true);
+    const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
+    assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
+    assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
+    assert.equal(taskStatusSchema.properties.limit.maximum, 10);
     assert.equal(listed.result.tools.find((tool) => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
   } finally {
     fixture.close();
@@ -239,6 +250,116 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     assert.ok(listed.result.tools.every(tool => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
     assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
     assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl_pages").outputSchema.oneOf.length, 2);
+  } finally {
+    fixture.close();
+  }
+});
+
+
+test("MCP web_task_status retrieves bounded Research result pages", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const researchIdentity = Object.freeze({
+    ...identity,
+    scopes: [...identity.scopes, "tasks:research"],
+  });
+  const taskId = "task_mcp_research_pages_01";
+  const timestamp = new Date().toISOString();
+  const now = () => timestamp;
+  const input = {
+    goal: "MCP Research pagination",
+    operation: "research",
+    urls: ["https://one.example.com/", "https://two.example.com/"],
+    schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
+  };
+  const accepted = await executeDurableTask({
+    db: fixture.db, identity: researchIdentity, input, now,
+    idempotencyKey: "mcp-research-pagination-0001",
+    idFactory: () => taskId,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" },
+    executeTask: async () => { throw new Error("Research should use its coordinator."); },
+    startResearch: async () => ({ accepted: true }),
+  });
+  assert.equal(accepted.ok, true);
+  const executed = {
+    id: taskId, state: "succeeded",
+    execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
+    timestamps: { createdAt: timestamp, startedAt: timestamp, completedAt: timestamp },
+    usage: { requestsAttempted: 2, responseBytes: 256 },
+    events: [], errors: [],
+    result: {
+      status: "succeeded",
+      data: {
+        discoveryMode: "agent_supplied_urls", candidateCount: 2, successfulSourceCount: 2,
+        fetchedSourceCount: 2, selectedUrl: input.urls[0], selectedTitle: "MCP page",
+        fetchStatus: 200, fields: { content: "x".repeat(20_000) }, fieldEvidence: [],
+        missingFields: [], missingRequired: [],
+        results: input.urls.map((url, index) => ({ rank: index + 1, url, fields: { content: "x".repeat(20_000) } })),
+        attempts: input.urls.map(url => ({ url, status: "succeeded" })),
+        rendering: "static-http-only",
+      },
+      sources: input.urls.map(url => ({
+        url, retrievedAt: timestamp,
+        evidence: [{ type: "http_response", status: 200, bytes: 128, responseSha256: "b".repeat(64) }],
+      })),
+      warnings: [],
+    },
+  };
+  const finalized = await finalizeDurableResearchTask({
+    db: fixture.db, identity: researchIdentity, taskId, executed,
+    creditEnv: { EF_CREDITS_BILLING_ENABLED: "true" }, now, resultMaxBytes: 3_000,
+  });
+  assert.equal(finalized.ok, true, JSON.stringify(finalized));
+
+  const calls = [];
+  const namespace = {
+    idFromName: value => value,
+    get: taskName => ({
+      async fetch(request) {
+        const body = await request.json();
+        calls.push({ taskName, path: new URL(request.url).pathname, body });
+        return new Response(JSON.stringify({
+          taskId, operation: "research",
+          items: [{ sourceIndex: 0, url: input.urls[0], status: "succeeded", attempts: 1,
+            result: { status: "succeeded", data: { results: [{ rank: 1, url: input.urls[0] }] } } }],
+          page: { limit: body.limit, nextCursor: "r1_0", hasMore: true },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      },
+    }),
+  };
+  const gateway = {
+    async authenticate(_request, _env, { requiredScope } = {}) {
+      if (requiredScope && !researchIdentity.scopes.includes(requiredScope)) {
+        return { ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "scope denied" };
+      }
+      return { ok: true, identity: researchIdentity };
+    },
+    authorizeIdentity: async (_request, value, { requiredScope } = {}) => (
+      requiredScope && !value.scopes.includes(requiredScope)
+        ? { ok: false, httpStatus: 403, code: "INSUFFICIENT_SCOPE", message: "scope denied" }
+        : { ok: true, identity: value }
+    ),
+  };
+  const worker = createExportFlowPreviewWorker({
+    expectedHost: "mcp.exportflow.me",
+    tenantTaskGateway: gateway,
+    getAdapterCatalog: () => [],
+    executeWebTask: async () => { throw new Error("Status pagination must not execute a task."); },
+  });
+  try {
+    const page = await callTool(worker, {
+      EXPORTFLOW_AUTH_DB: fixture.db,
+      EF_CREDITS_BILLING_ENABLED: "true",
+      MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
+      RESEARCH_COORDINATOR: namespace,
+    }, 1, "web_task_status", { taskId, resultPage: true, limit: 1 });
+    assert.equal(page.response.status, 200);
+    assert.notEqual(page.body.result.isError, true);
+    assert.equal(page.body.result.structuredContent.items.length, 1);
+    assert.equal(page.body.result.structuredContent.page.nextCursor, "r1_0");
+    assert.equal(page.body.result.structuredContent.manifest.data.candidateCount, 2);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].path, "/results");
+    assert.equal(calls[0].body.tenantId, researchIdentity.tenantId);
   } finally {
     fixture.close();
   }

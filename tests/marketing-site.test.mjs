@@ -47,17 +47,17 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
 
 test("public website publishes current operation ceilings and EF Credits-only usage", async () => {
   const faq = await getWebsiteResponse("/faq").text();
-  assert.match(faq, /Research accepts up to 8 supplied URLs/i);
+  assert.match(faq, /Research accepts caller-supplied URLs with per-source EF Credits billing and no fixed URL-count ceiling/i);
   assert.doesNotMatch(faq, /Research requires 1–3 supplied URLs/i);
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
-  assert.match(faqAr, /Research حتى 8 روابط/);
+  assert.match(faqAr, /لا يفرض Research سقفاً ثابتاً لعدد الروابط؛ EF Credits والخطة تحددان حجم العمل/);
   assert.doesNotMatch(faqAr, /من رابط إلى ثلاثة روابط/);
 
   const api = await getWebsiteResponse("/api-reference").text();
   assert.match(api, /up to 250 discovered same-origin URLs/i);
   assert.match(api, /up to 500 pages \(100 by default\), depth 5/i);
-  assert.match(api, /up to 8 caller-supplied URLs/i);
+  assert.match(api, /no fixed URL-count ceiling/i);
   assert.match(api, /5-second parser deadline/i);
 
   const developers = await getWebsiteResponse("/developers").text();
@@ -67,15 +67,15 @@ test("public website publishes current operation ceilings and EF Credits-only us
   assert.match(developers, /100,000 text items/);
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(product, /up to 8 caller-supplied URLs/i);
+  assert.match(product, /no fixed URL-count ceiling/i);
 
   const pricing = await getWebsiteResponse("/pricing").text();
-  assert.match(pricing, /URL-first Research \(up to 8 URLs\)/i);
+  assert.match(pricing, /URL-first Research \(EF Credits-based per-source billing\)/i);
   assert.match(pricing, /EF Credits are the only customer usage balance/i);
   assert.doesNotMatch(pricing, /1–3 URLs|1 to 3 URLs|10,000 pages|64 MiB\/task/i);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
-  assert.match(pricingAr, /Research المعتمد على الروابط \(حتى 8 URLs\)/);
+  assert.match(pricingAr, /Research المعتمد على الروابط \(فوترة EF Credits لكل مصدر ناجح\)/);
   assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
   assert.doesNotMatch(pricingAr, /1–3 URLs|1 إلى 3 روابط|حصة شهرية منفصلة للطلبات حتى موعد التجديد/);
 });

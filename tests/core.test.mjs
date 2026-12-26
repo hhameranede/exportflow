@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseExecutionPath } from "../src/core/router.js";
 import { executeWebTask } from "../src/core/tasks.js";
-import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, extractSitemapLocations, isAllowedByRobots, mapWebsite, parseRobotsTxt } from "../src/core/map-crawl.js";
-import { ExtractionError, extractFromStructuredSources, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
+import { MAP_CRAWL_LIMITS, crawlWebsite, createCrawlCoordinatorSeed, createMapSeedContext, extractSitemapLocations, fetchMapSitemapDocument, isAllowedByRobots, mapWebsite, parseRobotsSitemaps, parseRobotsTxt, restoreRobotsPolicy, serializeRobotsPolicy } from "../src/core/map-crawl.js";
+import { ExtractionError, extractFromStructuredSources, extractHtmlPageMetadata, extractStructuredData, validateExtractionSchema } from "../src/core/extract.js";
 import { ResearchPipelineError, createResearchPipeline } from "../src/core/research.js";
 import { EGRESS_POLICY, EgressPolicyError, validateEgressTarget } from "../src/core/egress-guard.js";
 import { normalizeResult } from "../src/core/result.js";
@@ -57,11 +57,13 @@ test("rejects unsafe source URLs and invalid status", () => {
   assert.throws(() => normalizeResult({ status: "unknown" }));
 });
 
-test("web.map adapter enforces the caller's maxUrls limit", async () => {
+test("web.map adapter follows a caller URL target beyond the previous 250 URL ceiling", async () => {
   const originalFetch = globalThis.fetch;
-  const links = Array.from({ length: 12 }, (_, index) =>
-    '<a href="/item-' + index + '">Item ' + index + '</a>'
-  ).join("");
+  const links = '<html><head><title>Mapped example</title>' +
+    '<meta name="description" content="Map metadata fixture"></head><body>' +
+    Array.from({ length: 12 }, (_, index) =>
+      '<a href="/item-' + index + '">Item ' + index + '</a>'
+    ).join("") + '</body></html>';
   globalThis.fetch = async (input) => {
     const url = new URL(String(input));
     if (url.pathname === "/robots.txt") {
@@ -79,11 +81,13 @@ test("web.map adapter enforces the caller's maxUrls limit", async () => {
   try {
     const result = await executeAdapter("web.map.v1", {
       url: "https://example.com/start",
-      maxUrls: 4,
+      maxUrls: Number.MAX_SAFE_INTEGER,
     });
     assert.equal(result.status, "succeeded");
-    assert.equal(result.data.urls.length, 4);
+    assert.equal(result.data.urls.length, 12);
     assert.ok(result.data.urls.every((item) => item.url.startsWith("https://example.com/item-")));
+    assert.equal(result.data.homepage.pageMetadata.title, "Mapped example");
+    assert.equal(result.sources[0].title, "Mapped example");
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -92,7 +96,7 @@ test("web.map adapter enforces the caller's maxUrls limit", async () => {
 test("web.crawl adapter enforces caller maxPages and maxDepth limits", async () => {
   const originalFetch = globalThis.fetch;
   const pages = {
-    "/start": '<a href="/one">One</a><a href="/two">Two</a><a href="/three">Three</a>',
+    "/start": '<html><head><title>Crawl start</title><meta name="description" content="Crawl metadata fixture"></head><body><a href="/one">One</a><a href="/two">Two</a><a href="/three">Three</a></body></html>',
     "/one": '<a href="/deep-one">Deep one</a><p>One</p>',
     "/two": '<a href="/deep-two">Deep two</a><p>Two</p>',
     "/three": '<a href="/deep-three">Deep three</a><p>Three</p>',
@@ -123,6 +127,8 @@ test("web.crawl adapter enforces caller maxPages and maxDepth limits", async () 
     assert.equal(cappedPages.status, "succeeded");
     assert.equal(cappedPages.data.pageCount, 2);
     assert.ok(cappedPages.data.pages.every((page) => page.depth <= 1));
+    assert.equal(cappedPages.data.pages[0].title, "Crawl start");
+    assert.equal(cappedPages.data.pages[0].pageMetadata.description, "Crawl metadata fixture");
 
     const depthZero = await executeAdapter("web.crawl.v1", {
       url: "https://example.com/start",
@@ -828,6 +834,35 @@ test("empty Disallow is ignored", () => {
 test("sitemap parser decodes XML entities and filters off-origin and unsafe URLs", () => {
   const xml = "<urlset><url><loc>https://example.com/a&amp;b</loc></url><url><loc>https://outside.example/page</loc></url><url><loc>javascript:alert(1)</loc></url></urlset>";
   assert.deepEqual(extractSitemapLocations(xml, "https://example.com/", 10), ["https://example.com/a&b"]);
+});
+
+test("mapWebsite returns large URL sets until its response-byte budget is reached", async () => {
+  const links = Array.from({ length: 12_000 }, (_, index) =>
+    "https://example.com/path/" + index + "/" + "x".repeat(100)
+  );
+  const result = await mapWebsite({ url: "https://example.com/" }, {
+    maxUrls: Number.MAX_SAFE_INTEGER,
+    parseHtmlLinks: async () => links,
+    fetchResource: async (url) => {
+      if (url.endsWith("/robots.txt")) return {
+        status: 200, body: "User-agent: *", bytes: 14,
+        contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/sitemap.xml")) return {
+        status: 404, body: "", bytes: 0,
+        contentType: "text/plain", finalUrl: url,
+      };
+      return {
+        status: 200, body: "<html><body>seed</body></html>", bytes: 32,
+        contentType: "text/html; charset=utf-8", finalUrl: url,
+      };
+    },
+  });
+
+  assert.ok(result.urls.length > 250);
+  assert.equal(result.urlResultsTruncated, true);
+  assert.ok(new TextEncoder().encode(JSON.stringify(result.urls)).byteLength <= MAP_CRAWL_LIMITS.maxResultBytes);
+  assert.ok(result.warnings.some(warning => warning.includes("response-size budget")));
 });
 
 test("mapWebsite discovers sitemap URLs and allowed same-origin links", async () => {
@@ -1604,6 +1639,28 @@ test("task executor dispatches caller-supplied URL Research to an injected pipel
   assert.ok(received.signal instanceof AbortSignal);
 });
 
+test("task executor accepts large Research URL sets without a fixed count ceiling", async () => {
+  const urls = Array.from({ length: 40 }, (_, index) => `https://research-${index}.example.com/article`);
+  const schema = { type: "object", properties: { name: { type: "string" } } };
+  let receivedUrls;
+  const task = await executeWebTask(
+    { goal: "Research forty supplied public sources", operation: "research", urls, schema },
+    {
+      idFactory: () => "task-research-eight",
+      researchAdapter: {
+        id: "web.research.v1",
+        execute: async (input) => {
+          receivedUrls = input.urls;
+          return { status: "partial", data: { fields: { name: "Product" } }, sources: [], warnings: [] };
+        },
+      },
+    },
+  );
+  assert.equal(task.state, "partial");
+  assert.deepEqual(receivedUrls, urls);
+
+});
+
 test("oversized upstream body does not wait for a stalled reader cancellation", { timeout: 1500 }, async () => {
   let cancelCalls = 0;
   const stream = new ReadableStream({
@@ -1721,13 +1778,16 @@ test("default Research fetches caller-supplied URLs and performs deterministic e
     idFactory: () => "task-free-research",
     fetchImpl: async (url, init) => {
       calls.push({ url, cache: init?.cache });
-      return new Response('<html><head><script type="application/ld+json">{"@type":"Thing","name":"Verified from static JSON-LD"}</script></head></html>',
+      return new Response('<html><head><title>Research page title</title><script type="application/ld+json">{"@type":"Thing","name":"Verified from static JSON-LD"}</script></head></html>',
         { headers: { "content-type": "text/html; charset=utf-8" } });
     },
   });
   assert.equal(task.state, "succeeded");
   assert.equal(task.execution.adapterId, "web.research.v1");
   assert.equal(task.result.data.fields.name, "Verified from static JSON-LD");
+  assert.equal(task.result.data.selectedTitle, "Research page title");
+  assert.equal(task.result.data.results[0].title, "Research page title");
+  assert.equal(task.result.sources[0].title, "Research page title");
   assert.equal(task.result.data.rendering, "static-http-only");
   assert.equal(task.result.data.discoveryMode, "agent_supplied_urls");
   assert.equal(calls.length, 1);
@@ -2167,4 +2227,199 @@ test("direct Crawl follows same-origin links when the sitemap is unavailable", a
     "https://example.com/article",
   ]);
   assert.ok(fetched.includes("https://example.com/article"));
+});
+
+
+test("Map deduplicates large repeated link frontiers without changing first-seen order", async () => {
+  const originalFetch = globalThis.fetch;
+  const links = Array.from({ length: 1_200 }, (_, index) =>
+    '<a href="/item-' + (index % 300) + '">Item ' + index + '</a>'
+  ).join("");
+  globalThis.fetch = async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/robots.txt") {
+      return response("User-agent: *", { headers: { "content-type": "text/plain" } });
+    }
+    if (url.pathname === "/sitemap.xml") {
+      return response("", { status: 404, headers: { "content-type": "text/plain" } });
+    }
+    if (url.pathname === "/start") {
+      return response(links, { headers: { "content-type": "text/html; charset=utf-8" } });
+    }
+    throw new Error("Unexpected map request: " + url.href);
+  };
+
+  try {
+    const result = await mapWebsite({ url: "https://example.com/start" }, { maxUrls: 250 });
+    const urls = result.urls.map((item) => item.url);
+    assert.equal(urls.length, 250);
+    assert.equal(new Set(urls).size, 250);
+    assert.equal(urls[0], "https://example.com/item-0");
+    assert.equal(urls.at(-1), "https://example.com/item-249");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Sitemap location extraction removes duplicate URLs while preserving order", () => {
+  const locations = Array.from({ length: 1_000 }, (_, index) =>
+    "<loc>https://example.com/page-" + (index % 200) + "</loc>"
+  ).join("");
+  const result = extractSitemapLocations("<urlset>" + locations + "</urlset>", "https://example.com/sitemap.xml", 500);
+  assert.equal(result.length, 200);
+  assert.equal(new Set(result).size, 200);
+  assert.equal(result[0], "https://example.com/page-0");
+  assert.equal(result.at(-1), "https://example.com/page-199");
+});
+
+
+test("HTML page metadata is bounded, entity-decoded, and resolves canonical URLs", async () => {
+  const html = '<html><head><title>Example &amp; Co</title>' +
+    '<meta name="description" content="A useful &amp; concise description">' +
+    '<meta property="og:site_name" content="Example">' +
+    '<link rel="canonical" href="../canonical?ref=main"></head>' +
+    '<body><h1>Welcome &amp; learn</h1></body></html>';
+  const metadata = await extractHtmlPageMetadata(html, "https://example.com/docs/page");
+  assert.deepEqual(metadata, {
+    title: "Example & Co",
+    heading: "Welcome & learn",
+    description: "A useful & concise description",
+    siteName: "Example",
+    canonical: "https://example.com/canonical?ref=main",
+  });
+});
+
+test("Fetch includes bounded HTML page metadata and source title", async () => {
+  const html = '<html><head><title>Fetched page</title>' +
+    '<meta name="description" content="Fetch metadata fixture"></head><body>Body</body></html>';
+  const result = await executeAdapter("http.fetch.v1", { url: "https://example.com/page" }, {
+    fetchImpl: async () => response(html, { headers: { "content-type": "text/html; charset=utf-8" } }),
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(result.data.pageMetadata.title, "Fetched page");
+  assert.equal(result.data.pageMetadata.description, "Fetch metadata fixture");
+  assert.equal(result.sources[0].title, "Fetched page");
+});
+
+
+test("Durable Map seed retains every same-origin robots sitemap declaration without fetching them inline", async () => {
+  const calls = [];
+  const robots = [
+    "User-agent: *",
+    "Allow: /",
+    "Sitemap: https://example.com/sitemaps/index-a.xml",
+    "Sitemap: https://example.com/sitemaps/index-b.xml",
+    "Sitemap: https://example.com/sitemaps/index-c.xml",
+    "Sitemap: https://example.com/sitemaps/index-a.xml",
+    "Sitemap: https://other.example/sitemap.xml",
+  ].join("\n");
+  const fetchResource = async (url) => {
+    calls.push(url);
+    const body = url.endsWith("/robots.txt")
+      ? robots
+      : "<html><head><title>Map seed</title></head><body><a href='/about'>About</a></body></html>";
+    return {
+      status: 200,
+      finalUrl: url,
+      contentType: url.endsWith("/robots.txt") ? "text/plain" : "text/html; charset=utf-8",
+      body,
+      bytes: new TextEncoder().encode(body).byteLength,
+      responseSha256: "a".repeat(64),
+      retrievedAt: "2026-12-26T00:00:00.000Z",
+    };
+  };
+
+  const seed = await createMapSeedContext(
+    { url: "https://example.com/" },
+    { fetchResource },
+  );
+
+  assert.deepEqual(seed.sitemap.pending, [
+    "https://example.com/sitemaps/index-a.xml",
+    "https://example.com/sitemaps/index-b.xml",
+    "https://example.com/sitemaps/index-c.xml",
+  ]);
+  assert.deepEqual(calls, [
+    "https://example.com/robots.txt",
+    "https://example.com/",
+  ]);
+  assert.deepEqual(seed.links, ["https://example.com/about"]);
+});
+
+test("Durable Map sitemap document helper expands recursive sitemap indexes and forwards usage receipts", async () => {
+  const calls = [];
+  const receipt = { responseBodyBytesRead: 128 };
+  const indexXml = [
+    "<sitemapindex>",
+    "<sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap>",
+    "<sitemap><loc>https://example.com/sitemaps/child-b.xml</loc></sitemap>",
+    "<sitemap><loc>https://example.com/sitemaps/child-a.xml</loc></sitemap>",
+    "<sitemap><loc>https://other.example/sitemap.xml</loc></sitemap>",
+    "</sitemapindex>",
+  ].join("");
+  const fetchResource = async (url, options) => {
+    calls.push({ url, options });
+    options.onUsageReceipt?.(receipt);
+    return {
+      status: 200,
+      finalUrl: url,
+      contentType: "application/xml",
+      body: indexXml,
+      bytes: new TextEncoder().encode(indexXml).byteLength,
+      retrievedAt: "2026-12-26T00:00:00.000Z",
+    };
+  };
+  let observed;
+  const result = await fetchMapSitemapDocument({
+    sitemapUrl: "https://example.com/sitemaps/index.xml",
+    origin: "https://example.com",
+    policy: parseRobotsTxt("User-agent: *\nAllow: /"),
+    fetchResource,
+    onUsageReceipt: value => { observed = value; },
+  });
+
+  assert.deepEqual(result.childSitemaps, [
+    "https://example.com/sitemaps/child-a.xml",
+    "https://example.com/sitemaps/child-b.xml",
+  ]);
+  assert.deepEqual(result.urls, []);
+  assert.equal(result.fetched.url, "https://example.com/sitemaps/index.xml");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.maxBytes, MAP_CRAWL_LIMITS.maxSitemapBytes);
+  assert.equal(typeof calls[0].options.onUsageReceipt, "function");
+  assert.equal(observed, receipt);
+});
+
+test("Durable Map marks transient sitemap HTTP failures retryable without changing permanent 404 handling", async () => {
+  const policy = parseRobotsTxt("User-agent: *\nAllow: /");
+  for (const [status, expected] of [[503, true], [429, true], [404, false], [403, false]]) {
+    const result = await fetchMapSitemapDocument({
+      sitemapUrl: "https://example.com/sitemap.xml",
+      origin: "https://example.com",
+      policy,
+      fetchResource: async url => ({
+        status, finalUrl: url, contentType: "text/plain", body: "", bytes: 0,
+        retrievedAt: "2026-12-26T00:00:00.000Z",
+      }),
+    });
+    assert.equal(result.retryable === true, expected, "HTTP " + status);
+  }
+});
+
+
+test("Durable Map robots policy serialization preserves all same-origin sitemap declarations", () => {
+  const policy = parseRobotsTxt([
+    "User-agent: *",
+    "Sitemap: https://example.com/sitemap-a.xml",
+    "Sitemap: https://example.com/sitemap-b.xml",
+    "Sitemap: https://example.com/sitemap-c.xml",
+    "Sitemap: https://example.com/sitemap-d.xml",
+  ].join("\n"));
+  assert.equal(parseRobotsSitemaps(policy, "https://example.com").length, MAP_CRAWL_LIMITS.maxSitemaps);
+  const serialized = serializeRobotsPolicy(policy, { maxSitemaps: Number.MAX_SAFE_INTEGER });
+  assert.equal(serialized.sitemaps.length, 4);
+  assert.equal(serializeRobotsPolicy(policy).sitemaps.length, MAP_CRAWL_LIMITS.maxSitemaps);
+  const restored = restoreRobotsPolicy(serialized, { maxSitemaps: Number.MAX_SAFE_INTEGER });
+  assert.equal(restored.sitemaps.length, 4);
+  assert.equal(restoreRobotsPolicy(serialized).sitemaps.length, MAP_CRAWL_LIMITS.maxSitemaps);
 });

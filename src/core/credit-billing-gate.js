@@ -46,7 +46,7 @@ function validateRule(rule) {
  * Read the currently effective immutable policy and one active operation rule.
  * This helper is safe for preview/quote paths: it never reserves or debits.
  */
-export async function resolveCreditPricingRule({ db, operation, unitCode, now = new Date().toISOString() } = {}) {
+export async function resolveCreditPricingRule({ db, operation, unitCode, policyVersion: requestedPolicyVersion, now = new Date().toISOString() } = {}) {
   if (!db || typeof db.prepare !== "function") {
     throw billingError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
   }
@@ -55,10 +55,15 @@ export async function resolveCreditPricingRule({ db, operation, unitCode, now = 
     throw billingError("CREDIT_BILLING_REQUEST_INVALID");
   }
 
-  const policy = await db.prepare(
-    "SELECT policy_version FROM credit_rate_policies " +
-    "WHERE status = 'active' AND effective_at <= ?1 ORDER BY effective_at DESC LIMIT 1",
-  ).bind(now).first();
+  const policy = requestedPolicyVersion
+    ? await db.prepare(
+      "SELECT policy_version FROM credit_rate_policies " +
+      "WHERE policy_version = ?1 AND status IN ('active','retired') AND effective_at <= ?2 LIMIT 1",
+    ).bind(requestedPolicyVersion, now).first()
+    : await db.prepare(
+      "SELECT policy_version FROM credit_rate_policies " +
+      "WHERE status = 'active' AND effective_at <= ?1 ORDER BY effective_at DESC LIMIT 1",
+    ).bind(now).first();
   if (!policy) throw billingError("CREDIT_PRICING_POLICY_NOT_ACTIVE");
 
   const rule = await db.prepare(
@@ -74,11 +79,11 @@ export async function resolveCreditPricingRule({ db, operation, unitCode, now = 
  * Resolve whether an operation is eligible for the EF Credits billing path.
  * This is deliberately a read-only gate: it never reserves or debits credits.
  */
-export async function resolveCreditBillingGate({ env = {}, db, operation, unitCode, now = new Date().toISOString() } = {}) {
+export async function resolveCreditBillingGate({ env = {}, db, operation, unitCode, policyVersion, now = new Date().toISOString() } = {}) {
   if (env.EF_CREDITS_BILLING_ENABLED !== "true") {
     return { enabled: false, eligible: false, reason: "feature_disabled" };
   }
-  const pricing = await resolveCreditPricingRule({ db, operation, unitCode, now });
+  const pricing = await resolveCreditPricingRule({ db, operation, unitCode, policyVersion, now });
   return {
     enabled: true,
     eligible: true,

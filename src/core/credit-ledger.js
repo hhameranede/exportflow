@@ -242,7 +242,10 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     }
   }
 
-  async function reserve({ tenantId, taskId = null, operation, units, unitCode, policyVersion, idempotencyKey, expiresAt, metadata = {} } = {}) {
+  async function reserve({
+    tenantId, taskId = null, operation, units, unitCode, policyVersion, idempotencyKey,
+    expiresAt, metadata = {}, allowRetiredPolicy = false,
+  } = {}) {
     textValue(tenantId, "tenantId", 1, 128);
     if (taskId !== null) textValue(taskId, "taskId", 8, 128);
     if (!OPERATIONS.has(operation)) throw new TypeError("Unsupported credit operation.");
@@ -251,6 +254,7 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
     textValue(policyVersion, "policyVersion", 1, 64);
     textValue(idempotencyKey, "idempotencyKey", 8, 128);
     textValue(expiresAt, "expiresAt", 20, 40);
+    if (typeof allowRetiredPolicy !== "boolean") throw new TypeError("allowRetiredPolicy must be a boolean.");
     const rule = await db.prepare(
       "SELECT credits_per_unit, rounding_mode, min_charge, max_units FROM credit_rate_rules " +
       "WHERE policy_version = ?1 AND operation = ?2 AND unit_code = ?3 AND status = 'active' LIMIT 1",
@@ -274,9 +278,11 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
       throw new Error("CREDIT_RESERVATION_EXPIRY_INVALID");
     }
     const policy = await db.prepare(
-      "SELECT status FROM credit_rate_policies " +
-      "WHERE policy_version = ?1 AND status = 'active' AND effective_at <= ?2 LIMIT 1",
-    ).bind(policyVersion, timestamp).first();
+      "SELECT status FROM credit_rate_policies WHERE policy_version = ?1 AND effective_at <= ?2 " +
+      "AND (status = 'active' OR (?3 = 1 AND status = 'retired' AND EXISTS (" +
+      "SELECT 1 FROM credit_reservations WHERE tenant_id = ?4 AND task_id = ?5 AND operation = ?6 " +
+      "AND pricing_policy_version = ?1 AND status = 'reserved'))) LIMIT 1",
+    ).bind(policyVersion, timestamp, allowRetiredPolicy ? 1 : 0, tenantId, taskId, operation).first();
     if (!policy) throw new Error("CREDIT_PRICING_POLICY_NOT_ACTIVE");
     // Release stale Task holds and expire due grant lots before selecting spendable credits.
     await expire({ tenantId, limit: 100 });
@@ -307,8 +313,10 @@ export function createCreditLedger({ db, now = () => new Date().toISOString(), i
           "version = version + 1, updated_at = ?2 WHERE tenant_id = ?3 AND account_status = 'active' " +
           "AND available_balance >= ?1 AND reserved_balance <= ?4 " +
           "AND EXISTS (SELECT 1 FROM credit_rate_policies WHERE policy_version = ?5 " +
-          "AND status = 'active' AND effective_at <= ?2)",
-          [amount, timestamp, tenantId, MAX - amount, policyVersion]),
+          "AND effective_at <= ?2 AND (status = 'active' OR (?6 = 1 AND status = 'retired' AND EXISTS (" +
+          "SELECT 1 FROM credit_reservations WHERE tenant_id = ?3 AND task_id = ?7 AND operation = ?8 " +
+          "AND pricing_policy_version = ?5 AND status = 'reserved'))))",
+          [amount, timestamp, tenantId, MAX - amount, policyVersion, allowRetiredPolicy ? 1 : 0, taskId, operation]),
         stmt(db,
           "INSERT INTO credit_reservations (reservation_id, tenant_id, task_id, operation, reserved_amount, status, " +
           "pricing_policy_version, idempotency_key, operation_fingerprint, created_at, expires_at) " +

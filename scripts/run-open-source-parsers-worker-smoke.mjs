@@ -430,7 +430,25 @@ async function fetchCsvProfileCase(fixture, mode, stage) {
   }
   assert.equal(response.status, 200, fixture + "/" + mode + "/" + stage +
     " Workerd CSV profile endpoint.");
-  const result = await response.json();
+  console.log("[parser-smoke] CSV profile response received fixture=" + fixture +
+    " mode=" + mode + " stage=" + stage + " status=" + response.status +
+    " contentLength=" + String(response.headers.get("content-length") || "unknown"));
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error(
+      "CSV profile response body failed: fixture=" + fixture +
+      ", mode=" + mode +
+      ", stage=" + stage +
+      ", status=" + response.status +
+      ", wranglerExitCode=" + String(child.exitCode) +
+      ", wranglerSignal=" + String(child.signalCode) +
+      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)) +
+      "\\n" + diagnosticDetails(),
+      { cause: error }
+    );
+  }
   assert.equal(result.status, "ok", fixture + "/" + mode + "/" + stage +
     " Workerd CSV profile status.");
   assert.equal(result.fixture, fixture);
@@ -702,6 +720,34 @@ try {
 
   const workerdCsvMetrics = await runWorkerdCsvRuntimeMetrics();
   console.log("workerd-csv-runtime-metrics: " + JSON.stringify(workerdCsvMetrics));
+
+  let officeProfileResponse;
+  try {
+    officeProfileResponse = await fetch(origin + "/office-profile", { signal: AbortSignal.timeout(30_000) });
+  } catch (error) {
+    throw new Error("Local Worker Office parser profile request failed: " + String(error) + "\\n" + diagnosticDetails());
+  }
+  if (!officeProfileResponse.ok) {
+    throw new Error("Local Worker Office parser profile returned HTTP " + officeProfileResponse.status + ".\\n" + diagnosticDetails());
+  }
+  const officeProfile = await officeProfileResponse.json();
+  assert.equal(officeProfile.status, "ok");
+  assert.equal(officeProfile.fixtures.length, 2);
+  for (const format of ["docx", "xlsx"]) {
+    const fixture = officeProfile.fixtures.find((item) => item.format === format);
+    assert.ok(fixture, "Office parser profile is missing " + format + ".");
+    assert.equal(fixture.parser, "officeparser");
+    assert.equal(fixture.parserVersion, "8.9.0");
+    assert.ok(fixture.inputBytes > 0);
+    assert.ok(fixture.outputCharacters > 0);
+    assert.ok(fixture.outputJsonBytes > 0);
+    assert.equal(fixture.warmupRequests, 3);
+    assert.equal(fixture.sampleCount, 15);
+    assert.ok(Number.isFinite(fixture.parseWallTime.medianMs));
+    assert.ok(Number.isFinite(fixture.parseWallTime.p95Ms));
+    assert.ok(Number.isFinite(fixture.parseWallTime.meanMs));
+  }
+  console.log("workerd-office-runtime-metrics: " + JSON.stringify(officeProfile));
 
   let parseResponse;
   try {

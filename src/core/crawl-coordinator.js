@@ -1,5 +1,6 @@
 import { CONTENT_INSPECTION_LIMITS, createUntrustedFragment, UNTRUSTED_CONTENT } from "./content-trust.js";
-import { settleTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
+import { extractHtmlPageMetadata } from "./extract.js";
+import { settleTaskCredits, createTaskReceiptSetDigest, getCrawlCreditReservationBudget, reserveCrawlCreditBatch } from "./credit-task-lifecycle.js";
 import {
   CRAWL_COORDINATOR_LIMITS as LIMITS,
   createCrawlCoordinatorSeed,
@@ -74,8 +75,8 @@ function validInput(input) {
   return Boolean(input && typeof input === "object" && !Array.isArray(input) &&
     input.operation === "crawl" &&
     typeof input.url === "string" && input.url.length > 0 && input.url.length <= 2_048 &&
-    (input.maxPages === undefined || (Number.isInteger(input.maxPages) && input.maxPages >= 1 && input.maxPages <= LIMITS.maxPages)) &&
-    (input.maxDepth === undefined || (Number.isInteger(input.maxDepth) && input.maxDepth >= 0 && input.maxDepth <= LIMITS.maxDepth)) &&
+    (input.maxPages === undefined || (Number.isSafeInteger(input.maxPages) && input.maxPages >= 1)) &&
+    (input.maxDepth === undefined || (Number.isSafeInteger(input.maxDepth) && input.maxDepth >= 0)) &&
     (input.cacheMode === undefined || ["default", "bypass"].includes(input.cacheMode)));
 }
 
@@ -245,9 +246,9 @@ export class CrawlCoordinator {
     const now = Date.now();
     const createdAt = new Date(now).toISOString();
     const expiresAt = new Date(now + LIMITS.retentionMs).toISOString();
-    const maxPages = input.maxPages ?? LIMITS.defaultPages;
-    const maxDepth = input.maxDepth ?? 2;
-    const maxUrls = Math.min(LIMITS.maxUrls, Math.max(100, maxPages * 5));
+    const maxPages = input.maxPages ?? Number.MAX_SAFE_INTEGER;
+    const maxDepth = input.maxDepth ?? Number.MAX_SAFE_INTEGER;
+    const maxUrls = Number.MAX_SAFE_INTEGER;
     this.sql.exec(
       "INSERT INTO crawl_state (task_id,tenant_id,input_json,status,origin,requested_url,robots_json,max_pages,max_depth,max_urls,url_count,queued_count,max_page_bytes,max_total_bytes,page_count,failed_count,total_bytes,requests_attempted,response_bytes,warnings_json,created_at,updated_at,completed_at,expires_at,seed_attempts,seed_lease_until) " +
       "VALUES (?1,?2,?3,'seeding',?4,?5,'{}',?6,?7,?8,1,0,?9,?10,0,0,0,0,0,'[]',?11,?11,NULL,?12,0,0)",
@@ -445,13 +446,19 @@ export class CrawlCoordinator {
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
     const lastSeq = selected.length ? Number(selected[selected.length - 1].seq) : cursor;
-    const pages = selected.map(page => ({
-      ...page,
-      seq: Number(page.seq),
-      bytes: Number(page.bytes),
-      depth: Number(page.depth),
-      contentBoundary: UNTRUSTED_CONTENT,
-      contentFragmentId: "crawl-page-" + Number(page.seq),
+    const pages = await Promise.all(selected.map(async page => {
+      const pageMetadata = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(page.contentType || ""))
+        ? await extractHtmlPageMetadata(page.body, page.url)
+        : null;
+      return {
+        ...page,
+        seq: Number(page.seq),
+        bytes: Number(page.bytes),
+        depth: Number(page.depth),
+        ...(pageMetadata ? { title: pageMetadata.title, pageMetadata } : {}),
+        contentBoundary: UNTRUSTED_CONTENT,
+        contentFragmentId: "crawl-page-" + Number(page.seq),
+      };
     }));
     const perPageInspectionBudget = Math.min(
       CONTENT_INSPECTION_LIMITS.maxCharacters,
@@ -555,14 +562,91 @@ export class CrawlCoordinator {
       totalBytes,
       cacheMode: safeJson(state.input_json, {}).cacheMode || "default",
     };
+    // Storage-aware backpressure replaces a per-task aggregate-byte/frontier
+    // quota. Stop before another batch when this SQLite DO approaches the
+    // documented 1 GiB Workers Free per-object ceiling, preserving headroom
+    // for terminal receipts, alarms, indexes and cleanup.
+    // Cloudflare exposes the embedded SQLite database size directly.
+    // page_count/page_size PRAGMAs are not authorized by the DO SQLite SQL API.
+    const storageBytes = Number(this.ctx.storage.sql.databaseSize) || 0;
+    const maxSqliteBytes = 1_000_000_000;
+    const storageHeadroomBytes = 67_108_864;
+    if (storageBytes >= maxSqliteBytes - storageHeadroomBytes) {
+      const warning = "Crawl paused because its Durable Object is approaching the Cloudflare Free SQLite storage ceiling; persisted pages remain available.";
+      if (!warnings.includes(warning) && warnings.length < 100) warnings.push(warning);
+      const updatedAt = new Date().toISOString();
+      this.sql.exec(
+        "UPDATE crawl_state SET status='partial',warnings_json=?,updated_at=?,completed_at=? WHERE task_id=?",
+        JSON.stringify(warnings), updatedAt, updatedAt, state.task_id,
+      );
+      const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+      await this.persistTerminalWithRetry(state.task_id, finalRow);
+      return;
+    }
+
     const batch = rows(this.sql.exec(
       "SELECT seq,url,depth,discovered_from AS discoveredFrom,attempts FROM crawl_urls WHERE state='queued' AND next_attempt_at<=? ORDER BY seq LIMIT ?",
       Date.now(),
       LIMITS.batchSize,
     ));
 
+    // EF Credits are reserved in small durable batches, not against a fixed
+    // task-wide page maximum. The reservation ledger is the restart-safe
+    // source of truth; never begin a batch that is not fully reserved.
+    if (batch.length > 0 && this.env.EF_CREDITS_BILLING_ENABLED === "true") {
+      if (!this.env.EXPORTFLOW_AUTH_DB) {
+        // Billing-enabled Tasks must never make outbound requests without a
+        // durable reservation ledger. Missing D1 is a retryable service fault.
+        await this.ctx.storage.setAlarm(Date.now() + 10_000);
+        return;
+      }
+      const reservationBudget = await getCrawlCreditReservationBudget({
+        db: this.env.EXPORTFLOW_AUTH_DB,
+        tenantId: state.tenant_id,
+        taskId: state.task_id,
+        legacyReservedUnits: Number(state.max_pages),
+      });
+      const reservedRemaining = Math.max(0, reservationBudget.reservedUnits - pageCount);
+      const requestedRemaining = Math.max(0, Number(state.max_pages) - pageCount);
+      const batchUnits = Math.min(batch.length, requestedRemaining);
+      const additionalUnits = Math.max(0, batchUnits - reservedRemaining);
+      if (additionalUnits > 0) {
+        try {
+          await reserveCrawlCreditBatch({
+            env: this.env,
+            db: this.env.EXPORTFLOW_AUTH_DB,
+            tenantId: state.tenant_id,
+            taskId: state.task_id,
+            sequence: reservationBudget.reservationCount,
+            units: additionalUnits,
+            policyVersion: reservationBudget.policyVersion,
+            expiresAt: state.expires_at,
+            now: () => new Date().toISOString(),
+          });
+        } catch (error) {
+          const code = typeof error?.code === "string" ? error.code : error?.message;
+          if (code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE") {
+            const warning = "Crawl paused: available EF Credits cannot reserve the next page batch. Successful pages remain available and only verified pages will be charged.";
+            if (!warnings.includes(warning) && warnings.length < 100) warnings.push(warning);
+            const updatedAt = new Date().toISOString();
+            this.sql.exec(
+              "UPDATE crawl_state SET status='partial',warnings_json=?,updated_at=?,completed_at=? WHERE task_id=?",
+              JSON.stringify(warnings), updatedAt, updatedAt, state.task_id,
+            );
+            const finalRow = this.one("SELECT * FROM crawl_state WHERE task_id=? LIMIT 1", state.task_id);
+            await this.persistTerminalWithRetry(state.task_id, finalRow);
+            return;
+          }
+          // D1/billing infrastructure errors are transient: keep the frontier,
+          // schedule a retry and do not fetch a source without its EF hold.
+          await this.ctx.storage.setAlarm(Date.now() + 10_000);
+          return;
+        }
+      }
+    }
+
     for (const item of batch) {
-      if (pageCount >= Number(state.max_pages) || totalBytes >= Number(state.max_total_bytes)) break;
+      if (pageCount >= Number(state.max_pages)) break;
       try {
         const result = await fetchCrawlCoordinatorPage(item, { ...session, totalBytes }, {
           ...(typeof this.env.CRAWL_FETCH_RESOURCE === "function"
@@ -673,10 +757,6 @@ export class CrawlCoordinator {
           this.sql.exec("UPDATE crawl_urls SET state='done',attempts=attempts+1 WHERE seq=?", item.seq);
           if (insertedPage) {
             for (const discovered of links) {
-              if (nextUrlCount >= Number(state.max_urls)) {
-                if (!this.one("SELECT seq FROM crawl_urls WHERE url=? LIMIT 1", discovered)) frontierTruncated = true;
-                continue;
-              }
               const insertedUrl = this.one(
                 "INSERT INTO crawl_urls (url,depth,discovered_from) VALUES (?,?,?) ON CONFLICT(url) DO NOTHING RETURNING seq",
                 discovered,
@@ -744,9 +824,7 @@ export class CrawlCoordinator {
       "SELECT COUNT(*) AS count FROM crawl_urls WHERE state='queued' AND next_attempt_at<=?",
       Date.now(),
     )?.count) || 0;
-    const terminal = queuedCount === 0 ||
-      pageCount >= Number(state.max_pages) ||
-      totalBytes >= Number(state.max_total_bytes);
+    const terminal = queuedCount === 0 || pageCount >= Number(state.max_pages);
     const frontierTruncated = warnings.some(warning => /frontier|total response byte limit/i.test(warning));
     const seedIncomplete = warnings.some(warning => /^Starting page returned HTTP /i.test(warning));
     // Remaining URLs are intentionally out of scope once the requested
@@ -875,7 +953,9 @@ export class CrawlCoordinator {
     if (task.state !== "running") {
       if (task.state === state.status) {
         await settleTaskCredits({
-          env: this.env, db, tenantId: state.tenant_id, taskId, now: () => state.completed_at || new Date().toISOString(),
+          env: this.env, db, tenantId: state.tenant_id, taskId,
+          legacyReservedUnits: Number(state.max_pages),
+          now: () => state.completed_at || new Date().toISOString(),
         });
       }
       return;
@@ -997,7 +1077,9 @@ export class CrawlCoordinator {
       throw new Error("CRAWL_TERMINAL_TASK_RECEIPT_READBACK_CONFLICT");
     }
     await settleTaskCredits({
-      env: this.env, db, tenantId: state.tenant_id, taskId, now: () => completedAt,
+      env: this.env, db, tenantId: state.tenant_id, taskId,
+      legacyReservedUnits: Number(state.max_pages),
+      now: () => completedAt,
     });
   }
 }

@@ -1436,6 +1436,18 @@ test("customer Research migration preserves live Freemius receipts and FK guards
       new URL("../tenant-migrations/0018_research_one_ef_credit_policy.sql", import.meta.url),
       "utf8",
     ));
+    fixture.sqlite.exec(readFileSync(
+      new URL("../tenant-migrations/0019_research_per_url_ef_pricing.sql", import.meta.url),
+      "utf8",
+    ));
+    const activeResearchRule = fixture.sqlite.prepare(
+      "SELECT r.credits_per_unit,r.max_units FROM credit_rate_rules r " +
+      "JOIN credit_rate_policies p ON p.policy_version=r.policy_version " +
+      "WHERE p.status='active' AND r.status='active' AND r.operation='research' " +
+      "AND r.unit_code='successful_research' LIMIT 1",
+    ).get();
+    assert.equal(Number(activeResearchRule.credits_per_unit), 1);
+    assert.equal(Number(activeResearchRule.max_units), 9007199254740991);
 
     assert.equal(fixture.sqlite.prepare(
       "SELECT COUNT(*) AS total FROM freemius_credit_grant_receipts r " +

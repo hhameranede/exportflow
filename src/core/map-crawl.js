@@ -1,9 +1,11 @@
 import { validatePublicHttpUrl, fetchPublicResource } from "./http-fetch.js";
+import { extractHtmlPageMetadata } from "./extract.js";
 
 export const MAP_CRAWL_LIMITS = Object.freeze({
   maxPages: 10,
   maxDepth: 3,
-  maxUrls: 250,
+  maxUrls: Number.MAX_SAFE_INTEGER,
+  maxResultBytes: 800_000,
   maxSitemaps: 2,
   maxPageBytes: 262_144,
   maxRobotsBytes: 524_288,
@@ -144,7 +146,7 @@ export function isAllowedByRobots(urlInput, policy) {
   return best.some((rule) => rule.type === "allow");
 }
 
-function parseRobotsSitemaps(policy, origin) {
+export function parseRobotsSitemaps(policy, origin, maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps) {
   const output = [];
   for (const sitemap of policy.sitemaps) {
     try {
@@ -154,11 +156,12 @@ function parseRobotsSitemaps(policy, origin) {
       // External or otherwise disallowed sitemap origins are intentionally ignored.
     }
   }
-  return output.slice(0, MAP_CRAWL_LIMITS.maxSitemaps);
+  return output.slice(0, Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0 ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps);
 }
 
 export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS.maxUrls) {
   const results = [];
+  const seen = new Set();
   const regex = /<(?:[a-z0-9_-]+:)?loc\b[^>]*>([\s\S]*?)<\/(?:[a-z0-9_-]+:)?loc\s*>/gi;
   let match;
   while ((match = regex.exec(String(xml || ""))) && results.length < maxUrls) {
@@ -166,7 +169,8 @@ export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS
     if (!raw) continue;
     try {
       const url = validatePublicHttpUrl(new URL(raw, baseUrl).href);
-      if (url.origin === new URL(baseUrl).origin && !results.includes(url.href)) {
+      if (url.origin === new URL(baseUrl).origin && !seen.has(url.href)) {
+        seen.add(url.href);
         results.push(url.href);
       }
     } catch {
@@ -228,7 +232,7 @@ async function defaultParseHtmlLinks(html, pageUrl) {
   return links;
 }
 
-async function getRobotsPolicy(origin, fetchResource) {
+export async function getRobotsPolicy(origin, fetchResource) {
   const robotsUrl = new URL("/robots.txt", origin).href;
   try {
     const response = await fetchResource(robotsUrl, {
@@ -267,7 +271,7 @@ async function getRobotsPolicy(origin, fetchResource) {
   }
 }
 
-function canonicalCrawlUrl(url) {
+export function canonicalCrawlUrl(url) {
   url.hash = "";
   url.hostname = url.hostname.toLowerCase();
   if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
@@ -296,6 +300,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   const sitemapQueue = declaredSitemaps.length ? [...declaredSitemaps] : [fallbackSitemap];
 
   const urls = [];
+  const seenUrls = new Set();
   const fetched = [];
   const seenSitemaps = new Set();
   let attempts = 0;
@@ -352,7 +357,10 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
       }
       for (const location of locations) {
         const url = canonicalCrawlUrl(validatePublicHttpUrl(location));
-        if (isAllowedByRobots(url, policy) && !urls.includes(url)) urls.push(url);
+        if (isAllowedByRobots(url, policy) && !seenUrls.has(url)) {
+          seenUrls.add(url);
+          urls.push(url);
+        }
         if (urls.length >= maxUrls) break;
       }
     } catch (error) {
@@ -365,11 +373,64 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   return { urls, fetched };
 }
 
-function makeSource(url, response, evidenceType) {
+/** Fetch one bounded sitemap document for a Durable Map alarm. */
+export async function fetchMapSitemapDocument({
+  sitemapUrl, origin, policy, fetchResource = fetchPublicResource, signal, onUsageReceipt,
+} = {}) {
+  const response = await fetchResource(sitemapUrl, {
+    maxBytes: MAP_CRAWL_LIMITS.maxSitemapBytes,
+    timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
+    maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
+    userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
+    allowedOrigin: origin,
+    ...(signal ? { signal } : {}),
+    ...(typeof onUsageReceipt === "function" ? { onUsageReceipt } : {}),
+  });
+  if (response.status === 404) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      warnings: ["Sitemap unavailable (HTTP 404); continuing with other sitemap sources."],
+    };
+  }
+  if (response.status < 200 || response.status >= 300) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      retryable: [408, 425, 429].includes(response.status) || response.status >= 500,
+      warnings: ["Sitemap returned HTTP " + response.status + "."],
+    };
+  }
+  const sitemapFinal = validatePublicHttpUrl(response.finalUrl || sitemapUrl);
+  if (sitemapFinal.origin !== origin) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      warnings: ["A sitemap redirected outside the requested origin and was ignored."],
+    };
+  }
+  const fetched = {
+    url: sitemapFinal.href,
+    status: response.status,
+    bytes: response.bytes,
+    retrievedAt: response.retrievedAt,
+  };
+  const xml = String(response.body || "");
+  const locations = extractSitemapLocations(xml, sitemapFinal.href, Number.MAX_SAFE_INTEGER);
+  if (/<(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(xml)) {
+    return { fetched, childSitemaps: locations, urls: [], warnings: [] };
+  }
+  const urls = [];
+  for (const location of locations) {
+    const url = canonicalCrawlUrl(validatePublicHttpUrl(location));
+    if (isAllowedByRobots(url, policy)) urls.push(url);
+  }
+  return { fetched, childSitemaps: [], urls, warnings: [] };
+}
+
+function makeSource(url, response, evidenceType, pageMetadata = null) {
   return {
     url: response.finalUrl || url,
     retrievedAt: response.retrievedAt,
-    title: null,
+    title: pageMetadata?.title ?? null,
+    ...(pageMetadata ? { pageMetadata } : {}),
     evidence: [{
       type: evidenceType,
       status: response.status,
@@ -381,12 +442,14 @@ function makeSource(url, response, evidenceType) {
   };
 }
 
-async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
+export async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
   const rawLinks = await parser(html, baseUrl);
   const urls = [];
+  const seen = new Set();
   for (const href of rawLinks) {
     const url = sameOriginUrl(href, baseUrl, origin);
-    if (!url || !isAllowedByRobots(url, policy) || urls.includes(url)) continue;
+    if (!url || seen.has(url) || !isAllowedByRobots(url, policy)) continue;
+    seen.add(url);
     urls.push(url);
     if (urls.length >= maxLinks) break;
   }
@@ -401,7 +464,7 @@ function throwIfTaskCancelled(signal) {
 
 function validateOptions(input, maximum, fallback, name) {
   const value = input === undefined ? fallback : input;
-  if (!Number.isInteger(value) || value < 1 || value > maximum) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
     throw new MapCrawlError("INVALID_LIMIT", name + " is outside the supported range.", 400);
   }
   return value;
@@ -437,13 +500,21 @@ async function createSiteContext(input, options) {
     throw new MapCrawlError("ROBOTS_DISALLOWED_TARGET", "The requested page is disallowed by robots.txt.", 403);
   }
 
-  const sitemap = await fetchSitemaps(
-    robots.policy,
-    origin,
-    fetchResource,
-    robots.warnings,
-    options.maxUrls || MAP_CRAWL_LIMITS.maxUrls,
-  );
+  const sitemap = options.skipSitemaps === true
+    ? {
+        urls: [],
+        fetched: [],
+        pending: parseRobotsSitemaps(robots.policy, origin).length
+          ? parseRobotsSitemaps(robots.policy, origin, options.maxSitemaps)
+          : [new URL("/sitemap.xml", origin).href],
+      }
+    : await fetchSitemaps(
+        robots.policy,
+        origin,
+        fetchResource,
+        robots.warnings,
+        options.maxUrls || MAP_CRAWL_LIMITS.maxUrls,
+      );
 
   const homepage = await fetchResource(requestedUrl.href, {
     maxBytes: options.maxPageBytes ?? MAP_CRAWL_LIMITS.maxPageBytes,
@@ -461,8 +532,11 @@ async function createSiteContext(input, options) {
     warnings.push("Starting page returned HTTP " + homepage.status + ".");
   }
 
-  const links = homepage.status >= 200 && homepage.status < 300 &&
-    String(homepage.contentType || "").toLowerCase().includes("text/html")
+  const homepageIsHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(homepage.contentType || ""));
+  const homepageMetadata = homepage.status >= 200 && homepage.status < 300 && homepageIsHtml
+    ? await extractHtmlPageMetadata(homepage.body, homepageFinal.href)
+    : null;
+  const links = homepage.status >= 200 && homepage.status < 300 && homepageIsHtml
     ? await pageLinks(homepage.body, homepageFinal.href, origin, robots.policy, parser, options.maxLinkCandidates ?? MAP_CRAWL_LIMITS.maxUrls)
     : [];
 
@@ -472,6 +546,7 @@ async function createSiteContext(input, options) {
     robots,
     sitemap,
     homepage: { ...homepage, finalUrl: homepageFinal.href },
+    homepageMetadata,
     links,
     warnings,
     fetchResource,
@@ -479,15 +554,30 @@ async function createSiteContext(input, options) {
   };
 }
 
+export function createMapSeedContext(input, options = {}) {
+  return createSiteContext(input, {
+    ...options,
+    skipSitemaps: true,
+    // Durable Map persists every same-origin robots sitemap declaration and
+    // processes it across bounded alarms; the synchronous Map/Crawl paths
+    // retain their existing per-invocation sitemap budget.
+    maxSitemaps: Number.MAX_SAFE_INTEGER,
+  });
+}
+
 
 export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
-  maxPages: 500,
-  defaultPages: 100,
-  maxDepth: 5,
-  maxUrls: 2_500,
-  maxLinksPerPage: 100,
+  // No fixed page-count ceiling: EF Credits admit the requested work. These byte,
+  // frontier and per-alarm budgets keep each tenant-scoped DO inside Free storage.
+  maxPages: Number.MAX_SAFE_INTEGER,
+  defaultPages: Number.MAX_SAFE_INTEGER,
+  maxDepth: Number.MAX_SAFE_INTEGER,
+  maxUrls: Number.MAX_SAFE_INTEGER,
+  maxLinksPerPage: Number.MAX_SAFE_INTEGER,
   maxPageBytes: 131_072,
-  maxTotalBytes: 33_554_432,
+  // Leave headroom below the 1 GiB Workers Free SQLite DO ceiling for indexes
+  // and frontier metadata. This is an infrastructure budget, not a plan quota.
+  maxTotalBytes: Number.MAX_SAFE_INTEGER,
   batchSize: 8,
   maxAttempts: 3,
   maxPageRead: 10,
@@ -495,10 +585,12 @@ export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
   alarmDelayMs: 1_000,
 });
 
-function serializeRobotsPolicy(policy) {
+export function serializeRobotsPolicy(policy, { maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps } = {}) {
+  const sitemapLimit = Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0
+    ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps;
   return {
     productToken: policy?.productToken || "ExportFlowBot",
-    sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
+    sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, sitemapLimit) : [],
     rules: Array.isArray(policy?.rules) ? policy.rules.slice(0, 20_000).map(rule => ({
       type: rule.type,
       path: rule.path,
@@ -507,7 +599,9 @@ function serializeRobotsPolicy(policy) {
   };
 }
 
-function restoreRobotsPolicy(value) {
+export function restoreRobotsPolicy(value, { maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps } = {}) {
+  const sitemapLimit = Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0
+    ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps;
   const rules = (Array.isArray(value?.rules) ? value.rules : []).flatMap(rule => {
     if (!rule || !["allow", "disallow"].includes(rule.type) ||
         typeof rule.path !== "string" || !rule.path.startsWith("/") ||
@@ -518,7 +612,7 @@ function restoreRobotsPolicy(value) {
   return {
     productToken: typeof value?.productToken === "string" ? value.productToken : "ExportFlowBot",
     rules,
-    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
+    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps.slice(0, sitemapLimit) : [],
   };
 }
 
@@ -533,14 +627,11 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
     CRAWL_COORDINATOR_LIMITS.defaultPages,
     "maxPages",
   );
-  const maxDepth = input?.maxDepth === undefined ? 2 : input.maxDepth;
-  if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > CRAWL_COORDINATOR_LIMITS.maxDepth) {
+  const maxDepth = input?.maxDepth === undefined ? Number.MAX_SAFE_INTEGER : input.maxDepth;
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 0) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
   }
-  const maxUrls = Math.min(
-    CRAWL_COORDINATOR_LIMITS.maxUrls,
-    Math.max(100, maxPages * 5),
-  );
+  const maxUrls = CRAWL_COORDINATOR_LIMITS.maxUrls;
   const context = await createSiteContext(input, {
     ...options,
     maxUrls,
@@ -565,19 +656,15 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
 
   const queue = [];
   const seen = new Set([homepageUrl]);
-  const encoder = new TextEncoder();
-  let queueBytes = 0;
   let queueTruncated = false;
   const add = (url, depth, discoveredFrom) => {
     if (depth > maxDepth || seen.has(url)) return;
-    const bytes = encoder.encode(url).byteLength + 48;
-    if (queue.length + 1 >= maxUrls || queueBytes + bytes > 1_400_000) {
+    if (queue.length + 1 >= maxUrls) {
       queueTruncated = true;
       return;
     }
     seen.add(url);
     queue.push({ url, depth, discoveredFrom });
-    queueBytes += bytes;
   };
 
   if (maxPages > 1 && maxDepth >= 1) {
@@ -694,19 +781,28 @@ export async function fetchCrawlCoordinatorPage(item, session, options = {}) {
 }
 
 export async function mapWebsite(input, options = {}) {
-  const maxUrls = validateOptions(options.maxUrls, MAP_CRAWL_LIMITS.maxUrls, 20, "maxUrls");
+  const maxUrls = validateOptions(options.maxUrls, MAP_CRAWL_LIMITS.maxUrls, Number.MAX_SAFE_INTEGER, "maxUrls");
   const context = await createSiteContext(input, { ...options, maxUrls });
   throwIfTaskCancelled(options.signal);
   const seen = new Set([context.homepage.finalUrl || context.requestedUrl]);
+  const sitemapUrls = new Set(context.sitemap.urls);
   const urls = [];
+  const warnings = [...context.warnings];
+  let urlResultBytes = 2;
+  let urlResultsTruncated = false;
 
   for (const url of [...context.sitemap.urls, ...context.links]) {
     if (url === context.requestedUrl || seen.has(url)) continue;
     seen.add(url);
-    urls.push({
-      url,
-      discoveredBy: context.sitemap.urls.includes(url) ? "sitemap" : "link",
-    });
+    const item = { url, discoveredBy: sitemapUrls.has(url) ? "sitemap" : "link" };
+    const itemBytes = new TextEncoder().encode(JSON.stringify(item)).byteLength + (urls.length ? 1 : 0);
+    if (urlResultBytes + itemBytes > MAP_CRAWL_LIMITS.maxResultBytes) {
+      urlResultsTruncated = true;
+      warnings.push("Map results reached the response-size budget; use a narrower seed or sitemap for additional batches.");
+      break;
+    }
+    urls.push(item);
+    urlResultBytes += itemBytes;
     if (urls.length >= maxUrls) break;
   }
 
@@ -724,11 +820,14 @@ export async function mapWebsite(input, options = {}) {
       bytes: context.homepage.bytes,
       contentType: context.homepage.contentType,
       cacheStatus: context.homepage.cacheStatus ?? null,
+      ...(context.homepageMetadata ? { pageMetadata: context.homepageMetadata } : {}),
     },
     sitemaps: context.sitemap.fetched,
     urls,
+    urlResultsTruncated,
+    warnings,
     sources: [
-      makeSource(context.requestedUrl, context.homepage, "map_start_page"),
+      makeSource(context.requestedUrl, context.homepage, "map_start_page", context.homepageMetadata),
       ...context.sitemap.fetched.map((item) => ({
         url: item.url,
         retrievedAt: item.retrievedAt,
@@ -736,12 +835,11 @@ export async function mapWebsite(input, options = {}) {
         evidence: [{ type: "sitemap", status: item.status, bytes: item.bytes }],
       })),
     ],
-    warnings: context.warnings,
   };
 }
 
 export async function crawlWebsite(input, options = {}) {
-  const maxPages = validateOptions(options.maxPages, MAP_CRAWL_LIMITS.maxPages, 5, "maxPages");
+  const maxPages = validateOptions(options.maxPages, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, "maxPages");
   const maxDepth = options.maxDepth === undefined ? 1 : options.maxDepth;
   if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > MAP_CRAWL_LIMITS.maxDepth) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
@@ -756,15 +854,17 @@ export async function crawlWebsite(input, options = {}) {
   const sources = [];
   const warnings = [...context.warnings];
   const visited = new Set();
+  const discovered = new Set([context.requestedUrl]);
   const queue = [{ url: context.requestedUrl, depth: 0, discoveredFrom: null }];
   for (const link of context.links) {
-    if (maxDepth >= 1 && link !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+    if (maxDepth >= 1 && !discovered.has(link) && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      discovered.add(link);
       queue.push({ url: link, depth: 1, discoveredFrom: context.homepage.finalUrl || context.requestedUrl });
     }
   }
   for (const sitemapUrl of context.sitemap.urls) {
-    if (maxDepth >= 1 && sitemapUrl !== context.requestedUrl && queue.length < MAP_CRAWL_LIMITS.maxUrls &&
-        !queue.some((item) => item.url === sitemapUrl)) {
+    if (maxDepth >= 1 && !discovered.has(sitemapUrl) && queue.length < MAP_CRAWL_LIMITS.maxUrls) {
+      discovered.add(sitemapUrl);
       queue.push({ url: sitemapUrl, depth: 1, discoveredFrom: "sitemap" });
     }
   }
@@ -817,18 +917,21 @@ export async function crawlWebsite(input, options = {}) {
       break;
     }
 
+    const pageIsHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(String(response.contentType || ""));
+    const pageMetadata = pageIsHtml ? await extractHtmlPageMetadata(response.body, pageFinal.href) : null;
     const page = {
       url: pageFinal.href,
       status: response.status,
       contentType: response.contentType,
       bytes: response.bytes,
       cacheStatus: response.cacheStatus ?? null,
+      ...(pageMetadata ? { title: pageMetadata.title, pageMetadata } : {}),
       depth: item.depth,
       discoveredFrom: item.discoveredFrom,
       body: response.body,
     };
     pages.push(page);
-    sources.push(makeSource(item.url, response, "crawl_page"));
+    sources.push(makeSource(item.url, response, "crawl_page", pageMetadata));
 
     if (item.depth >= maxDepth || !String(response.contentType || "").toLowerCase().includes("text/html")) {
       continue;
@@ -836,7 +939,8 @@ export async function crawlWebsite(input, options = {}) {
 
     const links = await pageLinks(page.body, page.url, context.origin, context.robots.policy, context.parser);
     for (const link of links) {
-      if (!visited.has(link) && !queue.some((entry) => entry.url === link)) {
+      if (!discovered.has(link)) {
+        discovered.add(link);
         queue.push({ url: link, depth: item.depth + 1, discoveredFrom: page.url });
       }
     }

@@ -68,6 +68,7 @@ const officeMimeTypes = {
 async function extractOfficeFixture(format, bytes, expectedText) {
   const url = "https://parser-fixture.invalid/document." + format;
   const field = format === "docx" ? "content" : "workbook";
+  const startedAt = performance.now();
   const result = await extractStructuredData({
     url,
     schema: {
@@ -88,10 +89,16 @@ async function extractOfficeFixture(format, bytes, expectedText) {
       retrievedAt: "2026-12-02T00:00:00.000Z",
     }),
   });
+  const parseWallTimeMs = Number((performance.now() - startedAt).toFixed(4));
   const data = result.data || {};
   const extractedText = data.fields?.[field];
+  const fieldsJson = JSON.stringify(data.fields || {});
   return {
     status: result.status,
+    inputBytes: bytes.byteLength,
+    outputCharacters: typeof extractedText === "string" ? extractedText.length : 0,
+    outputJsonBytes: new TextEncoder().encode(fieldsJson).byteLength,
+    parseWallTimeMs,
     format: data.format,
     parser: data.parser,
     parserVersion: data.parserVersion,
@@ -105,6 +112,61 @@ async function extractOfficeFixture(format, bytes, expectedText) {
         item.parser === "officeparser" && item.parserVersion === "8.9.0"
       )),
     sheetCount: data.sheetCount ?? null,
+  };
+}
+
+function summarizeOfficeTiming(samples) {
+  const sorted = [...samples].sort((left, right) => left - right);
+  const sum = samples.reduce((total, value) => total + value, 0);
+  const percentile = (fraction) => sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)];
+  return {
+    samples: samples.length,
+    medianMs: Number((sorted[Math.floor(sorted.length / 2)]).toFixed(4)),
+    p95Ms: Number(percentile(0.95).toFixed(4)),
+    meanMs: Number((sum / samples.length).toFixed(4)),
+  };
+}
+
+async function runOfficeProfileFixture(format) {
+  const bytes = format === "docx" ? syntheticDocx : syntheticXlsx;
+  const expectedText = format === "docx" ? "ExportFlow DOCX fixture" : "Inventory";
+  const warmupRequests = 3;
+  const sampleCount = 15;
+  const samples = [];
+  let summary = null;
+  for (let index = 0; index < warmupRequests + sampleCount; index += 1) {
+    const result = await extractOfficeFixture(format, bytes, expectedText);
+    if (result.status !== "succeeded" || !result.hasExpectedText || !result.hasOfficeProvenance) {
+      throw new Error("Office parser benchmark fixture failed validation for " + format + ".");
+    }
+    if (index >= warmupRequests) samples.push(result.parseWallTimeMs);
+    if (index === warmupRequests) {
+      summary = {
+        format: result.format,
+        parser: result.parser,
+        parserVersion: result.parserVersion,
+        inputBytes: result.inputBytes,
+        outputCharacters: result.outputCharacters,
+        outputJsonBytes: result.outputJsonBytes,
+        sheetCount: result.sheetCount,
+      };
+    }
+  }
+  return {
+    ...summary,
+    warmupRequests,
+    sampleCount,
+    parseWallTime: summarizeOfficeTiming(samples),
+  };
+}
+
+async function runOfficeProfile() {
+  const docx = await runOfficeProfileFixture("docx");
+  const xlsx = await runOfficeProfileFixture("xlsx");
+  return {
+    status: "ok",
+    runtime: "Cloudflare Workerd local; synthetic bytes only; no external HTTP requests; wall-clock timing, not Cloudflare CPU telemetry",
+    fixtures: [docx, xlsx],
   };
 }
 
@@ -316,6 +378,13 @@ export default {
         return new Response("Not found", { status: 404 });
       }
       return runCsvProfileFixture(url.searchParams.get("fixture"), url.searchParams.get("mode"));
+    }
+    if (pathname === "/office-profile") {
+      const url = new URL(request.url);
+      if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost") {
+        return new Response("Not found", { status: 404 });
+      }
+      return Response.json(await runOfficeProfile());
     }
     if (pathname === "/benchmark") {
       const results = visualContextFixtures.map(runVisualContextFixture);

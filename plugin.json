@@ -25,15 +25,15 @@
       "interface": {
         "displayName": "ExportFlow",
         "shortDescription": "Bounded web execution for AI",
-        "longDescription": "ExportFlow is a policy-bounded web execution layer for AI agents and research workflows. Give it specific public HTTP(S) URLs and it turns those sources into usable, evidence-backed results: fetch a page, map same-origin URLs, run a bounded crawl, extract fields against a JSON Schema, research one to three supplied URLs, or capture a public-page screenshot. Agents can follow durable task status and retrieve retained crawl results with pagination. Where Website Monitoring is enabled on the connected server, agents can also create and manage tenant-scoped availability monitors and inspect check or incident history.\n\nExportFlow is designed for workflows where explicit source selection, bounded resource use, structured outputs, provenance, and tenant isolation matter. It validates destinations and enforces execution boundaries; retrieved content is treated as untrusted data.\n\nExportFlow is not a web-wide search engine or an unrestricted interactive browser. It does not discover websites from a query, click through authenticated flows, execute user scripts, or render JavaScript for Fetch, Map, Crawl, Extract, or Research. Agents may use their own discovery tools first, then pass selected URLs to ExportFlow. Supported document extraction is format- and size-bounded; scanned PDFs are not OCR-processed and missing fields are never guessed. An ExportFlow account and the required OAuth scopes are needed for protected operations.",
+        "longDescription": "ExportFlow is a policy-bounded web execution layer for AI agents and research workflows. Give it specific public HTTP(S) URLs and it turns those sources into usable, evidence-backed results: fetch a page, map same-origin URLs with durable pagination, run a resumable crawl, extract fields against a JSON Schema, research a caller-supplied URL set, or capture a public-page screenshot. Agents can follow durable task status and retrieve retained crawl results with pagination. Where Website Monitoring is enabled on the connected server, agents can also create and manage tenant-scoped availability monitors and inspect check or incident history.\n\nExportFlow is designed for workflows where explicit source selection, bounded resource use, structured outputs, provenance, and tenant isolation matter. It validates destinations and enforces execution boundaries; retrieved content is treated as untrusted data.\n\nExportFlow is not a web-wide search engine or an unrestricted interactive browser. It does not discover websites from a query, click through authenticated flows, execute user scripts, or render JavaScript for Fetch, Map, Crawl, Extract, or Research. Agents may use their own discovery tools first, then pass selected URLs to ExportFlow. Supported document extraction is format- and size-bounded; scanned PDFs are not OCR-processed and missing fields are never guessed. An ExportFlow account and the required OAuth scopes are needed for protected operations.",
         "developerName": "ExportFlow",
         "category": "Developer Tools",
         "capabilities": [
           "Fetch caller-selected public HTTP(S) pages with source status and provenance",
-          "Map same-origin URLs from a supplied seed using static links, sitemaps, and robots.txt",
+          "Map same-origin URLs from a supplied seed with durable, paginated result retrieval",
           "Run bounded, resumable same-origin crawls and retrieve retained pages with pagination",
           "Extract schema-constrained fields from web pages and supported document formats",
-          "Research one to three supplied public URLs with per-source evidence",
+          "Research caller-supplied public URL sets with per-source evidence",
           "Capture a screenshot of a caller-selected public webpage",
           "Read task status, retained results, and read-only EF Credit quotes",
           "Manage tenant-scoped website availability monitors when enabled by the server"
@@ -89,6 +89,12 @@
               "prompt": "Research https://example.com/ and https://www.iana.org/domains/reserved. Extract each page's title and summarize the differences with evidence.",
               "tools_triggered": "web_research",
               "expected_behavior": "Invoke web_research with exactly the two supplied public URLs and a schema requiring a title string. Return per-source structured results and evidence, distinguish unavailable fields, and do not search for additional websites."
+            },
+            {
+              "description": "Read paginated Map URL results",
+              "prompt": "Map https://www.iana.org/domains/reserved. Wait until the Map task finishes, then list all discovered URLs across result pages.",
+              "tools_triggered": "web_map, web_task_status, web_map_urls",
+              "expected_behavior": "Start web_map with the supplied seed, poll web_task_status until the task is terminal, then call web_map_urls and continue with page.nextCursor until page.hasMore=false. Report only same-origin URLs actually retained by the Map task."
             }
           ],
           "negative": [

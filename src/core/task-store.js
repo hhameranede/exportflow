@@ -1,4 +1,5 @@
 import { LEGACY_SEARCH_LIMITS } from "./search-history.js";
+import { buildExtractMeasurement } from "./extract-measurement.js";
 import { isValidSearchUsageMeter } from "./usage-metering.js";
 import { reserveTaskCredits, settleTaskCredits, releaseExpiredTaskCredits, createTaskReceiptSetDigest } from "./credit-task-lifecycle.js";
 
@@ -141,10 +142,13 @@ function taskFromRow(row, events = []) {
     }
     return event;
   });
+  const storedResultPagination = task.persistence?.resultPagination;
   task.persistence = {
     resultAvailable: Number(row.result_available) === 1,
     expiresAt: row.expires_at,
     retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
+    ...(storedResultPagination && typeof storedResultPagination === "object"
+      ? { resultPagination: storedResultPagination } : {}),
   };
   if (Number(row.result_available) !== 1 && task.result === undefined) task.result = null;
   return task;
@@ -247,8 +251,38 @@ function taskStatusForResult(result) {
 }
 
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
-  if (!["fetch", "extract", "map", "research"].includes(operation) || state !== "succeeded" ||
-      result?.status !== "succeeded" || !Array.isArray(result.sources)) return null;
+  const researchHasSourceOutput = operation === "research" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status);
+  // Map is one EF Credit unit: a verified successful homepage is billable even
+  // when the durable sitemap frontier stops partially at a storage boundary.
+  const mapHasSourceOutput = operation === "map" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status) &&
+    Number(result?.data?.homepage?.status) >= 200 && Number(result?.data?.homepage?.status) < 300;
+  if (!["fetch", "extract", "map", "research"].includes(operation) ||
+      !(state === "succeeded" || researchHasSourceOutput || mapHasSourceOutput) ||
+      !(result?.status === "succeeded" || researchHasSourceOutput || mapHasSourceOutput) || !Array.isArray(result.sources)) return null;
+
+  if (operation === "research") {
+    return result.sources.map((source, index) => {
+      const evidence = Array.isArray(source?.evidence)
+        ? source.evidence.find((item) => item?.type === "http_response")
+        : null;
+      const status = Number(evidence?.status);
+      const responseBytes = Number(evidence?.bytes);
+      const digest = evidence?.responseSha256;
+      if (typeof source?.url !== "string" || !Number.isInteger(status) || status < 200 || status >= 300 ||
+          !Number.isSafeInteger(responseBytes) || responseBytes < 0 ||
+          typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) return null;
+      return Object.freeze({
+        receiptId: taskId + ":research:source:" + (index + 1), tenantId, taskId,
+        operation, unitCode: "successful_research", successfulUnits: 1,
+        sourceDigest: digest, sourceStatus: status, responseBytes,
+        billingStatus: "candidate_not_billable",
+        createdAt: typeof source.retrievedAt === "string" && Number.isFinite(Date.parse(source.retrievedAt))
+          ? new Date(source.retrievedAt).toISOString() : completedAt,
+      });
+    }).filter(Boolean);
+  }
 
   if (operation === "fetch") {
     const status = result.data?.httpStatus ?? result.data?.status;
@@ -321,6 +355,69 @@ function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, co
       ? new Date(source.retrievedAt).toISOString()
       : completedAt,
   });
+}
+
+function buildTaskExtractMeasurementReceipt({ taskId, tenantId, operation, state, result, completedAt }) {
+  if (operation !== "extract" || state !== "succeeded" || result?.status !== "succeeded") return null;
+  const measurement = buildExtractMeasurement({ result });
+  if (!measurement) return null;
+  const counters = measurement.counters;
+  return Object.freeze({
+    receiptId: taskId + ":extract:measurement:v1",
+    tenantId,
+    taskId,
+    operation: "extract",
+    measurementSchemaVersion: measurement.schemaVersion,
+    extractionFormat: measurement.format,
+    parser: measurement.parser,
+    parserVersion: measurement.parserVersion,
+    sourceSha256: measurement.sourceSha256,
+    sourceStatus: measurement.sourceStatus,
+    responseBytes: measurement.sourceBytes,
+    outputCharacters: measurement.outputCharacters ?? null,
+    pageCount: counters.pages ?? null,
+    dataRowCount: counters.dataRows ?? null,
+    columnCount: counters.columns ?? null,
+    sheetCount: counters.sheets ?? null,
+    measurementStatus: measurement.measurementStatus,
+    createdAt: completedAt,
+  });
+}
+
+function taskExtractMeasurementReceiptInsert(db, receipt) {
+  return db.prepare(
+    "INSERT OR IGNORE INTO task_extract_measurement_receipts " +
+    "(receipt_id,tenant_id,task_id,operation,measurement_schema_version,extraction_format,parser,parser_version," +
+    "source_sha256,source_status,response_bytes,output_characters,page_count,data_row_count,column_count,sheet_count,measurement_status,created_at) " +
+    "VALUES (?1,?2,?3,'extract',?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,'measurement_only',?16)",
+  ).bind(
+    receipt.receiptId, receipt.tenantId, receipt.taskId, receipt.measurementSchemaVersion,
+    receipt.extractionFormat, receipt.parser, receipt.parserVersion, receipt.sourceSha256,
+    receipt.sourceStatus, receipt.responseBytes, receipt.outputCharacters, receipt.pageCount,
+    receipt.dataRowCount, receipt.columnCount, receipt.sheetCount, receipt.createdAt,
+  );
+}
+
+async function verifyTaskExtractMeasurementReceipt(db, receipt) {
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,measurement_schema_version,extraction_format,parser,parser_version," +
+    "source_sha256,source_status,response_bytes,output_characters,page_count,data_row_count,column_count,sheet_count,measurement_status,created_at " +
+    "FROM task_extract_measurement_receipts WHERE tenant_id=?1 AND receipt_id=?2 LIMIT 1",
+  ).bind(receipt.tenantId, receipt.receiptId).first();
+  return Boolean(stored &&
+    stored.receipt_id === receipt.receiptId && stored.tenant_id === receipt.tenantId &&
+    stored.task_id === receipt.taskId && stored.operation === receipt.operation &&
+    Number(stored.measurement_schema_version) === receipt.measurementSchemaVersion &&
+    stored.extraction_format === receipt.extractionFormat && stored.parser === receipt.parser &&
+    stored.parser_version === receipt.parserVersion && stored.source_sha256 === receipt.sourceSha256 &&
+    Number(stored.source_status) === receipt.sourceStatus &&
+    Number(stored.response_bytes) === receipt.responseBytes &&
+    (stored.output_characters === null ? null : Number(stored.output_characters)) === receipt.outputCharacters &&
+    (stored.page_count === null ? null : Number(stored.page_count)) === receipt.pageCount &&
+    (stored.data_row_count === null ? null : Number(stored.data_row_count)) === receipt.dataRowCount &&
+    (stored.column_count === null ? null : Number(stored.column_count)) === receipt.columnCount &&
+    (stored.sheet_count === null ? null : Number(stored.sheet_count)) === receipt.sheetCount &&
+    stored.measurement_status === receipt.measurementStatus && stored.created_at === receipt.createdAt);
 }
 
 async function buildTaskSearchOutputReceipt({ taskId, tenantId, operation, state, result, usage, completedAt }) {
@@ -419,6 +516,28 @@ async function verifyTaskOutputReceipt(db, receipt) {
     stored.created_at === receipt.createdAt);
 }
 
+async function verifyResearchOutputReceiptBatch(db, receipts) {
+  if (!Array.isArray(receipts) || receipts.length < 1) return true;
+  const tenantId = receipts[0].tenantId;
+  const taskId = receipts[0].taskId;
+  if (receipts.some((receipt) => receipt.tenantId !== tenantId || receipt.taskId !== taskId ||
+      receipt.operation !== "research" || receipt.unitCode !== "successful_research")) return false;
+  const stored = await db.prepare(
+    "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at " +
+    "FROM task_output_receipts WHERE tenant_id=?1 AND receipt_id IN (SELECT value FROM json_each(?2))",
+  ).bind(tenantId, JSON.stringify(receipts.map((receipt) => receipt.receiptId))).all();
+  const byId = new Map((stored?.results || []).map((row) => [row.receipt_id, row]));
+  return receipts.every((receipt) => {
+    const row = byId.get(receipt.receiptId);
+    return Boolean(row && row.tenant_id === tenantId && row.task_id === taskId &&
+      row.operation === "research" && row.unit_code === "successful_research" &&
+      Number(row.successful_units) === 1 && row.source_digest === receipt.sourceDigest &&
+      Number(row.source_status) === receipt.sourceStatus &&
+      Number(row.response_bytes) === receipt.responseBytes &&
+      row.billing_status === receipt.billingStatus && row.created_at === receipt.createdAt);
+  });
+}
+
 async function verifyTaskSearchOutputReceipt(db, receipt) {
   const stored = await db.prepare(
     "SELECT receipt_id,tenant_id,task_id,operation,unit_code,successful_units,output_digest,transport,response_bytes,bytes_source,grounded_result_count,search_query_count,search_query_count_known,provider_token_usage_json,billing_status,created_at " +
@@ -445,6 +564,8 @@ export async function executeDurableTask({
   signal,
   executeTask,
   startCrawl,
+  startMap,
+  startResearch,
   now = () => new Date().toISOString(),
   idFactory = makeId,
   taskTimeoutMs,
@@ -494,7 +615,7 @@ export async function executeDurableTask({
   }
 
   const expiresAt = new Date(Date.parse(timestamp) + TASK_RESULT_RETENTION_MS).toISOString();
-  const leaseExpiresAt = input.operation === "crawl" ? expiresAt : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
+  const leaseExpiresAt = ["crawl", "map", "research"].includes(input.operation) ? expiresAt : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
 
   try {
     // Release outstanding EF reservations before retention cleanup deletes their Task rows.
@@ -617,6 +738,45 @@ export async function executeDurableTask({
     }
   }
 
+  if (row.operation === "map" && typeof startMap === "function") {
+    const wasRunning = row.state === "running";
+    if (row.state === "accepted") {
+      try {
+        const claimed = await db.prepare(
+          "UPDATE tasks SET state='running', started_at=?1, lease_expires_at=?2, attempt_count=attempt_count+1, revision=revision+1, updated_at=?1 WHERE tenant_id=?3 AND task_id=?4 AND state='accepted' RETURNING task_id",
+        ).bind(timestamp, row.expires_at, identity.tenantId, row.task_id).first();
+        if (!claimed) {
+          const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+          if (!latest.ok) return latest;
+          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
+          if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "MAP_TASK_CLAIM_FAILED", message: "Map task could not be claimed." };
+        }
+        row = await readRow(db, identity.tenantId, row.task_id);
+      } catch {
+        return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map task could not be claimed." };
+      }
+      if (!row) return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map task record is missing." };
+    }
+    if (row.state !== "running") {
+      const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+      return latest.ok ? { ok: true, task: latest.task, replayed: true, httpStatus: 200 } : latest;
+    }
+    let accepted;
+    try {
+      accepted = await startMap({ taskId: row.task_id, tenantId: identity.tenantId, input });
+    } catch {
+      return { ok: false, httpStatus: 503, code: "MAP_COORDINATOR_UNAVAILABLE", message: "Map was accepted but its coordinator could not be reached. Retry with the same Idempotency-Key." };
+    }
+    const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    if (!current.ok) return current;
+    return {
+      ok: true,
+      task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
+      replayed: wasRunning || !inserted,
+      httpStatus: 202,
+    };
+  }
+
   if (row.operation === "crawl") {
     if (typeof startCrawl !== "function") return { ok: false, httpStatus: 503, code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "The resumable Crawl coordinator is not configured." };
     const wasRunning = row.state === "running";
@@ -654,6 +814,45 @@ export async function executeDurableTask({
       task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
       replayed: wasRunning || !inserted,
       httpStatus: 202,
+    };
+  }
+
+  if (row.operation === "research" && typeof startResearch === "function") {
+    const wasRunning = row.state === "running";
+    if (row.state === "accepted") {
+      try {
+        const claimed = await db.prepare(
+          "UPDATE tasks SET state='running',started_at=?1,lease_expires_at=?2,attempt_count=attempt_count+1,revision=revision+1,updated_at=?1 WHERE tenant_id=?3 AND task_id=?4 AND state='accepted' RETURNING task_id",
+        ).bind(timestamp, row.expires_at, identity.tenantId, row.task_id).first();
+        if (!claimed) {
+          const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+          if (!latest.ok) return latest;
+          if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
+          if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "RESEARCH_TASK_CLAIM_FAILED", message: "Research Task could not be claimed." };
+        }
+        row = await readRow(db, identity.tenantId, row.task_id);
+      } catch {
+        return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Research Task could not be claimed." };
+      }
+      if (!row) return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Research Task record is missing." };
+    }
+    if (row.state !== "running") {
+      const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+      return latest.ok ? { ok: true, task: latest.task, replayed: true, httpStatus: 200 } : latest;
+    }
+    let accepted;
+    try {
+      accepted = await startResearch({ taskId: row.task_id, tenantId: identity.tenantId, identity, input });
+    } catch {
+      return { ok: false, httpStatus: 503, code: "RESEARCH_COORDINATOR_UNAVAILABLE", message: "Research was accepted but its coordinator could not be reached. Retry with the same Idempotency-Key." };
+    }
+    const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
+    if (!current.ok) return current;
+    return {
+      ok: true,
+      task: { ...current.task, ...(accepted?.status ? { progress: accepted.status } : {}) },
+      replayed: wasRunning || !inserted,
+      httpStatus: TERMINAL_STATES.has(current.task.state) ? 200 : 202,
     };
   }
 
@@ -728,10 +927,16 @@ export async function executeDurableTask({
       Number.isFinite(Date.parse(executed.timestamps.completedAt))
     ? new Date(executed.timestamps.completedAt).toISOString()
     : timestampValue(now);
-  const outputReceipt = buildTaskOutputReceipt({
+  const outputReceiptValue = buildTaskOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
     state: finalState, result: executed?.result, completedAt,
     pdfPageMeteringEnabled: executed?.usage?.billableOutput?.unitCode === "successful_pdf_page",
+  });
+  const outputReceipts = Array.isArray(outputReceiptValue)
+    ? outputReceiptValue : outputReceiptValue ? [outputReceiptValue] : [];
+  const extractMeasurementReceipt = buildTaskExtractMeasurementReceipt({
+    taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
+    state: finalState, result: executed?.result, completedAt,
   });
   const searchOutputReceipt = await buildTaskSearchOutputReceipt({
     taskId: row.task_id, tenantId: identity.tenantId, operation: row.operation,
@@ -747,12 +952,14 @@ export async function executeDurableTask({
       retentionHours: TASK_RESULT_RETENTION_MS / (60 * 60 * 1000),
     },
   };
-  const persistedOutputReceipt = outputReceipt || searchOutputReceipt;
-  if (persistedOutputReceipt) {
-    const receiptSetSha256 = await createTaskReceiptSetDigest([persistedOutputReceipt]);
-    const successfulUnits = persistedOutputReceipt.unitCode === "successful_pdf_page"
-      ? persistedOutputReceipt.pageCount
-      : persistedOutputReceipt.successfulUnits;
+  const persistedOutputReceipts = outputReceipts.length > 0
+    ? outputReceipts : searchOutputReceipt ? [searchOutputReceipt] : [];
+  if (persistedOutputReceipts.length > 0) {
+    const receiptSetSha256 = await createTaskReceiptSetDigest(persistedOutputReceipts);
+    const firstReceipt = persistedOutputReceipts[0];
+    const successfulUnits = firstReceipt.unitCode === "successful_pdf_page"
+      ? persistedOutputReceipts.reduce((total, receipt) => total + Number(receipt.pageCount || 0), 0)
+      : persistedOutputReceipts.reduce((total, receipt) => total + Number(receipt.successfulUnits || 0), 0);
     responseTask.usage = {
       ...(responseTask.usage || {}),
       billableOutput: {
@@ -760,11 +967,11 @@ export async function executeDurableTask({
         schemaVersion: 1,
         billingStatus: "candidate_not_billable",
         reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
-        operation: persistedOutputReceipt.operation,
-        unitCode: persistedOutputReceipt.unitCode,
+        operation: firstReceipt.operation,
+        unitCode: firstReceipt.unitCode,
         successfulUnits,
-        sourceReceiptIds: [persistedOutputReceipt.receiptId],
-        receiptCount: 1,
+        sourceReceiptIds: persistedOutputReceipts.map((receipt) => receipt.receiptId),
+        receiptCount: persistedOutputReceipts.length,
         receiptSetSha256,
       },
     };
@@ -791,9 +998,25 @@ export async function executeDurableTask({
 
   const errorCode = executed?.errors?.[0]?.code || executed?.result?.data?.errorCode || null;
   try {
+    if (row.operation === "research") {
+      // Large Research tasks can produce many source receipts. Chunk D1 writes
+      // and readbacks so a large, credit-funded task never creates an oversized
+      // single D1 batch. Stable receipt IDs make retries idempotent.
+      const receiptBatchSize = 100;
+      for (let offset = 0; offset < outputReceipts.length; offset += receiptBatchSize) {
+        const chunk = outputReceipts.slice(offset, offset + receiptBatchSize);
+        await db.batch(chunk.map((receipt) => taskOutputReceiptInsert(db, receipt)));
+        if (!(await verifyResearchOutputReceiptBatch(db, chunk))) {
+          throw new Error("Research output receipt batch readback did not match immutable source evidence.");
+        }
+      }
+    }
     const statements = [];
-    if (outputReceipt) statements.push(taskOutputReceiptInsert(db, outputReceipt));
+    if (row.operation !== "research") {
+      for (const receipt of outputReceipts) statements.push(taskOutputReceiptInsert(db, receipt));
+    }
     if (searchOutputReceipt) statements.push(taskSearchOutputReceiptInsert(db, searchOutputReceipt));
+    if (extractMeasurementReceipt) statements.push(taskExtractMeasurementReceiptInsert(db, extractMeasurementReceipt));
     statements.push(db.prepare(
       "UPDATE tasks SET state = ?1, completed_at = ?2, updated_at = ?2, lease_expires_at = NULL, " +
       "response_json = ?3, result_available = ?4, error_code = ?5, usage_json = ?6, execution_json = ?7, " +
@@ -815,8 +1038,15 @@ export async function executeDurableTask({
     if (!persistedTask || persistedTask.state !== finalState) {
       throw new Error("Task completion state was not updated.");
     }
-    if (outputReceipt && !(await verifyTaskOutputReceipt(db, outputReceipt))) {
-      throw new Error("Task output receipt readback did not match the immutable source evidence.");
+    if (row.operation !== "research") {
+      for (const receipt of outputReceipts) {
+        if (!(await verifyTaskOutputReceipt(db, receipt))) {
+          throw new Error("Task output receipt readback did not match the immutable source evidence.");
+        }
+      }
+    }
+    if (extractMeasurementReceipt && !(await verifyTaskExtractMeasurementReceipt(db, extractMeasurementReceipt))) {
+      throw new Error("Extract measurement receipt readback did not match the verified parser evidence.");
     }
     if (searchOutputReceipt && !(await verifyTaskSearchOutputReceipt(db, searchOutputReceipt))) {
       throw new Error("Task Search receipt readback did not match the immutable grounded output evidence.");
@@ -848,4 +1078,277 @@ export async function executeDurableTask({
     replayed: false,
     httpStatus: 200,
   };
+}
+
+
+/** Idempotently persist and settle a Research result produced by its coordinator. */
+export async function finalizeDurableResearchTask({ db, identity, taskId, executed, creditEnv = {}, now = () => new Date().toISOString(), resultMaxBytes = TASK_RESULT_MAX_BYTES } = {}) {
+  try { db = requireDatabase(db); }
+  catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." }; }
+  if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
+      typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId) ||
+      !executed || typeof executed !== "object" || !executed.result) {
+    return { ok: false, httpStatus: 400, code: "RESEARCH_FINALIZATION_INVALID", message: "Research completion payload is invalid." };
+  }
+  let row;
+  try { row = await readRow(db, identity.tenantId, taskId); }
+  catch { return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Research Task could not be read." }; }
+  if (!row || row.operation !== "research") return { ok: false, httpStatus: 404, code: "TASK_NOT_FOUND", message: "Research Task was not found." };
+  if (TERMINAL_STATES.has(row.state)) {
+    try {
+      await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+      const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId, now });
+      return saved.ok ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 } : saved;
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Research completed but EF Credits settlement is pending safe reconciliation." };
+    }
+  }
+  if (row.state !== "running") return { ok: false, httpStatus: 409, code: "RESEARCH_TASK_NOT_RUNNING", message: "Research Task is not running." };
+  const finalState = taskStatusForResult(executed);
+  if (!["succeeded", "partial", "failed"].includes(finalState) ||
+      !["succeeded", "partial", "failed"].includes(executed.result.status)) {
+    return { ok: false, httpStatus: 422, code: "RESEARCH_RESULT_INVALID", message: "Research result has no valid terminal state." };
+  }
+  const completedAt = typeof executed.timestamps?.completedAt === "string" && Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString() : timestampValue(now);
+  const receiptValue = buildTaskOutputReceipt({
+    taskId, tenantId: identity.tenantId, operation: "research", state: finalState,
+    result: executed.result, completedAt,
+  });
+  const outputReceipts = Array.isArray(receiptValue) ? receiptValue : receiptValue ? [receiptValue] : [];
+  let responseTask = {
+    ...executed, id: taskId, state: finalState,
+    persistence: { resultAvailable: true, expiresAt: row.expires_at, retentionHours: TASK_RESULT_RETENTION_MS / 3600000 },
+  };
+  if (outputReceipts.length) {
+    const digest = await createTaskReceiptSetDigest(outputReceipts);
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        schemaVersion: 1, billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: "research", unitCode: "successful_research",
+        successfulUnits: outputReceipts.length,
+        sourceReceiptIds: outputReceipts.map(item => item.receiptId),
+        receiptCount: outputReceipts.length, receiptSetSha256: digest,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
+  }
+  const retained = { ...responseTask };
+  delete retained.goal;
+  let responseJson = JSON.stringify(retained);
+  let resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
+  if (!resultAvailable) {
+    const resultData = responseTask.result?.data || {};
+    const resultPagination = {
+      available: true,
+      mode: "source_keyset",
+      endpoint: "/api/v1/tasks/" + taskId + "/results",
+      pageSize: 10,
+      totalSources: Number.isSafeInteger(resultData.candidateCount) ? resultData.candidateCount : outputReceipts.length,
+      cursorFormat: "r1_<last-source-index>",
+      itemShape: "source_result",
+    };
+    responseTask = {
+      ...responseTask,
+      result: {
+        ...responseTask.result,
+        data: {
+          discoveryMode: resultData.discoveryMode || "agent_supplied_urls",
+          candidateCount: resultPagination.totalSources,
+          successfulSourceCount: Number(resultData.successfulSourceCount) || 0,
+          fetchedSourceCount: Number(resultData.fetchedSourceCount) || 0,
+          selectedUrl: resultData.selectedUrl || null,
+          selectedTitle: resultData.selectedTitle || null,
+          fetchStatus: Number.isInteger(resultData.fetchStatus) ? resultData.fetchStatus : null,
+          fields: {},
+          fieldEvidence: [],
+          missingFields: Array.isArray(resultData.missingFields) ? resultData.missingFields : [],
+          missingRequired: Array.isArray(resultData.missingRequired) ? resultData.missingRequired : [],
+          results: [],
+          attempts: [],
+          rendering: resultData.rendering || "static-http-only",
+        },
+        sources: [],
+        warnings: [],
+      },
+      persistence: {
+        resultAvailable: false,
+        reason: "RESULT_STORAGE_LIMIT",
+        expiresAt: row.expires_at,
+        retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
+        resultPagination,
+      },
+    };
+    const manifest = { ...responseTask };
+    delete manifest.goal;
+    responseJson = JSON.stringify(manifest);
+    resultAvailable = new TextEncoder().encode(responseJson).byteLength <= resultMaxBytes;
+    if (!resultAvailable) {
+      return { ok: false, httpStatus: 503, code: "RESEARCH_RESULT_MANIFEST_TOO_LARGE", message: "Research result manifest exceeded the durable storage limit." };
+    }
+  }
+  const errorCode = executed.errors?.[0]?.code || executed.result?.data?.errorCode || null;
+  try {
+    for (let offset = 0; offset < outputReceipts.length; offset += 100) {
+      const chunk = outputReceipts.slice(offset, offset + 100);
+      await db.batch(chunk.map(receipt => taskOutputReceiptInsert(db, receipt)));
+      if (!(await verifyResearchOutputReceiptBatch(db, chunk))) throw new Error("Research receipt readback mismatch.");
+    }
+    await db.prepare(
+      "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=?4,error_code=?5,usage_json=?6,execution_json=?7,revision=revision+1 WHERE tenant_id=?8 AND task_id=?9 AND state='running'",
+    ).bind(finalState, completedAt, responseJson, resultAvailable ? 1 : 0, errorCode,
+      responseTask.usage ? JSON.stringify(responseTask.usage) : null,
+      executed.execution ? JSON.stringify(executed.execution) : null,
+      identity.tenantId, taskId).run();
+    const persisted = await readRow(db, identity.tenantId, taskId);
+    if (!persisted || persisted.state !== finalState) throw new Error("Research Task terminal state was not persisted.");
+  } catch {
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Research result or immutable receipts could not be persisted." };
+  }
+  try {
+    const settlement = await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+    if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
+      responseTask.usage.billableOutput = {
+        ...responseTask.usage.billableOutput,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
+        receiptSetSha256: settlement.receiptSetSha256,
+      };
+    }
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Research completed, but EF Credits settlement is pending safe reconciliation (" + code + ")." };
+  }
+  return { ok: true, task: responseTask, replayed: false, httpStatus: 200 };
+}
+
+
+/** Idempotently persist and settle a Map result while retaining URL rows in its Durable Object. */
+export async function finalizeDurableMapTask({
+  db, identity, taskId, executed, creditEnv = {},
+  now = () => new Date().toISOString(),
+} = {}) {
+  try { db = requireDatabase(db); }
+  catch {
+    return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Task storage is not configured." };
+  }
+  if (!identity || typeof identity.tenantId !== "string" || !identity.tenantId ||
+      typeof taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(taskId) ||
+      !executed || typeof executed !== "object" || !executed.result) {
+    return { ok: false, httpStatus: 400, code: "MAP_FINALIZATION_INVALID", message: "Map completion payload is invalid." };
+  }
+  let row;
+  try { row = await readRow(db, identity.tenantId, taskId); }
+  catch {
+    return { ok: false, httpStatus: 503, code: "TASK_STORE_UNAVAILABLE", message: "Map Task could not be read." };
+  }
+  if (!row || row.operation !== "map") {
+    return { ok: false, httpStatus: 404, code: "TASK_NOT_FOUND", message: "Map Task was not found." };
+  }
+  if (TERMINAL_STATES.has(row.state)) {
+    try {
+      await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+      const saved = await getDurableTask({ db, tenantId: identity.tenantId, taskId, now });
+      return saved.ok ? { ok: true, task: saved.task, replayed: true, httpStatus: 200 } : saved;
+    } catch {
+      return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Map completed but EF Credits settlement is pending safe reconciliation." };
+    }
+  }
+  if (row.state !== "running") {
+    return { ok: false, httpStatus: 409, code: "MAP_TASK_NOT_RUNNING", message: "Map Task is not running." };
+  }
+  const finalState = taskStatusForResult(executed);
+  if (!["succeeded", "partial", "failed"].includes(finalState) ||
+      !["succeeded", "partial", "failed"].includes(executed.result.status)) {
+    return { ok: false, httpStatus: 422, code: "MAP_RESULT_INVALID", message: "Map result has no valid terminal state." };
+  }
+  const completedAt = typeof executed.timestamps?.completedAt === "string" &&
+      Number.isFinite(Date.parse(executed.timestamps.completedAt))
+    ? new Date(executed.timestamps.completedAt).toISOString() : timestampValue(now);
+  const receiptValue = buildTaskOutputReceipt({
+    taskId, tenantId: identity.tenantId, operation: "map", state: finalState,
+    result: executed.result, completedAt,
+  });
+  const outputReceipts = receiptValue ? [receiptValue] : [];
+  const pagination = executed.result.data?.resultPagination;
+  const responseTask = {
+    ...executed,
+    id: taskId,
+    state: finalState,
+    persistence: {
+      resultAvailable: true,
+      expiresAt: row.expires_at,
+      retentionHours: TASK_RESULT_RETENTION_MS / 3600000,
+      ...(pagination && pagination.available === true ? { resultPagination: pagination } : {}),
+    },
+  };
+  if (outputReceipts.length) {
+    const digest = await createTaskReceiptSetDigest(outputReceipts);
+    responseTask.usage = {
+      ...(responseTask.usage || {}),
+      billableOutput: {
+        schemaVersion: 1,
+        billingStatus: "candidate_not_billable",
+        reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+        operation: "map",
+        unitCode: "successful_map",
+        successfulUnits: 1,
+        sourceReceiptIds: outputReceipts.map(item => item.receiptId),
+        receiptCount: outputReceipts.length,
+        receiptSetSha256: digest,
+      },
+    };
+  } else if (responseTask.usage?.billableOutput) {
+    responseTask.usage = { ...responseTask.usage };
+    delete responseTask.usage.billableOutput;
+  }
+  const retained = { ...responseTask };
+  delete retained.goal;
+  const responseJson = JSON.stringify(retained);
+  if (new TextEncoder().encode(responseJson).byteLength > TASK_RESULT_MAX_BYTES) {
+    return { ok: false, httpStatus: 503, code: "MAP_RESULT_MANIFEST_TOO_LARGE", message: "Map result manifest exceeded the durable storage limit." };
+  }
+  const errorCode = executed.errors?.[0]?.code || executed.result?.data?.errorCode || null;
+  try {
+    if (outputReceipts.length) {
+      await db.batch(outputReceipts.map(receipt => taskOutputReceiptInsert(db, receipt)));
+      const verified = await db.prepare(
+        "SELECT receipt_id,source_digest,source_status,response_bytes FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='map'",
+      ).bind(identity.tenantId, taskId).all();
+      if (!Array.isArray(verified.results) || verified.results.length !== outputReceipts.length ||
+          verified.results[0]?.receipt_id !== outputReceipts[0].receiptId ||
+          verified.results[0]?.source_digest !== outputReceipts[0].sourceDigest) {
+        throw new Error("Map output receipt readback mismatch.");
+      }
+    }
+    await db.prepare(
+      "UPDATE tasks SET state=?1,completed_at=?2,updated_at=?2,lease_expires_at=NULL,response_json=?3,result_available=1,error_code=?4,usage_json=?5,execution_json=?6,revision=revision+1 WHERE tenant_id=?7 AND task_id=?8 AND state='running'",
+    ).bind(finalState, completedAt, responseJson, errorCode,
+      responseTask.usage ? JSON.stringify(responseTask.usage) : null,
+      executed.execution ? JSON.stringify(executed.execution) : null,
+      identity.tenantId, taskId).run();
+    const persisted = await readRow(db, identity.tenantId, taskId);
+    if (!persisted || persisted.state !== finalState) throw new Error("Map Task terminal state was not persisted.");
+  } catch {
+    return { ok: false, httpStatus: 503, code: "TASK_COMPLETION_PERSIST_FAILED", message: "Map result or immutable output receipt could not be persisted." };
+  }
+  try {
+    const settlement = await settleTaskCredits({ env: creditEnv, db, tenantId: identity.tenantId, taskId, now });
+    if (settlement.receiptSetSha256 && responseTask.usage?.billableOutput) {
+      responseTask.usage.billableOutput = {
+        ...responseTask.usage.billableOutput,
+        receiptCount: settlement.receiptCount ?? settlement.successfulUnits,
+        receiptSetSha256: settlement.receiptSetSha256,
+      };
+    }
+  } catch (error) {
+    const code = typeof error?.code === "string" && /^CREDIT_[A-Z0-9_]+$/.test(error.code)
+      ? error.code : "CREDIT_SETTLEMENT_FAILED";
+    return { ok: false, httpStatus: 503, code: "CREDIT_SETTLEMENT_PENDING", message: "Map completed, but EF Credits settlement is pending safe reconciliation (" + code + ")." };
+  }
+  return { ok: true, task: responseTask, replayed: false, httpStatus: 200 };
 }

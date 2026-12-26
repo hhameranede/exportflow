@@ -134,5 +134,21 @@ class_name = "BrowserSessionPool"
 tag = "v3"
 new_sqlite_classes = [ "BrowserSessionPool" ]
 
+[[durable_objects.bindings]]
+name = "RESEARCH_COORDINATOR"
+class_name = "ResearchCoordinator"
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = [ "ResearchCoordinator" ]
+
+[[durable_objects.bindings]]
+name = "MAP_COORDINATOR"
+class_name = "MapCoordinator"
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = [ "MapCoordinator" ]
+
 [triggers]
 crons = ["* * * * *"]

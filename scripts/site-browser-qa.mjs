@@ -625,14 +625,22 @@ async function checkLocalAccountLifecycle(browser) {
     // Email verification may already establish an authenticated session. The
     // application correctly redirects authenticated visitors from /signin
     // straight to /account, so the lifecycle test must support both paths.
-    await page.waitForFunction(() =>
-      Boolean(document.querySelector('[data-auth-form="signin"]')) ||
-      window.location.pathname.endsWith("/account"),
-    null, { timeout: 10000 });
+    await page.waitForFunction(() => {
+      const visible = (selector) => {
+        const element = document.querySelector(selector);
+        return Boolean(element && element.getClientRects().length);
+      };
+      return visible('[data-auth-form="signin"]') ||
+        visible("[data-signin-totp-form]") ||
+        window.location.pathname.endsWith("/account");
+    }, null, { timeout: 10000 });
     if (await form.isVisible().catch(() => false)) {
       await form.locator("#auth-email").fill(email);
       await form.locator("#auth-password").fill(password);
       await form.locator('button[type="submit"]').click();
+    } else if (await page.locator("[data-signin-totp-form]").isVisible().catch(() => false)) {
+      // A verified session may require its second factor before Account unlocks.
+      // The caller below completes that challenge; do not mistake it for a redirect failure.
     } else {
       assert.ok(
         new URL(page.url()).pathname.endsWith("/account"),

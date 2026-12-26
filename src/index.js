@@ -6,7 +6,7 @@ import { executeWebTask } from "./core/tasks.js";
 import { executeDurableTask, getDurableTask } from "./core/task-store.js";
 import { quoteCreditTask } from "./core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "./core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages } from "./core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startMapCoordinator, getMapCoordinatorStatus, getMapCoordinatorUrls, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "./core/crawl-coordinator-client.js";
 import { handleWebsiteRequest } from "./site/router.js";
 import { BRAND_MARK_SVG } from "./site/diagrams.js";
 import { renderMarketingNotFoundPage } from "./site/marketing.js";
@@ -17,6 +17,8 @@ import { executeScreenshotWithCredits } from "./core/screenshot-credit-lifecycle
 // Shared namespace owner: the separate MCP Worker binds to this exported class.
 export { TenantBurstRateLimiter } from "./core/durable-tenant-burst-limiter.js";
 export { CrawlCoordinator } from "./core/crawl-coordinator.js";
+export { MapCoordinator } from "./core/map-coordinator.js";
+export { ResearchCoordinator } from "./core/research-coordinator.js";
 export { BrowserSessionPool } from "./core/browser-session-pool.js";
 import { createTenantAdminHttpHandler } from "./core/tenant-admin-http.js";
 import { handleWebsiteMonitoringRequest } from "./core/website-monitoring-control-plane.js";
@@ -745,6 +747,51 @@ export function createWorker(options = {}) {
           }, 200, { "cache-control": "no-store" });
         }
 
+        const researchResultsMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/results$/.exec(taskPath);
+        if (researchResultsMatch) {
+          if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+          const auth = await authenticateTaskRequest("tasks:read");
+          if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
+            ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
+          });
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
+          const found = await getDurableTask({
+            db: execution.db, tenantId: execution.identity.tenantId, taskId: researchResultsMatch[1],
+            ...(options.now ? { now: options.now } : {}),
+          });
+          if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
+          if (found.task.execution?.operation !== "research") {
+            return json({ error: { code: "TASK_OPERATION_MISMATCH", message: "Result pagination is available only for Research tasks." } }, 400);
+          }
+          if (found.task.persistence?.resultPagination?.available !== true) {
+            return json({ error: { code: "RESULT_PAGINATION_NOT_AVAILABLE", message: "This Research Task has no paginated result set." } }, 409);
+          }
+          const rawLimit = url.searchParams.get("limit");
+          const limit = rawLimit === null ? 10 : Number(rawLimit);
+          const cursor = url.searchParams.get("cursor") || undefined;
+          if (!Number.isInteger(limit) || limit < 1 || limit > 10) {
+            return json({ error: { code: "INVALID_RESULT_PAGE_LIMIT", message: "limit must be an integer from 1 to 10." } }, 400);
+          }
+          if (cursor !== undefined && !/^r1_[0-9]{1,12}$/.test(cursor)) {
+            return json({ error: { code: "INVALID_RESULT_CURSOR", message: "cursor must be a valid Research continuation cursor." } }, 400);
+          }
+          try {
+            const page = await getResearchCoordinatorResults(env?.RESEARCH_COORDINATOR, {
+              taskId: found.task.id, tenantId: execution.identity.tenantId, cursor, limit,
+            });
+            return json({
+              ...page,
+              manifest: found.task.result,
+              persistence: found.task.persistence,
+            }, 200, { "cache-control": "no-store" });
+          } catch (error) {
+            const status = Number.isInteger(error?.httpStatus) ? error.httpStatus : 503;
+            const code = typeof error?.code === "string" ? error.code : "RESEARCH_RESULTS_UNAVAILABLE";
+            return json({ error: { code, message: "Research result pages are temporarily unavailable." } }, status);
+          }
+        }
+
         const crawlPagesMatch = new RegExp("^/api/v1/tasks/([A-Za-z0-9_-]{8,64})/pages$").exec(taskPath);
         if (crawlPagesMatch) {
           if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
@@ -772,6 +819,31 @@ export function createWorker(options = {}) {
             return json(result, 200, { "cache-control": "no-store" });
           } catch {
             return json({ error: { code: "CRAWL_PAGES_UNAVAILABLE", message: "Crawl pages are temporarily unavailable." } }, 503);
+          }
+        }
+
+        const mapUrlsMatch = /^\/api\/v1\/tasks\/([A-Za-z0-9_-]{8,64})\/urls$/.exec(taskPath);
+        if (mapUrlsMatch) {
+          if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, { allow: "GET" });
+          const auth = await authenticateTaskRequest("tasks:read");
+          if (!auth.ok) return json({ error: { code: auth.code, message: auth.message } }, auth.httpStatus, {
+            ...(auth.headers || {}), ...(auth.retryAfterSec ? { "retry-after": String(auth.retryAfterSec) } : {}),
+          });
+          const execution = await resolveTaskContext(auth.identity, undefined, "tasks:read");
+          if (!execution.ok) return json({ error: { code: execution.code, message: "Sandbox task execution is unavailable." } }, execution.httpStatus);
+          const found = await getDurableTask({ db: execution.db, tenantId: execution.identity.tenantId, taskId: mapUrlsMatch[1], ...(options.now ? { now: options.now } : {}) });
+          if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
+          if (found.task.execution?.operation !== "map") return json({ error: { code: "TASK_OPERATION_MISMATCH", message: "URL pagination is available only for Map tasks." } }, 400);
+          const rawLimit = url.searchParams.get("limit");
+          const limit = rawLimit === null ? 10 : Number(rawLimit);
+          const cursor = url.searchParams.get("cursor") || undefined;
+          if (!Number.isInteger(limit) || limit < 1 || limit > 10) return json({ error: { code: "INVALID_URL_PAGE_LIMIT", message: "limit must be an integer from 1 to 10." } }, 400);
+          if (cursor !== undefined && !/^m1_[0-9]{1,12}$/.test(cursor)) return json({ error: { code: "INVALID_URL_PAGE_CURSOR", message: "cursor must be a valid Map continuation cursor." } }, 400);
+          try {
+            const result = await getMapCoordinatorUrls(env?.MAP_COORDINATOR, { taskId: found.task.id, tenantId: execution.identity.tenantId, cursor, limit });
+            return json(result, 200, { "cache-control": "no-store" });
+          } catch {
+            return json({ error: { code: "MAP_URLS_UNAVAILABLE", message: "Map URL pages are temporarily unavailable." } }, 503);
           }
         }
 
@@ -839,6 +911,22 @@ export function createWorker(options = {}) {
           });
           if (!found.ok) return json({ error: { code: found.code, message: found.message } }, found.httpStatus);
           let task = found.task;
+          if (task.execution?.operation === "research" && task.state === "running") {
+            try {
+              task = { ...task, progress: await getResearchCoordinatorStatus(env?.RESEARCH_COORDINATOR, {
+                taskId: task.id, tenantId: execution.identity.tenantId,
+              }) };
+            } catch {
+              return json({ error: { code: "RESEARCH_COORDINATOR_UNAVAILABLE", message: "Research progress is temporarily unavailable." } }, 503);
+            }
+          }
+          if (task.execution?.operation === "map" && task.state === "running") {
+            try {
+              task = { ...task, progress: await getMapCoordinatorStatus(env?.MAP_COORDINATOR, { taskId: task.id, tenantId: execution.identity.tenantId }) };
+            } catch {
+              return json({ error: { code: "MAP_COORDINATOR_UNAVAILABLE", message: "Map progress is temporarily unavailable." } }, 503);
+            }
+          }
           if (task.execution?.operation === "crawl" && task.state === "running") {
             try {
               task = { ...task, progress: await getCrawlCoordinatorStatus(env?.CRAWL_COORDINATOR, {
@@ -975,6 +1063,8 @@ export function createWorker(options = {}) {
             signal: request.signal,
             executeTask: executeWebTask,
             startCrawl: ({ taskId, tenantId, input }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input }),
+            ...(env?.MAP_COORDINATOR ? { startMap: ({ taskId, tenantId, input }) => startMapCoordinator(env.MAP_COORDINATOR, { taskId, tenantId, input }) } : {}),
+            ...(env?.RESEARCH_COORDINATOR ? { startResearch: ({ taskId, tenantId, identity, input }) => startResearchCoordinator(env.RESEARCH_COORDINATOR, { taskId, tenantId, identity, input }) } : {}),
             executeOptions: {
               fetchImpl: options.fetchImpl,
                             now: options.now,
@@ -1044,7 +1134,7 @@ export function createWorker(options = {}) {
               agentSuppliedUrlsRequired: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts up to 8 URLs.",
+              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts caller-supplied URLs; EF Credits and the plan allowance govern volume.",
             },
             executionPaths: ["http"],
             adapterCatalog: getAdapterCatalog(),

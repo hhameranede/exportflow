@@ -159,7 +159,10 @@ function failureResult(code, requestedUrl = null) {
 }
 
 function billableOutputCandidate({ id, operation, state, result, usage, pdfPageMeteringEnabled = false }) {
-  if (state !== "succeeded" || !result || result.status !== "succeeded") return null;
+  const researchHasSourceOutput = operation === "research" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status);
+  if (!(state === "succeeded" || researchHasSourceOutput) || !result ||
+      !(result.status === "succeeded" || researchHasSourceOutput)) return null;
 
   let unitCode;
   let successfulUnits = 1;
@@ -184,16 +187,28 @@ function billableOutputCandidate({ id, operation, state, result, usage, pdfPageM
       unitCode = "successful_document";
     }
   } else if (operation === "research") {
-    if (!result.data?.fields || typeof result.data.fields !== "object" ||
-        Array.isArray(result.data.fields) || typeof result.data.selectedUrl !== "string" ||
-        !Array.isArray(result.sources) || result.sources.length !== 1 ||
-        result.sources[0]?.url !== result.data.selectedUrl ||
-        !Array.isArray(result.sources[0]?.evidence) ||
-        !result.sources[0].evidence.some((item) => item?.type === "http_response" &&
-          Number.isInteger(item.status) && item.status >= 200 && item.status < 300 &&
-          Number.isSafeInteger(item.bytes) && item.bytes >= 0 &&
-          typeof item.responseSha256 === "string" && /^[a-f0-9]{64}$/.test(item.responseSha256))) return null;
+    if (!Array.isArray(result.sources)) return null;
+    const billableSources = result.sources.map((source, index) => ({ source, index })).filter(({ source }) => {
+      const evidence = Array.isArray(source?.evidence)
+        ? source.evidence.find((item) => item?.type === "http_response")
+        : null;
+      return typeof source?.url === "string" && Number.isInteger(evidence?.status) &&
+        evidence.status >= 200 && evidence.status < 300 &&
+        Number.isSafeInteger(evidence.bytes) && evidence.bytes >= 0 &&
+        typeof evidence.responseSha256 === "string" && /^[a-f0-9]{64}$/.test(evidence.responseSha256);
+    });
+    if (billableSources.length < 1) return null;
     unitCode = "successful_research";
+    successfulUnits = billableSources.length;
+    return Object.freeze({
+      schemaVersion: 1,
+      billingStatus: "candidate_not_billable",
+      reasonCode: "BILLING_POLICY_NOT_EVALUATED_AT_OUTPUT_CAPTURE",
+      operation,
+      unitCode,
+      successfulUnits,
+      sourceReceiptIds: billableSources.map(({ index }) => id + ":research:source:" + (index + 1)),
+    });
   } else if (operation === "map") {
     const homepage = result.data?.homepage;
     const mapSources = Array.isArray(result.sources)
@@ -346,8 +361,8 @@ export async function executeWebTask(input, options = {}) {
     }
     const url = researchOperation ? null : validatePublicHttpUrl(input.url);
     requestedUrl = url ? url.href : null;
-    if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1 || input.urls.length > 3)) {
-      throw Object.assign(new TypeError("Research requires 1 to 3 caller-supplied public HTTP(S) URLs. ExportFlow does not discover websites."), { code: "INVALID_URLS" });
+    if (researchOperation && (!Array.isArray(input.urls) || input.urls.length < 1)) {
+      throw Object.assign(new TypeError("Research requires at least one caller-supplied public HTTP(S) URL. ExportFlow does not discover websites."), { code: "INVALID_URLS" });
     }
     if (researchOperation && input.url !== undefined) {
       throw Object.assign(new TypeError("Research accepts caller-supplied URLs only in the urls field."), { code: "INVALID_TASK" });

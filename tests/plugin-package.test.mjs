@@ -4,6 +4,7 @@ import test from "node:test";
 
 const plugin = JSON.parse(await readFile(new URL("../plugin.json", import.meta.url), "utf8"));
 const mcp = JSON.parse(await readFile(new URL("../mcp.json", import.meta.url), "utf8"));
+const submission = JSON.parse(await readFile(new URL("../chatgpt-app-submission.json", import.meta.url), "utf8"));
 
 test("portable plugin manifest declares ExportFlow listing and review metadata", () => {
   const openai = plugin.extensions["com.openai"];
@@ -13,7 +14,8 @@ test("portable plugin manifest declares ExportFlow listing and review metadata",
   for (const field of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
     assert.match(openai.interface[field], /^https:\/\//);
   }
-  assert.equal(openai.review.test_cases.positive.length, 5);
+  assert.equal(openai.review.test_cases.positive.length, 6);
+  assert.ok(openai.interface.capabilities.some((value) => value.includes("paginated result retrieval")));
   assert.equal(openai.review.test_cases.negative.length, 3);
   assert.equal(openai.review.commerce, false);
   assert.equal(openai.review.commerce_description, undefined);
@@ -31,4 +33,16 @@ test("MCP package uses the verified Production Streamable HTTP OAuth DCR endpoin
   assert.equal(auth.registrationUrl, "https://exportflow.me/api/auth/oauth2/register");
   assert.equal(auth.client.mode, "dcr");
   assert.equal(JSON.stringify(mcp).includes("client_secret"), false);
+});
+
+
+test("ChatGPT Apps submission manifest includes tenant-scoped paginated Map URL retrieval", () => {
+  assert.equal(Object.keys(submission.tools).length, 11);
+  assert.deepEqual(submission.tools.web_map_urls.annotations, {
+    readOnlyHint: true,
+    openWorldHint: false,
+    destructiveHint: false,
+  });
+  assert.equal(submission.test_cases.length, 6);
+  assert.ok(submission.test_cases.some((item) => item.tools_triggered === "web_map, web_task_status, web_map_urls"));
 });

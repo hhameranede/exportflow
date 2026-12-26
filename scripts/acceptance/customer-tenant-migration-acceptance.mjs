@@ -256,9 +256,16 @@ async function verifyMigrationSchema(databaseId) {
     "freemius_deleted_licenses", "freemius_payment_events",
     "freemius_credit_grant_claims", "freemius_credit_grant_receipts",
     "task_extract_output_receipts",
+    "task_extract_measurement_receipts",
     "monitor_create_idempotency",
   ];
   for (const table of expected) assert.ok(names.has(table), "Missing migrated table: " + table);
+  const measurementTriggers = await d1Query(databaseId,
+    "SELECT name FROM sqlite_master WHERE type='trigger' AND name IN ('guard_task_extract_measurement_receipts_update','guard_task_extract_measurement_receipts_delete') ORDER BY name");
+  assert.equal(measurementTriggers.length, 2, "Extract measurement receipts must have append-only guards.");
+  const measurementRows = await d1Query(databaseId,
+    "SELECT COUNT(*) AS count FROM task_extract_measurement_receipts");
+  assert.equal(Number(measurementRows[0]?.count ?? -1), 0, "Schema migration must not create measurement data.");
 
   const requestPolicies = await d1Query(databaseId,
     "SELECT plan_code, quota_period, request_limit, policy_version, status " +
@@ -652,6 +659,7 @@ async function main() {
       "tenant-migrations/0009_website_monitoring_api_contracts.sql",
       "tenant-migrations/0010_monthly_request_plan_policies.sql",
       "tenant-migrations/0011_canonical_ef_credit_rate_policy_v2.sql",
+      "tenant-migrations/0021_extract_measurement_receipts.sql",
     ];
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
@@ -698,7 +706,7 @@ async function main() {
       migrationOrder: [...rootMigrations, ...customerBaseMigrations, ...newCustomerMigrations],
       preservedDataSha256: snapshotBefore.digest,
       preservedDataSets: Object.keys(snapshotBefore.value),
-      schemaTablesVerified: 12,
+      schemaTablesVerified: 14,
       foreignKeyViolations: 0,
       ratePolicy: "draft/non-effective",
       paidEntitlementsCreatedByMigrations: 0,

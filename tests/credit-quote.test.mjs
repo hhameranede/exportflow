@@ -82,12 +82,17 @@ test("quotes Research using its durable output receipt at exactly one EF Credit"
     const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
     await ledger.grant({ tenantId: TENANT, amount: 10, idempotencyKey: "quote-research-grant-001", reasonCode: "OWNER_TEST_GRANT", actorType: "owner" });
     const before = await ledger.getAccount(TENANT);
-    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId: "task_quote_research_001", now: NOW });
+    const quote = await quoteCreditTask({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db, tenantId: TENANT, taskId: "task_quote_research_001", now: NOW,
+    });
     assert.equal(quote.mode, "read_only_quote");
     assert.equal(quote.operation, "research");
     assert.equal(quote.unitCode, "successful_research");
     assert.equal(quote.credits, 1);
     assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.billingEnabled, true);
+    assert.equal(quote.chargeAllowed, false);
     assert.equal(quote.remainingEfCredits, 10);
     assert.equal(quote.balance.projectedAvailableIfCharged, 9);
     assert.deepEqual(await ledger.getAccount(TENANT), before);
@@ -111,6 +116,28 @@ test("partial Crawl quote counts only persisted successful page receipts", async
     assert.equal(quote.successfulUnits, 2);
     assert.equal(quote.credits, 8);
     assert.equal(quote.receiptCount, 2);
+  } finally { fixture.close(); }
+});
+
+test("partial Map quote counts its persisted successful Map receipt", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "map", unitCode: "successful_map", creditsPerUnit: 2 });
+    const taskId = "task_quote_map_partial_001";
+    const receiptId = taskId + ":map:source:1";
+    seedTask(fixture.sqlite, {
+      taskId, operation: "map", state: "partial",
+      usage: { billableOutput: candidate({ taskId, operation: "map", unitCode: "successful_map", ids: [receiptId] }) },
+    });
+    fixture.sqlite.prepare(
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,?3,'map','successful_map',1,?4,200,128,'candidate_not_billable',?5)",
+    ).run(receiptId, TENANT, taskId, "a".repeat(64), NOW);
+    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId, now: NOW });
+    assert.equal(quote.operation, "map");
+    assert.equal(quote.successfulUnits, 1);
+    assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.credits, 2);
   } finally { fixture.close(); }
 });
 

@@ -129,8 +129,8 @@ test("REST contract rejects the removed Search operation", () => {
   );
 });
 
-test("REST Research accepts up to 8 normalized Agent-supplied URLs without Search fields", () => {
-  const urls = Array.from({ length: 8 }, (_, index) => `https://source-${index}.example.com/`);
+test("REST Research accepts a large normalized Agent-supplied URL set without a fixed count ceiling", () => {
+  const urls = Array.from({ length: 40 }, (_, index) => `https://source-${index}.example.com/`);
   const request = validateTaskRequest({
     goal: "Extract evidence from pages found by the Agent",
     operation: "research",
@@ -138,7 +138,7 @@ test("REST Research accepts up to 8 normalized Agent-supplied URLs without Searc
     schema: { type: "object", properties: { title: { type: "string", "x-source": "page:title" } } },
   });
 
-  assert.equal(request.urls.length, 8);
+  assert.equal(request.urls.length, 40);
   assert.deepEqual(request.urls, urls);
   assert.equal(request.query, undefined);
   assert.equal(request.source, undefined);
@@ -146,7 +146,7 @@ test("REST Research accepts up to 8 normalized Agent-supplied URLs without Searc
   assert.equal(request.operation, "research");
 });
 
-test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discovery inputs", () => {
+test("REST Research rejects unsafe, duplicate, and mixed URL discovery inputs", () => {
   const base = {
     goal: "Extract evidence from pages found by the Agent",
     operation: "research",
@@ -155,7 +155,6 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
   const invalidCases = [
     { urls: ["http://127.0.0.1/admin"] },
     { urls: ["https://example.org/a", "https://example.org/a"] },
-    { urls: Array.from({ length: 9 }, (_, index) => `https://source-${index}.example.com/`) },
     { urls: ["https://example.org/a"], query: "mixed search mode", source: "web" },
     { urls: [] },
   ];
@@ -169,50 +168,50 @@ test("REST Research rejects unsafe, duplicate, excessive, and mixed URL discover
 });
 
 
-test("Map contract accepts the Free-compatible URL ceiling and rejects values above it", () => {
+test("Map contract accepts large safe URL-result requests and rejects unsafe integers", () => {
   const accepted = validateTaskRequest({
     goal: "Map a public site",
     operation: "map",
     url: "https://example.com/",
-    maxUrls: 250,
+    maxUrls: Number.MAX_SAFE_INTEGER,
   });
-  assert.equal(accepted.maxUrls, 250);
+  assert.equal(accepted.maxUrls, Number.MAX_SAFE_INTEGER);
   assert.throws(
     () => validateTaskRequest({
       goal: "Map a public site",
       operation: "map",
       url: "https://example.com/",
-      maxUrls: 251,
+      maxUrls: Number.MAX_SAFE_INTEGER + 1,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );
 });
 
-test("Crawl contract accepts the Free-compatible page/depth range and rejects values above it", () => {
+test("Crawl contract accepts credit-sized page/depth requests without fixed ceilings", () => {
   const accepted = validateTaskRequest({
-    goal: "Crawl a bounded public site",
+    goal: "Crawl a public site",
     operation: "crawl",
     url: "https://example.com/",
-    maxPages: 500,
-    maxDepth: 5,
+    maxPages: Number.MAX_SAFE_INTEGER,
+    maxDepth: Number.MAX_SAFE_INTEGER,
   });
-  assert.equal(accepted.maxPages, 500);
-  assert.equal(accepted.maxDepth, 5);
+  assert.equal(accepted.maxPages, Number.MAX_SAFE_INTEGER);
+  assert.equal(accepted.maxDepth, Number.MAX_SAFE_INTEGER);
   assert.throws(
     () => validateTaskRequest({
-      goal: "Crawl a bounded public site",
+      goal: "Crawl a public site",
       operation: "crawl",
       url: "https://example.com/",
-      maxPages: 501,
+      maxPages: Number.MAX_SAFE_INTEGER + 1,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );
   assert.throws(
     () => validateTaskRequest({
-      goal: "Crawl a bounded public site",
+      goal: "Crawl a public site",
       operation: "crawl",
       url: "https://example.com/",
-      maxDepth: 9,
+      maxDepth: Number.MAX_SAFE_INTEGER + 1,
     }),
     error => error instanceof TaskContractError && error.code === "INVALID_LIMIT",
   );

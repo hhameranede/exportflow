@@ -309,7 +309,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research accepts up to 8 URLs.</p>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research volume is governed by EF Credits and the tenant's plan allowance.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, EF Credits &amp; Burst Limits</h2>
@@ -343,12 +343,12 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research accepts up to 8 URLs.</td>
+                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research volume is governed by EF Credits and the tenant's plan allowance.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
                   <td><code>fetch</code> (default), <code>map</code>, <code>crawl</code>, <code>extract</code>, <code>research</code></td>
-                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires <code>urls</code> (1–8) and a schema.</td>
+                  <td>Five bounded REST/MCP operations are exposed. Fetch/Map/Crawl/Extract require caller-supplied URL(s); Research requires caller-supplied <code>urls</code> and a schema; EF Credits and the plan allowance govern volume.</td>
                 </tr>
                 <tr>
                   <td><code>schema</code></td>
@@ -379,7 +379,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr><td><code>Map</code></td><td>Up to 250 discovered same-origin URLs; fetches the seed page and up to 2 sitemap documents. No JavaScript execution.</td></tr>
                 <tr><td><code>Crawl</code></td><td>Up to 500 pages (100 by default), depth 5, 128 KiB per page, 32 MiB aggregate task bytes.</td></tr>
                 <tr><td><code>PDF Extract</code></td><td>1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, 5-second parser deadline. Text layer only; no OCR.</td></tr>
-                <tr><td><code>Research</code></td><td>Up to 8 caller-supplied public HTTP(S) URLs plus a supported JSON Schema.</td></tr>
+                <tr><td><code>Research</code></td><td>Caller-supplied public HTTP(S) URLs plus a supported JSON Schema; no fixed URL-count ceiling.</td></tr>
               </tbody>
             </table>
           </div>
@@ -591,7 +591,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
-        details: "The connected AI Agent supplies public source URLs. Map discovers up to 250 same-origin URLs; resumable Crawl supports up to 500 pages (100 by default), depth 5, 128 KiB per page, and 32 MiB per task. Research accepts up to 8 caller-supplied URLs. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        details: "The connected AI Agent supplies public source URLs. Map discovers up to 250 same-origin URLs; resumable Crawl supports up to 500 pages (100 by default), depth 5, 128 KiB per page, and 32 MiB per task. Research has no fixed URL-count ceiling; EF Credits and the plan allowance govern volume. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",

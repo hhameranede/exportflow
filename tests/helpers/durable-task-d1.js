@@ -32,9 +32,13 @@ const MIGRATIONS = [
   "0025_expand_ef_credit_research_operation.sql",
   "0026_research_task_output_receipts.sql",
   "0027_research_one_ef_credit_policy.sql",
+  "0028_research_per_url_ef_pricing.sql",
+  "0029_task_output_receipt_keyset_index.sql",
+  "0030_extract_measurement_receipts.sql",
+  "0031_map_crawl_credit_admission.sql",
 ];
 
-export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
+export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, skipMapCrawlAdmission = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   const timestamp = "2026-11-24T10:00:00.000Z";
   const timestampForMigration = timestamp;
@@ -97,13 +101,24 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
           "0016_expand_ef_credit_research_operation.sql",
           "0017_research_task_output_receipts.sql",
           "0018_research_one_ef_credit_policy.sql",
+          "0019_research_per_url_ef_pricing.sql",
+          "0020_customer_task_output_receipt_keyset_index.sql",
         ]) {
           sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", filename), "utf8"));
         }
       }
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0021_extract_measurement_receipts.sql"), "utf8"));
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0022_map_crawl_credit_admission.sql"), "utf8"));
     }
   } else {
-    for (const filename of (skipScreenshotOperationMigration ? MIGRATIONS.slice(0, -1) : MIGRATIONS)) {
+    const migrationsToApply = MIGRATIONS.filter(filename => (
+      !(skipScreenshotOperationMigration && [
+        "0028_research_per_url_ef_pricing.sql",
+        "0029_task_output_receipt_keyset_index.sql",
+      ].includes(filename)) &&
+      !(skipMapCrawlAdmission && filename === "0031_map_crawl_credit_admission.sql")
+    ));
+    for (const filename of migrationsToApply) {
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "migrations", filename), "utf8"));
     }
   }
@@ -184,11 +199,11 @@ export async function createDurableTaskD1WithCredits(options = {}) {
   for (const [operation, unitCode, credits, maxUnits] of [
     ["fetch", "successful_resource", 1, 10000],
     ["map", "successful_map", 1, 1],
-    ["crawl", "successful_crawl_page", 1, 10000],
+    ["crawl", "successful_crawl_page", 1, Number.MAX_SAFE_INTEGER],
     ["extract", "successful_document", 1, 10000],
     ["extract", "successful_pdf_page", 1, 10],
     ["search", "successful_search_request", 2, 1],
-    ["research", "successful_research", 1, 1],
+    ["research", "successful_research", 1, 9007199254740991],
     ["screenshot", "successful_screenshot", 7, 1],
   ]) insertRule.run(operation, unitCode, credits, maxUnits);
   fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='test-ef-credits-v1'").run();

@@ -4,7 +4,7 @@
   "app_info": {
     "display_name": "ExportFlow",
     "subtitle": "Bounded web execution for AI",
-    "description": "ExportFlow processes caller-selected public HTTP(S) URLs through bounded Fetch, same-origin Map and Crawl, JSON-Schema extraction, source-grounded Research over one to three supplied URLs, and public-page screenshots. Tasks are resumable and tenant-scoped. ExportFlow is not a query-based web search engine or an interactive browser; agents can discover URLs separately and pass selected sources to ExportFlow.",
+    "description": "ExportFlow processes caller-selected public HTTP(S) URLs through bounded Fetch, durable same-origin Map and Crawl, JSON-Schema extraction, source-grounded Research over supplied URLs, and public-page screenshots. Map and Crawl results are resumable and paginated; tasks are tenant-scoped. ExportFlow is not a query-based web search engine or an interactive browser; agents can discover URLs separately and pass selected sources to ExportFlow.",
     "category": "DEVELOPER_TOOLS"
   },
   "tools": {
@@ -111,8 +111,8 @@
         "destructiveHint": false
       },
       "justifications": {
-        "read_only_justification": "Starts a bounded Research task over the supplied URLs and persists task results, so it changes ExportFlow state.",
-        "open_world_justification": "Retrieves and processes one to three caller-supplied public websites.",
+        "read_only_justification": "Starts a durable Research task over the caller-supplied public URL set and persists its results, so it changes ExportFlow task state.",
+        "open_world_justification": "Retrieves and processes caller-supplied public websites.",
         "destructive_justification": "Research adds a task and result; it does not publish, delete, or overwrite content on source websites."
       }
     },
@@ -126,6 +126,18 @@
         "read_only_justification": "Creates a screenshot task and stores its result, so it changes ExportFlow task state.",
         "open_world_justification": "Captures a visual snapshot from a caller-supplied public website.",
         "destructive_justification": "Screenshot capture is additive and does not change or delete content on the source website."
+      }
+    },
+    "web_map_urls": {
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false,
+        "destructiveHint": false
+      },
+      "justifications": {
+        "read_only_justification": "Reads already-retained same-origin URL results from a Map task owned by the authenticated tenant without changing the task or its results.",
+        "open_world_justification": "Reads ExportFlow's retained tenant-scoped Map result store and does not make requests to public websites.",
+        "destructive_justification": "URL pagination is read-only and cannot delete, overwrite, or irreversibly change task data."
       }
     }
   },
@@ -168,6 +180,14 @@
       "file_attachment_urls": null,
       "tools_triggered": "web_research",
       "expected_output": "Researches only the two supplied URLs, returns per-source findings and evidence, and does not discover or add other websites.",
+      "expected_output_url": null
+    },
+    {
+      "description": "Read paginated Map URL results",
+      "user_prompt": "Map https://www.iana.org/domains/reserved. Wait for the Map task to finish, then list all discovered URLs across result pages.",
+      "file_attachment_urls": null,
+      "tools_triggered": "web_map, web_task_status, web_map_urls",
+      "expected_output": "Starts a durable same-origin Map task, polls its task status to a terminal state, and retrieves retained URL results with web_map_urls using each returned continuation cursor until hasMore=false. Reports only URLs actually discovered.",
       "expected_output_url": null
     }
   ],
