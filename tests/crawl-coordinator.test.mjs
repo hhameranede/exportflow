@@ -1119,3 +1119,126 @@ test("Crawl page fetch classifies transient HTTP statuses for bounded retry and 
   }
 });
 
+
+
+test("Durable Crawl processes more than 500 pages with rolling EF Credit reservations", async () => {
+  const fixture = createDurableTaskD1();
+  const storage = makeSqlStorage();
+  const sourceLinks = Array.from({ length: 500 }, (_, index) =>
+    "<a href='/page/" + String(index + 1).padStart(3, "0") + "'>Page " + (index + 1) + "</a>"
+  ).join("");
+  const calls = [];
+  const fetcher = async (url, options = {}) => {
+    calls.push(url);
+    const path = new URL(url).pathname;
+    let status = 200;
+    let body = "<html><head><title>" + path + "</title></head><body>Durable Crawl stress page</body></html>";
+    let contentType = "text/html; charset=utf-8";
+    if (path === "/robots.txt" || path === "/sitemap.xml") {
+      status = 404;
+      body = "";
+      contentType = "text/plain";
+    } else if (path === "/") {
+      body = "<html><head><title>Stress homepage</title></head><body>" + sourceLinks + "</body></html>";
+    }
+    const bytes = new TextEncoder().encode(body);
+    options.onUsageReceipt?.({ responseBodyBytesRead: bytes.byteLength });
+    return {
+      status, finalUrl: url, contentType, bytes: bytes.byteLength, body,
+      responseSha256: createHash("sha256").update(bytes).digest("hex"),
+      cacheStatus: "miss", retrievedAt: new Date().toISOString(),
+    };
+  };
+  const timestamp = new Date().toISOString();
+  const policyVersion = "crawl-over-500-v1";
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'draft',?2,?2)",
+  ).run(policyVersion, timestamp);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+    "VALUES (?1,'crawl','successful_crawl_page',2,'exact',0,1000,'active')",
+  ).run(policyVersion);
+  fixture.sqlite.prepare(
+    "UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1",
+  ).run(policyVersion);
+  const ledger = createCreditLedger({ db: fixture.db, now: () => timestamp });
+  await ledger.grant({
+    tenantId: identity.tenantId, amount: 2_000,
+    idempotencyKey: "crawl-over-500-credit-grant-0001",
+    reasonCode: "OWNER_TEST_GRANT", actorType: "owner",
+  });
+
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    CRAWL_FETCH_RESOURCE: fetcher,
+  };
+  let coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+  const input = {
+    goal: "Crawl more than 500 same-origin pages",
+    operation: "crawl",
+    url: "https://example.com/",
+    maxPages: 501,
+    maxDepth: 1,
+    cacheMode: "default",
+  };
+  const options = {
+    db: fixture.db, identity, creditEnv: env, input,
+    idempotencyKey: "crawl-over-500-pages-0001",
+    now: () => timestamp,
+    idFactory: () => "task_crawl_over_500_01",
+    executeTask: async () => { throw new Error("Crawl must run through its Durable Object."); },
+    startCrawl: async payload => {
+      const response = await coordinator.fetch(doRequest("/start", payload));
+      assert.equal(response.status, 202);
+      return response.json();
+    },
+  };
+
+  try {
+    const accepted = await executeDurableTask(options);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    await coordinator.alarm(); // seed 500 URLs and persist the initial page
+
+    let progress = null;
+    for (let alarm = 0; alarm < 100; alarm += 1) {
+      // Recreate the coordinator periodically to exercise SQLite-backed recovery.
+      if (alarm > 0 && alarm % 7 === 0) coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+      await coordinator.alarm();
+      progress = await (await coordinator.fetch(doRequest("/status", {
+        taskId: accepted.task.id, tenantId: identity.tenantId,
+      }))).json();
+      if (["succeeded", "partial", "failed", "cancelled"].includes(progress.state)) break;
+    }
+
+    assert.equal(progress?.state, "succeeded", JSON.stringify(progress));
+    assert.equal(progress.pageCount, 501);
+    assert.equal(progress.queuedCount, 0);
+    assert.equal(calls.filter(url => new URL(url).pathname.startsWith("/page/")).length, 500);
+    assert.equal(new Set(calls).size, calls.length, "restart recovery must not refetch committed pages");
+
+    const pages = await (await coordinator.fetch(doRequest("/pages", {
+      taskId: accepted.task.id, tenantId: identity.tenantId, limit: 10,
+    }))).json();
+    assert.equal(pages.pages.length, 10);
+    assert.equal(pages.hasMore, true);
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE tenant_id=?1 AND task_id=?2 AND operation='crawl'")
+        .get(identity.tenantId, accepted.task.id).count,
+      501,
+    );
+    const reservations = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count,SUM(settled_amount) AS settled,SUM(released_amount) AS released " +
+      "FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2 AND operation='crawl'",
+    ).get(identity.tenantId, accepted.task.id);
+    assert.ok(reservations.count > 1, "large Crawl must use multiple durable reservation tranches");
+    assert.equal(reservations.settled, 1_002);
+    assert.equal(reservations.released, 0);
+    const account = await ledger.getAccount(identity.tenantId);
+    assert.equal(account.consumed_lifetime, 1_002);
+    assert.equal(account.reserved_balance, 0);
+  } finally {
+    storage.close();
+    fixture.close();
+  }
+});
