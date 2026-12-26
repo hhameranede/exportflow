@@ -146,7 +146,7 @@ export function isAllowedByRobots(urlInput, policy) {
   return best.some((rule) => rule.type === "allow");
 }
 
-function parseRobotsSitemaps(policy, origin) {
+export function parseRobotsSitemaps(policy, origin) {
   const output = [];
   for (const sitemap of policy.sitemaps) {
     try {
@@ -232,7 +232,7 @@ async function defaultParseHtmlLinks(html, pageUrl) {
   return links;
 }
 
-async function getRobotsPolicy(origin, fetchResource) {
+export async function getRobotsPolicy(origin, fetchResource) {
   const robotsUrl = new URL("/robots.txt", origin).href;
   try {
     const response = await fetchResource(robotsUrl, {
@@ -373,6 +373,56 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   return { urls, fetched };
 }
 
+export /** Fetch one bounded sitemap document for a Durable Map alarm. */
+export async function fetchMapSitemapDocument({
+  sitemapUrl, origin, policy, fetchResource = fetchPublicResource, signal,
+} = {}) {
+  const response = await fetchResource(sitemapUrl, {
+    maxBytes: MAP_CRAWL_LIMITS.maxSitemapBytes,
+    timeoutMs: MAP_CRAWL_LIMITS.timeoutMs,
+    maxRedirects: MAP_CRAWL_LIMITS.maxRedirects,
+    userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
+    allowedOrigin: origin,
+    ...(signal ? { signal } : {}),
+  });
+  if (response.status === 404) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      warnings: ["Sitemap unavailable (HTTP 404); continuing with other sitemap sources."],
+    };
+  }
+  if (response.status < 200 || response.status >= 300) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      warnings: ["Sitemap returned HTTP " + response.status + "."],
+    };
+  }
+  const sitemapFinal = validatePublicHttpUrl(response.finalUrl || sitemapUrl);
+  if (sitemapFinal.origin !== origin) {
+    return {
+      fetched: null, childSitemaps: [], urls: [],
+      warnings: ["A sitemap redirected outside the requested origin and was ignored."],
+    };
+  }
+  const fetched = {
+    url: sitemapFinal.href,
+    status: response.status,
+    bytes: response.bytes,
+    retrievedAt: response.retrievedAt,
+  };
+  const xml = String(response.body || "");
+  const locations = extractSitemapLocations(xml, sitemapFinal.href, Number.MAX_SAFE_INTEGER);
+  if (/<(?:[a-z0-9_-]+:)?sitemapindex\b/i.test(xml)) {
+    return { fetched, childSitemaps: locations, urls: [], warnings: [] };
+  }
+  const urls = [];
+  for (const location of locations) {
+    const url = canonicalCrawlUrl(validatePublicHttpUrl(location));
+    if (isAllowedByRobots(url, policy)) urls.push(url);
+  }
+  return { fetched, childSitemaps: [], urls, warnings: [] };
+}
+
 function makeSource(url, response, evidenceType, pageMetadata = null) {
   return {
     url: response.finalUrl || url,
@@ -390,7 +440,7 @@ function makeSource(url, response, evidenceType, pageMetadata = null) {
   };
 }
 
-async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
+export async function pageLinks(html, baseUrl, origin, policy, parser, maxLinks = MAP_CRAWL_LIMITS.maxUrls) {
   const rawLinks = await parser(html, baseUrl);
   const urls = [];
   const seen = new Set();
@@ -448,13 +498,21 @@ async function createSiteContext(input, options) {
     throw new MapCrawlError("ROBOTS_DISALLOWED_TARGET", "The requested page is disallowed by robots.txt.", 403);
   }
 
-  const sitemap = await fetchSitemaps(
-    robots.policy,
-    origin,
-    fetchResource,
-    robots.warnings,
-    options.maxUrls || MAP_CRAWL_LIMITS.maxUrls,
-  );
+  const sitemap = options.skipSitemaps === true
+    ? {
+        urls: [],
+        fetched: [],
+        pending: parseRobotsSitemaps(robots.policy, origin).length
+          ? parseRobotsSitemaps(robots.policy, origin)
+          : [new URL("/sitemap.xml", origin).href],
+      }
+    : await fetchSitemaps(
+        robots.policy,
+        origin,
+        fetchResource,
+        robots.warnings,
+        options.maxUrls || MAP_CRAWL_LIMITS.maxUrls,
+      );
 
   const homepage = await fetchResource(requestedUrl.href, {
     maxBytes: options.maxPageBytes ?? MAP_CRAWL_LIMITS.maxPageBytes,
@@ -492,6 +550,10 @@ async function createSiteContext(input, options) {
     fetchResource,
     parser,
   };
+}
+
+export function createMapSeedContext(input, options = {}) {
+  return createSiteContext(input, { ...options, skipSitemaps: true });
 }
 
 
