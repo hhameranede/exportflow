@@ -340,13 +340,15 @@ test("product and developer pages reflect the Production task lifecycle; retired
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
 
   const orchestration = await getWebsiteResponse("/product/execution-orchestration").text();
-  assert.match(orchestration, /Tasks execute within the request lifecycle/);
+  assert.match(orchestration, /Task submission is accepted within the request lifecycle/);
+  assert.match(orchestration, /Durable Map, Crawl, and Research then continue through persisted coordinators/);
   assert.match(orchestration, /24 hours, subject to the documented result-size ceiling/);
   assert.doesNotMatch(orchestration, /Single-request execution runs ephemerally today/);
 
   const durable = await getWebsiteResponse("/product/persistent-intelligence").text();
   assert.match(durable, /Tenant-scoped task persistence/);
-  assert.match(durable, /not persistent agent memory or background execution/);
+  assert.match(durable, /durable task state and persisted Map\/Crawl\/Research work coordination/);
+  assert.doesNotMatch(durable, /not persistent agent memory or background execution|Queues, automatic resume, resumable Crawl/);
 
   const developers = await getWebsiteResponse("/developers").text();
   assert.match(developers, /Durable Task Lifecycle — Production Verified/);
