@@ -22,14 +22,14 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 | Operation | Current behavior | Important limits |
 | --- | --- | --- |
 | Fetch | Public HTTP(S) GET with response normalization and provenance | 1 MiB body, 8 s upstream timeout, up to 3 redirects |
-| Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | Up to 250 discovered URLs; fetches the seed page plus up to 2 sitemap documents; no JavaScript execution |
-| Crawl | Resumable same-origin static-page crawl | Public MCP contract: up to 500 pages (100 by default), depth 5, 128 KiB/page and 32 MiB/task; 2,500 URL frontier |
+| Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | No fixed URL-count ceiling; output is capped at 1.2 MiB, and each invocation reads the seed plus up to 2 sitemap documents; no JavaScript execution |
+| Crawl | Resumable same-origin static-page crawl | No fixed page-count or depth ceiling (100 pages by default); 128 KiB/page, 512 MiB/task storage budget, 65,536-URL frontier guard; 8-page alarm batches and 10-page result reads |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
 | Research | Caller-supplied URLs → bounded Fetch → deterministic Extract (HTML/XHTML, JSON/JSONL, XML, TXT, CSV/TSV) | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. Binary PDF/Office inputs remain on the direct Extract path |
 
 ### Cloudflare Workers Free operating profile
 
-The public limits above are deliberately bounded for the Free account budget: Workers Free allows 100,000 requests/day, 10 ms CPU per ordinary HTTP invocation and 50 subrequests per invocation; D1 Free allows 1,000 queries per Worker invocation, 5 million rows read/day and 100,000 rows written/day; SQLite-backed Durable Objects allow 100,000 requests/day, 13,000 GB-s/day and 5 GB aggregate storage. The shared tenant gateway defaults to 20 requests per tenant per minute. D1 and Durable Object row budgets are shared at account level. These are defensive per-operation limits, not a guarantee that every account workload can run at the hard caps simultaneously.
+The Free operating profile is an infrastructure envelope, not a customer usage quota: Workers Free allows 100,000 requests/day, 10 ms CPU per ordinary HTTP invocation, 50 external subrequests per invocation and 6 simultaneous outbound connections. D1 Free allows 1,000 queries per Worker invocation, 5 million rows read/day and 100,000 rows written/day. SQLite Durable Objects allow 100,000 requests/day, 13,000 GB-s/day, 5 million rows read/day, 100,000 rows written/day and 5 GB aggregate storage; each Free-plan SQLite object is kept below the documented 1 GB storage ceiling. Each Durable Object alarm consumes a request and each `setAlarm()` consumes a SQLite row write. The shared tenant gateway defaults to 20 requests per tenant per minute. These account-level allowances are shared by ExportFlow and other workloads; EF Credits decide customer admission, but cannot override Cloudflare's physical quotas.
 
 A capability being present in Core or exposed through REST/MCP does not mean every upstream behavior is Production-verified. See the P0 capability matrix and acceptance evidence before making coverage claims.
 
