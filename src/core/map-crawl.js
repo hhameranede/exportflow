@@ -373,7 +373,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
   return { urls, fetched };
 }
 
-export /** Fetch one bounded sitemap document for a Durable Map alarm. */
+/** Fetch one bounded sitemap document for a Durable Map alarm. */
 export async function fetchMapSitemapDocument({
   sitemapUrl, origin, policy, fetchResource = fetchPublicResource, signal,
 } = {}) {
