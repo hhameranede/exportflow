@@ -122,7 +122,7 @@ export class MapCoordinator {
     const input = { operation: "map", url: body.input.url, cacheMode: body.input.cacheMode || "default",
       ...(body.input.maxUrls !== undefined ? { maxUrls: body.input.maxUrls } : {}) };
     const inputJson = JSON.stringify(input);
-    const existing = this.one("SELECT * FROM map_state LIMIT 1");
+    const existing = rows(this.sql.exec("SELECT * FROM map_state")).find(row => row.task_id === body.taskId) || null;
     if (existing && existing.task_id !== body.taskId) return json({ error: "task_not_found" }, 404);
     if (existing) {
       if (existing.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
@@ -141,7 +141,7 @@ export class MapCoordinator {
     return json({ accepted: true, replayed: false, status: this.statusFor(body.taskId, body.tenantId) }, 202);
   }
   statusFor(taskId, tenantId) {
-    const row = this.one("SELECT * FROM map_state LIMIT 1");
+    const row = rows(this.sql.exec("SELECT * FROM map_state")).find(item => item.task_id === taskId) || null;
     return row && row.tenant_id === tenantId ? summary(row) : null;
   }
   async status(request) {
@@ -156,7 +156,7 @@ export class MapCoordinator {
     const cursor = parseCursor(body.cursor);
     const limit = body.limit === undefined ? 10 : body.limit;
     if (cursor === null || !Number.isInteger(limit) || limit < 1 || limit > LIMITS.maxUrlsPerRead) return json({ error: "invalid_url_cursor_or_limit" }, 400);
-    const state = this.one("SELECT task_id,tenant_id FROM map_state LIMIT 1");
+    const state = rows(this.sql.exec("SELECT task_id,tenant_id FROM map_state")).find(item => item.task_id === body.taskId) || null;
     if (!state || state.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
     const found = rows(this.sql.exec("SELECT seq,url,discovered_by AS discoveredBy FROM map_urls WHERE seq>? ORDER BY seq LIMIT ?", cursor, limit + 1));
     const hasMore = found.length > limit;
