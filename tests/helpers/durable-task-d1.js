@@ -35,6 +35,7 @@ const MIGRATIONS = [
   "0028_research_per_url_ef_pricing.sql",
   "0029_task_output_receipt_keyset_index.sql",
   "0030_extract_measurement_receipts.sql",
+  "0031_map_crawl_credit_admission.sql",
 ];
 
 export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_alpha"], planCode = "developer", policyVersion = "test-v1", quotaPeriod = "daily", customerTenantMigrations = false, customerPdfPageMigrations = false, skipScreenshotOperationMigration = false, skipResearchMigrations = false, customerProductionPolicy = false, customerFreemiusTopups = false } = {}) {
@@ -107,6 +108,7 @@ export function createDurableTaskD1({ requestLimit = 10, tenantIds = ["tenant_al
         }
       }
       sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0021_extract_measurement_receipts.sql"), "utf8"));
+      sqlite.exec(readFileSync(resolve(REPO_ROOT, "tenant-migrations", "0022_map_crawl_credit_admission.sql"), "utf8"));
     }
   } else {
     const migrationsToApply = skipScreenshotOperationMigration
@@ -196,7 +198,7 @@ export async function createDurableTaskD1WithCredits(options = {}) {
   for (const [operation, unitCode, credits, maxUnits] of [
     ["fetch", "successful_resource", 1, 10000],
     ["map", "successful_map", 1, 1],
-    ["crawl", "successful_crawl_page", 1, 10000],
+    ["crawl", "successful_crawl_page", 1, Number.MAX_SAFE_INTEGER],
     ["extract", "successful_document", 1, 10000],
     ["extract", "successful_pdf_page", 1, 10],
     ["search", "successful_search_request", 2, 1],
