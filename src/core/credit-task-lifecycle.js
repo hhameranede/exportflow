@@ -283,6 +283,23 @@ export async function reserveTaskCredits({
  * Settle only after immutable output receipts have been persisted and verified.
  * Replaying this function is safe: the ledger idempotency key is task-scoped.
  */
+export async function reserveCrawlCreditBatch({
+  env = {}, db, tenantId, taskId, sequence, units, expiresAt, now = () => new Date().toISOString(),
+} = {}) {
+  if (!Number.isSafeInteger(sequence) || sequence < 1 ||
+      !Number.isSafeInteger(units) || units < 1 || units > CRAWL_CREDIT_RESERVATION_BATCH_SIZE) {
+    throw lifecycleError("CREDIT_CRAWL_BATCH_RESERVATION_INVALID");
+  }
+  return reserveTaskCredits({
+    env, db, tenantId, taskId, operation: "crawl",
+    input: { maxPages: units },
+    reservationSequence: sequence,
+    reservationUnits: units,
+    expiresAt,
+    now,
+  });
+}
+
 export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = () => new Date().toISOString() } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
