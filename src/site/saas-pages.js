@@ -1,6 +1,6 @@
 /**
  * Executive SaaS Pricing & Checkout pages for ExportFlow.
- * Grounded in real repository plan policies (free: 1,000 req/mo, developer: 5,000 req/mo,
+ * Grounded in the published monthly EF Credits grants for each plan.
 
  */
 
@@ -55,7 +55,7 @@ function getSaasCopy(locale) {
           cta: "Démarrer gratuitement",
           features: [
             "1 000 EF Credits inclus",
-            "Opérations Fetch & Map bornées",
+            "Les 5 opérations (Fetch, Map, Crawl, Extract, Research)",
             "Protection SSRF et blocage IP privées",
             "Rétention durable des tâches (24 h)",
             "Clés API par espace de travail",
@@ -83,9 +83,9 @@ function getSaasCopy(locale) {
           ctaSandbox: "Tester Pro (Sandbox)",
           features: [
             "25 000 EF Credits / mois",
-            "Débit élevé et rafales prioritaires",
+            "Un seul solde EF Credits partagé entre toutes les opérations",
             "OAuth 2.0 & connecteurs MCP multi-espaces",
-            "Surveillance de sites web (monitoring)",
+            "Aucun plafond fixe de pages ou d’URLs au niveau de la tâche",
             "Journaux d’audit & accompagnement dédié",
           ],
         },
@@ -100,7 +100,7 @@ function getSaasCopy(locale) {
       benefitsTitle: "Pourquoi s’abonner à ExportFlow ?",
       benefitsLead: "Un solde EF Credits unique : une couche d’infrastructure fiable qui fait gagner des semaines d’ingénierie à votre équipe.",
       benefits: [
-        ["Coûts et limites prévisibles", "Chaque tâche déclare ses plafonds (1 MiB, 8 s, 3 redirections). Aucune mauvaise surprise sur votre facture en fin de mois."],
+        ["Facturation EF Credits prévisible", "Un solde EF Credits unique gouverne l’admission et la facturation. Les garde-fous techniques et la capacité Cloudflare restent distincts des quotas commerciaux par tâche."],
         ["Sécurité zéro-confiance intégrée", "Le garde-fou SSRF bloque automatiquement les réseaux privés, métadonnées cloud et adresses IP brutes avant tout appel réseau."],
         ["Preuves vérifiables attachées", "Chaque résultat retourne l’URL finale, le statut HTTP, les redirections suivies et l’horodatage exact pour vos audits IA."],
         ["Agnostique de vos modèles IA", "Connectez librement Claude, Gemini, GPT ou vos orchestrateurs internes via REST JSON ou le protocole MCP."],
@@ -112,8 +112,8 @@ function getSaasCopy(locale) {
       compareRows: [
         ["EF Credits mensuels", "1 000", "5 000", "25 000"],
         ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
-        ["Map, Crawl & Extract structuré", false, true, true],
-        ["URL-first Research (EF Credits-based per-source billing)", false, true, true],
+        ["Map, Crawl & Extract structuré", true, true, true],
+        ["URL-first Research (1 EF Credit per successfully fetched source)", true, true, true],
         ["Clés idempotentes & état durable (24 h)", true, true, true],
         ["Protection SSRF fail-closed", true, true, true],
         ["OAuth 2.0 / MCP multi-espaces", false, true, true],
@@ -176,7 +176,7 @@ function getSaasCopy(locale) {
           cta: "ابدأ مجاناً",
           features: [
             "1,000 EF Credits شهرياً",
-            "عمليات Fetch وMap محددة الحدود",
+            "العمليات الخمس (Fetch, Map, Crawl, Extract, Research)",
             "حماية SSRF وحظر الشبكات الخاصة",
             "حفظ حالة المهام لمدة 24 ساعة",
             "مفاتيح API خاصة بمساحة العمل",
@@ -204,9 +204,9 @@ function getSaasCopy(locale) {
           ctaSandbox: "اختبر Pro (Sandbox)",
           features: [
             "25,000 EF Credits / شهر",
-            "سعة أعلى وأولوية في التنفيذ",
+            "لا توجد حصة ثابتة للصفحات أو الروابط على مستوى المهمة",
             "OAuth 2.0 واتصالات MCP متعددة المساحات",
-            "مراقبة المواقع الإلكترونية",
+            "رصيد EF Credits واحد مشترك بين جميع العمليات",
             "سجلات تدقيق ومرافقة مخصصة",
           ],
         },
@@ -221,7 +221,7 @@ function getSaasCopy(locale) {
       benefitsTitle: "لماذا تشترك في ExportFlow؟",
       benefitsLead: "رصيد EF Credits موحد لكل العمليات: بنية تنفيذ موثوقة توفر أسابيع من العمل الهندسي.",
       benefits: [
-        ["تكاليف وحدود واضحة", "كل مهمة تحدد سقفها مسبقاً (1 MiB، 8 ثوانٍ، 3 تحويلات) دون فواتير مفاجئة."],
+        ["استهلاك واضح عبر EF Credits", "رصيد EF Credits واحد يحكم قبول المهام واحتساب الاستهلاك. تبقى قيود الأمان والموارد التقنية منفصلة عن الحصص التجارية الثابتة لكل مهمة."],
         ["حماية SSRF مدمجة", "حظر تلقائي للشبكات الخاصة وعناوين IP المباشرة قبل أي اتصال خارجي."],
         ["أدلة قابلة للتحقق", "كل استجابة تتضمن الرابط النهائي والحالة والتوقيت الدقيق."],
         ["مستقلة عن نماذج الذكاء الاصطناعي", "اعمل مع أي نموذج أو إطار عمل عبر REST JSON أو MCP."],
@@ -234,7 +234,7 @@ function getSaasCopy(locale) {
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
         ["Map وCrawl وExtract المنظم", false, true, true],
-        ["Research المعتمد على الروابط (فوترة EF Credits لكل مصدر ناجح)", false, true, true],
+        ["Research المعتمد على الروابط (1 EF Credit لكل مصدر ناجح)", true, true, true],
         ["Idempotency وحفظ الحالة (24 ساعة)", true, true, true],
         ["حماية SSRF التلقائية", true, true, true],
         ["OAuth 2.0 / MCP متعدد المساحات", false, true, true],
@@ -296,7 +296,7 @@ function getSaasCopy(locale) {
         cta: "Start for free",
         features: [
           "1,000 EF Credits included",
-          "Bounded Fetch & Map operations",
+          "All 5 operations (Fetch, Map, Crawl, Extract, Research)",
           "Fail-closed SSRF & private IP protection",
           "24-hour durable task retention",
           "Workspace-scoped API keys",
@@ -324,9 +324,9 @@ function getSaasCopy(locale) {
         ctaSandbox: "Test Pro (Sandbox)",
         features: [
           "25,000 EF Credits / month",
-          "Higher concurrency & burst headroom",
+          "No fixed task-level URL or page quotas",
           "Multi-tenant OAuth 2.0 & MCP connections",
-          "Website monitoring readiness",
+          "One EF Credits balance across every operation",
           "Audit logs & dedicated onboarding guidance",
         ],
       },
@@ -341,7 +341,7 @@ function getSaasCopy(locale) {
     benefitsTitle: "Why teams subscribe to ExportFlow",
     benefitsLead: "One EF Credits balance across operations — production execution guardrails that save weeks of custom infrastructure work.",
     benefits: [
-      ["Predictable costs & ceilings", "Every request enforces explicit bounds (1 MiB, 8s timeout, 3 redirects). Zero runaway bills at month end."],
+      ["One transparent EF Credits balance", "EF Credits govern task admission and billing. Technical safety safeguards and Cloudflare capacity remain separate from fixed commercial per-task quotas."],
       ["Built-in zero-trust security", "SSRF egress guards block private networks, cloud metadata endpoints, and raw IP literals before connecting."],
       ["Verifiable source evidence", "Every task envelope preserves final URLs, HTTP status codes, redirect hops, and UTC timestamps."],
       ["Model-agnostic REST & MCP", "Connect any model provider or custom agent orchestrator through one stable JSON contract."],
@@ -353,8 +353,8 @@ function getSaasCopy(locale) {
     compareRows: [
       ["Monthly EF Credits", "1,000", "5,000", "25,000"],
       ["Bounded HTTP Fetch (1 MiB / 8 s / 3 hops)", true, true, true],
-      ["Map, Crawl & structured Extract", false, true, true],
-      ["URL-first Research (EF Credits-based per-source billing)", false, true, true],
+      ["Map, Crawl & structured Extract", true, true, true],
+      ["URL-first Research (1 EF Credit per successfully fetched source)", true, true, true],
       ["Idempotency & durable state (24 h)", true, true, true],
       ["Fail-closed SSRF egress protection", true, true, true],
       ["Multi-tenant OAuth 2.0 / MCP access", false, true, true],
