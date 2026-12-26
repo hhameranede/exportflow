@@ -1366,9 +1366,9 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
 
   assert.equal(researchTool.inputSchema.properties.urls.type, "array");
   assert.equal(researchTool.inputSchema.properties.urls.maxItems, undefined);
-  assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, 250);
-  assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, 500);
-  assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, 5);
+  assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, undefined);
+  assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, undefined);
+  assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, undefined);
   assert.deepEqual(researchTool.inputSchema.required, ["urls", "schema"]);
   assert.equal(researchTool.inputSchema.properties.query, undefined);
   assert.equal(researchTool.inputSchema.properties.source, undefined);
