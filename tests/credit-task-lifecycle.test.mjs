@@ -500,6 +500,19 @@ test("rolling Crawl settlement applies min_charge once across all reservation tr
         Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1)),
         { digests: Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(64, "a")) }) },
     });
+    fixture.sqlite.prepare(
+      "UPDATE tasks SET usage_json=? WHERE tenant_id=? AND task_id=?",
+    ).run(JSON.stringify({
+      billableOutput: candidate("crawl", "successful_crawl_page",
+        Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1)),
+        { digests: Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(64, "a")) }),
+    }), TENANT, taskId);
+    const persistedCandidate = JSON.parse(fixture.sqlite.prepare(
+      "SELECT usage_json FROM tasks WHERE tenant_id=? AND task_id=?",
+    ).get(TENANT, taskId).usage_json).billableOutput;
+    assert.equal(persistedCandidate.schemaVersion, 1);
+    assert.equal(persistedCandidate.successfulUnits, 10);
+
     for (let index = 1; index <= 10; index += 1) {
       insertSourceReceipt(fixture.sqlite, {
         id: taskId + ":crawl:page:" + index,
