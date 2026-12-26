@@ -738,8 +738,7 @@ export async function executeDurableTask({
     }
   }
 
-  if (row.operation === "map") {
-    if (typeof startMap !== "function") return { ok: false, httpStatus: 503, code: "MAP_COORDINATOR_UNAVAILABLE", message: "The resumable Map coordinator is not configured." };
+  if (row.operation === "map" && typeof startMap === "function") {
     const wasRunning = row.state === "running";
     if (row.state === "accepted") {
       try {
