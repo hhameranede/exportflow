@@ -304,7 +304,10 @@ export class MapCoordinator {
     }
     const counts = this.one("SELECT COUNT(*) AS urls FROM map_urls");
     const warnings = safeJson(state.warnings_json, []);
-    const terminal = Number(counts.urls) > 0 ? (warnings.length ? "partial" : "succeeded") : "failed";
+    const homepage = safeJson(state.homepage_json, {});
+    // Preserve Map's established billing/result contract: a valid start page is
+    // one successful Map unit even when an individual sitemap is unavailable.
+    const terminal = Number(homepage.status) >= 200 && Number(homepage.status) < 300 ? "succeeded" : "failed";
     this.sql.exec("UPDATE map_state SET status=?,url_count=?,updated_at=?,completed_at=? WHERE task_id=?",
       terminal, Number(counts.urls), new Date().toISOString(), new Date().toISOString(), state.task_id);
     await this.persistTerminal(this.one("SELECT * FROM map_state LIMIT 1"));
