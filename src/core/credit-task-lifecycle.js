@@ -438,11 +438,13 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   }
 
   // Allocate successful units to reservations in deterministic creation order.
-  // All reservations use the same immutable rate policy, and each batch's hold
-  // must be sufficient for its allocated units. Any remainder is released by
-  // ledger.settle(), which is safe to replay after an isolate restart.
+  // min_charge belongs to the Task, not to each rolling tranche: reserve holds
+  // may each include a minimum, but settlement applies the minimum once overall.
   let unallocatedUnits = billableUnits;
   let allocatedAmount = 0;
+  const baseTotal = billableUnits * Number(rule.credits_per_unit);
+  if (!Number.isSafeInteger(baseTotal)) throw lifecycleError("CREDIT_SETTLEMENT_CALCULATION_FAILED");
+  let minimumAdjustment = totalAmount - baseTotal;
   const settlementPlan = reservations.map(reservation => {
     const metadata = parseUsage(reservation.reservation_metadata_json);
     const reservedUnits = Number(metadata?.successfulUnits);
@@ -451,19 +453,11 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     }
     const units = Math.min(unallocatedUnits, reservedUnits);
     unallocatedUnits -= units;
-    let amount = 0;
-    if (units > 0) {
-      try {
-        amount = calculateCredits({
-          units,
-          creditsPerUnit: Number(rule.credits_per_unit),
-          roundingMode: rule.rounding_mode,
-          minCharge: Number(rule.min_charge),
-          maxUnits: Number(rule.max_units),
-        });
-      } catch {
-        throw lifecycleError("CREDIT_SETTLEMENT_CALCULATION_FAILED");
-      }
+    let amount = units * Number(rule.credits_per_unit);
+    if (!Number.isSafeInteger(amount)) throw lifecycleError("CREDIT_SETTLEMENT_CALCULATION_FAILED");
+    if (units > 0 && minimumAdjustment > 0) {
+      amount += minimumAdjustment;
+      minimumAdjustment = 0;
     }
     if (amount > Number(reservation.reserved_amount)) {
       throw lifecycleError("CREDIT_RESERVATION_UNDERFUNDED");
@@ -471,7 +465,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     allocatedAmount += amount;
     return { reservation, reservedUnits, units, amount };
   });
-  if (unallocatedUnits !== 0 || allocatedAmount !== totalAmount) {
+  if (unallocatedUnits !== 0 || minimumAdjustment !== 0 || allocatedAmount !== totalAmount) {
     throw lifecycleError("CREDIT_ROLLING_SETTLEMENT_ALLOCATION_INVALID");
   }
 
