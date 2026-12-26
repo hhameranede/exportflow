@@ -49,10 +49,18 @@
 - Each `setAlarm()` and delete counts as a row write. These are infrastructure safeguards, not customer plan quotas. EF Credits remain the commercial admission/billing control, but cannot guarantee availability after account-level Cloudflare Free limits are exhausted.
 - Keep alarm-driven batches small, avoid polling loops and per-field writes, and tune batch size only from measured isolated acceptance.
 
+## Map/Crawl scale follow-up — 26 December 2026
+
+- Map no longer validates a fixed URL-count maximum. It returns discovered URL entries up to a 1.2 MiB result envelope; the current invocation still fetches the seed and at most two sitemap documents to stay within Workers Free subrequest/CPU constraints.
+- Durable Crawl no longer imposes the former 500-page or depth-5 ceiling. Requested page counts are safe integers and EF Credit reservation is sized from the requested page count; the default remains 100 pages.
+- Free-tier storage safeguards remain explicit: 128 KiB/page, 512 MiB stored page-body budget per task, 65,536-URL persisted frontier guard, 100 discovered links/page, 8-page alarm batches, and 10-page result reads. These are resource-safety boundaries, not plan quotas.
+- The 512 MiB task byte budget intentionally leaves headroom below the Workers Free SQLite Durable Object per-object storage ceiling for URL rows, indexes, and state. Account-wide daily Durable Object request, row-read, row-write, compute and aggregate-storage allowances remain shared constraints.
+- This is a source-branch change only. Exact-head CI and Workerd stress tests are required; no Production acceptance or deployment is claimed.
+
 ## Not in this implementation
 
 - No Search/discovery or browser JavaScript execution.
 - No new customer-facing MCP tool; pagination extends the existing `web_task_status` tool and adds one bounded REST result route.
 - No fixed commercial URL ceiling.
-- No Map/Crawl ceiling redesign or measured Extract pricing changes.
+- No measured Extract pricing changes. Extract's per-document parser limits and Fetch's per-response/time safeguards remain technical protections, not commercial plan quotas.
 - No Production Worker deployment, D1 migration application, billing activation, DNS, secrets, permissions, merge or submission ZIP rebuild. Source listing/submission manifests and onboarding guidance were updated to describe pagination.
