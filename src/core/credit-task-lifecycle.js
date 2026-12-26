@@ -179,7 +179,19 @@ async function findTaskReservations(db, tenantId, taskId) {
     "ON l.reservation_id=r.reservation_id AND l.tenant_id=r.tenant_id AND l.entry_type='reserve' " +
     "WHERE r.tenant_id=?1 AND r.task_id=?2 ORDER BY r.created_at,r.reservation_id",
   ).bind(tenantId, taskId).all();
+  const baseKey = reservationKey(taskId);
+  const sequence = row => {
+    if (row.idempotency_key === baseKey) return 0;
+    const match = typeof row.idempotency_key === "string"
+      ? new RegExp("^" + baseKey.replace(/[.*+?^${}()|[\]\\]/g, "\\  ).bind(tenantId, taskId).all();
   return result?.results || [];
+}
+
+async function findTaskReservationByKey") + ":batch:(\\d+)$").exec(row.idempotency_key)
+      : null;
+    return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+  };
+  return (result?.results || []).sort((left, right) => sequence(left) - sequence(right));
 }
 
 async function findTaskReservationByKey(db, tenantId, taskId, idempotencyKey) {
