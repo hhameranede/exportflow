@@ -836,6 +836,35 @@ test("sitemap parser decodes XML entities and filters off-origin and unsafe URLs
   assert.deepEqual(extractSitemapLocations(xml, "https://example.com/", 10), ["https://example.com/a&b"]);
 });
 
+test("mapWebsite returns large URL sets until its response-byte budget is reached", async () => {
+  const links = Array.from({ length: 12_000 }, (_, index) =>
+    "https://example.com/path/" + index + "/" + "x".repeat(100)
+  );
+  const result = await mapWebsite({ url: "https://example.com/" }, {
+    maxUrls: Number.MAX_SAFE_INTEGER,
+    parseHtmlLinks: async () => links,
+    fetchResource: async (url) => {
+      if (url.endsWith("/robots.txt")) return {
+        status: 200, body: "User-agent: *", bytes: 14,
+        contentType: "text/plain", finalUrl: url,
+      };
+      if (url.endsWith("/sitemap.xml")) return {
+        status: 404, body: "", bytes: 0,
+        contentType: "text/plain", finalUrl: url,
+      };
+      return {
+        status: 200, body: "<html><body>seed</body></html>", bytes: 32,
+        contentType: "text/html; charset=utf-8", finalUrl: url,
+      };
+    },
+  });
+
+  assert.ok(result.urls.length > 250);
+  assert.equal(result.urlResultsTruncated, true);
+  assert.ok(new TextEncoder().encode(JSON.stringify(result.urls)).byteLength <= MAP_CRAWL_LIMITS.maxResultBytes);
+  assert.ok(result.warnings.some(warning => warning.includes("response-size budget")));
+});
+
 test("mapWebsite discovers sitemap URLs and allowed same-origin links", async () => {
   const calls = [];
   const fakeFetch = async (url) => {
