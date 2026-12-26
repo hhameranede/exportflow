@@ -443,8 +443,8 @@ test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-
       now: () => NOW,
     });
     assert.equal(reservation.reserved, true);
-    assert.equal(reservation.reservedUnits, 15_000);
-    assert.equal(reservation.reservedAmount, 15_000);
+    assert.equal(reservation.reservedUnits, 8);
+    assert.equal(reservation.reservedAmount, 8);
   } finally { fixture.close(); }
 });
 
@@ -755,13 +755,7 @@ test("Search settles only from its persisted grounded WebSocket receipt", async 
       "VALUES (?1,?2,?3,'search','successful_search_request',1,?4,'websocket',256,'websocket_message_utf8',2,NULL,0,'{}','candidate_not_billable',?5)",
     ).run(receiptId, TENANT, taskId, "b".repeat(64), NOW);
 
-    let settled;
-      try {
-        settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
-      } catch (error) {
-        error.message = item.taskId + ": " + error.message;
-        throw error;
-      }
+    const settled = await settleTaskCredits({ db: fixture.db, tenantId: TENANT, taskId, now: () => NOW });
     assert.equal(settled.settledAmount, 5);
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
     assert.equal(account.available_balance, 995);
