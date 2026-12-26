@@ -750,9 +750,7 @@ export async function mapWebsite(input, options = {}) {
     sitemaps: context.sitemap.fetched,
     urls,
     urlResultsTruncated,
-    warnings: urlResultsTruncated
-      ? [...context.warnings, "Map results reached the response-size budget; use a narrower seed or sitemap for additional batches."]
-      : context.warnings,
+    warnings,
     sources: [
       makeSource(context.requestedUrl, context.homepage, "map_start_page", context.homepageMetadata),
       ...context.sitemap.fetched.map((item) => ({
@@ -762,7 +760,6 @@ export async function mapWebsite(input, options = {}) {
         evidence: [{ type: "sitemap", status: item.status, bytes: item.bytes }],
       })),
     ],
-    warnings: context.warnings,
   };
 }
 
