@@ -4,7 +4,8 @@ import { extractHtmlPageMetadata } from "./extract.js";
 export const MAP_CRAWL_LIMITS = Object.freeze({
   maxPages: 10,
   maxDepth: 3,
-  maxUrls: 250,
+  maxUrls: Number.MAX_SAFE_INTEGER,
+  maxResultBytes: 1_200_000,
   maxSitemaps: 2,
   maxPageBytes: 262_144,
   maxRobotsBytes: 524_288,
@@ -411,7 +412,7 @@ function throwIfTaskCancelled(signal) {
 
 function validateOptions(input, maximum, fallback, name) {
   const value = input === undefined ? fallback : input;
-  if (!Number.isInteger(value) || value < 1 || value > maximum) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
     throw new MapCrawlError("INVALID_LIMIT", name + " is outside the supported range.", 400);
   }
   return value;
@@ -495,13 +496,17 @@ async function createSiteContext(input, options) {
 
 
 export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
-  maxPages: 500,
+  // No fixed page-count ceiling: EF Credits admit the requested work. These byte,
+  // frontier and per-alarm budgets keep each tenant-scoped DO inside Free storage.
+  maxPages: Number.MAX_SAFE_INTEGER,
   defaultPages: 100,
-  maxDepth: 5,
-  maxUrls: 2_500,
+  maxDepth: Number.MAX_SAFE_INTEGER,
+  maxUrls: 65_536,
   maxLinksPerPage: 100,
   maxPageBytes: 131_072,
-  maxTotalBytes: 33_554_432,
+  // Leave headroom below the 1 GiB Workers Free SQLite DO ceiling for indexes
+  // and frontier metadata. This is an infrastructure budget, not a plan quota.
+  maxTotalBytes: 536_870_912,
   batchSize: 8,
   maxAttempts: 3,
   maxPageRead: 10,
@@ -548,12 +553,12 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
     "maxPages",
   );
   const maxDepth = input?.maxDepth === undefined ? 2 : input.maxDepth;
-  if (!Number.isInteger(maxDepth) || maxDepth < 0 || maxDepth > CRAWL_COORDINATOR_LIMITS.maxDepth) {
+  if (!Number.isSafeInteger(maxDepth) || maxDepth < 0) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
   }
   const maxUrls = Math.min(
     CRAWL_COORDINATOR_LIMITS.maxUrls,
-    Math.max(100, maxPages * 5),
+    Math.max(100, maxPages * (CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1)),
   );
   const context = await createSiteContext(input, {
     ...options,
@@ -708,20 +713,28 @@ export async function fetchCrawlCoordinatorPage(item, session, options = {}) {
 }
 
 export async function mapWebsite(input, options = {}) {
-  const maxUrls = validateOptions(options.maxUrls, MAP_CRAWL_LIMITS.maxUrls, 20, "maxUrls");
+  const maxUrls = validateOptions(options.maxUrls, MAP_CRAWL_LIMITS.maxUrls, Number.MAX_SAFE_INTEGER, "maxUrls");
   const context = await createSiteContext(input, { ...options, maxUrls });
   throwIfTaskCancelled(options.signal);
   const seen = new Set([context.homepage.finalUrl || context.requestedUrl]);
   const sitemapUrls = new Set(context.sitemap.urls);
   const urls = [];
+  const warnings = [...context.warnings];
+  let urlResultBytes = 2;
+  let urlResultsTruncated = false;
 
   for (const url of [...context.sitemap.urls, ...context.links]) {
     if (url === context.requestedUrl || seen.has(url)) continue;
     seen.add(url);
-    urls.push({
-      url,
-      discoveredBy: sitemapUrls.has(url) ? "sitemap" : "link",
-    });
+    const item = { url, discoveredBy: sitemapUrls.has(url) ? "sitemap" : "link" };
+    const itemBytes = new TextEncoder().encode(JSON.stringify(item)).byteLength + (urls.length ? 1 : 0);
+    if (urlResultBytes + itemBytes > MAP_CRAWL_LIMITS.maxResultBytes) {
+      urlResultsTruncated = true;
+      warnings.push("Map results reached the response-size budget; use a narrower seed or sitemap for additional batches.");
+      break;
+    }
+    urls.push(item);
+    urlResultBytes += itemBytes;
     if (urls.length >= maxUrls) break;
   }
 
@@ -743,6 +756,8 @@ export async function mapWebsite(input, options = {}) {
     },
     sitemaps: context.sitemap.fetched,
     urls,
+    urlResultsTruncated,
+    warnings,
     sources: [
       makeSource(context.requestedUrl, context.homepage, "map_start_page", context.homepageMetadata),
       ...context.sitemap.fetched.map((item) => ({
