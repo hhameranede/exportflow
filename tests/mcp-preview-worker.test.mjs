@@ -270,17 +270,17 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
           const requestUrl = typeof request === "string" ? request : request.url;
           const requestMethod = typeof request === "string" ? "POST" : request.method;
           namespaceCalls.push({ method: "fetch-enter", url: requestUrl, methodName: requestMethod });
-          const url = new URL(requestUrl);
-          namespaceCalls.push({ method: "fetch", path: url.pathname, methodName: requestMethod });
+          const path = requestUrl.endsWith("/start") ? "/start" : requestUrl.endsWith("/urls") ? "/urls" : requestUrl;
+          namespaceCalls.push({ method: "fetch", path, methodName: requestMethod });
           const taskId = id.slice(id.indexOf(":") + 1);
-          if (url.pathname === "/start") {
+          if (path === "/start") {
             startPayload = { id, taskId, url: request.url };
             return new Response(JSON.stringify({
               accepted: true, replayed: false,
               status: { taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
             }), { status: 202, headers: { "content-type": "application/json" } });
           }
-          if (url.pathname === "/urls") {
+          if (path === "/urls") {
             return new Response(JSON.stringify({
               taskId,
               urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
