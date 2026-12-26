@@ -593,7 +593,13 @@ export class CrawlCoordinator {
     // EF Credits are reserved in small durable batches, not against a fixed
     // task-wide page maximum. The reservation ledger is the restart-safe
     // source of truth; never begin a batch that is not fully reserved.
-    if (batch.length > 0 && this.env.EXPORTFLOW_AUTH_DB) {
+    if (batch.length > 0 && this.env.EF_CREDITS_BILLING_ENABLED === "true") {
+      if (!this.env.EXPORTFLOW_AUTH_DB) {
+        // Billing-enabled Tasks must never make outbound requests without a
+        // durable reservation ledger. Missing D1 is a retryable service fault.
+        await this.ctx.storage.setAlarm(Date.now() + 10_000);
+        return;
+      }
       const reservationBudget = await getCrawlCreditReservationBudget({
         db: this.env.EXPORTFLOW_AUTH_DB,
         tenantId: state.tenant_id,
