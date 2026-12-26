@@ -585,10 +585,12 @@ export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
   alarmDelayMs: 1_000,
 });
 
-export function serializeRobotsPolicy(policy) {
+export function serializeRobotsPolicy(policy, { maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps } = {}) {
+  const sitemapLimit = Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0
+    ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps;
   return {
     productToken: policy?.productToken || "ExportFlowBot",
-    sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
+    sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, sitemapLimit) : [],
     rules: Array.isArray(policy?.rules) ? policy.rules.slice(0, 20_000).map(rule => ({
       type: rule.type,
       path: rule.path,
@@ -597,7 +599,9 @@ export function serializeRobotsPolicy(policy) {
   };
 }
 
-export function restoreRobotsPolicy(value) {
+export function restoreRobotsPolicy(value, { maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps } = {}) {
+  const sitemapLimit = Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0
+    ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps;
   const rules = (Array.isArray(value?.rules) ? value.rules : []).flatMap(rule => {
     if (!rule || !["allow", "disallow"].includes(rule.type) ||
         typeof rule.path !== "string" || !rule.path.startsWith("/") ||
@@ -608,7 +612,7 @@ export function restoreRobotsPolicy(value) {
   return {
     productToken: typeof value?.productToken === "string" ? value.productToken : "ExportFlowBot",
     rules,
-    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
+    sitemaps: Array.isArray(value?.sitemaps) ? value.sitemaps.slice(0, sitemapLimit) : [],
   };
 }
 
