@@ -102,6 +102,12 @@ jobs:
       node --check cloudflare/research-acceptance/worker.js
       node --check scripts/acceptance/research-coordinator-local-runtime.mjs
       node scripts/acceptance/research-coordinator-local-runtime.mjs
+   - name: Run Map Durable Object with local D1, EF Credits and persistent SQLite
+     timeout-minutes: 10
+     run: |
+      node --check cloudflare/map-acceptance/worker.js
+      node --check scripts/acceptance/map-coordinator-local-runtime.mjs
+      node scripts/acceptance/map-coordinator-local-runtime.mjs
    - name: Syntax-check the untrusted-content overhead diagnostic
      run: node --check scripts/benchmarks/content-trust-overhead.mjs
    - name: Measure bounded untrusted-content envelope overhead (Node diagnostic only)
