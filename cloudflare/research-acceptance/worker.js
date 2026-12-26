@@ -86,8 +86,16 @@ export class ResearchAcceptanceCoordinator extends ResearchCoordinator {
     // scheduled timestamp is due; production uses the platform alarm event.
     if (request.method === "POST" && url.pathname === "/__pump_due_alarm") {
       const alarmAt = await this.ctx.storage.getAlarm();
-      if (alarmAt !== null && alarmAt <= Date.now()) await this.alarm();
-      return json({ alarmAt, now: Date.now(), due: alarmAt !== null && alarmAt <= Date.now() });
+      const due = alarmAt !== null && alarmAt <= Date.now();
+      if (due) {
+        try { await this.alarm(); }
+        catch (error) {
+          return json({ error: error?.message || "research_alarm_failed",
+            name: error?.name || "Error", stack: String(error?.stack || "").slice(0, 4000),
+            alarmAt, now: Date.now() }, 500);
+        }
+      }
+      return json({ alarmAt, now: Date.now(), due });
     }
     return super.fetch(request);
   }
