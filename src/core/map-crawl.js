@@ -750,7 +750,9 @@ export async function mapWebsite(input, options = {}) {
     sitemaps: context.sitemap.fetched,
     urls,
     urlResultsTruncated,
-    warnings,
+    warnings: urlResultsTruncated
+      ? [...context.warnings, "Map results reached the response-size budget; use a narrower seed or sitemap for additional batches."]
+      : context.warnings,
     sources: [
       makeSource(context.requestedUrl, context.homepage, "map_start_page", context.homepageMetadata),
       ...context.sitemap.fetched.map((item) => ({
