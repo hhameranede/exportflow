@@ -146,7 +146,7 @@ export function isAllowedByRobots(urlInput, policy) {
   return best.some((rule) => rule.type === "allow");
 }
 
-export function parseRobotsSitemaps(policy, origin) {
+export function parseRobotsSitemaps(policy, origin, maxSitemaps = MAP_CRAWL_LIMITS.maxSitemaps) {
   const output = [];
   for (const sitemap of policy.sitemaps) {
     try {
@@ -156,7 +156,7 @@ export function parseRobotsSitemaps(policy, origin) {
       // External or otherwise disallowed sitemap origins are intentionally ignored.
     }
   }
-  return output.slice(0, MAP_CRAWL_LIMITS.maxSitemaps);
+  return output.slice(0, Number.isSafeInteger(maxSitemaps) && maxSitemaps >= 0 ? maxSitemaps : MAP_CRAWL_LIMITS.maxSitemaps);
 }
 
 export function extractSitemapLocations(xml, baseUrl, maxUrls = MAP_CRAWL_LIMITS.maxUrls) {
@@ -375,7 +375,7 @@ async function fetchSitemaps(policy, origin, fetchResource, warnings, maxUrls) {
 
 /** Fetch one bounded sitemap document for a Durable Map alarm. */
 export async function fetchMapSitemapDocument({
-  sitemapUrl, origin, policy, fetchResource = fetchPublicResource, signal,
+  sitemapUrl, origin, policy, fetchResource = fetchPublicResource, signal, onUsageReceipt,
 } = {}) {
   const response = await fetchResource(sitemapUrl, {
     maxBytes: MAP_CRAWL_LIMITS.maxSitemapBytes,
@@ -384,6 +384,7 @@ export async function fetchMapSitemapDocument({
     userAgent: EXPORTFLOW_CRAWLER_USER_AGENT,
     allowedOrigin: origin,
     ...(signal ? { signal } : {}),
+    ...(typeof onUsageReceipt === "function" ? { onUsageReceipt } : {}),
   });
   if (response.status === 404) {
     return {
@@ -394,6 +395,7 @@ export async function fetchMapSitemapDocument({
   if (response.status < 200 || response.status >= 300) {
     return {
       fetched: null, childSitemaps: [], urls: [],
+      retryable: [408, 425, 429].includes(response.status) || response.status >= 500,
       warnings: ["Sitemap returned HTTP " + response.status + "."],
     };
   }
@@ -503,7 +505,7 @@ async function createSiteContext(input, options) {
         urls: [],
         fetched: [],
         pending: parseRobotsSitemaps(robots.policy, origin).length
-          ? parseRobotsSitemaps(robots.policy, origin)
+          ? parseRobotsSitemaps(robots.policy, origin, options.maxSitemaps)
           : [new URL("/sitemap.xml", origin).href],
       }
     : await fetchSitemaps(
@@ -553,7 +555,14 @@ async function createSiteContext(input, options) {
 }
 
 export function createMapSeedContext(input, options = {}) {
-  return createSiteContext(input, { ...options, skipSitemaps: true });
+  return createSiteContext(input, {
+    ...options,
+    skipSitemaps: true,
+    // Durable Map persists every same-origin robots sitemap declaration and
+    // processes it across bounded alarms; the synchronous Map/Crawl paths
+    // retain their existing per-invocation sitemap budget.
+    maxSitemaps: Number.MAX_SAFE_INTEGER,
+  });
 }
 
 
@@ -576,7 +585,7 @@ export const CRAWL_COORDINATOR_LIMITS = Object.freeze({
   alarmDelayMs: 1_000,
 });
 
-function serializeRobotsPolicy(policy) {
+export function serializeRobotsPolicy(policy) {
   return {
     productToken: policy?.productToken || "ExportFlowBot",
     sitemaps: Array.isArray(policy?.sitemaps) ? policy.sitemaps.slice(0, MAP_CRAWL_LIMITS.maxSitemaps) : [],
@@ -588,7 +597,7 @@ function serializeRobotsPolicy(policy) {
   };
 }
 
-function restoreRobotsPolicy(value) {
+export function restoreRobotsPolicy(value) {
   const rules = (Array.isArray(value?.rules) ? value.rules : []).flatMap(rule => {
     if (!rule || !["allow", "disallow"].includes(rule.type) ||
         typeof rule.path !== "string" || !rule.path.startsWith("/") ||
