@@ -1,6 +1,6 @@
 # ADR: EF Credits-bounded unbounded tool execution on Cloudflare Workers Free
 
-- **Status:** Accepted direction; implementation is staged and not yet complete.
+- **Status:** Accepted direction; durable Map, Crawl and Research implementations are in PR #532. Exact-head Worker CI and Usage Metering passed on the preceding head; the new >2,500-frontier regression test is awaiting exact-head CI. Site UI QA is also running on the current head. No Production acceptance, migration, deployment, merge or billing activation is implied.
 - **Date:** 2026-12-26
 - **Scope:** ExportFlow Fetch, Map, Crawl, Extract, Research and Screenshot.
 - **Non-goal:** Re-enable Search, add browser automation, or move workloads to paid infrastructure.
@@ -11,17 +11,17 @@ Remove arbitrary, product-level per-task URL/page/frontier ceilings where an ope
 
 This is **unbounded by product quota, not physically infinite**. The Cloudflare account's Free-tier limits, per-resource safety limits, the caller's optional scope settings, and available EF Credits still apply. Do not advertise unlimited throughput or guaranteed completion.
 
-## Current implementation gaps
+## Implementation status in PR #532
 
-The reviewed PR #532 source currently has these coupled constraints:
+The previous static Map/Crawl/Research product ceilings are removed from the durable customer execution paths:
 
-- Map: 250 URL output ceiling, up to 2 sitemap documents, 4 MiB aggregate site-context bytes, and synchronous single-invocation execution.
-- Crawl: 500 pages, 2,500 URL frontier, 32 MiB task response bytes, 100 discovered links per page, depth 5, 128 KiB per page, and 8 pages per alarm.
-- Research: per-source Durable Object execution, persisted recovery and paginated result reads already exist; however, input registration still arrives as one task payload and the coordinator has a 65,536-byte request ceiling.
-- Crawl credit reservation currently defaults to 100 pages and rejects a request above 10,000 units. A static maximum reservation conflicts with credit-governed execution.
-- Extract is one document per task; its PDF/CSV/Office parser caps are parser/memory/CPU safety ceilings, not plan quotas. Removing them without streaming/incremental parsers would make Workers Free execution unsafe.
-- Fetch and Screenshot are single-resource operations. Their per-resource byte, redirect, timeout and image/viewport safeguards are not volume quotas.
-- Search remains absent from the customer-facing catalog by design.
+- **Map:** REST/MCP Map dispatches to a SQLite-backed Durable Object. It recursively processes robots.txt sitemap declarations and sitemap indexes, deduplicates canonical same-origin URLs, handles up to four sitemap documents per alarm, applies storage backpressure below the 1 GiB per-object ceiling, and exposes keyset URL pagination (10 per read). There is no fixed total URL or sitemap count unless the caller supplies optional `maxUrls`. The legacy synchronous Map helper retains its smaller technical limits and is not the durable customer path.
+- **Crawl:** the durable coordinator has no fixed page, depth, URL-frontier, link-count or aggregate task-byte maximum. It persists the frontier and pages in SQLite, processes eight pages per alarm, paginates ten page records per read, reserves EF Credits in rolling batches before outbound fetches, and pauses with an explicit partial result before the per-object SQLite storage ceiling. Each fetched page remains capped at 128 KiB.
+- **Research:** the coordinator accepts source manifests in bounded idempotent chunks, stores stable source indexes, processes up to three sources per alarm, retries transient failures, persists per-source receipts, and exposes keyset result pagination. Research remains one EF Credit per successfully fetched source.
+- **Verified scale coverage on the preceding exact head:** Map discovered and paginated 321 URLs; Crawl completed 501 pages using rolling EF Credit reservations; Research manifest intake covered 256 supplied sources. Worker CI reported 1,153/1,153 tests passing, and the full local Workerd Research/D1/EF Credits lifecycle passed with 101 successful receipts, one failed source, partial settlement and restart recovery.
+- **New acceptance test pending:** a regression test now seeds and persists a 2,600-URL Crawl frontier, exceeding the former 2,500 frontier threshold. It must pass on the new exact PR head before this acceptance item is closed.
+- **Still intentionally bounded:** Extract remains one document per task; PDF/CSV/Office parser input, decompression, row/page and output caps remain CPU/memory safety ceilings until incremental parsing is designed and benchmarked. Fetch and Screenshot remain single-resource operations with byte, redirect, timeout and viewport safeguards.
+- **Search** remains absent from the customer-facing catalog by design.
 
 ## Required execution model
 
@@ -67,14 +67,14 @@ These are not customer-plan quotas and must not be removed just to claim unlimit
 - Keep result response pages bounded (for example, the current 10-record / 900 KB Research page); pagination size is a transport safety setting, not a total result cap.
 - Keep task retention/cleanup and tenant isolation. A task must never monopolize one Durable Object or grow an in-memory frontier proportional to the whole site.
 
-## Implementation sequence
+## Implementation sequence and remaining gates
 
-1. **Credit reservation foundation:** remove the Crawl 10,000-unit ceiling and static default-100 reservation; reserve dynamically from the tenant's available EF Credits and the active rate rule, then pass the reserved unit ceiling to the coordinator. Add exact settlement/release tests.
-2. **Crawl:** remove static page/frontier/32 MiB task ceilings; make the persisted frontier and output pagination storage-aware; preserve bounded per-alarm batches, per-page bytes and safe depth semantics. Return a resumable partial/capacity-paused state instead of silently truncating a frontier.
-3. **Map:** add a durable sitemap/link coordinator with recursive sitemap-index traversal and paginated URL results. No fixed 250 URL or 2-sitemap task ceiling.
-4. **Research:** add chunked manifest ingestion with stable source indexes, idempotency and duplicate detection; no hidden per-request manifest ceiling.
-5. **Extract:** design and benchmark incremental CSV/PDF/Office parsing. Raise only the parser ceilings that can be supported under Workers Free CPU/memory and DO storage; never remove them blindly.
-6. **Cross-tool acceptance:** test more than 250 Map URLs, more than 2 sitemap files, more than 500 Crawl pages, more than 2,500 frontier URLs, large Research manifests, restarts between batches, pagination, robots/egress boundaries, concurrent tasks, storage pressure, exhausted credits, and exhausted Free-tier capacity.
+1. **EF Credit reservation foundation — implemented:** Crawl no longer uses the old static default-100 or 10,000-unit ceiling; rolling reservations and idempotent settlement/release tests are in PR #532.
+2. **Durable Crawl — implemented:** persisted frontier, bounded alarm batches, paginated pages, per-page safety cap and storage-aware partial completion are in PR #532.
+3. **Durable Map — implemented:** recursive sitemap/link coordination, same-origin/robots checks, URL deduplication, storage backpressure and keyset pagination are in PR #532.
+4. **Chunked Research — implemented:** bounded manifest chunks, stable indexes, restart recovery, source receipts, partial settlement and paginated results are in PR #532.
+5. **Extract parser evolution — deferred:** design and benchmark incremental CSV/PDF/Office parsing before raising parser safety ceilings; do not remove them blindly.
+6. **Remaining cross-tool acceptance:** pass the new >2,500 Crawl-frontier regression test on the exact head; then cover concurrent Map/Crawl/Research tasks, explicit storage-pressure recovery, exhausted EF Credits, and Cloudflare Free capacity exhaustion. Distinguish infrastructure backpressure from credit depletion.
 
 ## Acceptance rules
 
