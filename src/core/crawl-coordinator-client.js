@@ -90,9 +90,9 @@ function getMapStub(namespace, tenantId, taskId) {
   return stub;
 }
 async function callMap(stub, path, payload) {
-  const response = await stub.fetch(new Request("https://map-coordinator.internal" + path, {
+  const response = await stub.fetch("https://map-coordinator.internal" + path, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
-  }));
+  });
   let result;
   try { result = await response.json(); } catch { throw new Error("Map coordinator returned invalid JSON."); }
   if (!response.ok) {
