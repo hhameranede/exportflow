@@ -13,12 +13,12 @@ function makeSqlStorage() {
     databaseSize: 0,
     exec(query, ...params) {
       const trimmed = query.trimStart();
-      if (/^(CREATE|DROP|ALTER)\\b/i.test(trimmed)) {
+      if (/^(CREATE|DROP|ALTER)\b/i.test(trimmed)) {
         database.exec(query);
         return { toArray: () => [] };
       }
       const statement = database.prepare(query);
-      const reads = /^(SELECT|PRAGMA|WITH)\\b/i.test(trimmed) || /\\bRETURNING\\b/i.test(query);
+      const reads = /^(SELECT|PRAGMA|WITH)\b/i.test(trimmed) || /\bRETURNING\b/i.test(query);
       const result = reads ? statement.all(...params) : statement.run(...params);
       return { toArray: () => Array.isArray(result) ? result : [] };
     },
