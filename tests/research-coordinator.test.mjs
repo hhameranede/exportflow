@@ -615,7 +615,7 @@ test("concurrent Research alarm deliveries claim each source once and settle one
     EF_CREDITS_BILLING_ENABLED: "true",
     RESEARCH_EXECUTE_TASK: async (value, options) => {
       sourceCalls.push(value.urls[0]);
-      if (sourceCalls.length === 3) releaseConcurrentBatch();
+      if (sourceCalls.length === 2) releaseConcurrentBatch();
       await concurrentBatch;
       return executeWebTask(value, { ...options, researchAdapter: adapter });
     },
