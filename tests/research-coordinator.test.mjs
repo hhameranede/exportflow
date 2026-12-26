@@ -3,6 +3,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { ResearchCoordinator } from "../src/core/research-coordinator.js";
+import { startResearchCoordinator } from "../src/core/crawl-coordinator-client.js";
 import { executeWebTask } from "../src/core/tasks.js";
 import { createResearchPipeline } from "../src/core/research.js";
 import { executeDurableTask, finalizeDurableResearchTask, getDurableTask } from "../src/core/task-store.js";
@@ -63,6 +64,70 @@ function makeResearchAdapter() {
     now: () => "2026-12-25T10:00:00.000Z",
   });
 }
+
+test("Research client uploads source manifests in idempotent chunks below the 64 KiB DO payload limit", async () => {
+  const storage = makeSqlStorage();
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, {});
+  const taskId = "task_research_chunked_01";
+  const sourceUrls = Array.from({ length: 40 }, (_, index) =>
+    "https://example.com/research/" + index + "?q=" + "x".repeat(1_800) + "&n=" + index
+  );
+  const payloadSizes = [];
+  const namespace = {
+    idFromName: value => value,
+    get: () => ({
+      async fetch(request) {
+        const raw = await request.clone().text();
+        payloadSizes.push(new TextEncoder().encode(raw).byteLength);
+        return coordinator.fetch(request);
+      },
+    }),
+  };
+  const input = {
+    goal: "Upload a Research manifest larger than one coordinator request",
+    operation: "research",
+    urls: sourceUrls,
+    schema,
+    cacheMode: "default",
+  };
+  try {
+    const started = await startResearchCoordinator(namespace, {
+      taskId,
+      tenantId: identity.tenantId,
+      identity,
+      input,
+    });
+    assert.equal(started.accepted, true);
+    assert.equal(started.sourcesReceived, sourceUrls.length);
+    assert.ok(payloadSizes.length > 2, "source intake must use multiple DO requests");
+    assert.ok(payloadSizes.every(bytes => bytes <= 65_536), "every DO request must stay within the 64 KiB envelope");
+    assert.equal(
+      storage.database.prepare("SELECT COUNT(*) AS count FROM research_sources").get().count,
+      sourceUrls.length,
+    );
+
+    const replay = await startResearchCoordinator(namespace, {
+      taskId,
+      tenantId: identity.tenantId,
+      identity,
+      input,
+    });
+    assert.equal(replay.accepted, true);
+    assert.equal(replay.replayed, true);
+    assert.equal(replay.sourcesReceived, sourceUrls.length);
+    assert.equal(
+      storage.database.prepare("SELECT COUNT(*) AS count FROM research_sources").get().count,
+      sourceUrls.length,
+      "replaying the same source chunks must not create duplicate source rows",
+    );
+    assert.deepEqual(
+      storage.database.prepare("SELECT source_index,url FROM research_sources ORDER BY source_index").all(),
+      sourceUrls.map((url, index) => ({ source_index: index, url })),
+    );
+  } finally {
+    storage.close();
+  }
+});
 
 test("Research coordinator batches sources, resumes after isolate recreation and settles EF receipts once", async () => {
   const fixture = await createDurableTaskD1WithCredits();
