@@ -640,6 +640,26 @@ test("Map and resumable Crawl expose count-flexible, Cloudflare-Free resource bu
 });
 
 
+test("Crawl seed accepts credit-sized page counts and depths", async () => {
+  const fetcher = makeFetcher();
+  const seed = await createCrawlCoordinatorSeed({
+    url: "https://example.com/",
+    maxPages: 501,
+    maxDepth: 8,
+  }, {
+    fetchResource: fetcher.fetch,
+    parseHtmlLinks: async () => [],
+  });
+
+  assert.equal(seed.maxPages, 501);
+  assert.equal(seed.maxDepth, 8);
+  assert.equal(seed.maxTotalBytes, CRAWL_COORDINATOR_LIMITS.maxTotalBytes);
+  assert.equal(seed.maxUrls, Math.min(
+    CRAWL_COORDINATOR_LIMITS.maxUrls,
+    501 * (CRAWL_COORDINATOR_LIMITS.maxLinksPerPage + 1),
+  ));
+});
+
 test("Crawl seed accepts page bodies above 64 KiB within the Free-compatible 128 KiB budget", async () => {
   const fetcher = makeFetcher();
   const largeBody = "<html><body>" + "x".repeat(70_000) +
