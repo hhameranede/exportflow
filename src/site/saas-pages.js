@@ -233,7 +233,7 @@ function getSaasCopy(locale) {
       compareRows: [
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
         ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
-        ["Map وCrawl وExtract المنظم", false, true, true],
+        ["Map وCrawl وExtract المنظم", true, true, true],
         ["Research المعتمد على الروابط (1 EF Credit لكل مصدر ناجح)", true, true, true],
         ["Idempotency وحفظ الحالة (24 ساعة)", true, true, true],
         ["حماية SSRF التلقائية", true, true, true],
