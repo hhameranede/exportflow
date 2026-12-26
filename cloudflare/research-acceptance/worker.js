@@ -184,6 +184,14 @@ export default {
       const outcome = await startTask(env, body);
       return json(outcome, outcome.httpStatus || 500);
     }
+    if (request.method === "GET" && url.pathname === "/__diagnostics") {
+      const stub = env.RESEARCH_COORDINATOR.get(
+        env.RESEARCH_COORDINATOR.idFromName(tenantId + ":" + taskId),
+      );
+      return stub.fetch(new Request("https://research-acceptance.internal/__diagnostics", {
+        method: "GET",
+      }));
+    }
     if (request.method === "POST" && ["/status", "/results"].includes(url.pathname)) {
       let body;
       try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
