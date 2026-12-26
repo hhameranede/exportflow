@@ -69,7 +69,7 @@ function makeFetcher() {
 }
 
 const identity = Object.freeze({
-  tenantId: "tenant_map_alpha", planCode: "developer", policyVersion: "test-v1",
+  tenantId: "tenant_alpha", planCode: "developer", policyVersion: "test-v1",
   quotaPeriod: "daily", requestLimit: 10, scopes: ["tasks:map", "tasks:read"],
 });
 
@@ -98,7 +98,7 @@ test("Durable Map recursively processes sitemap indexes, deduplicates URLs, reco
   };
   try {
     const accepted = await executeDurableTask(options);
-    assert.equal(accepted.ok, true);
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
     assert.equal(accepted.httpStatus, 202);
     assert.equal(accepted.task.state, "running");
     assert.equal(accepted.task.progress.state, "seeding");
@@ -179,7 +179,7 @@ test("Durable Map pauses before outbound sitemap work at its SQLite storage budg
     const progress = await (await coordinator.fetch(request("/status", {
       taskId: payload.taskId, tenantId: identity.tenantId,
     }))).json();
-    assert.equal(progress.state, "partial");
+    assert.equal(progress.state, "partial", JSON.stringify(progress));
     assert.ok(progress.warnings.some(value => value.includes("SQLite storage ceiling")));
     assert.equal(fetcher.calls.length, before);
   } finally {
