@@ -253,9 +253,14 @@ function taskStatusForResult(result) {
 function buildTaskOutputReceipt({ taskId, tenantId, operation, state, result, completedAt, pdfPageMeteringEnabled = false }) {
   const researchHasSourceOutput = operation === "research" &&
     ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status);
+  // Map is one EF Credit unit: a verified successful homepage is billable even
+  // when the durable sitemap frontier stops partially at a storage boundary.
+  const mapHasSourceOutput = operation === "map" &&
+    ["partial", "failed"].includes(state) && ["partial", "failed"].includes(result?.status) &&
+    Number(result?.data?.homepage?.status) >= 200 && Number(result?.data?.homepage?.status) < 300;
   if (!["fetch", "extract", "map", "research"].includes(operation) ||
-      !(state === "succeeded" || researchHasSourceOutput) ||
-      !(result?.status === "succeeded" || researchHasSourceOutput) || !Array.isArray(result.sources)) return null;
+      !(state === "succeeded" || researchHasSourceOutput || mapHasSourceOutput) ||
+      !(result?.status === "succeeded" || researchHasSourceOutput || mapHasSourceOutput) || !Array.isArray(result.sources)) return null;
 
   if (operation === "research") {
     return result.sources.map((source, index) => {
