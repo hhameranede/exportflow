@@ -56,6 +56,7 @@ function getSaasCopy(locale) {
           features: [
             "1 000 EF Credits inclus",
             "Les 5 opérations (Fetch, Map, Crawl, Extract, Research)",
+            "Aucun quota fixe d’URLs ou de pages par tâche",
             "Protection SSRF et blocage IP privées",
             "Rétention durable des tâches (24 h)",
             "Clés API par espace de travail",
@@ -70,6 +71,7 @@ function getSaasCopy(locale) {
           features: [
             "5 000 EF Credits / mois",
             "Les 5 opérations (Fetch, Map, Crawl, Extract, Research)",
+            "Aucun quota fixe d’URLs ou de pages par tâche",
             "Idempotence native & historique d’exécution",
             "Limiteur de rafale partagé REST & MCP",
             "Support prioritaire par e-mail",
@@ -177,6 +179,7 @@ function getSaasCopy(locale) {
           features: [
             "1,000 EF Credits شهرياً",
             "العمليات الخمس (Fetch, Map, Crawl, Extract, Research)",
+            "لا توجد حصة ثابتة للروابط أو الصفحات لكل مهمة",
             "حماية SSRF وحظر الشبكات الخاصة",
             "حفظ حالة المهام لمدة 24 ساعة",
             "مفاتيح API خاصة بمساحة العمل",
@@ -191,6 +194,7 @@ function getSaasCopy(locale) {
           features: [
             "5,000 EF Credits / شهر",
             "العمليات الخمس (Fetch, Map, Crawl, Extract, Research)",
+            "لا توجد حصة ثابتة للروابط أو الصفحات لكل مهمة",
             "منع التكرار (Idempotency) وسجل الأدلة الكامل",
             "محدد معدل مشترك عبر REST وMCP",
             "دعم فني ذو أولوية عبر البريد الإلكتروني",
@@ -297,6 +301,7 @@ function getSaasCopy(locale) {
         features: [
           "1,000 EF Credits included",
           "All 5 operations (Fetch, Map, Crawl, Extract, Research)",
+          "No fixed task-level URL or page quotas",
           "Fail-closed SSRF & private IP protection",
           "24-hour durable task retention",
           "Workspace-scoped API keys",
@@ -311,6 +316,7 @@ function getSaasCopy(locale) {
         features: [
           "5,000 EF Credits / month",
           "All 5 operations (Fetch, Map, Crawl, Extract, Research)",
+          "No fixed task-level URL or page quotas",
           "Idempotent retries & provenance ledger",
           "Shared REST & MCP burst limiter",
           "Priority email support",
