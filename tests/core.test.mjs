@@ -57,7 +57,7 @@ test("rejects unsafe source URLs and invalid status", () => {
   assert.throws(() => normalizeResult({ status: "unknown" }));
 });
 
-test("web.map adapter enforces the caller's maxUrls limit", async () => {
+test("web.map adapter follows a caller URL target beyond the previous 250 URL ceiling", async () => {
   const originalFetch = globalThis.fetch;
   const links = '<html><head><title>Mapped example</title>' +
     '<meta name="description" content="Map metadata fixture"></head><body>' +
@@ -81,10 +81,10 @@ test("web.map adapter enforces the caller's maxUrls limit", async () => {
   try {
     const result = await executeAdapter("web.map.v1", {
       url: "https://example.com/start",
-      maxUrls: 4,
+      maxUrls: Number.MAX_SAFE_INTEGER,
     });
     assert.equal(result.status, "succeeded");
-    assert.equal(result.data.urls.length, 4);
+    assert.equal(result.data.urls.length, 12);
     assert.ok(result.data.urls.every((item) => item.url.startsWith("https://example.com/item-")));
     assert.equal(result.data.homepage.pageMetadata.title, "Mapped example");
     assert.equal(result.sources[0].title, "Mapped example");
