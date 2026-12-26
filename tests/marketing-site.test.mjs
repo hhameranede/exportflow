@@ -59,7 +59,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   assert.match(api, /Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/i);
   assert.match(api, /each successfully fetched source costs 1 EF Credit/i);
   assert.match(api, /5-second parser deadline/i);
-  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \\(100 by default\\), depth 5/i);
+  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \(100 by default\), depth 5/i);
 
   const apiAr = await getWebsiteResponse("/ar/api-reference").text();
   assert.match(apiAr, /لا يوجد سقف إجمالي ثابت للروابط أو ملفات sitemap/);
@@ -71,7 +71,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   assert.match(developers, /No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
   assert.match(developers, /1 EF Credit per successfully fetched source/);
   assert.match(developers, /100,000 text items/);
-  assert.doesNotMatch(developers, /250 discovered same-origin URLs|500 pages \\(100 by default\\)/);
+  assert.doesNotMatch(developers, /250 discovered same-origin URLs|500 pages \(100 by default\)/);
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();
   assert.match(product, /no fixed task-level URL or page quotas/i);
@@ -80,16 +80,16 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /EF Credits are the only customer usage balance/i);
   assert.ok((pricing.match(/No fixed task-level URL or page quotas/g) || []).length >= 3, "all three plans share the same task-level quota policy");
-  assert.match(pricing, /All 5 operations \\(Fetch, Map, Crawl, Extract, Research\\)/i);
+  assert.match(pricing, /All 5 operations \(Fetch, Map, Crawl, Extract, Research\)/i);
   assert.match(pricing, /No fixed task-level URL or page quotas/i);
   assert.doesNotMatch(pricing, /Website monitoring readiness|Website monitoring|1–3 URLs|1 to 3 URLs/i);
   assert.match(pricing, /Map, Crawl &amp; structured Extract/);
-  assert.match(pricing, /URL-first Research \\(1 EF Credit per successfully fetched source\\)/i);
+  assert.match(pricing, /URL-first Research \(1 EF Credit per successfully fetched source\)/i);
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
   assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
   assert.ok((pricingAr.match(/لا توجد حصة ثابتة للروابط أو الصفحات لكل مهمة/g) || []).length >= 2, "Free and Developer explicitly share the task-level quota policy");
-  assert.match(pricingAr, /العمليات الخمس \\(Fetch, Map, Crawl, Extract, Research\\)/);
+  assert.match(pricingAr, /العمليات الخمس \(Fetch, Map, Crawl, Extract, Research\)/);
   assert.doesNotMatch(pricingAr, /مراقبة المواقع الإلكترونية|1–3 URLs|1 إلى 3 روابط/i);
   assert.match(pricingAr, /Map وCrawl وExtract المنظم/);
   assert.match(pricingAr, /1 EF Credit لكل مصدر ناجح/);
@@ -334,7 +334,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
 
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
   const web = await getWebsiteResponse("/product/web-intelligence").text();
-  assert.match(web, /Map\\/Crawl have no fixed task-level URL or page quotas/);
+  assert.match(web, /Map\/Crawl have no fixed task-level URL or page quotas/);
   assert.doesNotMatch(web, /ExportFlow Search|web_search|tasks:search/);
   assert.doesNotMatch(web, /up to 250 discovered same-origin URLs|up to 500 pages|32 MiB per task/i);
   assert.doesNotMatch(web, /remain disabled on the public task endpoint|501\) until Phase 2/);
@@ -377,7 +377,7 @@ test("API Reference, Blog, and Changelog pages disclose the current state withou
   assert.match(api, /32 KiB per request/);
   assert.match(api, /Durable Map has no fixed total URL or sitemap-count ceiling/);
   assert.match(api, /Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
-  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \\(100 by default\\), depth 5/i);
+  assert.doesNotMatch(api, /up to 250 discovered same-origin URLs|up to 500 pages \(100 by default\), depth 5/i);
   assert.match(api, /3 redirects/);
 
   const apiAr = await getWebsiteResponse("/ar/api-reference").text();
