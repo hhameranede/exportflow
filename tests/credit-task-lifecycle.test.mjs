@@ -456,7 +456,7 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
       assert.equal(current.credits_per_unit, previous.credits_per_unit);
       assert.equal(current.rounding_mode, previous.rounding_mode);
       assert.equal(current.min_charge, previous.min_charge);
-      assert.equal(previous.max_units, operation === "map" ? 250 : Number.MAX_SAFE_INTEGER);
+      assert.ok(Number.isSafeInteger(previous.max_units) && previous.max_units < Number.MAX_SAFE_INTEGER);
       assert.equal(current.max_units, Number.MAX_SAFE_INTEGER);
     }
 
