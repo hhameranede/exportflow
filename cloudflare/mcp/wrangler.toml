@@ -107,6 +107,11 @@ class_name = "ResearchCoordinator"
 script_name = "exportflow-platform"
 
 [[durable_objects.bindings]]
+name = "MAP_COORDINATOR"
+class_name = "MapCoordinator"
+script_name = "exportflow-platform"
+
+[[durable_objects.bindings]]
 name = "BROWSER_SESSION_POOL"
 class_name = "BrowserSessionPool"
 script_name = "exportflow-platform"
