@@ -430,7 +430,25 @@ async function fetchCsvProfileCase(fixture, mode, stage) {
   }
   assert.equal(response.status, 200, fixture + "/" + mode + "/" + stage +
     " Workerd CSV profile endpoint.");
-  const result = await response.json();
+  console.log("[parser-smoke] CSV profile response received fixture=" + fixture +
+    " mode=" + mode + " stage=" + stage + " status=" + response.status +
+    " contentLength=" + String(response.headers.get("content-length") || "unknown"));
+  let result;
+  try {
+    result = await response.json();
+  } catch (error) {
+    throw new Error(
+      "CSV profile response body failed: fixture=" + fixture +
+      ", mode=" + mode +
+      ", stage=" + stage +
+      ", status=" + response.status +
+      ", wranglerExitCode=" + String(child.exitCode) +
+      ", wranglerSignal=" + String(child.signalCode) +
+      ", error=" + (error?.name || "Error") + ": " + (error?.message || String(error)) +
+      "\\n" + diagnosticDetails(),
+      { cause: error }
+    );
+  }
   assert.equal(result.status, "ok", fixture + "/" + mode + "/" + stage +
     " Workerd CSV profile status.");
   assert.equal(result.fixture, fixture);
