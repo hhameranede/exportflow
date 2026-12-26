@@ -1293,9 +1293,13 @@ test("Durable Crawl persists a frontier above 2,500 URLs without a fixed frontie
     assert.equal(progress.state, "queued");
     assert.equal(progress.pageCount, 1);
     assert.equal(progress.queuedCount, 2_600, "queuedCount reports the 2,600 discovered frontier URLs, excluding the already persisted seed page");
-    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls").get().count, 2_600);
-    assert.equal(storage.database.prepare("SELECT COUNT(DISTINCT url) AS count FROM crawl_urls").get().count, 2_600);
-    assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().minDepth, 1);
+    // crawl_urls retains the seed page as one completed depth-0 row in
+    // addition to the 2,600 queued frontier URLs. queuedCount excludes the seed.
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls").get().count, 2_601);
+    assert.equal(storage.database.prepare("SELECT COUNT(DISTINCT url) AS count FROM crawl_urls").get().count, 2_601);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls WHERE state='queued'").get().count, 2_600);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls WHERE depth=0 AND state='done'").get().count, 1);
+    assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().minDepth, 0);
     assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().maxDepth, 1);
   } finally {
     storage.close();
