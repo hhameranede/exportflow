@@ -260,35 +260,30 @@ test("health route describes the read-only MCP preview", async () => {
 test("web_map starts the Durable Object coordinator and web_map_urls reads keyset pages", async () => {
   const { worker, env, calls, taskFixture } = await makeWorker();
   let startPayload;
+  let fetchCount = 0;
   const namespaceCalls = [];
   const namespace = {
     idFromName(name) { namespaceCalls.push({ method: "idFromName", name }); return name; },
     get(id) {
       namespaceCalls.push({ method: "get", id });
       return {
-        async fetch(request) {
-          const requestUrl = typeof request === "string" ? request : request.url;
-          const requestMethod = typeof request === "string" ? "POST" : request.method;
-          namespaceCalls.push({ method: "fetch-enter", url: requestUrl, methodName: requestMethod });
-          const path = requestUrl.endsWith("/start") ? "/start" : requestUrl.endsWith("/urls") ? "/urls" : requestUrl;
-          namespaceCalls.push({ method: "fetch", path, methodName: requestMethod });
+        async fetch() {
+          fetchCount += 1;
+          namespaceCalls.push({ method: "fetch", count: fetchCount });
           const taskId = id.slice(id.indexOf(":") + 1);
-          if (path === "/start") {
-            startPayload = { id, taskId, url: request.url };
+          if (fetchCount === 1) {
+            startPayload = { id, taskId };
             return new Response(JSON.stringify({
               accepted: true, replayed: false,
               status: { taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
             }), { status: 202, headers: { "content-type": "application/json" } });
           }
-          if (path === "/urls") {
-            return new Response(JSON.stringify({
-              taskId,
-              urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
-                { seq: 2, url: "https://example.com/about", discoveredBy: "link" }],
-              nextCursor: null, hasMore: false,
-            }), { status: 200, headers: { "content-type": "application/json" } });
-          }
-          return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
+          return new Response(JSON.stringify({
+            taskId,
+            urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
+              { seq: 2, url: "https://example.com/about", discoveredBy: "link" }],
+            nextCursor: null, hasMore: false,
+          }), { status: 200, headers: { "content-type": "application/json" } });
         },
       };
     },
@@ -306,6 +301,7 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     assert.equal(task.progress.state, "seeding");
     assert.ok(startPayload.taskId);
     assert.equal(startPayload.id, "tenant_test_001:" + task.id);
+    assert.equal(fetchCount, 1);
 
     const page = await worker.fetch(makeModernRequest("tools/call", {
       name: "web_map_urls", arguments: { taskId: task.id, limit: 10 },
@@ -317,6 +313,7 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     assert.equal(result.urls.length, 2);
     assert.equal(result.hasMore, false);
     assert.equal(result.urls[1].url, "https://example.com/about");
+    assert.equal(fetchCount, 2);
     assert.equal(calls.auth[0].requiredScope, "tasks:map");
     assert.equal(calls.auth[1].requiredScope, "tasks:read");
     assert.equal(taskFixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
