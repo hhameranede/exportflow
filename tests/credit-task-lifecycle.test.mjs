@@ -594,8 +594,11 @@ test("legacy Crawl reservations retain their original coverage and settle after 
       "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='lifecycle-v1'",
     ).run();
     fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','active',?1,?1)",
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','draft',?1,?1)",
     ).run(NOW);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v2'",
+    ).run();
     fixture.sqlite.prepare(
       "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
       "VALUES ('lifecycle-v2','crawl','successful_crawl_page',1,'exact',0,9007199254740991,'active')",
@@ -654,8 +657,11 @@ test("rolling Crawl reservations stay pinned to the task's original pricing poli
       "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='lifecycle-v1'",
     ).run();
     fixture.sqlite.prepare(
-      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','active',?1,?1)",
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','draft',?1,?1)",
     ).run(NOW);
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v2'",
+    ).run();
     fixture.sqlite.prepare(
       "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
       "VALUES ('lifecycle-v2','crawl','successful_crawl_page',1,'exact',0,9007199254740991,'active')",
