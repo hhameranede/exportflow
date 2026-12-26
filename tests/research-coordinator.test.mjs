@@ -670,7 +670,7 @@ test("concurrent Research alarm deliveries claim each source once and settle one
     assert.equal(reservation.settled_amount, input.urls.length);
     assert.equal(reservation.released_amount, 0);
     assert.equal(fixture.sqlite.prepare(
-      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE task_id=?",
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE task_id=? AND entry_type='settle'",
     ).get(taskId).count, 1, "concurrent finalization must create one settlement entry");
   } finally {
     storage.close();
