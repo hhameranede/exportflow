@@ -25,7 +25,7 @@ The authenticated REST Task API and MCP surface define five bounded operations:
 | Map | Same-origin discovery from robots.txt, sitemaps, and the supplied seed page's static links | No fixed URL-count ceiling; output is capped at 800 KiB, and each invocation reads the seed plus up to 2 sitemap documents; no JavaScript execution |
 | Crawl | Resumable same-origin static-page crawl | No fixed page-count, depth, frontier-count or aggregate-byte quota; defaults to credit/infrastructure-limited continuation. 128 KiB/page, SQLite storage-aware backpressure below the 1 GB Free per-DO ceiling, rolling EF Credit reservations before batches of 8, and 10-page result reads |
 | Extract | Deterministic HTML/JSON metadata, JSON-LD, bounded CSV, PDF, DOCX and XLSX parsing, and optional Mozilla Readability article text (`includeArticle: true`) | PDF text layer: 1 MiB, 10 pages, 65,536 characters, 5 seconds; no OCR |
-| Research | Caller-supplied URLs → bounded Fetch → deterministic Extract (HTML/XHTML, JSON/JSONL, XML, TXT, CSV/TSV) | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit, and EF Credits plus the tenant plan govern volume. Binary PDF/Office inputs remain on the direct Extract path |
+| Research | Caller-supplied URLs → bounded Fetch → deterministic Extract (HTML/XHTML, JSON/JSONL, XML, TXT, CSV/TSV) | No fixed per-task URL-count ceiling; each successfully fetched URL costs 1 base EF Credit. Available EF Credits are the only commercial admission meter; subscription plans determine monthly EF Credit grants. Binary PDF/Office inputs remain on the direct Extract path |
 
 ### Cloudflare Workers Free operating profile
 
@@ -39,13 +39,13 @@ The primary integration pattern is:
 
 `AI Agent discovery → caller-supplied source URLs → ExportFlow Fetch / Map / Crawl / Extract / Research → evidence-backed results → AI Agent synthesis`
 
-The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts caller-supplied URLs; EF Credits and the tenant's plan allowance govern volume.
+The connected AI Agent or caller discovers relevant public-web sources and supplies exact public HTTP(S) URLs. ExportFlow validates supplied destinations under the public-web egress policy, performs bounded HTTP work, and returns normalized content, structured fields, provenance, and warnings. Research accepts caller-supplied URLs; available EF Credits govern volume (monthly grants depend on the subscription plan).
 
 - For a known page, call `web_fetch` for content or `web_extract` for schema-based fields.
 - For more pages on a site, first obtain one seed URL from the Agent/user, then call `web_map` to discover same-origin URLs. Map is not cross-web search.
 - For a small set of linked pages, call `web_crawl` with explicit page/depth limits.
 - For caller-supplied URLs discovered by the Agent, call `web_research` with a `urls` array and a schema. ExportFlow evaluates every supplied URL and returns a separate structured result and evidence for each source, including failed attempts. The legacy `selectedUrl` and `fields` fields continue to identify the strongest extraction; Research does not invent or merge facts across sources.
-- web_research is URL-only: it requires one or more URLs supplied by the Agent/user plus an extraction schema. Each successfully fetched source incurs 1 base EF Credit; the tenant's available EF Credits and plan allowance govern volume.
+- web_research is URL-only: it requires one or more URLs supplied by the Agent/user plus an extraction schema. Each successfully fetched source incurs 1 base EF Credit; available EF Credits govern volume (monthly grants depend on the subscription plan).
 
 See [Agent-led Discovery and URL Execution](docs/agent-led-discovery.md) for REST and MCP examples, workflow selection, limits, and an acceptance checklist.
 
