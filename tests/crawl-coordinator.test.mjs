@@ -1242,3 +1242,62 @@ test("Durable Crawl processes more than 500 pages with rolling EF Credit reserva
     fixture.close();
   }
 });
+
+
+test("Durable Crawl persists a frontier above 2,500 URLs without a fixed frontier ceiling", async () => {
+  const storage = makeSqlStorage();
+  const links = Array.from({ length: 2_600 }, (_, index) =>
+    "<a href='/frontier/" + (index + 1) + "'>x</a>"
+  ).join("");
+  const fetcher = async (url, options = {}) => {
+    const path = new URL(url).pathname;
+    let status = 200;
+    let body = "<html><head><title>Frontier page</title></head><body>ok</body></html>";
+    let contentType = "text/html; charset=utf-8";
+    if (path === "/robots.txt" || path === "/sitemap.xml") {
+      status = 404;
+      body = "";
+      contentType = "text/plain";
+    } else if (path === "/") {
+      body = "<html><head><title>Large frontier</title></head><body>" + links + "</body></html>";
+    }
+    const bytes = new TextEncoder().encode(body);
+    options.onUsageReceipt?.({ responseBodyBytesRead: bytes.byteLength });
+    return {
+      status, finalUrl: url, contentType, bytes: bytes.byteLength, body,
+      responseSha256: createHash("sha256").update(bytes).digest("hex"),
+      cacheStatus: "miss", retrievedAt: new Date().toISOString(),
+    };
+  };
+  const env = { CRAWL_FETCH_RESOURCE: fetcher };
+  const coordinator = new CrawlCoordinator({ storage: storage.storage }, env);
+  const payload = {
+    taskId: "task_crawl_frontier_2600",
+    tenantId: identity.tenantId,
+    input: {
+      goal: "Persist a frontier larger than 2,500 URLs",
+      operation: "crawl",
+      url: "https://example.com/",
+      maxPages: 2_601,
+      maxDepth: 1,
+      cacheMode: "default",
+    },
+  };
+  try {
+    const accepted = await coordinator.fetch(doRequest("/start", payload));
+    assert.equal(accepted.status, 202);
+    await coordinator.alarm(); // seed and persist all 2,600 discovered links
+    const progress = await (await coordinator.fetch(doRequest("/status", {
+      taskId: payload.taskId, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(progress.state, "queued");
+    assert.equal(progress.pageCount, 1);
+    assert.equal(progress.queuedCount, 2_600);
+    assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls").get().count, 2_600);
+    assert.equal(storage.database.prepare("SELECT COUNT(DISTINCT url) AS count FROM crawl_urls").get().count, 2_600);
+    assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().minDepth, 1);
+    assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().maxDepth, 1);
+  } finally {
+    storage.close();
+  }
+});
