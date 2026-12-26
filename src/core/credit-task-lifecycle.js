@@ -485,8 +485,6 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
       metadata: {
         unitCode,
         successfulUnits: units,
-        receiptCount: receiptRecords.length,
-        receiptSetSha256: digest,
         sourceReceiptIds: receiptRecords.slice(0, 12).map(row => row.receipt_id),
       },
     });
