@@ -619,20 +619,21 @@ test("Crawl preserves partial when the starting page is incomplete", () => {
   }), "partial");
 });
 
-test("Map and resumable Crawl expose expanded, separate execution ceilings", () => {
+test("Map and resumable Crawl expose count-flexible, Cloudflare-Free resource budgets", () => {
   assert.equal(MAP_CRAWL_LIMITS.maxPages, 10);
   assert.equal(MAP_CRAWL_LIMITS.maxDepth, 3);
-  assert.equal(MAP_CRAWL_LIMITS.maxUrls, 250);
+  assert.equal(MAP_CRAWL_LIMITS.maxUrls, Number.MAX_SAFE_INTEGER);
+  assert.equal(MAP_CRAWL_LIMITS.maxResultBytes, 1_200_000);
   assert.equal(MAP_CRAWL_LIMITS.maxSitemaps, 2);
   assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
   assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 4_194_304);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, 500);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxPages, Number.MAX_SAFE_INTEGER);
   assert.equal(CRAWL_COORDINATOR_LIMITS.defaultPages, 100);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, 5);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 2_500);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxDepth, Number.MAX_SAFE_INTEGER);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxUrls, 65_536);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxLinksPerPage, 100);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageBytes, 131_072);
-  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 33_554_432);
+  assert.equal(CRAWL_COORDINATOR_LIMITS.maxTotalBytes, 536_870_912);
   assert.equal(CRAWL_COORDINATOR_LIMITS.batchSize, 8);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxAttempts, 3);
   assert.equal(CRAWL_COORDINATOR_LIMITS.maxPageRead, 10);
