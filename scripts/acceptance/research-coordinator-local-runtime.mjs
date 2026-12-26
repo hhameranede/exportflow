@@ -123,7 +123,7 @@ const taskId = "task_research_runtime_01";
 const retryUrl = "https://retry.example.com/retry";
 const failureUrl = "https://failure.example.com/permanent-failure";
 const urls = [retryUrl, failureUrl,
-  ...Array.from({ length: 100 }, (_, index) => "https://source-" + String(index + 1).padStart(3, "0") + ".example.com/article")];
+  ...Array.from({ length: 254 }, (_, index) => "https://source-" + String(index + 1).padStart(3, "0") + ".example.com/article")];
 const input = {
   goal: "Exercise the complete isolated Research D1 and EF Credits lifecycle",
   operation: "research",
@@ -169,24 +169,24 @@ try {
   const audit = auditResponse.payload;
   assert.equal(audit.task.state, "partial");
   assert.equal(audit.task.resultAvailable, true, "the compact D1 Task result manifest must remain available");
-  assert.equal(audit.receiptCount, 101);
+  assert.equal(audit.receiptCount, 255);
   assert.equal(audit.reservation.status, "settled");
-  assert.equal(Number(audit.reservation.reserved_amount), 102);
-  assert.equal(Number(audit.reservation.settled_amount), 101);
+  assert.equal(Number(audit.reservation.reserved_amount), 256);
+  assert.equal(Number(audit.reservation.settled_amount), 255);
   assert.equal(Number(audit.reservation.released_amount), 1);
-  assert.equal(Number(audit.account.available_balance), 99_899);
+  assert.equal(Number(audit.account.available_balance), 99_745);
   assert.equal(Number(audit.account.reserved_balance), 0);
-  assert.equal(Number(audit.account.consumed_lifetime), 101);
+  assert.equal(Number(audit.account.consumed_lifetime), 255);
   assert.equal(audit.settlementEntryCount, 1, "EF Credits settlement must be recorded exactly once");
-  assert.equal(audit.task.billableOutput.successfulUnits, 101);
-  assert.equal(audit.task.billableOutput.receiptCount, 101);
+  assert.equal(audit.task.billableOutput.successfulUnits, 255);
+  assert.equal(audit.task.billableOutput.receiptCount, 255);
   assert.equal(audit.injectedReceiptBatchFailure, true);
   assert.ok(audit.receiptBatchCalls >= 4,
     "the second receipt batch should fail once, then both stable batches should replay safely");
 
   const collected = [];
   let cursor;
-  for (let pageNumber = 0; pageNumber < 20; pageNumber += 1) {
+  for (let pageNumber = 0; pageNumber < 40; pageNumber += 1) {
     const page = await post("/results", { taskId, tenantId, limit: 10, ...(cursor ? { cursor } : {}) });
     assert.equal(page.status, 200, JSON.stringify(page.payload));
     assert.ok(page.payload.items.length <= 10);
@@ -198,9 +198,9 @@ try {
   assert.equal(collected.length, urls.length);
   assert.deepEqual(collected.map(item => item.sourceIndex), Array.from({ length: urls.length }, (_, index) => index));
   assert.equal(collected.filter(item => item.status === "failed").length, 1);
-  console.log("PASS full Workerd -> D1 Task acceptance -> EF Credits reservation -> Research DO -> 101 immutable receipts -> partial settlement.");
+  console.log("PASS full Workerd -> D1 Task acceptance -> EF Credits reservation -> Research DO -> 255 immutable receipts -> partial settlement.");
   console.log("PASS interrupted second D1 receipt batch recovered idempotently; one settlement entry only; unused reservation released.");
-  console.log("PASS tenant isolation, transient retry, non-retryable failure, and 102-source keyset result pagination.");
+  console.log("PASS tenant isolation, transient retry, non-retryable failure, and 256-source keyset result pagination.");
 
   stopWorker();
   await waitExit();
@@ -216,10 +216,10 @@ try {
     "restarting Workerd must not repeat any already committed upstream source fetch");
   const auditAfterRestart = await get("/__audit");
   assert.equal(auditAfterRestart.status, 200);
-  assert.equal(auditAfterRestart.payload.receiptCount, 101);
+  assert.equal(auditAfterRestart.payload.receiptCount, 255);
   assert.equal(auditAfterRestart.payload.settlementEntryCount, 1);
   assert.equal(auditAfterRestart.payload.reservation.status, "settled");
-  assert.equal(auditAfterRestart.payload.account.consumed_lifetime, 101);
+  assert.equal(auditAfterRestart.payload.account.consumed_lifetime, 255);
   console.log("PASS Workerd restart preserves D1 Task, receipts, EF Credits settlement and Durable Object terminal state without refetch.");
 } finally {
   stopWorker();

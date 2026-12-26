@@ -44,7 +44,7 @@ function researchDbWithOneInterruptedReceiptBatch(db) {
       if (property === "batch") {
         return async statements => {
           receiptBatchCalls += 1;
-          // 102 supplied URLs yield 101 successful source receipts. Fail the
+          // 256 supplied URLs yield 255 successful source receipts. Fail the
           // second 100-item settlement batch after the first batch committed.
           if (receiptBatchCalls === 2 && !injectedReceiptBatchFailure) {
             injectedReceiptBatchFailure = true;
