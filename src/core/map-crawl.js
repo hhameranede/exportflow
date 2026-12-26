@@ -552,7 +552,7 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
     CRAWL_COORDINATOR_LIMITS.defaultPages,
     "maxPages",
   );
-  const maxDepth = input?.maxDepth === undefined ? 2 : input.maxDepth;
+  const maxDepth = input?.maxDepth === undefined ? Number.MAX_SAFE_INTEGER : input.maxDepth;
   if (!Number.isSafeInteger(maxDepth) || maxDepth < 0) {
     throw new MapCrawlError("INVALID_LIMIT", "maxDepth is outside the supported range.", 400);
   }
@@ -581,7 +581,6 @@ export async function createCrawlCoordinatorSeed(input, options = {}) {
 
   const queue = [];
   const seen = new Set([homepageUrl]);
-  const encoder = new TextEncoder();
   let queueTruncated = false;
   const add = (url, depth, discoveredFrom) => {
     if (depth > maxDepth || seen.has(url)) return;
