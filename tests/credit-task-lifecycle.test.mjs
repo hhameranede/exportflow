@@ -448,6 +448,60 @@ test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-
   } finally { fixture.close(); }
 });
 
+test("Crawl rolling reservations extend one task with restart-safe batch keys", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "crawl",
+      unitCode: "successful_crawl_page",
+      creditsPerUnit: 1,
+      maxUnits: Number.MAX_SAFE_INTEGER,
+    });
+    await seedAccount(fixture);
+    const initial = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db,
+      tenantId: TENANT,
+      taskId: "task_crawl_rolling_reservations",
+      operation: "crawl",
+      input: { maxPages: 500 },
+      expiresAt: EXPIRY,
+      now: () => NOW,
+    });
+    const batch = await reserveCrawlCreditBatch({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db,
+      tenantId: TENANT,
+      taskId: "task_crawl_rolling_reservations",
+      sequence: 1,
+      units: 8,
+      expiresAt: EXPIRY,
+      now: () => NOW,
+    });
+    const replay = await reserveCrawlCreditBatch({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db,
+      tenantId: TENANT,
+      taskId: "task_crawl_rolling_reservations",
+      sequence: 1,
+      units: 8,
+      expiresAt: EXPIRY,
+      now: () => NOW,
+    });
+    const budget = await getCrawlCreditReservationBudget({
+      db: fixture.db,
+      tenantId: TENANT,
+      taskId: "task_crawl_rolling_reservations",
+    });
+
+    assert.equal(initial.reservedUnits, 8);
+    assert.equal(batch.reservedUnits, 8);
+    assert.equal(replay.reservationId, batch.reservationId);
+    assert.equal(budget.reservationCount, 2);
+    assert.equal(budget.reservedUnits, 16);
+  } finally { fixture.close(); }
+});
+
 test("Crawl reserves the requested page ceiling and releases unused units after partial success", async () => {
   const fixture = createDurableTaskD1();
   try {
