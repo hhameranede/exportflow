@@ -3,7 +3,7 @@ import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
 import { quoteCreditTask } from "../core/credit-quote.js";
 import { resolveFreemiusSandboxExecutionContext } from "../core/freemius-sandbox-execution.js";
-import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "../core/crawl-coordinator-client.js";
+import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startMapCoordinator, getMapCoordinatorStatus, getMapCoordinatorUrls, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
 import { validateExtractionSchema } from "../core/extract.js";
@@ -57,7 +57,7 @@ const TOOL_SCOPES = Object.freeze({
   web_fetch: "tasks:fetch", web_map: "tasks:map", web_crawl: "tasks:crawl",
   web_extract: "tasks:extract", web_research: "tasks:research",
   web_task_status: "tasks:read",
-  web_crawl_pages: "tasks:read",
+  web_crawl_pages: "tasks:read", web_map_urls: "tasks:read",
   web_credit_quote: "tasks:read",
   web_screenshot: "tasks:screenshot",
   monitor_list: "monitors:read", monitor_get: "monitors:read", monitor_history: "monitors:read",
@@ -138,6 +138,7 @@ const READ_ONLY_TOOL_NAMES = new Set([
   "exportflow_capabilities",
   "web_task_status",
   "web_crawl_pages",
+  "web_map_urls",
   "web_credit_quote",
   "monitor_list",
   "monitor_get",
@@ -381,7 +382,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Returns a read-only EF Credits cost estimate for a successful Task and the authenticated tenant’s current remaining EF Credits balance. Includes the projected balance after the quoted cost when sufficient. It never reserves, charges, or changes balances. Requires tasks:read.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["taskId"], additionalProperties: false } },
   { name: "web_task_status", title: "Read task status or a paginated Research result page",
-    description: "Reads one task created by the authenticated tenant. For a Research Task with persistence.resultPagination.available=true, set resultPage=true to read its bounded source-result page; repeat with the returned page.nextCursor until page.hasMore=false. Results are retained for 24 hours. Requires tasks:read.",
+    description: "Reads one task created by the authenticated tenant, including live Map and Crawl progress. For a Research Task with persistence.resultPagination.available=true, set resultPage=true to read its bounded source-result page; repeat with the returned page.nextCursor until page.hasMore=false. Map URL results are read with web_map_urls. Results are retained for 24 hours. Requires tasks:read.",
     inputSchema: { type: "object", properties: {
       taskId: { type: "string", minLength: 8, maxLength: 64 },
       resultPage: { type: "boolean" },
@@ -391,6 +392,9 @@ const TOOL_DEFINITIONS = Object.freeze([
   { name: "web_crawl_pages", title: "Read paginated Crawl page content",
     description: "Reads up to ten retained page bodies (up to 128 KiB each) from a Crawl Task using its continuation cursor, with bounded HTML title, heading, description, site-name and canonical metadata when available. Requires tasks:read and the same tenant that created the Task.",
     inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", maxLength: 32 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
+  { name: "web_map_urls", title: "Read paginated Map URLs",
+    description: "Reads up to ten deduplicated same-origin URLs from a durable Map Task using its keyset continuation cursor. Repeat with page.nextCursor until page.hasMore=false. Results are retained for 24 hours. Requires tasks:read and the same tenant that created the Task.",
+    inputSchema: { type: "object", properties: { taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", pattern: "^m1_[0-9]{1,12}$", maxLength: 15 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["taskId"], additionalProperties: false } },
   { name: "monitor_list", title: "List website monitors",
     description: "Lists the authenticated tenant's Website Monitoring resources using stable cursor pagination. Requires monitors:read.",
     inputSchema: { type: "object", properties: { cursor: { type: "string", maxLength: 512 }, limit: { type: "integer", minimum: 1, maximum: 100 } }, additionalProperties: false } },
@@ -413,7 +417,7 @@ const TOOL_DEFINITIONS = Object.freeze([
     description: "Fetches a caller-supplied public HTTP(S) URL using bounded GET-only retrieval. HTML responses also include bounded pageMetadata (title, heading, description, site name and validated canonical URL); the source title is populated when available. ExportFlow does not search for or discover websites. Requires tasks:fetch.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_map", title: "Map a website",
-    description: "Maps same-origin URLs from a caller-supplied seed URL using robots.txt, sitemaps and static links. URL count is not fixed; results are returned within an 800 KB response envelope. The current invocation reads the seed and up to two sitemap documents; use Crawl for durable, recursive site traversal. Returns bounded metadata for the starting page when available. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
+    description: "Starts a durable same-origin Map from a caller-supplied seed URL. It follows robots.txt sitemap declarations recursively, deduplicates sitemap and page URLs, persists progress across alarms, and applies SQLite storage backpressure. Use web_map_urls to read URL results in pages of up to ten. URL count is bounded by an optional maxUrls input and Cloudflare storage capacity, not a fixed product ceiling. This is in-site mapping only, not web-wide website discovery or search. Requires tasks:map; no browser runtime.",
     inputSchema: { type: "object", properties: { url: { type: "string", format: "uri", maxLength: MAX_URL_LENGTH }, maxUrls: { type: "integer", minimum: 1, description: "Maximum URLs to return. Omit to use the response-byte budget; no fixed URL-count ceiling." }, cacheMode: CACHE_MODE_SCHEMA, idempotencyKey: { type: "string", minLength: 8, maxLength: 128 } }, required: ["url"], additionalProperties: false } },
   { name: "web_crawl", title: "Crawl a public website",
     description: "Starts a resumable same-origin static Crawl from a caller-supplied seed URL. When maxPages/maxDepth are omitted, Crawl continues until the frontier is exhausted, EF Credits cannot reserve the next batch, or Cloudflare infrastructure backpressure pauses it. Caller-supplied page/depth stopping criteria are optional; there is no fixed task page, depth, frontier-count or aggregate-byte quota. Each page is capped at 128 KiB; the Durable Object uses storage-aware backpressure before reaching the Workers Free 1 GB per-object SQLite ceiling. Each alarm processes at most 8 pages and persists progress; read results with web_crawl_pages (10 per page). Each batch is reserved in EF Credits before fetching, and only successful-page receipts are settled. Respects robots.txt and same-origin scope. ExportFlow does not discover the seed site or render JavaScript. Requires tasks:crawl.",
@@ -596,11 +600,13 @@ function validateToolArguments(name, args) {
   }[name];
   if (!allowed) return "Unknown tool.";
   if (Object.keys(args).some((key) => !allowed.includes(key))) return "Unknown tool argument.";
-  if (["web_task_status", "web_crawl_pages", "web_credit_quote"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
+  if (["web_task_status", "web_crawl_pages", "web_map_urls", "web_credit_quote"].includes(name) && (typeof args.taskId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.taskId))) return "taskId must be a valid task identifier.";
   if (name === "web_crawl_pages" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^c1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Crawl continuation cursor.";
+  if (name === "web_map_urls" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^m1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Map continuation cursor.";
   if (name === "web_task_status" && args.resultPage !== undefined && typeof args.resultPage !== "boolean") return "resultPage must be a boolean.";
   if (name === "web_task_status" && args.cursor !== undefined && (typeof args.cursor !== "string" || !/^r1_[0-9]{1,12}$/.test(args.cursor))) return "cursor must be a valid Research continuation cursor.";
   if (name === "web_task_status" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
+  if (name === "web_map_urls" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (name === "web_task_status" && (args.cursor !== undefined || args.limit !== undefined) && args.resultPage !== true) return "cursor and limit require resultPage=true.";
   if (name === "web_crawl_pages" && args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > 10)) return "limit must be an integer from 1 to 10.";
   if (["monitor_get", "monitor_update", "monitor_delete", "monitor_history"].includes(name) && (typeof args.monitorId !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(args.monitorId))) return "monitorId must be a valid monitor identifier.";
@@ -669,6 +675,7 @@ async function applyRateLimit(request, env, toolName) {
     web_map: 4,
     web_crawl: 6,
     web_crawl_pages: 2,
+    web_map_urls: 2,
     web_research: 5,
     web_screenshot: 5,
   };
@@ -905,6 +912,13 @@ export function createExportFlowPreviewWorker({
         }
       }
       let task = found.task;
+      if (task.execution?.operation === "map" && task.state === "running") {
+        try {
+          task = { ...task, progress: await getMapCoordinatorStatus(env?.MAP_COORDINATOR, { taskId: task.id, tenantId: taskIdentity.tenantId }) };
+        } catch {
+          return toolContent({ error: "MAP_COORDINATOR_UNAVAILABLE", message: "Map progress is temporarily unavailable." }, true);
+        }
+      }
       if (task.execution?.operation === "research" && task.state === "running") {
         try {
           task = { ...task, progress: await getResearchCoordinatorStatus(env?.RESEARCH_COORDINATOR, {
@@ -943,6 +957,22 @@ export function createExportFlowPreviewWorker({
       }
     }
 
+    if (name === "web_map_urls") {
+      const found = await getDurableTask({ db: taskDb, tenantId: taskIdentity.tenantId, taskId: args.taskId });
+      if (!found.ok) return toolContent({ error: found.code, message: found.message }, true);
+      if (found.task.execution?.operation !== "map") {
+        return toolContent({ error: "TASK_OPERATION_MISMATCH", message: "URL pagination is available only for Map tasks." }, true);
+      }
+      try {
+        const page = await getMapCoordinatorUrls(env?.MAP_COORDINATOR, {
+          taskId: args.taskId, tenantId: taskIdentity.tenantId, cursor: args.cursor, limit: args.limit ?? 10,
+        });
+        return toolContent(page, false);
+      } catch {
+        return toolContent({ error: "MAP_URLS_UNAVAILABLE", message: "Map URL pages are temporarily unavailable." }, true);
+      }
+    }
+
     const goal = ({
       web_fetch: `Fetch public web content from ${args.url}`,
       web_map: `Map public pages on ${args.url}`,
@@ -971,6 +1001,7 @@ export function createExportFlowPreviewWorker({
       signal: request.signal,
       executeTask: executeWebTask,
       startCrawl: ({ taskId, tenantId, input: crawlInput }) => startCrawlCoordinator(env?.CRAWL_COORDINATOR, { taskId, tenantId, input: crawlInput }),
+      ...(env?.MAP_COORDINATOR ? { startMap: ({ taskId, tenantId, input: mapInput }) => startMapCoordinator(env.MAP_COORDINATOR, { taskId, tenantId, input: mapInput }) } : {}),
       ...(env?.RESEARCH_COORDINATOR ? { startResearch: ({ taskId, tenantId, identity, input: researchInput }) => startResearchCoordinator(env.RESEARCH_COORDINATOR, { taskId, tenantId, identity, input: researchInput }) } : {}),
       executeOptions: { geminiApiKey: env?.GEMINI_API_KEY, geminiModel: env?.GEMINI_LIVE_MODEL },
     });
