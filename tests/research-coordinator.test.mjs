@@ -593,3 +593,87 @@ test("oversized Research aggregates retain a compact manifest and expose keyset 
     fixture.close?.();
   }
 });
+
+
+test("concurrent Research alarm deliveries claim each source once and settle one reservation", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const adapter = makeResearchAdapter();
+  const sourceCalls = [];
+  let releaseConcurrentBatch;
+  const concurrentBatch = new Promise(resolve => { releaseConcurrentBatch = resolve; });
+  const taskId = "task_research_concurrent_01";
+  const input = {
+    goal: "Exercise overlapping Durable Object alarm deliveries",
+    operation: "research",
+    urls: Array.from({ length: 5 }, (_, index) => "https://parallel-" + index + ".example.com/article"),
+    schema,
+    cacheMode: "default",
+  };
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    RESEARCH_EXECUTE_TASK: async (value, options) => {
+      sourceCalls.push(value.urls[0]);
+      if (sourceCalls.length === 3) releaseConcurrentBatch();
+      await concurrentBatch;
+      return executeWebTask(value, { ...options, researchAdapter: adapter });
+    },
+  };
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db, identity, creditEnv: env, input,
+      idempotencyKey: "research-concurrent-alarm-0001",
+      idFactory: () => taskId,
+      executeTask: executeWebTask,
+      startResearch: async payload => {
+        const response = await coordinator.fetch(request("/start", payload));
+        assert.equal(response.status, 202);
+        return response.json();
+      },
+    });
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+
+    await Promise.all([coordinator.alarm(), coordinator.alarm()]);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const status = await (await coordinator.fetch(request("/status", {
+        taskId, tenantId: identity.tenantId,
+      }))).json();
+      if (status.status === "succeeded") break;
+      await coordinator.alarm();
+    }
+
+    const status = await (await coordinator.fetch(request("/status", {
+      taskId, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(status.status, "succeeded", JSON.stringify(status));
+    assert.equal(status.completedSources, input.urls.length);
+    assert.equal(sourceCalls.length, input.urls.length,
+      "overlapping alarm deliveries must not execute a claimed source more than once");
+    assert.deepEqual([...sourceCalls].sort(), [...input.urls].sort());
+
+    const completed = await getDurableTask({
+      db: fixture.db, tenantId: identity.tenantId, taskId,
+    });
+    assert.equal(completed.ok, true);
+    assert.equal(completed.task.state, "succeeded");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM task_output_receipts WHERE task_id=?").get(taskId).count,
+      input.urls.length,
+    );
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,reserved_amount,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
+    ).get(taskId);
+    assert.equal(reservation.status, "settled");
+    assert.equal(reservation.reserved_amount, input.urls.length);
+    assert.equal(reservation.settled_amount, input.urls.length);
+    assert.equal(reservation.released_amount, 0);
+    assert.equal(fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reference_id=?",
+    ).get(taskId).count, 1, "concurrent finalization must create one settlement entry");
+  } finally {
+    storage.close();
+    fixture.close?.();
+  }
+});
