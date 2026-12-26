@@ -286,7 +286,7 @@ export class ResearchCoordinator {
       const item = {
         sourceIndex: Number(source.source_index),
         url: source.url,
-        status: task?.state || source.status || "failed",
+        status: task ? task.state : "failed",
         attempts: Number(source.attempts) || 0,
         result: task?.result || {
           status: "failed",
@@ -556,7 +556,7 @@ export class ResearchCoordinator {
     const storage = this.one("PRAGMA page_count") || {};
     const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
     const storageBytes = (Number(storage.page_count) || 0) * pageSize;
-    const storageLimitBytes = 1_073_741_824;
+    const storageLimitBytes = 1_000_000_000;
     const reservedHeadroomBytes = 67_108_864;
     if (storageBytes >= storageLimitBytes - reservedHeadroomBytes) {
       const updatedAt = new Date().toISOString();
