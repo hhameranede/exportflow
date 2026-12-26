@@ -79,6 +79,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
 
   const pricing = await getWebsiteResponse("/pricing").text();
   assert.match(pricing, /EF Credits are the only customer usage balance/i);
+  assert.ok((pricing.match(/No fixed task-level URL or page quotas/g) || []).length >= 3, "all three plans share the same task-level quota policy");
   assert.match(pricing, /All 5 operations \\(Fetch, Map, Crawl, Extract, Research\\)/i);
   assert.match(pricing, /No fixed task-level URL or page quotas/i);
   assert.doesNotMatch(pricing, /Website monitoring readiness|Website monitoring|1–3 URLs|1 to 3 URLs/i);
@@ -87,6 +88,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
 
   const pricingAr = await getWebsiteResponse("/ar/pricing").text();
   assert.match(pricingAr, /EF Credits هي رصيد الاستخدام الوحيد/);
+  assert.ok((pricingAr.match(/لا توجد حصة ثابتة للروابط أو الصفحات لكل مهمة/g) || []).length >= 2, "Free and Developer explicitly share the task-level quota policy");
   assert.match(pricingAr, /العمليات الخمس \\(Fetch, Map, Crawl, Extract, Research\\)/);
   assert.doesNotMatch(pricingAr, /مراقبة المواقع الإلكترونية|1–3 URLs|1 إلى 3 روابط/i);
   assert.match(pricingAr, /Map وCrawl وExtract المنظم/);
@@ -327,6 +329,7 @@ test("Platform and workflow pages reflect current Production maturity and remain
   assert.doesNotMatch(useCases, /Request-first Dynamic Content Discovery|Planned · HTTP-only|ef-badge-plan/);
   assert.match(useCases, /Durable Task Tracking/);
   assert.doesNotMatch(useCases, /durable storage is not yet connected|operation: "map \(prototype\)"|operation: "extract \(prototype\)"/i);
+  assert.doesNotMatch(useCases, /up to eight public URLs|up to 500 pages|32 MiB per task/i);
 });
 
 test("product and developer pages reflect the Production task lifecycle; retired demo surfaces stay unavailable", async () => {
