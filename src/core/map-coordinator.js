@@ -209,7 +209,8 @@ export class MapCoordinator {
         this.sql.exec("UPDATE map_state SET url_count=?,pending_sitemaps=? WHERE task_id=?", Number(counts.urls), Number(counts.pending), state.task_id);
       });
       await this.ctx.storage.setAlarm(Date.now() + LIMITS.alarmDelayMs);
-    } catch {
+    } catch (error) {
+      if (this.env.MAP_COORDINATOR_TEST_MODE === true) throw error;
       const attempts = Number(claim.seed_attempts) || 1;
       const terminal = attempts >= LIMITS.maxAttempts;
       const warnings = safeJson(state.warnings_json, []);
