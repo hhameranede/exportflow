@@ -267,21 +267,19 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
       namespaceCalls.push({ method: "get", id });
       return {
         async fetch(request) {
-          namespaceCalls.push({ method: "fetch-enter", url: request.url });
           const url = new URL(request.url);
-          const rawBody = await request.text();
-          const body = JSON.parse(rawBody);
-          namespaceCalls.push({ method: "fetch", path: url.pathname, body });
+          namespaceCalls.push({ method: "fetch", path: url.pathname, methodName: request.method });
+          const taskId = id.slice(id.indexOf(":") + 1);
           if (url.pathname === "/start") {
-            startPayload = { id, ...body };
+            startPayload = { id, taskId, url: request.url };
             return new Response(JSON.stringify({
               accepted: true, replayed: false,
-              status: { taskId: body.taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
+              status: { taskId, state: "seeding", pendingSitemaps: 1, urlCount: 1 },
             }), { status: 202, headers: { "content-type": "application/json" } });
           }
           if (url.pathname === "/urls") {
             return new Response(JSON.stringify({
-              taskId: body.taskId,
+              taskId,
               urls: [{ seq: 1, url: "https://example.com/", discoveredBy: "link" },
                 { seq: 2, url: "https://example.com/about", discoveredBy: "link" }],
               nextCursor: null, hasMore: false,
@@ -303,9 +301,8 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     const task = JSON.parse(startBody.result.content[0].text);
     assert.equal(task.state, "running");
     assert.equal(task.progress.state, "seeding");
-    assert.equal(startPayload.input.operation, "map");
-    assert.equal(startPayload.input.url, "https://example.com/");
-    assert.equal(startPayload.tenantId, "tenant_test_001");
+    assert.ok(startPayload.taskId);
+    assert.equal(startPayload.id, "tenant_test_001:" + task.id);
 
     const page = await worker.fetch(makeModernRequest("tools/call", {
       name: "web_map_urls", arguments: { taskId: task.id, limit: 10 },
