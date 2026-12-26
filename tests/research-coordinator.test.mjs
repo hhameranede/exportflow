@@ -122,8 +122,8 @@ test("Research client uploads source manifests in idempotent chunks below the 64
     );
     assert.deepEqual(
       storage.database.prepare("SELECT source_index,url FROM research_sources ORDER BY source_index").all()
-        .map(row => ({ ...row })),
-      sourceUrls.map((url, index) => ({ source_index: index, url })),
+        .map(row => [Number(row.source_index), String(row.url)]),
+      sourceUrls.map((url, index) => [index, url]),
     );
   } finally {
     storage.close();
