@@ -305,6 +305,97 @@ export class CrawlCoordinator {
     return json({ error: "not_found" }, 404);
   }
 
+  async startMap(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    if (!validMapInput(body.input)) return json({ error: "invalid_map_input" }, 400);
+    const input = normalizeMapInput(body.input);
+    const inputJson = JSON.stringify(input);
+    const existing = this.one("SELECT * FROM map_state WHERE task_id=? LIMIT 1", body.taskId);
+    if (existing) {
+      if (existing.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
+      if (existing.input_json !== inputJson) return json({ error: "idempotency_conflict" }, 409);
+      if (!TERMINAL.has(existing.status)) {
+        const leaseUntil = Number(existing.seed_lease_until) || 0;
+        await this.ctx.storage.setAlarm(
+          existing.status === "seeding" && leaseUntil > Date.now()
+            ? leaseUntil
+            : Date.now() + LIMITS.alarmDelayMs,
+        );
+      }
+      return json({ accepted: true, replayed: true, status: this.mapStatusFor(body.taskId, body.tenantId) }, 202);
+    }
+
+    const now = Date.now();
+    const createdAt = new Date(now).toISOString();
+    const expiresAt = new Date(now + 24 * 60 * 60 * 1000).toISOString();
+    const maxUrls = input.maxUrls ?? Number.MAX_SAFE_INTEGER;
+    this.sql.exec(
+      "INSERT INTO map_state(task_id,tenant_id,input_json,status,requested_url,max_urls,url_count,queued_sitemaps,fetched_sitemaps,failed_sitemaps,requests_attempted,response_bytes,warnings_json,created_at,updated_at,expires_at) " +
+      "VALUES(?,?,?,'seeding',?,?,0,0,0,0,0,0,'[]',?,?,?)",
+      body.taskId, body.tenantId, inputJson, input.url, maxUrls, createdAt, createdAt, expiresAt,
+    );
+    await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
+    return json({ accepted: true, replayed: false, status: this.mapStatusFor(body.taskId, body.tenantId) }, 202);
+  }
+
+  mapStatusFor(taskId, tenantId) {
+    const row = this.one(
+      "SELECT * FROM map_state WHERE task_id=? AND tenant_id=? LIMIT 1",
+      taskId, tenantId,
+    );
+    return row ? mapSummary(row) : null;
+  }
+
+  async mapStatus(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const value = this.mapStatusFor(body.taskId, body.tenantId);
+    return value ? json(value) : json({ error: "task_not_found" }, 404);
+  }
+
+  async mapUrls(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const cursor = parseMapCursor(body.cursor);
+    const limit = body.limit === undefined ? 10 : body.limit;
+    if (cursor === null || !Number.isInteger(limit) || limit < 1 || limit > 10) {
+      return json({ error: "invalid_url_cursor_or_limit" }, 400);
+    }
+    const state = this.one(
+      "SELECT task_id,url_count,status FROM map_state WHERE task_id=? AND tenant_id=? LIMIT 1",
+      body.taskId, body.tenantId,
+    );
+    if (!state) return json({ error: "task_not_found" }, 404);
+    const candidates = rows(this.sql.exec(
+      "SELECT seq,url,discovered_by AS discoveredBy,source_sitemap AS sourceSitemap " +
+      "FROM map_urls WHERE seq>? ORDER BY seq LIMIT ?",
+      cursor, limit + 1,
+    ));
+    const hasMore = candidates.length > limit;
+    const items = candidates.slice(0, limit);
+    const last = items.length ? Number(items[items.length - 1].seq) : cursor;
+    return json({
+      taskId: body.taskId,
+      operation: "map",
+      items: items.map(item => ({
+        url: item.url,
+        discoveredBy: item.discoveredBy,
+        ...(item.sourceSitemap ? { sourceSitemap: item.sourceSitemap } : {}),
+      })),
+      page: {
+        limit,
+        nextCursor: hasMore && items.length ? "m1_" + last : null,
+        hasMore,
+      },
+      status: state.status,
+      totalUrls: Number(state.url_count) || 0,
+    });
+  }
+
   async payload(request) {
     const raw = await request.text();
     if (new TextEncoder().encode(raw).byteLength > 32_768) {
