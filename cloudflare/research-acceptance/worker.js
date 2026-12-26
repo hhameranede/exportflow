@@ -68,6 +68,21 @@ export class ResearchAcceptanceCoordinator extends ResearchCoordinator {
         executeWebTask(input, { ...options, researchAdapter: adapter }),
     });
   }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/__diagnostics") {
+      const state = this.one("SELECT status,source_count FROM research_state LIMIT 1");
+      const received = Number(this.one("SELECT COUNT(*) AS count FROM research_sources")?.count) || 0;
+      return json({
+        state: state?.status || null,
+        sourceCount: Number(state?.source_count) || 0,
+        receivedSources: received,
+        alarmAt: await this.ctx.storage.getAlarm(),
+      });
+    }
+    return super.fetch(request);
+  }
 }
 
 function json(data, status = 200) {
