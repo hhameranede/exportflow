@@ -309,7 +309,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
       </aside>
 
       <div class="ef-doc-body">
-        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. Research volume is governed by EF Credits and the tenant's plan allowance.</p>
+        <p class="ef-page-lead">REST and MCP expose bounded web execution tools. The connected AI Agent supplies public source URLs; ExportFlow validates them and performs bounded execution. EF Credits are the only commercial usage meter; there is no separate Request, URL, page, depth, or per-task volume quota.</p>
 
         <section id="dev-auth" class="ef-doc-section">
           <h2 id="dev-spec-heading">1. Authentication, EF Credits &amp; Burst Limits</h2>
@@ -343,7 +343,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>url</code> / <code>urls</code></td>
                   <td>Required for Fetch, Map, Crawl, Extract and Research</td>
-                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. Research volume is governed by EF Credits and the tenant's plan allowance.</td>
+                  <td>Public HTTP(S) destination(s) supplied by the connected AI Agent or caller and checked by the egress policy. EF Credits are the only commercial usage meter; there is no separate Request, URL, page, depth, or per-task volume quota.</td>
                 </tr>
                 <tr>
                   <td><code>operation</code></td>
@@ -369,17 +369,17 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
             </div>
             <pre class="ef-code-pre ef-code-pre-compact"><code id="dev-req-json">${escapeHtml(sampleRequest)}</code></pre>
           </div>
-          <h3 class="ef-mt-20">Published execution ceilings</h3>
-          <p>These are the current bounded public-task limits. They are operation ceilings, not a promise that every workload reaches every cap simultaneously.</p>
+          <h3 class="ef-mt-20">Execution, billing &amp; safety boundaries</h3>
+          <p>EF Credits are the only commercial usage meter. Map, Crawl and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Work is processed durably in bounded batches and paginated results; actual completion remains subject to available EF Credits, Cloudflare Free account capacity, and per-resource safety safeguards.</p>
           <div class="ef-table-wrap">
             <table class="ef-spec-table">
-              <thead><tr><th scope="col">Operation</th><th scope="col">Published ceiling</th></tr></thead>
+              <thead><tr><th scope="col">Operation</th><th scope="col">Current contract</th></tr></thead>
               <tbody>
-                <tr><td><code>Fetch</code></td><td>1 MiB response body, 8-second upstream timeout, up to 3 redirects.</td></tr>
-                <tr><td><code>Map</code></td><td>Up to 250 discovered same-origin URLs; fetches the seed page and up to 2 sitemap documents. No JavaScript execution.</td></tr>
-                <tr><td><code>Crawl</code></td><td>Up to 500 pages (100 by default), depth 5, 128 KiB per page, 32 MiB aggregate task bytes.</td></tr>
-                <tr><td><code>PDF Extract</code></td><td>1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, 5-second parser deadline. Text layer only; no OCR.</td></tr>
-                <tr><td><code>Research</code></td><td>Caller-supplied public HTTP(S) URLs plus a supported JSON Schema; no fixed URL-count ceiling.</td></tr>
+                <tr><td><code>Fetch</code></td><td>Single-resource HTTP retrieval; 1 MiB response body, 8-second upstream timeout, and up to 3 redirects.</td></tr>
+                <tr><td><code>Map</code></td><td>No fixed total URL or sitemap-count ceiling on the durable path. Recursively processes sitemap indexes and same-origin URLs, deduplicates results, supports optional caller-supplied <code>maxUrls</code>, and exposes keyset pagination.</td></tr>
+                <tr><td><code>Crawl</code></td><td>No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling. Uses a persisted frontier, optional caller stopping criteria, 128 KiB per-page response safety cap, rolling EF Credit reservations, and storage-aware partial completion.</td></tr>
+                <tr><td><code>PDF Extract</code></td><td>Parser safety ceilings remain: 1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, and a 5-second parser deadline. Text layer only; no OCR.</td></tr>
+                <tr><td><code>Research</code></td><td>No fixed source-count ceiling. Accepts source manifests in bounded idempotent chunks, paginates results, and charges 1 EF Credit per successfully fetched source; failed or unprocessed sources are released.</td></tr>
               </tbody>
             </table>
           </div>
@@ -590,18 +590,18 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     const moduleSpecs = {
       "/product/web-intelligence": {
         state: "available",
-        summary: "REST and MCP support bounded Fetch, same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects.",
-        details: "The connected AI Agent supplies public source URLs. Map discovers up to 250 same-origin URLs; resumable Crawl supports up to 500 pages (100 by default), depth 5, 128 KiB per page, and 32 MiB per task. Research has no fixed URL-count ceiling; EF Credits and the plan allowance govern volume. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        summary: "REST and MCP support Fetch, durable same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects; Map/Crawl have no fixed task-level URL or page quotas.",
+        details: "The connected AI Agent supplies public source URLs. Durable Map has no fixed total URL or sitemap-count ceiling. Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling; it uses a persisted frontier, 128 KiB per-page safety cap, and storage-aware partial completion. Research has no fixed source-count ceiling and bills 1 EF Credit per successfully fetched source. All three are bounded by available EF Credits, Cloudflare Free capacity, and technical safety safeguards. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",
         summary: "Validates structured requests, authenticates tenant keys, enforces operation scopes and abuse rate limits, reserves EF Credits, and persists idempotent tenant-scoped task state.",
-        details: "Tasks execute within the request lifecycle. Status and results remain available for 24 hours, subject to the documented result-size ceiling. Background queues, resumable execution, streaming progress, and webhooks are outside the current service scope.",
+        details: "Task submission is accepted within the request lifecycle. Durable Map, Crawl, and Research then continue through persisted coordinators in bounded alarm batches with rolling EF Credit reservations and paginated results. Single-resource Fetch and Extract retain their documented per-resource safety bounds. Task status and results remain logically available for 24 hours, subject to the documented result-size ceiling; generic browser sessions, arbitrary scripts, and webhooks are not part of the service.",
       },
       "/product/persistent-intelligence": {
         state: "available",
         summary: "Tenant-scoped task persistence, idempotency, EF Credit reservation and settlement, lifecycle events, and status reads with 24-hour logical result availability.",
-        details: "This provides durable task state, not persistent agent memory or background execution. Queues, automatic resume, resumable Crawl, and durable webhooks are not part of the current service.",
+        details: "This provides durable task state and persisted Map/Crawl/Research work coordination, not persistent agent memory. Map and Crawl persist their work state and resume through bounded coordinator batches; Research persists source manifests and settles EF Credits per successfully fetched source. Task status/results have 24-hour logical availability; durable webhooks are not part of the current service.",
       },
     }[routePath];
 
