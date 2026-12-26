@@ -12,6 +12,7 @@ import { createDurableTaskD1WithCredits } from "./helpers/durable-task-d1.js";
 function makeSqlStorage() {
   const database = new DatabaseSync(":memory:");
   const sql = {
+    databaseSize: 0,
     exec(query, ...params) {
       const trimmed = query.trimStart();
       if (/^(CREATE|DROP|ALTER)\b/i.test(trimmed)) {
@@ -133,13 +134,7 @@ test("Research client uploads source manifests in idempotent chunks below the 64
 test("Research pauses safely at the 1 GB Durable Object storage budget and releases unused EF holds", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
-  const nativeExec = storage.storage.sql.exec.bind(storage.storage.sql);
-  storage.storage.sql.exec = (query, ...params) => {
-    const normalized = String(query).trim().toLowerCase();
-    if (normalized === "pragma page_count") return { toArray: () => [{ page_count: 235_000 }] };
-    if (normalized === "pragma page_size") return { toArray: () => [{ page_size: 4_096 }] };
-    return nativeExec(query, ...params);
-  };
+  storage.storage.sql.databaseSize = 235_000 * 4_096;
   const taskId = "task_research_capacity_01";
   const input = {
     goal: "Exercise Research infrastructure backpressure",
