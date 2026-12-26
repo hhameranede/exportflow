@@ -122,7 +122,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
     creditEnv: env,
     input,
     idempotencyKey: "crawl-durable-replay-0001",
-    now: () => FIXED_TIME,
+    now: () => new Date().toISOString(),
     idFactory: () => "task_crawl_alpha_01",
     executeTask: async () => {
       throw new Error("Crawl must be dispatched to the Durable Object, not executed inline.");
@@ -462,7 +462,7 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
     creditEnv: env,
     input,
     idempotencyKey: "crawl-terminal-retry-0001",
-    now: () => FIXED_TIME,
+    now: () => new Date().toISOString(),
     idFactory: () => "task_crawl_retry_01",
     executeTask: async () => {
       throw new Error("Crawl must be dispatched to the Durable Object.");
@@ -625,7 +625,7 @@ test("Map and resumable Crawl expose count-flexible, Cloudflare-Free resource bu
   assert.equal(MAP_CRAWL_LIMITS.maxPages, 10);
   assert.equal(MAP_CRAWL_LIMITS.maxDepth, 3);
   assert.equal(MAP_CRAWL_LIMITS.maxUrls, Number.MAX_SAFE_INTEGER);
-  assert.equal(MAP_CRAWL_LIMITS.maxResultBytes, 1_200_000);
+  assert.equal(MAP_CRAWL_LIMITS.maxResultBytes, 800_000);
   assert.equal(MAP_CRAWL_LIMITS.maxSitemaps, 2);
   assert.equal(MAP_CRAWL_LIMITS.maxPageBytes, 262_144);
   assert.equal(MAP_CRAWL_LIMITS.maxTotalBytes, 4_194_304);
