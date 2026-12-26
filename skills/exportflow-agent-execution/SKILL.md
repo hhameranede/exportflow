@@ -24,10 +24,11 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 - If the result is incomplete or blocked, report that rather than silently substituting another source.
 
 ### Map a site
-- Call `web_map` with a caller-selected seed URL.
-- Map can discover up to 250 same-origin URLs; it fetches the seed page and up to 2 sitemap documents.
-- Explain that results are same-origin site URLs, not a list of websites across the internet.
-- Respect returned robots.txt, sitemap, and static-link limitations.
+- Call `web_map` with a caller-selected seed URL. It starts a durable same-origin Map task that recursively follows sitemap/index declarations and discovered page links, deduplicating canonical URLs.
+- Unless the user supplies `maxUrls`, Map continues until its sitemap/link frontier is exhausted or Cloudflare Durable Object storage backpressure pauses the task. There is no fixed product-level URL ceiling; physical Cloudflare account/storage limits still apply.
+- Treat the returned task identifier as the handle for subsequent steps. Poll `web_task_status` until the task reaches a terminal state; report partial completion or storage backpressure honestly.
+- Retrieve retained URL results with `web_map_urls`. Read at most 10 URLs per call and continue with the returned `page.nextCursor` until `page.hasMore=false`.
+- Explain that results are same-origin site URLs, not a list of websites across the internet. Respect returned robots.txt, sitemap, and static-link limitations.
 
 ### Crawl multiple pages
 - Call `web_crawl` with the seed URL and a page/depth limit appropriate to the request. Defaults to 100 pages and supports up to 500 pages at depth 5, with 128 KiB per page and 32 MiB aggregate task bytes.
