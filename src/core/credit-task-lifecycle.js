@@ -470,7 +470,7 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
         successfulUnits: units,
         receiptCount: receiptRecords.length,
         receiptSetSha256: digest,
-        sourceReceiptIds: rows.slice(0, 0).map(row => row.receipt_id),
+        sourceReceiptIds: receiptRecords.slice(0, 12).map(row => row.receipt_id),
       },
     });
     settledAmount += amount;
@@ -497,34 +497,39 @@ export async function releaseExpiredTaskCredits({ db, tenantId, taskId, now = ()
   if (!(await hasCreditLedgerSchema(db))) {
     return { released: false, enabled: false, reason: "credit_schema_unavailable" };
   }
-  const reservation = await findTaskReservation(db, tenantId, taskId);
-  if (!reservation || reservation.status !== "reserved") return { released: false };
+  const reservations = await findTaskReservations(db, tenantId, taskId);
+  const active = reservations.filter(row => row.status === "reserved");
+  if (!active.length) return { released: false };
 
-  const ledger = createCreditLedger({ db, now });
   const timestamp = now();
-  const expiresAt = Date.parse(reservation.expires_at);
+  const expiryValues = active.map(row => Date.parse(row.expires_at)).filter(Number.isFinite);
+  const expiresAt = expiryValues.length ? Math.min(...expiryValues) : Number.NaN;
   const nowAt = Date.parse(timestamp);
   if (Number.isFinite(expiresAt) && Number.isFinite(nowAt) && expiresAt <= nowAt) {
-    // The ledger's expiry sweep records an immutable expiry entry and releases
-    // any still-live grant allocation. Calling release() here would itself run
-    // the expiry sweep first, then reject the now-expired reservation.
-    const expiry = await ledger.expire({ tenantId, limit: 100 });
-    const readback = await findTaskReservation(db, tenantId, taskId);
-    if (readback?.status === "expired" || readback?.status === "released") {
-      return { released: true, expired: readback.status === "expired", replayed: Number(expiry.replayed) > 0 };
-    }
-    if (readback?.status === "reserved") {
-      throw lifecycleError("CREDIT_RESERVATION_EXPIRY_PENDING");
-    }
-    return { released: false };
+    // The ledger expiry sweep records immutable expiry entries for all due
+    // reservations. It is deliberately bounded and may need a later retry.
+    const expiry = await createCreditLedger({ db, now }).expire({ tenantId, limit: 100 });
+    const readback = await findTaskReservations(db, tenantId, taskId);
+    const pending = readback.filter(row => row.status === "reserved");
+    if (pending.length) throw lifecycleError("CREDIT_RESERVATION_EXPIRY_PENDING");
+    return {
+      released: true,
+      expired: readback.some(row => row.status === "expired"),
+      replayed: Number(expiry.replayed) > 0,
+      reservations: readback.length,
+    };
   }
 
-  const result = await ledger.release({
-    tenantId,
-    reservationId: reservation.reservation_id,
-    idempotencyKey: releaseKey(taskId),
-    reasonCode: "TASK_NOT_BILLABLE",
-    metadata: {},
-  });
-  return { released: true, replayed: result.replayed === true };
+  const ledger = createCreditLedger({ db, now });
+  const multiple = reservations.length > 1;
+  for (const reservation of active) {
+    await ledger.release({
+      tenantId,
+      reservationId: reservation.reservation_id,
+      idempotencyKey: releaseKey(taskId, reservation.reservation_id, multiple),
+      reasonCode: "TASK_NOT_BILLABLE",
+      metadata: {},
+    });
+  }
+  return { released: true, reservations: active.length };
 }
