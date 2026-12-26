@@ -105,6 +105,7 @@ export class ResearchCoordinator {
     const url = new URL(request.url);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     if (url.pathname === "/start") return this.start(request);
+    if (url.pathname === "/sources") return this.appendSources(request);
     if (url.pathname === "/status") return this.status(request);
     if (url.pathname === "/results") return this.results(request);
     return json({ error: "not_found" }, 404);
@@ -123,21 +124,73 @@ export class ResearchCoordinator {
     return body;
   }
 
+  insertSourceChunk(state, offset, urls) {
+    if (!Array.isArray(urls) || urls.length < 1 || urls.length > 24 ||
+        !Number.isSafeInteger(offset) || offset < 0 ||
+        offset + urls.length > Number(state.source_count) ||
+        urls.some(url => typeof url !== "string" || url.length < 1 || url.length > 2048)) {
+      throw Object.assign(new Error("invalid_source_chunk"), { status: 400 });
+    }
+    if (state.status !== "queued") {
+      const missing = urls.some((url, index) => {
+        const existing = this.one("SELECT url FROM research_sources WHERE source_index=? LIMIT 1", offset + index);
+        return !existing || existing.url !== url;
+      });
+      if (missing) throw Object.assign(new Error("research_sources_already_started"), { status: 409 });
+    }
+    this.ctx.storage.transactionSync(() => {
+      urls.forEach((url, index) => {
+        const sourceIndex = offset + index;
+        const existing = this.one("SELECT url FROM research_sources WHERE source_index=? LIMIT 1", sourceIndex);
+        if (existing && existing.url !== url) {
+          throw Object.assign(new Error("research_source_chunk_conflict"), { status: 409 });
+        }
+        const duplicate = this.one("SELECT source_index FROM research_sources WHERE url=? LIMIT 1", url);
+        if (duplicate && Number(duplicate.source_index) !== sourceIndex) {
+          throw Object.assign(new Error("duplicate_research_source_url"), { status: 400 });
+        }
+        this.sql.exec(
+          "INSERT OR IGNORE INTO research_sources(source_index,url,status,attempts,lease_until,next_attempt_at,updated_at) VALUES(?,?,'queued',0,0,0,?)",
+          sourceIndex, url, new Date().toISOString(),
+        );
+      });
+    });
+    return Number(this.one("SELECT COUNT(*) AS count FROM research_sources")?.count) || 0;
+  }
+
   async start(request) {
     let body;
     try { body = await this.payload(request); }
     catch (error) { return json({ error: error.message }, error.status || 400); }
-    if (!isResearchInput(body.input) ||
-        !body.identity || body.identity.tenantId !== body.tenantId) {
+    const incoming = body.input && typeof body.input === "object" ? { ...body.input } : null;
+    const inlineUrls = Array.isArray(body.urls) ? body.urls : Array.isArray(incoming?.urls) ? incoming.urls : [];
+    if (incoming) delete incoming.urls;
+    const sourceCount = body.sourceCount === undefined ? inlineUrls.length : body.sourceCount;
+    if (!isResearchInput(incoming) || !body.identity || body.identity.tenantId !== body.tenantId ||
+        !Number.isSafeInteger(sourceCount) || sourceCount < 1 || sourceCount > Number.MAX_SAFE_INTEGER ||
+        !Array.isArray(inlineUrls) || inlineUrls.length > 24 ||
+        inlineUrls.some(url => typeof url !== "string" || url.length < 1 || url.length > 2048)) {
       return json({ error: "invalid_research_input" }, 400);
     }
-    const inputJson = stableJson(body.input);
+    const inputJson = stableJson(incoming);
     const existing = this.one("SELECT * FROM research_state WHERE task_id=? LIMIT 1", body.taskId);
     if (existing) {
       if (existing.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
-      if (existing.input_json !== inputJson) return json({ error: "idempotency_conflict" }, 409);
-      if (!TERMINAL.has(existing.status)) await this.ctx.storage.setAlarm(Date.now() + LIMITS.alarmDelayMs);
-      return json({ accepted: true, replayed: true, status: summarize(existing) }, 202);
+      const legacyInput = safeJson(existing.input_json, {});
+      delete legacyInput.urls;
+      if (stableJson(legacyInput) !== inputJson || Number(existing.source_count) !== sourceCount) {
+        return json({ error: "idempotency_conflict" }, 409);
+      }
+      try {
+        if (inlineUrls.length) this.insertSourceChunk(existing, 0, inlineUrls);
+      } catch (error) {
+        return json({ error: error.message, code: error.message.toUpperCase() }, error.status || 409);
+      }
+      const received = Number(this.one("SELECT COUNT(*) AS count FROM research_sources")?.count) || 0;
+      if (received === sourceCount && !TERMINAL.has(existing.status)) {
+        await this.ctx.storage.setAlarm(Date.now() + LIMITS.alarmDelayMs);
+      }
+      return json({ accepted: true, replayed: true, sourcesReceived: received, status: summarize(existing) }, 202);
     }
 
     const now = Date.now();
@@ -147,20 +200,40 @@ export class ResearchCoordinator {
       this.sql.exec(
         "INSERT INTO research_state(task_id,tenant_id,input_json,identity_json,status,source_count,completed_count,failed_count,created_at,updated_at,expires_at) VALUES(?,?,?,?, 'queued', ?,0,0,?,?,?)",
         body.taskId, body.tenantId, inputJson, JSON.stringify(body.identity),
-        body.input.urls.length, timestamp, timestamp, expiresAt,
+        sourceCount, timestamp, timestamp, expiresAt,
       );
-      body.input.urls.forEach((url, index) => this.sql.exec(
-        "INSERT INTO research_sources(source_index,url,status,attempts,lease_until,next_attempt_at,updated_at) VALUES(?,?,'queued',0,0,0,?)",
-        index, url, timestamp,
-      ));
     });
-    await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
+    const created = this.one("SELECT * FROM research_state WHERE task_id=? LIMIT 1", body.taskId);
+    let received = 0;
+    try {
+      if (inlineUrls.length) received = this.insertSourceChunk(created, 0, inlineUrls);
+    } catch (error) {
+      return json({ error: error.message }, error.status || 400);
+    }
+    if (received === sourceCount) await this.ctx.storage.setAlarm(now + LIMITS.alarmDelayMs);
     const initialState = {
-      task_id: body.taskId, status: "queued", source_count: body.input.urls.length,
+      task_id: body.taskId, status: "queued", source_count: sourceCount,
       completed_count: 0, failed_count: 0, created_at: timestamp, updated_at: timestamp,
       completed_at: null,
     };
-    return json({ accepted: true, replayed: false, status: summarize(initialState) }, 202);
+    return json({ accepted: true, replayed: false, sourcesReceived: received, status: summarize(initialState) }, 202);
+  }
+
+  async appendSources(request) {
+    let body;
+    try { body = await this.payload(request); }
+    catch (error) { return json({ error: error.message }, error.status || 400); }
+    const state = this.one("SELECT * FROM research_state WHERE task_id=? AND tenant_id=? LIMIT 1", body.taskId, body.tenantId);
+    if (!state) return json({ error: "task_not_found" }, 404);
+    try {
+      const received = this.insertSourceChunk(state, body.offset, body.urls);
+      if (received === Number(state.source_count) && !TERMINAL.has(state.status)) {
+        await this.ctx.storage.setAlarm(Date.now() + LIMITS.alarmDelayMs);
+      }
+      return json({ accepted: true, sourcesReceived: received, totalSources: Number(state.source_count) });
+    } catch (error) {
+      return json({ error: error.message }, error.status || 400);
+    }
   }
 
   async status(request) {
@@ -206,16 +279,23 @@ export class ResearchCoordinator {
     for (const source of candidates) {
       if (items.length >= rawLimit) break;
       const task = safeJson(source.result_json, null);
-      if (!task || typeof task !== "object" || !task.result) {
+      if ((!task || typeof task !== "object" || !task.result) &&
+          !(TERMINAL.has(state.status) || state.status === "settling")) {
         return json({ error: "research_source_result_unavailable" }, 503);
       }
       const item = {
         sourceIndex: Number(source.source_index),
         url: source.url,
-        status: source.status,
+        status: task?.state || source.status || "failed",
         attempts: Number(source.attempts) || 0,
-        result: task.result,
-        ...(Array.isArray(task.errors) && task.errors.length ? { errors: task.errors } : {}),
+        result: task?.result || {
+          status: "failed",
+          data: {},
+          sources: [],
+          warnings: ["Research stopped before this source could be fetched because infrastructure capacity was reached."],
+        },
+        ...(!task ? { errors: [{ code: "RESEARCH_INFRASTRUCTURE_CAPACITY", message: "This source was not fetched because the coordinator reached its storage safety threshold." }] } :
+          Array.isArray(task.errors) && task.errors.length ? { errors: task.errors } : {}),
       };
       const proposed = [...items, item];
       const proposedCursor = "r1_" + source.source_index;
@@ -319,14 +399,30 @@ export class ResearchCoordinator {
   }
 
   async finalize(state) {
-    const sourceRows = rows(this.sql.exec("SELECT source_index,result_json FROM research_sources ORDER BY source_index"));
-    if (sourceRows.length !== Number(state.source_count) || sourceRows.some(item => !item.result_json)) return false;
+    const sourceRows = rows(this.sql.exec("SELECT source_index,url,status,attempts,result_json FROM research_sources ORDER BY source_index"));
+    if (sourceRows.length !== Number(state.source_count)) return false;
+    const allowMissing = state.status === "partial" || state.status === "settling";
+    if (!allowMissing && sourceRows.some(item => !item.result_json)) return false;
     const input = safeJson(state.input_json, {});
-    const sourceTasks = sourceRows.map(item => safeJson(item.result_json, null));
+    const urls = sourceRows.map(item => item.url);
+    const sourceTasks = sourceRows.map(item => safeJson(item.result_json, null) || ({
+      id: state.task_id,
+      state: "failed",
+      result: {
+        status: "failed",
+        data: {},
+        sources: [],
+        warnings: ["Research source was not fetched because the coordinator reached its storage safety threshold."],
+      },
+      errors: [{ code: "RESEARCH_INFRASTRUCTURE_CAPACITY", message: "This source was not fetched because the coordinator reached its storage safety threshold." }],
+      usage: { requestsAttempted: 0, responseBytes: 0, receipts: [] },
+      execution: { path: "http", operation: "research", adapterId: "web.research.v1" },
+      timestamps: { completedAt: state.completed_at || state.updated_at },
+    }));
     let aggregate;
     try {
       aggregate = combineResearchSourceResults({
-        urls: input.urls,
+        urls,
         sourceResults: sourceTasks.map(task => ({
           status: task.state,
           data: task.result?.data,
@@ -341,7 +437,7 @@ export class ResearchCoordinator {
         status: "failed",
         data: {
           discoveryMode: "agent_supplied_urls",
-          candidateCount: input.urls.length,
+          candidateCount: urls.length,
           successfulSourceCount: 0,
           fetchedSourceCount: 0,
           selectedUrl: null,
@@ -351,12 +447,12 @@ export class ResearchCoordinator {
           fieldEvidence: [],
           missingFields: fields,
           missingRequired: required,
-          results: input.urls.map((url, index) => ({
+          results: urls.map((url, index) => ({
             rank: index + 1, url, status: "failed", reason: "SOURCE_RESULT_UNAVAILABLE",
             fields: {}, fieldEvidence: [], missingFields: fields, missingRequired: required,
             warnings: ["Persisted source result could not be reconciled."],
           })),
-          attempts: input.urls.map(url => ({
+          attempts: urls.map(url => ({
             url, requestedUrl: url, stage: "fetch", status: "failed", reason: "SOURCE_RESULT_UNAVAILABLE",
           })),
           rendering: "static-http-only",
@@ -455,6 +551,22 @@ export class ResearchCoordinator {
       return;
     }
     if (TERMINAL.has(state.status)) return;
+    const received = Number(this.one("SELECT COUNT(*) AS count FROM research_sources")?.count) || 0;
+    if (received !== Number(state.source_count)) return;
+    const storage = this.one("PRAGMA page_count") || {};
+    const pageSize = Number(this.one("PRAGMA page_size")?.page_size) || 4096;
+    const storageBytes = (Number(storage.page_count) || 0) * pageSize;
+    const storageLimitBytes = 1_073_741_824;
+    const reservedHeadroomBytes = 67_108_864;
+    if (storageBytes >= storageLimitBytes - reservedHeadroomBytes) {
+      const updatedAt = new Date().toISOString();
+      this.sql.exec(
+        "UPDATE research_state SET status='partial',completed_count=source_count,failed_count=source_count-completed_count,completed_at=?,updated_at=? WHERE task_id=?",
+        updatedAt, updatedAt, state.task_id,
+      );
+      await this.finalize(this.one("SELECT * FROM research_state WHERE task_id=? LIMIT 1", state.task_id) || state);
+      return;
+    }
     const ready = rows(this.sql.exec(
       "SELECT * FROM research_sources WHERE (status='queued' AND next_attempt_at<=?) OR (status='running' AND lease_until<=?) ORDER BY source_index LIMIT ?",
       Date.now(), Date.now(), LIMITS.batchSize,
