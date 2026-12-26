@@ -140,8 +140,8 @@ export class MapCoordinator {
     return json({ accepted: true, replayed: false, status: this.statusFor(body.taskId, body.tenantId) }, 202);
   }
   statusFor(taskId, tenantId) {
-    const row = this.one("SELECT * FROM map_state WHERE task_id=? AND tenant_id=? LIMIT 1", taskId, tenantId);
-    return row ? summary(row) : null;
+    const row = this.one("SELECT * FROM map_state WHERE task_id=? LIMIT 1", taskId);
+    return row && row.tenant_id === tenantId ? summary(row) : null;
   }
   async status(request) {
     let body;
@@ -155,7 +155,8 @@ export class MapCoordinator {
     const cursor = parseCursor(body.cursor);
     const limit = body.limit === undefined ? 10 : body.limit;
     if (cursor === null || !Number.isInteger(limit) || limit < 1 || limit > LIMITS.maxUrlsPerRead) return json({ error: "invalid_url_cursor_or_limit" }, 400);
-    if (!this.one("SELECT task_id FROM map_state WHERE task_id=? AND tenant_id=? LIMIT 1", body.taskId, body.tenantId)) return json({ error: "task_not_found" }, 404);
+    const state = this.one("SELECT tenant_id FROM map_state WHERE task_id=? LIMIT 1", body.taskId);
+    if (!state || state.tenant_id !== body.tenantId) return json({ error: "task_not_found" }, 404);
     const found = rows(this.sql.exec("SELECT seq,url,discovered_by AS discoveredBy FROM map_urls WHERE seq>? ORDER BY seq LIMIT ?", cursor, limit + 1));
     const hasMore = found.length > limit;
     const selected = found.slice(0, limit);
