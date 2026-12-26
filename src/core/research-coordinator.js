@@ -399,6 +399,7 @@ export class ResearchCoordinator {
   }
 
   async finalize(state) {
+    const coordinatorNow = () => new Date(Date.now()).toISOString();
     // A failed D1 completion must replay the exact immutable payload captured
     // before the first attempt. Rebuilding it would change completedAt and can
     // make receipt/settlement retries non-deterministic.
@@ -409,15 +410,13 @@ export class ResearchCoordinator {
       const identity = safeJson(state.identity_json, {});
       const finalized = await finalizeDurableResearchTask({
         db: this.env.EXPORTFLOW_AUTH_DB, identity, taskId: state.task_id,
-        executed: pendingExecuted, creditEnv: this.env,
+        executed: pendingExecuted, creditEnv: this.env, now: coordinatorNow,
       });
       if (!finalized.ok) {
-        this.lastFinalizationFailure = { code: finalized.code || "UNKNOWN", httpStatus: finalized.httpStatus || null };
         await this.ctx.storage.setAlarm(Date.now() + 5_000);
         return false;
       }
-      this.lastFinalizationFailure = null;
-      const finalizedAt = new Date().toISOString();
+      const finalizedAt = coordinatorNow();
       this.ctx.storage.transactionSync(() => {
         this.sql.exec(
           "UPDATE research_state SET status=?,completed_at=?,updated_at=?,identity_json='{}',final_result_json=NULL WHERE task_id=?",
@@ -532,7 +531,7 @@ export class ResearchCoordinator {
       resourceMetrics: { workerCpuMs: null, d1RowsRead: null, d1RowsWritten: null, durableObjectRequests: null, durableObjectDurationGbSeconds: null, providerTokenUsage: null, providerInvoiceCostUsd: null },
       cost: null,
     };
-    const completedAt = new Date().toISOString();
+    const completedAt = coordinatorNow();
     const failed = aggregate.status === "failed";
     const executed = {
       id: state.task_id, goal: input.goal, state: aggregate.status,
@@ -548,13 +547,13 @@ export class ResearchCoordinator {
     const identity = safeJson(state.identity_json, {});
     const finalized = await finalizeDurableResearchTask({
       db: this.env.EXPORTFLOW_AUTH_DB, identity, taskId: state.task_id,
-      executed, creditEnv: this.env,
+      executed, creditEnv: this.env, now: coordinatorNow,
     });
     if (!finalized.ok) {
       await this.ctx.storage.setAlarm(Date.now() + 5_000);
       return false;
     }
-    const finalizedAt = new Date().toISOString();
+    const finalizedAt = coordinatorNow();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
         "UPDATE research_state SET status=?,completed_at=?,updated_at=?,identity_json='{}',final_result_json=NULL WHERE task_id=?",
