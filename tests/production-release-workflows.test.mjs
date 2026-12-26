@@ -9,6 +9,8 @@ const paths = {
   acceptance: new URL("../.github/workflows/production-readonly-acceptance.yml", import.meta.url),
   ci: new URL("../.github/workflows/ci.yml", import.meta.url),
   mcpProbe: new URL("../scripts/acceptance/production-mcp-health.mjs", import.meta.url),
+  platformConfig: new URL("../wrangler.toml", import.meta.url),
+  mcpConfig: new URL("../cloudflare/mcp/wrangler.toml", import.meta.url),
 };
 const workflows = Object.fromEntries(
   await Promise.all(Object.entries(paths).map(async ([name, path]) => [name, await readFile(path, "utf8")]))
@@ -74,7 +76,7 @@ test("canonical customer EF policy migration follows monthly request policies", 
   assert.doesNotMatch(source, /UPDATE\s+credit_rate_policies|SET\s+status\s*=\s*'active'/i);
 });
 
-test("Worker deployment requires explicit approval and blocks on pending migrations", () => {
+test("Worker deployment requires explicit approval and blocks on pending active-lane migrations", () => {
   const source = workflows.workers;
   for (const input of ["deploy_platform", "deploy_mcp", "confirm_schema_current"]) {
     assert.match(source, new RegExp(input + ":[\\s\\S]{0,260}default: false"));
@@ -82,6 +84,11 @@ test("Worker deployment requires explicit approval and blocks on pending migrati
   assert.match(source, /DEPLOY APPROVED PRODUCTION WORKERS/);
   assert.match(source, /d1 migrations list/);
   assert.match(source, /has unapplied migrations; refusing Worker deployment/);
+  assert.match(source, /FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED/);
+  assert.match(source, /check_no_pending exportflow-freemius-sandbox-production/);
+  assert.match(source, /Freemius Sandbox execution is explicitly disabled in both Worker configs/);
+  assert.match(workflows.platformConfig, /FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"/);
+  assert.match(workflows.mcpConfig, /FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"/);
   assert.doesNotMatch(source, /d1 migrations apply/);
   assert.match(source, /inputs\.deploy_platform == true/);
   assert.match(source, /inputs\.deploy_mcp == true/);
@@ -110,6 +117,7 @@ test("read-only acceptance pins exact deployed versions and performs no Cloudfla
   assert.match(workflows.mcpProbe, /body prefix/);
   assert.match(workflows.mcpProbe, /attempts = 6/);
   assert.match(workflows.mcpProbe, /web_screenshot/);
+  assert.match(workflows.mcpProbe, /web_map_urls/);
 });
 test("legacy combined Production release job is disabled", () => {
   const source = workflows.ci;

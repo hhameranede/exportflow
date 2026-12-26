@@ -104,7 +104,14 @@ jobs:
           }
           check_no_pending exportflow-auth-production
           check_no_pending exportflow-tenant-production
-          check_no_pending exportflow-freemius-sandbox-production
+          if grep -Fq 'FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "true"' wrangler.toml || \
+             grep -Fq 'FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "true"' cloudflare/mcp/wrangler.toml; then
+            check_no_pending exportflow-freemius-sandbox-production
+          else
+            grep -Fq 'FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"' wrangler.toml
+            grep -Fq 'FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"' cloudflare/mcp/wrangler.toml
+            echo "Freemius Sandbox execution is explicitly disabled in both Worker configs; its isolated D1 ledger is not a dependency of this release."
+          fi
       - name: Deploy official Platform Worker
         if: ${{ inputs.deploy_platform == true }}
         env:
