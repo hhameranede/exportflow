@@ -313,7 +313,7 @@ test("Durable Crawl survives an isolate restart, paginates locally and charges o
 
     // Task replay after completion returns the stored D1 result, not another Crawl.
     const terminalReplay = await executeDurableTask(options);
-    assert.equal(terminalReplay.ok, true);
+    assert.equal(terminalReplay.ok, true, JSON.stringify(terminalReplay));
     assert.equal(terminalReplay.replayed, true);
     assert.equal(terminalReplay.task.id, accepted.task.id);
     assert.equal(fetcher.calls.filter(url => new URL(url).pathname.startsWith("/page-")).length, 9);
@@ -480,7 +480,7 @@ test("Crawl retries terminal D1 persistence beyond Cloudflare's automatic alarm 
 
     const unavailableDb = {
       prepare(query) {
-        if (/SELECT created_at,started_at,expires_at FROM tasks/.test(query)) {
+        if (/SELECT created_at,started_at,expires_at,state,usage_json FROM tasks/.test(query)) {
           throw new Error("simulated temporary D1 outage");
         }
         return fixture.db.prepare(query);
