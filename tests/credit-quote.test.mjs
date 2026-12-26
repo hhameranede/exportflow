@@ -119,6 +119,28 @@ test("partial Crawl quote counts only persisted successful page receipts", async
   } finally { fixture.close(); }
 });
 
+test("partial Map quote counts its persisted successful Map receipt", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "map", unitCode: "successful_map", creditsPerUnit: 2 });
+    const taskId = "task_quote_map_partial_001";
+    const receiptId = taskId + ":map:source:1";
+    seedTask(fixture.sqlite, {
+      taskId, operation: "map", state: "partial",
+      usage: { billableOutput: candidate({ taskId, operation: "map", unitCode: "successful_map", ids: [receiptId] }) },
+    });
+    fixture.sqlite.prepare(
+      "INSERT INTO task_output_receipts (receipt_id,tenant_id,task_id,operation,unit_code,successful_units,source_digest,source_status,response_bytes,billing_status,created_at) " +
+      "VALUES (?1,?2,?3,'map','successful_map',1,?4,200,128,'candidate_not_billable',?5)",
+    ).run(receiptId, TENANT, taskId, "a".repeat(64), NOW);
+    const quote = await quoteCreditTask({ db: fixture.db, tenantId: TENANT, taskId, now: NOW });
+    assert.equal(quote.operation, "map");
+    assert.equal(quote.successfulUnits, 1);
+    assert.equal(quote.receiptCount, 1);
+    assert.equal(quote.credits, 2);
+  } finally { fixture.close(); }
+});
+
 test("quote fails closed when candidate receipt IDs do not match durable rows", async () => {
   const fixture = createDurableTaskD1();
   try {
