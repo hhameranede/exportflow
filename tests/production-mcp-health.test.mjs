@@ -31,7 +31,7 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
     assert.equal(request.method, "tools/list");
     assert.equal(init.headers["mcp-session-id"], "test-session-123");
     const payload = { jsonrpc: "2.0", id: request.id, result: { tools: EXPECTED_TOOLS.map((name) => ({ name })) } };
-    return new Response("event: message\ndata: " + JSON.stringify(payload) + "\n\n", {
+    return new Response("event: message\\ndata: " + JSON.stringify(payload) + "\\n\\n", {
       headers: { "content-type": "text/event-stream" },
     });
   };
@@ -40,7 +40,8 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
     healthOptions: { attempts: 3, delayMs: 0, sleep: async () => {} },
   });
   assert.equal(result.health.status, "ok");
-  assert.equal(result.tools.length, 10);
+  assert.equal(result.tools.length, EXPECTED_TOOLS.length);
+  assert.ok(result.tools.includes("web_map_urls"), "MCP tools/list must include web_map_urls");
   assert.equal(result.sessionIdUsed, true);
   assert.equal(calls.filter((call) => call.url.endsWith("/health")).length, 2);
 });
@@ -54,7 +55,7 @@ test("MCP health failure reports HTTP status, content type, and response prefix"
     fetchHealthJson("https://example.test/health", {
       fetchImpl, attempts: 2, delayMs: 0, sleep: async () => {},
     }),
-    /HTTP 200.*text\/html.*edge error marker/,
+    /HTTP 200.*text\\/html.*edge error marker/,
   );
 });
 
