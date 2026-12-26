@@ -13,17 +13,18 @@ const NOW = "2026-12-10T10:00:00.000Z";
 const EXPIRY = "2026-12-10T11:00:00.000Z";
 const TENANT = "tenant_alpha";
 
-function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, maxUnits = 10, additionalRules = [] } = {}) {
+function seedPricing(sqlite, { operation = "fetch", unitCode = "successful_resource", creditsPerUnit = 3, minCharge = 0, maxUnits = 10, additionalRules = [] } = {}) {
   sqlite.prepare(
     "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v1','draft',?1,?1)",
   ).run(NOW);
   const insertRule = sqlite.prepare(
     "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
-    "VALUES ('lifecycle-v1',?1,?2,?3,'exact',0,?4,'active')",
+    "VALUES ('lifecycle-v1',?1,?2,?3,'exact',?4,?5,'active')",
   );
-  insertRule.run(operation, unitCode, creditsPerUnit, maxUnits);
+  insertRule.run(operation, unitCode, creditsPerUnit, minCharge, maxUnits);
   for (const rule of additionalRules) {
-    insertRule.run(rule.operation ?? operation, rule.unitCode, rule.creditsPerUnit ?? creditsPerUnit, rule.maxUnits ?? maxUnits);
+    insertRule.run(rule.operation ?? operation, rule.unitCode, rule.creditsPerUnit ?? creditsPerUnit,
+      rule.minCharge ?? minCharge, rule.maxUnits ?? maxUnits);
   }
   sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version='lifecycle-v1'").run();
 }
@@ -484,7 +485,8 @@ test("rolling Crawl settlement applies min_charge once across all reservation tr
     seedTask(fixture.sqlite, {
       taskId, operation: "crawl", state: "succeeded",
       usage: candidate("crawl", "successful_crawl_page",
-        Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1))),
+        Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1)),
+        { digests: Array.from({ length: 10 }, (_, index) => String(index + 1).padStart(64, "a")) }),
     });
     for (let index = 1; index <= 10; index += 1) {
       insertSourceReceipt(fixture.sqlite, {
