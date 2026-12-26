@@ -415,6 +415,39 @@ test("Fetch reserves before work and settles only against a persisted verified r
   } finally { fixture.close(); }
 });
 
+test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-unit cap", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "crawl",
+      unitCode: "successful_crawl_page",
+      creditsPerUnit: 1,
+      maxUnits: Number.MAX_SAFE_INTEGER,
+    });
+    const ledger = createCreditLedger({ db: fixture.db, now: () => NOW });
+    await ledger.grant({
+      tenantId: TENANT,
+      amount: 20_000,
+      idempotencyKey: "crawl-large-request-grant",
+      reasonCode: "OWNER_TEST_GRANT",
+      actorType: "owner",
+    });
+    const reservation = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" },
+      db: fixture.db,
+      tenantId: TENANT,
+      taskId: "task_crawl_large_reservation",
+      operation: "crawl",
+      input: { maxPages: 15_000 },
+      expiresAt: EXPIRY,
+      now: () => NOW,
+    });
+    assert.equal(reservation.reserved, true);
+    assert.equal(reservation.reservedUnits, 15_000);
+    assert.equal(reservation.reservedAmount, 15_000);
+  } finally { fixture.close(); }
+});
+
 test("Crawl reserves the requested page ceiling and releases unused units after partial success", async () => {
   const fixture = createDurableTaskD1();
   try {
