@@ -5,7 +5,7 @@ export const MAP_CRAWL_LIMITS = Object.freeze({
   maxPages: 10,
   maxDepth: 3,
   maxUrls: Number.MAX_SAFE_INTEGER,
-  maxResultBytes: 1_200_000,
+  maxResultBytes: 800_000,
   maxSitemaps: 2,
   maxPageBytes: 262_144,
   maxRobotsBytes: 524_288,
