@@ -293,52 +293,66 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     }
     return { enabled: false, settled: false, reason: "credit_schema_unavailable" };
   }
-  const reservation = await findTaskReservation(db, tenantId, taskId);
-  if (!reservation) return { enabled: false, settled: false, reason: "reservation_not_found" };
-  if (!["reserved", "settled"].includes(reservation.status)) {
-    return { enabled: true, settled: false, replayed: true, status: reservation.status };
-  }
+  const reservations = await findTaskReservations(db, tenantId, taskId);
+  if (!reservations.length) return { enabled: false, settled: false, reason: "reservation_not_found" };
   const task = await db.prepare(
     "SELECT operation,state,usage_json FROM tasks WHERE tenant_id=?1 AND task_id=?2 LIMIT 1",
   ).bind(tenantId, taskId).first();
   if (!task) throw lifecycleError("CREDIT_TASK_NOT_FOUND");
-  if (reservation.operation !== task.operation) throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
+  if (reservations.some(row => row.operation !== task.operation)) {
+    throw lifecycleError("CREDIT_RESERVATION_OPERATION_MISMATCH");
+  }
 
   const usage = parseUsage(task.usage_json);
   const candidate = usage?.billableOutput;
   const unitCode = task.operation === "extract" ? candidate?.unitCode : UNIT_BY_OPERATION[task.operation];
+  const ledger = createCreditLedger({ db, now });
+  const multiple = reservations.length > 1;
+  const releaseUnusedReservations = async reasonCode => {
+    for (const reservation of reservations) {
+      if (reservation.status === "reserved") {
+        await ledger.release({
+          tenantId,
+          reservationId: reservation.reservation_id,
+          idempotencyKey: releaseKey(taskId, reservation.reservation_id, multiple),
+          reasonCode,
+          metadata: {},
+        });
+      } else if (reservation.status === "settled") {
+        throw lifecycleError("CREDIT_SETTLED_OPERATION_INVALID");
+      }
+    }
+  };
+
   if (!unitCode || !BILLABLE_OPERATIONS.has(task.operation) ||
       (task.operation === "extract" && !["successful_document", "successful_pdf_page"].includes(unitCode))) {
-    if (reservation.status === "settled") throw lifecycleError("CREDIT_SETTLED_OPERATION_INVALID");
-    const ledger = createCreditLedger({ db, now });
-    await ledger.release({
-      tenantId, reservationId: reservation.reservation_id,
-      idempotencyKey: releaseKey(taskId), reasonCode: "TASK_NOT_BILLABLE",
-      metadata: {},
-    });
+    await releaseUnusedReservations("TASK_NOT_BILLABLE");
     return { enabled: true, settled: false, released: true, reason: "unsupported_operation" };
   }
 
-  const rows = await receiptRows(db, { tenantId, taskId, operation: task.operation, unitCode });
-  if (rows.some((row) => !validateReceipt(row, { tenantId, taskId, operation: task.operation, unitCode }))) {
+  const receiptRecords = await receiptRows(db, { tenantId, taskId, operation: task.operation, unitCode });
+  if (receiptRecords.some(row => !validateReceipt(row, { tenantId, taskId, operation: task.operation, unitCode }))) {
     throw lifecycleError("CREDIT_TASK_RECEIPT_INVALID");
   }
   const pdfPageMode = task.operation === "extract" && unitCode === "successful_pdf_page";
-  const billableUnits = pdfPageMode ? rows.reduce((total, row) => total + Number(row.page_count), 0) : rows.length;
-  if (rows.length > 0) {
+  const billableUnits = pdfPageMode
+    ? receiptRecords.reduce((total, row) => total + Number(row.page_count), 0)
+    : receiptRecords.length;
+
+  if (receiptRecords.length > 0) {
     if (!candidate || candidate.schemaVersion !== 1) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_SCHEMA_INVALID");
     if (candidate.billingStatus !== "candidate_not_billable") throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_STATUS_INVALID");
     if (candidate.operation !== task.operation) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_OPERATION_MISMATCH");
     if (candidate.unitCode !== unitCode) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNIT_MISMATCH");
     if (candidate.successfulUnits !== billableUnits) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_UNITS_MISMATCH");
-    if (!Array.isArray(candidate.sourceReceiptIds) || candidate.sourceReceiptIds.length !== rows.length) {
+    if (!Array.isArray(candidate.sourceReceiptIds) || candidate.sourceReceiptIds.length !== receiptRecords.length) {
       throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_IDS_INVALID");
     }
     if (typeof candidate.receiptSetSha256 !== "string" || !DIGEST.test(candidate.receiptSetSha256)) {
       throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_DIGEST_INVALID");
     }
-    if (candidate.receiptCount !== rows.length) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_COUNT_MISMATCH");
-    const actualIds = rows.map((row) => row.receipt_id).sort();
+    if (candidate.receiptCount !== receiptRecords.length) throw lifecycleError("CREDIT_TASK_RECEIPT_CANDIDATE_COUNT_MISMATCH");
+    const actualIds = receiptRecords.map(row => row.receipt_id).sort();
     const candidateIds = [...candidate.sourceReceiptIds].sort();
     if (actualIds.some((id, index) => id !== candidateIds[index])) {
       throw lifecycleError("CREDIT_TASK_RECEIPT_IDS_MISMATCH");
@@ -347,26 +361,16 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
     throw lifecycleError("CREDIT_TASK_RECEIPT_MISSING");
   }
 
-  const ledger = createCreditLedger({ db, now });
-  if (rows.length === 0) {
-    if (reservation.status === "settled") throw lifecycleError("CREDIT_SETTLED_WITHOUT_OUTPUT_RECEIPTS");
-    await ledger.release({
-      tenantId, reservationId: reservation.reservation_id,
-      idempotencyKey: releaseKey(taskId), reasonCode: "TASK_NOT_BILLABLE",
-      metadata: {},
-    });
+  if (receiptRecords.length === 0) {
+    await releaseUnusedReservations("TASK_NOT_BILLABLE");
     return { enabled: true, settled: false, released: true, receiptCount: 0 };
   }
 
-  const digest = await receiptSetDigest(rows);
-  if (candidate.receiptSetSha256 !== digest || candidate.receiptCount !== rows.length) {
+  const digest = await receiptSetDigest(receiptRecords);
+  if (candidate.receiptSetSha256 !== digest || candidate.receiptCount !== receiptRecords.length) {
     throw lifecycleError("CREDIT_TASK_RECEIPT_SET_DIGEST_MISMATCH");
   }
-  const enrichedCandidate = {
-    ...candidate,
-    receiptCount: rows.length,
-    receiptSetSha256: digest,
-  };
+  const enrichedCandidate = { ...candidate, receiptCount: receiptRecords.length, receiptSetSha256: digest };
   const enrichedUsage = { ...usage, billableOutput: enrichedCandidate };
   await db.prepare(
     "UPDATE tasks SET usage_json=?1 WHERE tenant_id=?2 AND task_id=?3 AND state=?4",
@@ -376,25 +380,23 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   ).bind(tenantId, taskId, task.state).first();
   const persistedUsage = parseUsage(readback?.usage_json);
   if (persistedUsage?.billableOutput?.receiptSetSha256 !== digest ||
-      Number(persistedUsage?.billableOutput?.receiptCount) !== rows.length) {
+      Number(persistedUsage?.billableOutput?.receiptCount) !== receiptRecords.length) {
     throw lifecycleError("CREDIT_TASK_RECEIPT_SET_DIGEST_PERSIST_FAILED");
   }
 
-  if (reservation.status === "settled") {
-    return {
-      enabled: true, settled: true, replayed: true,
-      successfulUnits: billableUnits, receiptCount: rows.length, receiptSetSha256: digest,
-    };
+  const policyVersion = reservations[0].pricing_policy_version;
+  if (reservations.some(row => row.pricing_policy_version !== policyVersion)) {
+    throw lifecycleError("CREDIT_RESERVATION_POLICY_MISMATCH");
   }
-
   const rule = await db.prepare(
     "SELECT credits_per_unit,rounding_mode,min_charge,max_units FROM credit_rate_rules " +
     "WHERE policy_version=?1 AND operation=?2 AND unit_code=?3 LIMIT 1",
-  ).bind(reservation.pricing_policy_version, task.operation, unitCode).first();
+  ).bind(policyVersion, task.operation, unitCode).first();
   if (!rule) throw lifecycleError("CREDIT_RATE_RULE_NOT_FOUND");
-  let amount;
+
+  let totalAmount;
   try {
-    amount = calculateCredits({
+    totalAmount = calculateCredits({
       units: billableUnits,
       creditsPerUnit: Number(rule.credits_per_unit),
       roundingMode: rule.rounding_mode,
@@ -404,25 +406,86 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   } catch {
     throw lifecycleError("CREDIT_SETTLEMENT_CALCULATION_FAILED");
   }
-  const result = await ledger.settle({
-    tenantId,
-    reservationId: reservation.reservation_id,
-    amount,
-    idempotencyKey: settlementKey(taskId),
-    metadata: {
-      unitCode,
-      successfulUnits: billableUnits,
-      sourceReceiptIds: rows.slice(0, 12).map((row) => row.receipt_id),
-    },
+
+  // Allocate successful units to reservations in deterministic creation order.
+  // All reservations use the same immutable rate policy, and each batch's hold
+  // must be sufficient for its allocated units. Any remainder is released by
+  // ledger.settle(), which is safe to replay after an isolate restart.
+  let unallocatedUnits = billableUnits;
+  let allocatedAmount = 0;
+  const settlementPlan = reservations.map(reservation => {
+    const metadata = parseUsage(reservation.reservation_metadata_json);
+    const reservedUnits = Number(metadata?.successfulUnits);
+    if (!Number.isSafeInteger(reservedUnits) || reservedUnits < 1) {
+      throw lifecycleError("CREDIT_RESERVATION_UNITS_METADATA_INVALID");
+    }
+    const units = Math.min(unallocatedUnits, reservedUnits);
+    unallocatedUnits -= units;
+    let amount = 0;
+    if (units > 0) {
+      try {
+        amount = calculateCredits({
+          units,
+          creditsPerUnit: Number(rule.credits_per_unit),
+          roundingMode: rule.rounding_mode,
+          minCharge: Number(rule.min_charge),
+          maxUnits: Number(rule.max_units),
+        });
+      } catch {
+        throw lifecycleError("CREDIT_SETTLEMENT_CALCULATION_FAILED");
+      }
+    }
+    if (amount > Number(reservation.reserved_amount)) {
+      throw lifecycleError("CREDIT_RESERVATION_UNDERFUNDED");
+    }
+    allocatedAmount += amount;
+    return { reservation, reservedUnits, units, amount };
   });
+  if (unallocatedUnits !== 0 || allocatedAmount !== totalAmount) {
+    throw lifecycleError("CREDIT_ROLLING_SETTLEMENT_ALLOCATION_INVALID");
+  }
+
+  let settledAmount = 0;
+  let replayed = true;
+  for (const item of settlementPlan) {
+    const { reservation, amount, units } = item;
+    if (reservation.status === "settled") {
+      if (Number(reservation.settled_amount) !== amount) {
+        throw lifecycleError("CREDIT_SETTLEMENT_REPLAY_MISMATCH");
+      }
+      continue;
+    }
+    if (reservation.status === "released" || reservation.status === "expired") {
+      if (amount !== 0) throw lifecycleError("CREDIT_RESERVATION_NOT_SETTLEABLE");
+      continue;
+    }
+    if (reservation.status !== "reserved") throw lifecycleError("CREDIT_RESERVATION_NOT_SETTLEABLE");
+    const result = await ledger.settle({
+      tenantId,
+      reservationId: reservation.reservation_id,
+      amount,
+      idempotencyKey: settlementKey(taskId, reservation.reservation_id, multiple),
+      metadata: {
+        unitCode,
+        successfulUnits: units,
+        receiptCount: receiptRecords.length,
+        receiptSetSha256: digest,
+        sourceReceiptIds: rows.slice(0, 0).map(row => row.receipt_id),
+      },
+    });
+    settledAmount += amount;
+    if (!result.replayed) replayed = false;
+  }
+
   return {
     enabled: true,
     settled: true,
-    replayed: result.replayed === true,
-    settledAmount: amount,
+    replayed,
+    settledAmount: totalAmount,
     successfulUnits: billableUnits,
-    receiptCount: rows.length,
+    receiptCount: receiptRecords.length,
     receiptSetSha256: digest,
+    reservationsSettled: settlementPlan.length,
   };
 }
 
