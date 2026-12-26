@@ -415,6 +415,50 @@ test("Fetch reserves before work and settles only against a persisted verified r
   } finally { fixture.close(); }
 });
 
+test("Map and Crawl successor policy preserves rates while removing legacy unit ceilings", () => {
+  const fixture = createDurableTaskD1();
+  try {
+    const active = fixture.sqlite.prepare(
+      "SELECT policy_version FROM credit_rate_policies WHERE status='active' LIMIT 1",
+    ).get();
+    assert.equal(active.policy_version, "map-crawl-credit-admission-2026-12-26");
+    assert.equal(
+      fixture.sqlite.prepare("SELECT status FROM credit_rate_policies WHERE policy_version='research-per-url-2026-12-25'").get().status,
+      "retired",
+    );
+
+    for (const [operation, unitCode] of [
+      ["map", "successful_map"],
+      ["crawl", "successful_crawl_page"],
+    ]) {
+      const current = fixture.sqlite.prepare(
+        "SELECT credits_per_unit,rounding_mode,min_charge,max_units,status FROM credit_rate_rules " +
+        "WHERE policy_version=? AND operation=? AND unit_code=?",
+      ).get(active.policy_version, operation, unitCode);
+      const previous = fixture.sqlite.prepare(
+        "SELECT credits_per_unit,rounding_mode,min_charge,max_units,status FROM credit_rate_rules " +
+        "WHERE policy_version='research-per-url-2026-12-25' AND operation=? AND unit_code=?",
+      ).get(operation, unitCode);
+      assert.equal(current.status, "active");
+      assert.equal(previous.status, "active");
+      assert.equal(current.credits_per_unit, previous.credits_per_unit);
+      assert.equal(current.rounding_mode, previous.rounding_mode);
+      assert.equal(current.min_charge, previous.min_charge);
+      assert.equal(current.max_units, Number.MAX_SAFE_INTEGER);
+    }
+
+    const oldGrants = fixture.sqlite.prepare(
+      "SELECT plan_code,monthly_allowance FROM credit_plan_grants " +
+      "WHERE policy_version='research-per-url-2026-12-25' AND status='active' ORDER BY plan_code",
+    ).all();
+    const newGrants = fixture.sqlite.prepare(
+      "SELECT plan_code,monthly_allowance FROM credit_plan_grants " +
+      "WHERE policy_version=? AND status='active' ORDER BY plan_code",
+    ).all(active.policy_version);
+    assert.deepEqual(newGrants, oldGrants, "monthly EF Credit grants must not change with execution ceilings");
+  } finally { fixture.close(); }
+});
+
 test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-unit cap", async () => {
   const fixture = createDurableTaskD1();
   try {
