@@ -1292,7 +1292,7 @@ test("Durable Crawl persists a frontier above 2,500 URLs without a fixed frontie
     }))).json();
     assert.equal(progress.state, "queued");
     assert.equal(progress.pageCount, 1);
-    assert.equal(progress.queuedCount, 2_601, "status includes the seed page plus the 2,600 discovered frontier URLs");
+    assert.equal(progress.queuedCount, 2_600, "queuedCount reports the 2,600 discovered frontier URLs, excluding the already persisted seed page");
     assert.equal(storage.database.prepare("SELECT COUNT(*) AS count FROM crawl_urls").get().count, 2_600);
     assert.equal(storage.database.prepare("SELECT COUNT(DISTINCT url) AS count FROM crawl_urls").get().count, 2_600);
     assert.equal(storage.database.prepare("SELECT MIN(depth) AS minDepth,MAX(depth) AS maxDepth FROM crawl_urls").get().minDepth, 1);
