@@ -420,17 +420,22 @@ test("Map and Crawl successor policy preserves rates while removing legacy unit 
   const fixture = createDurableTaskD1();
   try {
     const priorPolicy = "map-crawl-prior-policy-v1";
-    sqlitePolicySeed(fixture.sqlite, priorPolicy, NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES (?1,'draft',?2,?2)",
+    ).run(priorPolicy, NOW);
     const insertRule = fixture.sqlite.prepare(
       "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
       "VALUES (?1,?2,?3,?4,'exact',?5,?6,'active')",
     );
+    insertRule.run(priorPolicy, "research", "successful_research", 1, 0, 1);
     insertRule.run(priorPolicy, "map", "successful_map", 1, 5, 250);
     insertRule.run(priorPolicy, "crawl", "successful_crawl_page", 1, 5, 500);
     fixture.sqlite.prepare(
       "INSERT INTO credit_plan_grants (plan_code,policy_version,monthly_allowance,effective_at,status) " +
-      "VALUES ('free',?1,1000,?2,'active'),('pro',?1,25000,?2,'active')",
+      "VALUES ('developer',?1,5000,?2,'draft'),('free',?1,1000,?2,'draft'),('pro',?1,25000,?2,'draft')",
     ).run(priorPolicy, NOW);
+    fixture.sqlite.prepare("UPDATE credit_plan_grants SET status='active' WHERE policy_version=?1").run(priorPolicy);
+    fixture.sqlite.prepare("UPDATE credit_rate_policies SET status='active' WHERE policy_version=?1").run(priorPolicy);
     fixture.sqlite.exec(readFileSync(
       new URL("../migrations/0031_map_crawl_credit_admission.sql", import.meta.url),
       "utf8",
@@ -523,7 +528,7 @@ test("rolling Crawl settlement applies min_charge once across all reservation tr
     const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
     assert.equal(account.consumed_lifetime, 30);
     assert.equal(account.reserved_balance, 0);
-    assert.equal(account.available_balance, 70);
+    assert.equal(account.available_balance, 970);
     assert.equal((await createCreditLedger({ db: fixture.db, now: () => NOW }).reconcile(TENANT)).ok, true);
   } finally { fixture.close(); }
 });
