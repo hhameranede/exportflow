@@ -610,7 +610,7 @@ export async function executeDurableTask({
   }
 
   const expiresAt = new Date(Date.parse(timestamp) + TASK_RESULT_RETENTION_MS).toISOString();
-  const leaseExpiresAt = ["crawl", "research"].includes(input.operation) ? expiresAt : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
+  const leaseExpiresAt = ["crawl", "map", "research"].includes(input.operation) ? expiresAt : new Date(Date.parse(timestamp) + TASK_LEASE_MS).toISOString();
 
   try {
     // Release outstanding EF reservations before retention cleanup deletes their Task rows.
@@ -734,7 +734,7 @@ export async function executeDurableTask({
   }
 
   if (row.operation === "map") {
-    if (typeof startMap !== "function") return { ok: false, httpStatus: 503, code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "The resumable Map coordinator is not configured." };
+    if (typeof startMap !== "function") return { ok: false, httpStatus: 503, code: "MAP_COORDINATOR_UNAVAILABLE", message: "The resumable Map coordinator is not configured." };
     const wasRunning = row.state === "running";
     if (row.state === "accepted") {
       try {
@@ -745,7 +745,7 @@ export async function executeDurableTask({
           const latest = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
           if (!latest.ok) return latest;
           if (TERMINAL_STATES.has(latest.task.state)) return { ok: true, task: latest.task, replayed: true, httpStatus: 200 };
-          if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "CRAWL_TASK_CLAIM_FAILED", message: "Map task could not be claimed." };
+          if (latest.task.state !== "running") return { ok: false, httpStatus: 503, code: "MAP_TASK_CLAIM_FAILED", message: "Map task could not be claimed." };
         }
         row = await readRow(db, identity.tenantId, row.task_id);
       } catch {
@@ -761,7 +761,7 @@ export async function executeDurableTask({
     try {
       accepted = await startMap({ taskId: row.task_id, tenantId: identity.tenantId, input });
     } catch {
-      return { ok: false, httpStatus: 503, code: "CRAWL_COORDINATOR_UNAVAILABLE", message: "Map was accepted but its coordinator could not be reached. Retry with the same Idempotency-Key." };
+      return { ok: false, httpStatus: 503, code: "MAP_COORDINATOR_UNAVAILABLE", message: "Map was accepted but its coordinator could not be reached. Retry with the same Idempotency-Key." };
     }
     const current = await getDurableTask({ db, tenantId: identity.tenantId, taskId: row.task_id, now });
     if (!current.ok) return current;
