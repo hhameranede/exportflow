@@ -546,6 +546,157 @@ test("rolling Crawl settlement applies min_charge once across all reservation tr
   } finally { fixture.close(); }
 });
 
+test("legacy single-reservation Tasks without tranche metadata remain settleable", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, { operation: "fetch", unitCode: "successful_resource", creditsPerUnit: 3, maxUnits: 10 });
+    await seedAccount(fixture);
+    const taskId = "task_legacy_fetch_reservation";
+    await createCreditLedger({ db: fixture.db, now: () => NOW }).reserve({
+      tenantId: TENANT, taskId, operation: "fetch", units: 1,
+      unitCode: "successful_resource", policyVersion: "lifecycle-v1",
+      idempotencyKey: "task-reserve:" + taskId, expiresAt: EXPIRY, metadata: {},
+    });
+    const receiptId = taskId + ":source:1";
+    seedTask(fixture.sqlite, {
+      taskId, operation: "fetch", state: "succeeded",
+      usage: { billableOutput: candidate("fetch", "successful_resource", [receiptId]) },
+    });
+    insertSourceReceipt(fixture.sqlite, { id: receiptId, taskId });
+    const result = await settleTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db,
+      tenantId: TENANT, taskId, now: () => NOW,
+    });
+    assert.equal(result.settled, true);
+    assert.equal(result.settledAmount, 3);
+    assert.equal(result.successfulUnits, 1);
+    const account = await createCreditLedger({ db: fixture.db, now: () => NOW }).getAccount(TENANT);
+    assert.equal(account.consumed_lifetime, 3);
+    assert.equal(account.reserved_balance, 0);
+  } finally { fixture.close(); }
+});
+
+test("legacy Crawl reservations retain their original coverage and settle after the policy is retired", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "crawl", unitCode: "successful_crawl_page",
+      creditsPerUnit: 1, maxUnits: 500,
+    });
+    await seedAccount(fixture);
+    const taskId = "task_legacy_crawl_reservation";
+    await createCreditLedger({ db: fixture.db, now: () => NOW }).reserve({
+      tenantId: TENANT, taskId, operation: "crawl", units: 100,
+      unitCode: "successful_crawl_page", policyVersion: "lifecycle-v1",
+      idempotencyKey: "task-reserve:" + taskId, expiresAt: EXPIRY, metadata: {},
+    });
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='lifecycle-v1'",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','active',?1,?1)",
+    ).run(NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('lifecycle-v2','crawl','successful_crawl_page',1,'exact',0,9007199254740991,'active')",
+    ).run();
+
+    const budget = await getCrawlCreditReservationBudget({
+      db: fixture.db, tenantId: TENANT, taskId, legacyReservedUnits: 100,
+    });
+    assert.equal(budget.reservationCount, 1);
+    assert.equal(budget.reservedUnits, 100);
+    assert.equal(budget.policyVersion, "lifecycle-v1");
+
+    const receiptIds = Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1));
+    seedTask(fixture.sqlite, {
+      taskId, operation: "crawl", state: "partial",
+      usage: { billableOutput: candidate("crawl", "successful_crawl_page", receiptIds) },
+    });
+    for (let index = 0; index < receiptIds.length; index += 1) {
+      insertSourceReceipt(fixture.sqlite, {
+        id: receiptIds[index], taskId, operation: "crawl",
+        unitCode: "successful_crawl_page", digest: "c".repeat(64),
+      });
+    }
+    const result = await settleTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db,
+      tenantId: TENANT, taskId, legacyReservedUnits: 100, now: () => NOW,
+    });
+    assert.equal(result.settled, true);
+    assert.equal(result.settledAmount, 10);
+    assert.equal(result.successfulUnits, 10);
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,settled_amount,released_amount,pricing_policy_version FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2",
+    ).get(TENANT, taskId);
+    assert.equal(reservation.status, "settled");
+    assert.equal(reservation.settled_amount, 10);
+    assert.equal(reservation.released_amount, 90);
+    assert.equal(reservation.pricing_policy_version, "lifecycle-v1");
+  } finally { fixture.close(); }
+});
+
+test("rolling Crawl reservations stay pinned to the task's original pricing policy", async () => {
+  const fixture = createDurableTaskD1();
+  try {
+    seedPricing(fixture.sqlite, {
+      operation: "crawl", unitCode: "successful_crawl_page",
+      creditsPerUnit: 1, maxUnits: 500,
+    });
+    await seedAccount(fixture);
+    const taskId = "task_crawl_policy_pinning";
+    const initial = await reserveTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db,
+      tenantId: TENANT, taskId, operation: "crawl",
+      input: { maxPages: 500 }, expiresAt: EXPIRY, now: () => NOW,
+    });
+    fixture.sqlite.prepare(
+      "UPDATE credit_rate_policies SET status='retired' WHERE policy_version='lifecycle-v1'",
+    ).run();
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_policies (policy_version,status,effective_at,created_at) VALUES ('lifecycle-v2','active',?1,?1)",
+    ).run(NOW);
+    fixture.sqlite.prepare(
+      "INSERT INTO credit_rate_rules (policy_version,operation,unit_code,credits_per_unit,rounding_mode,min_charge,max_units,status) " +
+      "VALUES ('lifecycle-v2','crawl','successful_crawl_page',1,'exact',0,9007199254740991,'active')",
+    ).run();
+    const budget = await getCrawlCreditReservationBudget({
+      db: fixture.db, tenantId: TENANT, taskId,
+    });
+    const batch = await reserveCrawlCreditBatch({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db,
+      tenantId: TENANT, taskId, sequence: 1, units: 8,
+      policyVersion: budget.policyVersion, expiresAt: EXPIRY, now: () => NOW,
+    });
+    assert.equal(initial.policyVersion, "lifecycle-v1");
+    assert.equal(budget.policyVersion, "lifecycle-v1");
+    assert.equal(batch.policyVersion, "lifecycle-v1");
+
+    const receiptIds = Array.from({ length: 10 }, (_, index) => taskId + ":crawl:page:" + (index + 1));
+    seedTask(fixture.sqlite, {
+      taskId, operation: "crawl", state: "succeeded",
+      usage: { billableOutput: candidate("crawl", "successful_crawl_page", receiptIds) },
+    });
+    for (const receiptId of receiptIds) {
+      insertSourceReceipt(fixture.sqlite, {
+        id: receiptId, taskId, operation: "crawl",
+        unitCode: "successful_crawl_page", digest: "c".repeat(64),
+      });
+    }
+    const result = await settleTaskCredits({
+      env: { EF_CREDITS_BILLING_ENABLED: "true" }, db: fixture.db,
+      tenantId: TENANT, taskId, now: () => NOW,
+    });
+    assert.equal(result.settled, true);
+    assert.equal(result.settledAmount, 10);
+    assert.equal(result.successfulUnits, 10);
+    const policyCount = fixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservations WHERE tenant_id=?1 AND task_id=?2 AND pricing_policy_version='lifecycle-v1'",
+    ).get(TENANT, taskId).count;
+    assert.equal(policyCount, 2);
+  } finally { fixture.close(); }
+});
+
 test("Crawl EF Credit reservation accepts page requests above the legacy 10,000-unit cap", async () => {
   const fixture = createDurableTaskD1();
   try {

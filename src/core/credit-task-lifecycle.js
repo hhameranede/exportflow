@@ -199,18 +199,29 @@ async function findTaskReservationByKey(db, tenantId, taskId, idempotencyKey) {
 }
 
 /** Read durable Crawl reservation coverage; source of truth survives DO restarts. */
-export async function getCrawlCreditReservationBudget({ db, tenantId, taskId } = {}) {
+export async function getCrawlCreditReservationBudget({
+  db, tenantId, taskId, legacyReservedUnits,
+} = {}) {
   if (!db || typeof db.prepare !== "function") throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
-  const result = await db.prepare(
-    "SELECT COUNT(*) AS reservation_count," +
-    "COALESCE(SUM(CAST(json_extract(l.metadata_json,'$.successfulUnits') AS INTEGER)),0) AS reserved_units " +
-    "FROM credit_reservations r JOIN credit_ledger_entries l " +
-    "ON l.reservation_id=r.reservation_id AND l.tenant_id=r.tenant_id AND l.entry_type='reserve' " +
-    "WHERE r.tenant_id=?1 AND r.task_id=?2 AND r.operation='crawl'",
-  ).bind(tenantId, taskId).first();
+  const reservations = await findTaskReservations(db, tenantId, taskId);
+  let reservedUnits = 0;
+  for (const reservation of reservations) {
+    const metadata = parseUsage(reservation.reservation_metadata_json);
+    let units = Number(metadata?.successfulUnits);
+    if ((!Number.isSafeInteger(units) || units < 1) &&
+        reservation.idempotency_key === reservationKey(taskId) &&
+        Number.isSafeInteger(legacyReservedUnits) && legacyReservedUnits > 0) {
+      // Pre-tranche Crawl reservations used an immutable empty metadata object
+      // but reserved the full max_pages value. The DO state is the durable
+      // source of that original ceiling while the legacy task is still active.
+      units = legacyReservedUnits;
+    }
+    if (Number.isSafeInteger(units) && units > 0) reservedUnits += units;
+  }
   return {
-    reservationCount: Number(result?.reservation_count) || 0,
-    reservedUnits: Number(result?.reserved_units) || 0,
+    reservationCount: reservations.length,
+    reservedUnits,
+    policyVersion: reservations[0]?.pricing_policy_version || null,
   };
 }
 
@@ -221,7 +232,7 @@ export async function getCrawlCreditReservationBudget({ db, tenantId, taskId } =
  */
 export async function reserveTaskCredits({
   env = {}, db, tenantId, taskId, operation, input, expiresAt, now = () => new Date().toISOString(),
-  reservationSequence = 0, reservationUnits,
+  reservationSequence = 0, reservationUnits, pricingPolicyVersion,
 } = {}) {
   if (!BILLABLE_OPERATIONS.has(operation)) {
     return { enabled: false, reserved: false };
@@ -252,7 +263,9 @@ export async function reserveTaskCredits({
     throw lifecycleError("CREDIT_RESERVATION_UNITS_INVALID");
   }
   const timestamp = now();
-  const gate = await resolveCreditBillingGate({ env, db, operation, unitCode, now: timestamp });
+  const gate = await resolveCreditBillingGate({
+    env, db, operation, unitCode, policyVersion: pricingPolicyVersion, now: timestamp,
+  });
   if (pdfPageMeteringEnabled) {
     const documentGate = await resolveCreditBillingGate({ env, db, operation: "extract", unitCode: "successful_document", now: timestamp });
     if (!documentGate.eligible || documentGate.policyVersion !== gate.policyVersion) throw lifecycleError("CREDIT_EXTRACT_RESERVATION_PRICING_INVALID");
@@ -297,7 +310,8 @@ export async function reserveTaskCredits({
  * Replaying this function is safe: the ledger idempotency key is task-scoped.
  */
 export async function reserveCrawlCreditBatch({
-  env = {}, db, tenantId, taskId, sequence, units, expiresAt, now = () => new Date().toISOString(),
+  env = {}, db, tenantId, taskId, sequence, units, expiresAt, policyVersion,
+  now = () => new Date().toISOString(),
 } = {}) {
   if (!Number.isSafeInteger(sequence) || sequence < 1 ||
       !Number.isSafeInteger(units) || units < 1 || units > CRAWL_CREDIT_RESERVATION_BATCH_SIZE) {
@@ -308,12 +322,15 @@ export async function reserveCrawlCreditBatch({
     input: { maxPages: units },
     reservationSequence: sequence,
     reservationUnits: units,
+    pricingPolicyVersion: policyVersion,
     expiresAt,
     now,
   });
 }
 
-export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = () => new Date().toISOString() } = {}) {
+export async function settleTaskCredits({
+  env = {}, db, tenantId, taskId, legacyReservedUnits, now = () => new Date().toISOString(),
+} = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function") {
     throw lifecycleError("CREDIT_BILLING_DATABASE_UNAVAILABLE");
   }
@@ -447,7 +464,15 @@ export async function settleTaskCredits({ env = {}, db, tenantId, taskId, now = 
   let minimumAdjustment = totalAmount - baseTotal;
   const settlementPlan = reservations.map(reservation => {
     const metadata = parseUsage(reservation.reservation_metadata_json);
-    const reservedUnits = Number(metadata?.successfulUnits);
+    const metadataUnits = Number(metadata?.successfulUnits);
+    const isLegacyBaseReservation = reservation.idempotency_key === reservationKey(taskId);
+    const reservedUnits = Number.isSafeInteger(metadataUnits) && metadataUnits > 0
+      ? metadataUnits
+      : isLegacyBaseReservation
+        ? (Number.isSafeInteger(legacyReservedUnits) && legacyReservedUnits > 0
+          ? legacyReservedUnits
+          : reservations.length === 1 ? Math.max(1, billableUnits) : 0)
+        : 0;
     if (!Number.isSafeInteger(reservedUnits) || reservedUnits < 1) {
       throw lifecycleError("CREDIT_RESERVATION_UNITS_METADATA_INVALID");
     }

@@ -604,6 +604,7 @@ export class CrawlCoordinator {
         db: this.env.EXPORTFLOW_AUTH_DB,
         tenantId: state.tenant_id,
         taskId: state.task_id,
+        legacyReservedUnits: Number(state.max_pages),
       });
       const reservedRemaining = Math.max(0, reservationBudget.reservedUnits - pageCount);
       const requestedRemaining = Math.max(0, Number(state.max_pages) - pageCount);
@@ -618,6 +619,7 @@ export class CrawlCoordinator {
             taskId: state.task_id,
             sequence: reservationBudget.reservationCount,
             units: additionalUnits,
+            policyVersion: reservationBudget.policyVersion,
             expiresAt: state.expires_at,
             now: () => new Date().toISOString(),
           });
@@ -951,7 +953,9 @@ export class CrawlCoordinator {
     if (task.state !== "running") {
       if (task.state === state.status) {
         await settleTaskCredits({
-          env: this.env, db, tenantId: state.tenant_id, taskId, now: () => state.completed_at || new Date().toISOString(),
+          env: this.env, db, tenantId: state.tenant_id, taskId,
+          legacyReservedUnits: Number(state.max_pages),
+          now: () => state.completed_at || new Date().toISOString(),
         });
       }
       return;
@@ -1073,7 +1077,9 @@ export class CrawlCoordinator {
       throw new Error("CRAWL_TERMINAL_TASK_RECEIPT_READBACK_CONFLICT");
     }
     await settleTaskCredits({
-      env: this.env, db, tenantId: state.tenant_id, taskId, now: () => completedAt,
+      env: this.env, db, tenantId: state.tenant_id, taskId,
+      legacyReservedUnits: Number(state.max_pages),
+      now: () => completedAt,
     });
   }
 }
