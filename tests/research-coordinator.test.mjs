@@ -129,6 +129,82 @@ test("Research client uploads source manifests in idempotent chunks below the 64
   }
 });
 
+test("Research pauses safely at the 1 GB Durable Object storage budget and releases unused EF holds", async () => {
+  const fixture = await createDurableTaskD1WithCredits();
+  const storage = makeSqlStorage();
+  const nativeExec = storage.storage.sql.exec.bind(storage.storage.sql);
+  storage.storage.sql.exec = (query, ...params) => {
+    const normalized = String(query).trim().toLowerCase();
+    if (normalized === "pragma page_count") return { toArray: () => [{ page_count: 235_000 }] };
+    if (normalized === "pragma page_size") return { toArray: () => [{ page_size: 4_096 }] };
+    return nativeExec(query, ...params);
+  };
+  const taskId = "task_research_capacity_01";
+  const input = {
+    goal: "Exercise Research infrastructure backpressure",
+    operation: "research",
+    urls: ["https://capacity-one.example.com/", "https://capacity-two.example.com/"],
+    schema,
+    cacheMode: "default",
+  };
+  const sourceCalls = [];
+  const env = {
+    EXPORTFLOW_AUTH_DB: fixture.db,
+    EF_CREDITS_BILLING_ENABLED: "true",
+    RESEARCH_EXECUTE_TASK: async value => {
+      sourceCalls.push(value.urls[0]);
+      throw new Error("Storage backpressure must stop before source fetch.");
+    },
+  };
+  const coordinator = new ResearchCoordinator({ storage: storage.storage }, env);
+  try {
+    const accepted = await executeDurableTask({
+      db: fixture.db,
+      identity,
+      creditEnv: env,
+      input,
+      idempotencyKey: "research-capacity-pause-0001",
+      idFactory: () => taskId,
+      executeTask: async () => { throw new Error("Research must use the Durable Object."); },
+      startResearch: async payload => {
+        const response = await coordinator.fetch(request("/start", payload));
+        assert.equal(response.status, 202);
+        return response.json();
+      },
+    });
+    assert.equal(accepted.ok, true, JSON.stringify(accepted));
+    await coordinator.alarm();
+
+    const state = await (await coordinator.fetch(request("/status", {
+      taskId, tenantId: identity.tenantId,
+    }))).json();
+    assert.equal(state.status, "failed");
+    assert.equal(state.completedSources, 2);
+    assert.equal(state.failedSources, 2);
+    assert.equal(sourceCalls.length, 0, "capacity backpressure must stop before any outbound source fetch");
+
+    const page = await (await coordinator.fetch(request("/results", {
+      taskId, tenantId: identity.tenantId, limit: 10,
+    }))).json();
+    assert.equal(page.items.length, 2);
+    assert.ok(page.items.every(item => item.status === "failed"));
+    assert.ok(page.items.every(item => item.errors?.[0]?.code === "RESEARCH_INFRASTRUCTURE_CAPACITY"));
+
+    const task = await getDurableTask({ db: fixture.db, tenantId: identity.tenantId, taskId });
+    assert.equal(task.ok, true);
+    assert.equal(task.task.state, "failed");
+    const reservation = fixture.sqlite.prepare(
+      "SELECT status,settled_amount,released_amount FROM credit_reservations WHERE task_id=?",
+    ).get(taskId);
+    assert.equal(reservation.status, "released");
+    assert.equal(reservation.settled_amount, 0);
+    assert.ok(reservation.released_amount > 0);
+  } finally {
+    storage.close();
+    fixture.close?.();
+  }
+});
+
 test("Research coordinator batches sources, resumes after isolate recreation and settles EF receipts once", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const storage = makeSqlStorage();
