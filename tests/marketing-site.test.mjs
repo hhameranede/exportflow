@@ -29,6 +29,19 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
   assert.match(home, /aria-label="ExportFlow home"/);
   assert.match(home, /<span>Export<span class="ef-brand-muted">Flow<\/span><\/span>/);
   assert.match(home, /© 2026 ExportFlow/);
+  assert.match(home, /<title>ExportFlow — AI Agent Execution Infrastructure<\/title>/);
+  assert.match(home, /ExportFlow is model-agnostic AI agent execution infrastructure/i);
+  const jsonLdMatch = home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdMatch, "homepage should publish machine-readable brand identity");
+  const jsonLd = JSON.parse(jsonLdMatch[1]);
+  const brand = jsonLd["@graph"].find((item) => item["@type"] === "Brand");
+  const website = jsonLd["@graph"].find((item) => item["@type"] === "WebSite");
+  const software = jsonLd["@graph"].find((item) => item["@type"] === "SoftwareApplication");
+  assert.equal(brand.name, "ExportFlow");
+  assert.equal(brand.alternateName, "ExportFlow Agent Execution Infrastructure");
+  assert.ok(brand.sameAs.includes("https://github.com/hhameranede/exportflow"));
+  assert.equal(website.publisher["@id"], brand["@id"]);
+  assert.equal(software.brand["@id"], brand["@id"]);
 
   const faq = await getWebsiteResponse("/faq").text();
   assert.match(faq, /What is ExportFlow\?/);

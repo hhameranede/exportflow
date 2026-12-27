@@ -413,6 +413,98 @@ async function runAcceptanceDnsRebindingProbe(publicIp, privateIp, sessionId, fe
   };
 }
 
+const PLATFORM_TASK_OPERATION_DEFINITIONS = Object.freeze([
+  { operation: "fetch", adapterId: "http.fetch.v1", scope: "tasks:fetch", executionMode: "request" },
+  { operation: "map", adapterId: "web.map.v1", scope: "tasks:map", executionMode: "durable-coordinator" },
+  { operation: "crawl", adapterId: "web.crawl.v1", scope: "tasks:crawl", executionMode: "durable-coordinator" },
+  { operation: "extract", adapterId: "web.extract.v1", scope: "tasks:extract", executionMode: "request" },
+  { operation: "research", adapterId: "web.research.v1", scope: "tasks:research", executionMode: "durable-coordinator" },
+]);
+
+function buildPlatformAdapterCatalog() {
+  return getAdapterCatalog().map((adapter) => {
+    if (adapter.id === "web.map.v1") {
+      return {
+        ...adapter,
+        executionMode: "durable-coordinator",
+        limits: {
+          maxPageBytes: 262_144,
+          maxSitemapsPerAlarm: 4,
+          maxUrlsPerRead: 10,
+          maxRequestBytes: 32_768,
+        },
+        restrictions: [
+          "same-origin-only",
+          "robots.txt-respected",
+          "durable-frontier-processing",
+          "keyset-pagination",
+          "no-fixed-task-level-url-or-sitemap-count-quota",
+        ],
+      };
+    }
+    if (adapter.id === "web.crawl.v1") {
+      return {
+        ...adapter,
+        executionMode: "durable-coordinator",
+        limits: {
+          maxPageBytes: 131_072,
+          maxLinksPerPage: 100,
+          maxPageRead: 10,
+          maxRequestBytes: 32_768,
+          resultRetentionMs: 86_400_000,
+          storageAwarePartialCompletion: true,
+        },
+        restrictions: [
+          "same-origin-only",
+          "robots.txt-respected",
+          "durable-frontier-processing",
+          "no-fixed-task-level-page-depth-frontier-or-aggregate-byte-quota",
+          "storage-aware-partial-completion",
+          "no-authenticated-pages",
+        ],
+      };
+    }
+    return { ...adapter, executionMode: "request" };
+  });
+}
+
+function buildPlatformTaskOperations(adapterCatalog) {
+  const adapters = new Map(adapterCatalog.map((adapter) => [adapter.id, adapter]));
+  return [
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[0],
+      quotaPolicy: "per-resource-safety-bounds; no separate monthly Request quota",
+      taskLevelQuotas: {},
+      technicalLimits: adapters.get("http.fetch.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[1],
+      quotaPolicy: "no fixed task-level URL or sitemap-count quota",
+      taskLevelQuotas: { maxUrls: null, maxSitemaps: null },
+      technicalLimits: adapters.get("web.map.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[2],
+      quotaPolicy: "no fixed task-level page, depth, frontier, or aggregate-byte quota; storage-aware partial completion",
+      taskLevelQuotas: { maxPages: null, maxDepth: null, maxFrontier: null, maxAggregateBytes: null },
+      technicalLimits: adapters.get("web.crawl.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[3],
+      quotaPolicy: "per-document parser safety bounds; no separate monthly Request quota",
+      taskLevelQuotas: {},
+      technicalLimits: adapters.get("web.extract.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[4],
+      quotaPolicy: "no fixed task-level source-count quota",
+      taskLevelQuotas: { maxSources: null },
+      technicalLimits: { maxRequestBytes: 32_768, manifestMode: "bounded-idempotent-chunks", resultRetentionMs: 86_400_000 },
+      billing: { efCreditsPerSuccessfullyFetchedSource: 1, failedOrUnprocessedSourcesCharged: false },
+    },
+  ];
+}
+
 export function createWorker(options = {}) {
   const tenantTaskGateway = options.tenantTaskGateway || createTenantTaskGateway({
     preAuthRateLimiter: options.preAuthRateLimiter,
@@ -1099,14 +1191,16 @@ export function createWorker(options = {}) {
             service: "exportflow",
             runtime: "cloudflare-workers",
             version: "0.1.0",
-            stage: "foundation",
+            stage: "production",
           });
         }
 
         if (url.pathname === "/api/v1/platform") {
           const authConfigured = isAuthConfigured(env);
-          let authReady = false;
-          let taskStoreReady = false;
+          const taskStoreReady = await hasTaskExecutionSchema(env);
+          const burstLimiterConfigured = typeof env?.TENANT_BURST_LIMITER?.idFromName === "function";
+          const authBackendReady = authConfigured && burstLimiterConfigured;
+          let authAuthenticated = false;
           let platformScopes = [];
           if (request.headers.has("authorization")) {
             const auth = await tenantTaskGateway.authenticate(request, env, {
@@ -1123,29 +1217,53 @@ export function createWorker(options = {}) {
               );
             }
             platformScopes = auth.identity.scopes;
-            authReady = true;
-            taskStoreReady = await hasTaskExecutionSchema(env);
+            authAuthenticated = true;
           }
+          const platformReady = authBackendReady && taskStoreReady;
+          const adapterCatalog = buildPlatformAdapterCatalog();
+          const taskOperations = buildPlatformTaskOperations(adapterCatalog);
+          const liveCapabilities = platformReady
+            ? taskOperations.map((operation) => operation.adapterId)
+            : [];
+          const credentialCapabilities = authAuthenticated
+            ? taskOperations.filter((operation) =>
+                platformScopes.includes(operation.scope) ||
+                platformScopes.includes("tasks:*") ||
+                platformScopes.includes("*"),
+              ).map((operation) => operation.adapterId)
+            : [];
           return json({
             name: "ExportFlow",
-            positioning: "Model-agnostic agentic web infrastructure",
-            lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
+            positioning: "Model-agnostic AI agent execution and web-intelligence infrastructure",
+            stage: "production",
+            status: platformReady ? "production" : "degraded",
+            readiness: {
+              ready: platformReady,
+              authBackend: authBackendReady,
+              taskStore: taskStoreReady,
+            },
+            lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "research", "durable-coordination", "return"],
             discoveryPolicy: {
               agentSuppliedUrlsRequired: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts caller-supplied URLs; EF Credits and the plan allowance govern volume.",
+              noFixedTaskLevelUrlPageDepthOrSourceQuotas: true,
+              note: "The connected AI Agent or caller supplies eligible public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and URL-first Research execute against those URLs. EF Credits govern commercial usage; technical per-resource safeguards and Cloudflare capacity remain in force.",
             },
             executionPaths: ["http"],
-            adapterCatalog: getAdapterCatalog(),
-            status: "foundation",
+            adapterCatalog,
+            taskOperations,
             auth: {
               mode: "bearer",
-              configured: authConfigured,
-              ready: authReady,
+              configured: authConfigured && burstLimiterConfigured,
+              ready: authBackendReady,
+              authenticated: authAuthenticated,
+              burstLimiterConfigured,
+              credentialScopes: authAuthenticated ? platformScopes : [],
             },
             taskStore: {
               ready: taskStoreReady,
+              resultAvailabilityHours: 24,
             },
             browser: {
               screenshotOnly: true,
@@ -1161,16 +1279,8 @@ export function createWorker(options = {}) {
               tasks: "/api/v1/tasks",
               screenshots: "/api/v1/screenshots",
             },
-            liveCapabilities: taskStoreReady ? [
-              ...getAdapterCatalog().filter((adapter) => {
-                const required = {
-                  "http.fetch.v1": "tasks:fetch", "web.map.v1": "tasks:map",
-                  "web.crawl.v1": "tasks:crawl", "web.extract.v1": "tasks:extract",
-                }[adapter.id];
-                return required && (platformScopes.includes(required) || platformScopes.includes("tasks:*") || platformScopes.includes("*"));
-              }).map((adapter) => adapter.id),
-              ...(platformScopes.some((scope) => ["tasks:research", "tasks:*", "*"].includes(scope)) ? ["web.research.v1"] : []),
-            ] : [],
+            liveCapabilities,
+            credentialCapabilities,
           });
         }
 

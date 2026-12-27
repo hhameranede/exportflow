@@ -71,7 +71,7 @@ export function isFreemiusProductionSandboxHost(value, env = {}) {
 }
 
 const ROUTES = [
-  ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
+  ["/", "Give AI the Power to Execute", "ExportFlow is model-agnostic AI agent execution infrastructure for bounded public-web intelligence, HTTP execution, and source-backed results through REST and MCP.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
   ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
   ["/compare", "Compare Pricing", "Compare published web-intelligence pricing and usage units across ExportFlow and other providers."],
@@ -717,17 +717,24 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
       ? "EXPORTFLOW / LEGAL"
       : `EXPORTFLOW / ${routePath.replaceAll("/", " · ").slice(1).toUpperCase()}`;
 
+  const seoTitle = routePath === "/" && selectedLocale === "en"
+    ? "ExportFlow — AI Agent Execution Infrastructure"
+    : `${title} — ExportFlow`;
+  const seoOgTitle = routePath === "/" && selectedLocale === "en"
+    ? "ExportFlow — AI Agent Execution Infrastructure"
+    : routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`;
+
   return renderDocument({
     path: hrefFor(routePath, selectedLocale),
     requestUrl,
-    title: `${title} — ExportFlow`,
+    title: seoTitle,
     description,
     bodyHtml: body,
     isMarketing: true,
     locale: selectedLocale,
     dir: selectedLocale === "ar" ? "rtl" : null,
     extraHeadHtml,
-    ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
+    ogTitle: seoOgTitle,
     ogEyebrow,
     includeAlternates: !isAuthRoute && routePath !== "/checkout",
     robots: isAuthRoute || routePath === "/checkout" ? "noindex, nofollow" : null,

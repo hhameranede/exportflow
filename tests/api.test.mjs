@@ -782,7 +782,7 @@ test("rate limiter enforces boundary, concurrent burst, window reset, auth isola
   assert.equal(r5.status, 200);
 });
 
-test("existing Worker routes remain backward compatible and reflect liveCapabilities accurately", async () => {
+test("Worker health and public platform discovery report Production readiness independently of tenant authentication", async () => {
   const worker = createWorker();
 
   const home = await worker.fetch(new Request("https://exportflow.local/"), {});
@@ -791,30 +791,72 @@ test("existing Worker routes remain backward compatible and reflect liveCapabili
 
   const health = await worker.fetch(new Request("https://exportflow.local/api/v1/health"), {});
   assert.equal(health.status, 200);
-  assert.equal((await health.json()).status, "ok");
+  const healthData = await health.json();
+  assert.equal(healthData.status, "ok");
+  assert.equal(healthData.stage, "production");
 
   const unconfiguredPlatform = await worker.fetch(new Request("https://exportflow.local/api/v1/platform"), {});
-  assert.deepEqual((await unconfiguredPlatform.json()).liveCapabilities, []);
+  const unconfiguredData = await unconfiguredPlatform.json();
+  assert.equal(unconfiguredData.status, "degraded");
+  assert.deepEqual(unconfiguredData.liveCapabilities, []);
 
-  const configuredPlatform = await worker.fetch(
-    new Request("https://exportflow.local/api/v1/platform", {
-      headers: { authorization: `Bearer ${TEST_TOKEN}` },
-    }),
-    await makeTestEnv(),
-  );
-  const platformData = await configuredPlatform.json();
-  assert.deepEqual(platformData.liveCapabilities, ["http.fetch.v1"]);
-  assert.equal(platformData.discoveryPolicy.agentSuppliedUrlsRequired, true);
-  assert.equal(platformData.discoveryPolicy.researchRequiresSuppliedUrls, true);
-  assert.equal(platformData.auth.ready, true);
-  assert.equal(platformData.taskStore.ready, true);
-  assert.equal(platformData.endpoints.tasks, "/api/v1/tasks");
+  const env = await makeTestEnv();
+  try {
+    const publicPlatformResponse = await worker.fetch(
+      new Request("https://exportflow.local/api/v1/platform"),
+      env,
+    );
+    const publicPlatform = await publicPlatformResponse.json();
+    assert.equal(publicPlatform.status, "production");
+    assert.equal(publicPlatform.auth.ready, true);
+    assert.equal(publicPlatform.auth.authenticated, false);
+    assert.equal(publicPlatform.taskStore.ready, true);
+    assert.deepEqual(publicPlatform.liveCapabilities, [
+      "http.fetch.v1", "web.map.v1", "web.crawl.v1", "web.extract.v1", "web.research.v1",
+    ]);
+    assert.deepEqual(publicPlatform.credentialCapabilities, []);
+    assert.equal(publicPlatform.taskOperations.length, 5);
+    assert.equal(publicPlatform.discoveryPolicy.noFixedTaskLevelUrlPageDepthOrSourceQuotas, true);
 
-  const preview = await worker.fetch(new Request("https://exportflow.local/api/v1/router-preview?javascript=true"), {});
-  assert.equal((await preview.json()).decision.path, "http");
+    const map = publicPlatform.adapterCatalog.find((adapter) => adapter.id === "web.map.v1");
+    assert.equal(map.executionMode, "durable-coordinator");
+    assert.equal(map.limits.maxPageBytes, 262144);
+    assert.equal(map.limits.maxSitemapsPerAlarm, 4);
+    assert.equal("maxSitemaps" in map.limits, false);
+    assert.equal("maxUrls" in map.limits, false);
 
-  const badMethod = await worker.fetch(new Request("https://exportflow.local/api/v1/tasks", { method: "GET" }), {});
-  assert.equal(badMethod.status, 405);
+    const crawl = publicPlatform.adapterCatalog.find((adapter) => adapter.id === "web.crawl.v1");
+    assert.equal(crawl.executionMode, "durable-coordinator");
+    assert.equal(crawl.limits.maxPageBytes, 131072);
+    assert.equal(crawl.limits.maxLinksPerPage, 100);
+    assert.equal("maxPages" in crawl.limits, false);
+    assert.equal("maxDepth" in crawl.limits, false);
+    assert.equal("maxTotalBytes" in crawl.limits, false);
+
+    const research = publicPlatform.taskOperations.find((operation) => operation.operation === "research");
+    assert.equal(research.taskLevelQuotas.maxSources, null);
+    assert.equal(research.billing.efCreditsPerSuccessfullyFetchedSource, 1);
+
+    const authenticatedResponse = await worker.fetch(
+      new Request("https://exportflow.local/api/v1/platform", {
+        headers: { authorization: `Bearer ${TEST_TOKEN}` },
+      }),
+      env,
+    );
+    const platformData = await authenticatedResponse.json();
+    assert.deepEqual(platformData.liveCapabilities, publicPlatform.liveCapabilities);
+    assert.deepEqual(platformData.credentialCapabilities, ["http.fetch.v1"]);
+    assert.equal(platformData.auth.authenticated, true);
+    assert.equal(platformData.endpoints.tasks, "/api/v1/tasks");
+
+    const preview = await worker.fetch(new Request("https://exportflow.local/api/v1/router-preview?javascript=true"), {});
+    assert.equal((await preview.json()).decision.path, "http");
+
+    const badMethod = await worker.fetch(new Request("https://exportflow.local/api/v1/tasks", { method: "GET" }), {});
+    assert.equal(badMethod.status, 405);
+  } finally {
+    env.__fixture.close();
+  }
 });
 
 test("platform does not advertise live execution without the durable Task tables and lifecycle triggers", async () => {
@@ -830,8 +872,10 @@ test("platform does not advertise live execution without the durable Task tables
     );
     const platform = await response.json();
     assert.equal(response.status, 200);
-    assert.equal(platform.auth.ready, true, "tenant authentication is ready independently of request usage tables");
+    assert.equal(platform.auth.ready, true, "auth backend readiness is independent of task-store readiness");
+    assert.equal(platform.auth.authenticated, true);
     assert.equal(platform.taskStore.ready, false);
+    assert.equal(platform.status, "degraded");
     assert.deepEqual(platform.liveCapabilities, []);
   } finally {
     missingTables.__fixture.close();
@@ -849,7 +893,9 @@ test("platform does not advertise live execution without the durable Task tables
     const platform = await response.json();
     assert.equal(response.status, 200);
     assert.equal(platform.auth.ready, true);
+    assert.equal(platform.auth.authenticated, true);
     assert.equal(platform.taskStore.ready, false);
+    assert.equal(platform.status, "degraded");
     assert.deepEqual(platform.liveCapabilities, []);
   } finally {
     missingTrigger.__fixture.close();
