@@ -1312,7 +1312,7 @@ export function createWorker(options = {}) {
             taskOperations,
             auth: {
               mode: "bearer",
-              configured: authConfigured && burstLimiterConfigured,
+              configured: authConfigured,
               ready: authAuthenticated,
               backendReady: authBackendReady,
               authenticated: authAuthenticated,
