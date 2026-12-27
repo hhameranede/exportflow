@@ -84,6 +84,11 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   assert.match(developers, /No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
   assert.match(developers, /1 EF Credit per successfully fetched source/);
   assert.match(developers, /100,000 text items/);
+  assert.match(developers, /availableCapabilities/);
+  assert.match(developers, /liveCapabilities/);
+  assert.match(developers, /auth\.backendReady/);
+  assert.match(developers, /billing\.ready/);
+  assert.match(developers, /discovery metadata, never authorization/);
   assert.doesNotMatch(developers, /250 discovered same-origin URLs|500 pages \(100 by default\)/);
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();

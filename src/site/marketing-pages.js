@@ -438,7 +438,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 <tr>
                   <td><code>/api/v1/platform</code></td>
                   <td><code>GET</code></td>
-                  <td>Adapter catalog, lifecycle stages, and auth readiness indicator.</td>
+                  <td>Adapter catalog, global operation availability, caller-scoped capabilities, EF Credits billing readiness, and durable Task-store readiness.</td>
                 </tr>
                 <tr>
                   <td><code>/api/auth/*</code></td>
@@ -448,6 +448,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
               </tbody>
             </table>
           </div>
+          <p>Readiness semantics: <code>availableCapabilities</code> reports system-wide operations only when the Task schema, active EF Credits pricing rules, and required Durable Object bindings are ready. <code>liveCapabilities</code> remains caller-scoped and requires a valid bearer credential; <code>credentialCapabilities</code> exposes that authorized set explicitly. <code>auth.ready</code> reports whether this request authenticated, while <code>auth.backendReady</code> reports backend readiness. <code>billing.ready</code> and <code>taskStore.ready</code> are read-only system checks. This endpoint is discovery metadata, never authorization; every task request re-authenticates and checks EF Credits before execution.</p>
         </section>
 
         <section id="dev-errors" class="ef-doc-section">

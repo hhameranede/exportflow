@@ -135,12 +135,15 @@ Migration `0003_tenant_admin_audit_log.sql` adds an append-only audit table with
 - A per-isolate 60 requests/minute tenant burst guard is supplementary only. The pre-auth IP guard is 300 requests/minute per isolate. Neither is a globally consistent quota.
 - Migration 0002 prevents changing the daily/monthly period mid-month for a plan/tenant with consumed quota. Request-limit and policy-version changes do not reset an existing window snapshot.
 
-## Readiness reporting
+## Readiness reporting — superseded update (27 December 2026)
 
-- Unauthenticated `GET /api/v1/platform` returns discovery metadata, reports only whether the binding exists, performs no D1 query, and keeps `auth.ready=false` and `liveCapabilities=[]`.
-- An authenticated platform request validates that caller's tenant key, active tenant/plan and `tasks:fetch` scope, then probes the quota schema. Readiness is per caller, not a scan of every tenant.
-- The endpoint separately reports `taskStore.ready`. It is true only when the `tasks` and `task_events` tables expose the required columns and all six quota/lifecycle triggers are present. `liveCapabilities` remains empty unless both caller auth/quota readiness and durable Task storage readiness are true.
-- The readiness response is informational only. Each Task/MCP execution always re-authenticates and reserves quota; never cache readiness as authorization.
+The older readiness behavior described in this document is superseded. The current public `GET /api/v1/platform` performs read-only system readiness checks even without a caller token; it does not treat discovery metadata as authorization.
+
+- `availableCapabilities` reports system-wide task operations only when the durable Task schema, active EF Credits pricing policy/rules, required credit-ledger/receipt tables, and relevant Durable Object bindings are ready.
+- `liveCapabilities` preserves its original caller-scoped meaning and remains empty without a valid authenticated credential. `credentialCapabilities` exposes the caller's authorized operation set explicitly.
+- `auth.ready` means the current request authenticated; `auth.backendReady` means the auth backend and tenant burst limiter are configured. `taskStore.ready` and `billing.ready` are read-only system checks.
+- The endpoint separates fixed task-level commercial quotas from per-resource technical safeguards. EF Credits remain the only commercial usage meter; Durable Object burst limits and Cloudflare Free capacity are infrastructure safeguards.
+- Readiness is informational only. Every Task/MCP execution re-authenticates, checks the caller's operation scope, and performs EF Credit admission before execution; never cache readiness as authorization.
 
 ## Important exclusions
 
