@@ -49,6 +49,8 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
   assert.match(faqAr, /ما هي منصة ExportFlow؟/);
+  assert.match(faqAr, /ما الذي صُممت ExportFlow لتنفيذه؟/);
+  assert.match(faqAr, /وليست خدمة شحن أو تتبع طرود/);
   assert.match(faqAr, /من يزوّد ExportFlow بروابط المصادر؟/);
   assert.match(faqAr, /مرجع API/);
   assert.doesNotMatch(faqAr, /لوحة التجربة التفاعلية/);
