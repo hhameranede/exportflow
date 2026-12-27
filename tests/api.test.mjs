@@ -822,6 +822,9 @@ test("Worker health and public platform discovery report Production readiness in
     assert.equal(publicPlatform.taskStore.ready, true);
     assert.equal(publicPlatform.billing.ready, true);
     assert.equal(publicPlatform.billing.unit, "EF Credits");
+    assert.equal(publicPlatform.screenshots.executionMode, "screenshot-only");
+    assert.equal(publicPlatform.screenshots.browserInteraction, false);
+    assert.equal("browser" in publicPlatform, false, "cancelled browser-session product must not be advertised");
     assert.deepEqual(publicPlatform.availableCapabilities, [
       "http.fetch.v1", "web.map.v1", "web.crawl.v1", "web.extract.v1", "web.research.v1",
     ]);

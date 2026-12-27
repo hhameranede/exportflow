@@ -1342,11 +1342,9 @@ export function createWorker(options = {}) {
               ready: taskStoreReady,
               resultAvailabilityHours: 24,
             },
-            browser: {
-              screenshotOnly: true,
-              screenshotReady: typeof env?.BROWSER_SESSION_POOL?.idFromName === "function",
-              browserSessions: true,
-              browserSessionReuse: true,
+            screenshots: {
+              available: typeof env?.BROWSER_SESSION_POOL?.idFromName === "function",
+              executionMode: "screenshot-only",
               browserInteraction: false,
             },
             endpoints: {
