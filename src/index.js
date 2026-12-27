@@ -546,6 +546,18 @@ async function getCreditBillingReadiness(env = {}) {
   }
 }
 
+function getDeploymentStage(env = {}) {
+  const configured = String(env?.EXPORTFLOW_DEPLOYMENT_ENVIRONMENT || "").trim().toLowerCase();
+  if (["production", "preview", "staging", "development", "local"].includes(configured)) return configured;
+  try {
+    const host = new URL(String(env?.BETTER_AUTH_URL || "")).hostname.toLowerCase();
+    if (host === "exportflow.me" || host === "www.exportflow.me") return "production";
+  } catch {
+    // A missing or malformed public auth URL is not evidence of Production.
+  }
+  return "development";
+}
+
 export function createWorker(options = {}) {
   const tenantTaskGateway = options.tenantTaskGateway || createTenantTaskGateway({
     preAuthRateLimiter: options.preAuthRateLimiter,
@@ -1232,7 +1244,7 @@ export function createWorker(options = {}) {
             service: "exportflow",
             runtime: "cloudflare-workers",
             version: "0.1.0",
-            stage: "production",
+            stage: getDeploymentStage(env),
           });
         }
 
@@ -1291,7 +1303,7 @@ export function createWorker(options = {}) {
           return json({
             name: "ExportFlow",
             positioning: "Model-agnostic AI agent execution and web-intelligence infrastructure",
-            stage: "production",
+            stage: getDeploymentStage(env),
             status: platformReady ? "production" : coreReady ? "partial" : "degraded",
             readiness: {
               ready: platformReady,

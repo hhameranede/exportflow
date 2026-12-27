@@ -793,7 +793,12 @@ test("Worker health and public platform discovery report Production readiness in
   assert.equal(health.status, 200);
   const healthData = await health.json();
   assert.equal(healthData.status, "ok");
-  assert.equal(healthData.stage, "production");
+  assert.equal(healthData.stage, "development");
+  const productionHealth = await worker.fetch(
+    new Request("https://exportflow.local/api/v1/health"),
+    { BETTER_AUTH_URL: "https://exportflow.me" },
+  );
+  assert.equal((await productionHealth.json()).stage, "production");
 
   const unconfiguredPlatform = await worker.fetch(new Request("https://exportflow.local/api/v1/platform"), {});
   const unconfiguredData = await unconfiguredPlatform.json();
