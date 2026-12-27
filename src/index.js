@@ -1269,7 +1269,7 @@ export function createWorker(options = {}) {
           };
           const adapterCatalog = buildPlatformAdapterCatalog();
           const taskOperations = buildPlatformTaskOperations(adapterCatalog);
-          const liveCapabilities = coreReady
+          const availableCapabilities = coreReady
             ? taskOperations.filter((operation) => {
                 if (operation.operation === "map") return coordinatorReadiness.map;
                 if (operation.operation === "crawl") return coordinatorReadiness.crawl;
@@ -1279,13 +1279,15 @@ export function createWorker(options = {}) {
             : [];
           const credentialCapabilities = authAuthenticated
             ? taskOperations.filter((operation) =>
-                liveCapabilities.includes(operation.adapterId) &&
+                availableCapabilities.includes(operation.adapterId) &&
                 (platformScopes.includes(operation.scope) ||
                   platformScopes.includes("tasks:*") ||
                   platformScopes.includes("*")),
               ).map((operation) => operation.adapterId)
             : [];
-          const platformReady = liveCapabilities.length === PLATFORM_TASK_OPERATION_DEFINITIONS.length;
+          // Preserve the original credential-specific meaning of liveCapabilities.
+          const liveCapabilities = credentialCapabilities;
+          const platformReady = availableCapabilities.length === PLATFORM_TASK_OPERATION_DEFINITIONS.length;
           return json({
             name: "ExportFlow",
             positioning: "Model-agnostic AI agent execution and web-intelligence infrastructure",
@@ -1342,6 +1344,7 @@ export function createWorker(options = {}) {
               tasks: "/api/v1/tasks",
               screenshots: "/api/v1/screenshots",
             },
+            availableCapabilities,
             liveCapabilities,
             credentialCapabilities,
           });

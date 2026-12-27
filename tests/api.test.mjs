@@ -817,9 +817,10 @@ test("Worker health and public platform discovery report Production readiness in
     assert.equal(publicPlatform.taskStore.ready, true);
     assert.equal(publicPlatform.billing.ready, true);
     assert.equal(publicPlatform.billing.unit, "EF Credits");
-    assert.deepEqual(publicPlatform.liveCapabilities, [
+    assert.deepEqual(publicPlatform.availableCapabilities, [
       "http.fetch.v1", "web.map.v1", "web.crawl.v1", "web.extract.v1", "web.research.v1",
     ]);
+    assert.deepEqual(publicPlatform.liveCapabilities, [], "liveCapabilities remains credential-specific");
     assert.deepEqual(publicPlatform.credentialCapabilities, []);
     assert.equal(publicPlatform.taskOperations.length, 5);
     assert.equal(publicPlatform.discoveryPolicy.noFixedTaskLevelUrlPageDepthOrSourceQuotas, true);
@@ -850,6 +851,7 @@ test("Worker health and public platform discovery report Production readiness in
     const billingDisabled = await billingDisabledResponse.json();
     assert.equal(billingDisabled.billing.ready, false);
     assert.equal(billingDisabled.status, "degraded");
+    assert.deepEqual(billingDisabled.availableCapabilities, []);
     assert.deepEqual(billingDisabled.liveCapabilities, []);
 
     const authenticatedResponse = await worker.fetch(
@@ -859,7 +861,8 @@ test("Worker health and public platform discovery report Production readiness in
       env,
     );
     const platformData = await authenticatedResponse.json();
-    assert.deepEqual(platformData.liveCapabilities, publicPlatform.liveCapabilities);
+    assert.deepEqual(platformData.availableCapabilities, publicPlatform.availableCapabilities);
+    assert.deepEqual(platformData.liveCapabilities, ["http.fetch.v1"]);
     assert.deepEqual(platformData.credentialCapabilities, ["http.fetch.v1"]);
     assert.equal(platformData.auth.ready, true);
     assert.equal(platformData.auth.authenticated, true);
