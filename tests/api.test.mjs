@@ -802,6 +802,9 @@ test("Worker health and public platform discovery report Production readiness in
 
   const env = await makeTestEnv();
   try {
+    env.MAP_COORDINATOR = { idFromName: () => ({}) };
+    env.CRAWL_COORDINATOR = { idFromName: () => ({}) };
+    env.RESEARCH_COORDINATOR = { idFromName: () => ({}) };
     const publicPlatformResponse = await worker.fetch(
       new Request("https://exportflow.local/api/v1/platform"),
       env,
