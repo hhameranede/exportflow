@@ -517,6 +517,7 @@ async function getCreditBillingReadiness(env = {}) {
       "credit_ledger_entries",
       "credit_reservations",
       "credit_reservation_allocations",
+      "task_output_receipts",
       "credit_rate_policies",
       "credit_rate_rules",
     ]) {
