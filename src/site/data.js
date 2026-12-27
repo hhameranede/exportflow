@@ -452,10 +452,10 @@ export const FAQ_ITEMS = Object.freeze([
       "Outbound requests pass an application-layer egress policy rejecting non-HTTP(S) schemes, IP literals (including alternate encodings), local/internal suffixes, non-default ports, and ExportFlow-owned hostnames, plus manual hop-by-hop redirect revalidation. In Cloudflare Workers, outbound fetches also traverse Cloudflare's outbound proxy.",
   },
   {
-    id: "logistics-retired",
+    id: "platform-focus",
     category: "Overview",
-    question: "What happened to any earlier logistics or shipment tracking focus?",
+    question: "What is ExportFlow built to do?",
     answer:
-      "That direction is retired. ExportFlow is focused exclusively on Agent Execution Infrastructure—coordinating deterministic execution engines, bounded policies, and evidence-backed results for AI systems.",
+      "ExportFlow is an independent, model-agnostic Agent Execution Infrastructure platform. It coordinates bounded public-web intelligence and request-first execution, returning structured results with source provenance for AI agents and developer services.",
   },
 ]);

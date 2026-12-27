@@ -57,7 +57,7 @@ function clampText(text, maxLen) {
 
 function formatSeoTitle(rawTitle, brandName = SITE_META.brandName) {
   const clean = String(rawTitle || "").trim();
-  if (!clean) return `${brandName} — Give AI the Power to Execute`;
+  if (!clean) return `${brandName} — AI Agent Execution Infrastructure`;
   if (clean.includes(brandName)) return clean;
   return `${clean} — ${brandName}`;
 }
@@ -65,7 +65,7 @@ function formatSeoTitle(rawTitle, brandName = SITE_META.brandName) {
 function formatSeoDescription(rawDescription) {
   const clean = String(rawDescription || "").replace(/\s+/g, " ").trim();
   if (!clean) {
-    return "Agent execution infrastructure that helps AI turn plans into verifiable outcomes with bounded policies and structured source evidence.";
+    return "ExportFlow is model-agnostic AI agent execution infrastructure for bounded public-web intelligence, HTTP execution, and source-backed results through REST and MCP.";
   }
   if (clean.length >= 90) return clampText(clean, 160);
   return clampText(
@@ -172,25 +172,35 @@ export class SEOManager {
         "@context": "https://schema.org",
         "@graph": [
           {
-            "@type": "Organization",
+            "@type": "Brand",
+            "@id": `${origin}/#brand`,
             name: SITE_META.brandName,
+            alternateName: "ExportFlow Agent Execution Infrastructure",
             url: origin,
-            logo: `${origin}/assets/mark.svg`,
+            image: `${origin}/assets/mark.svg`,
+            description: "Model-agnostic AI agent execution and web-intelligence infrastructure.",
+            sameAs: ["https://github.com/hhameranede/exportflow"],
           },
           {
             "@type": "WebSite",
+            "@id": `${origin}/#website`,
             name: SITE_META.brandName,
+            alternateName: "ExportFlow — AI Agent Execution Infrastructure",
             url: origin,
             description,
+            about: { "@id": `${origin}/#brand` },
           },
           {
             "@type": "SoftwareApplication",
+            "@id": `${origin}/#software`,
             name: SITE_META.brandName,
+            alternateName: "ExportFlow Agent Execution Infrastructure",
             applicationCategory: "DeveloperApplication",
             operatingSystem: "Cloudflare Workers, Node.js",
             url: canonicalUrl,
             image: ogImageUrl,
             description,
+            brand: { "@id": `${origin}/#brand` },
           },
         ],
       };

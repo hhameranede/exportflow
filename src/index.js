@@ -413,6 +413,151 @@ async function runAcceptanceDnsRebindingProbe(publicIp, privateIp, sessionId, fe
   };
 }
 
+const PLATFORM_TASK_OPERATION_DEFINITIONS = Object.freeze([
+  { operation: "fetch", adapterId: "http.fetch.v1", scope: "tasks:fetch", executionMode: "request" },
+  { operation: "map", adapterId: "web.map.v1", scope: "tasks:map", executionMode: "durable-coordinator" },
+  { operation: "crawl", adapterId: "web.crawl.v1", scope: "tasks:crawl", executionMode: "durable-coordinator" },
+  { operation: "extract", adapterId: "web.extract.v1", scope: "tasks:extract", executionMode: "request" },
+  { operation: "research", adapterId: "web.research.v1", scope: "tasks:research", executionMode: "durable-coordinator" },
+]);
+
+function buildPlatformAdapterCatalog() {
+  return getAdapterCatalog().map((adapter) => {
+    if (adapter.id === "web.map.v1") {
+      return {
+        ...adapter,
+        executionMode: "durable-coordinator",
+        limits: {
+          maxPageBytes: 262_144,
+          maxSitemapsPerAlarm: 4,
+          maxUrlsPerRead: 10,
+          maxRequestBytes: 32_768,
+        },
+        restrictions: [
+          "same-origin-only",
+          "robots.txt-respected",
+          "durable-frontier-processing",
+          "keyset-pagination",
+          "no-fixed-task-level-url-or-sitemap-count-quota",
+        ],
+      };
+    }
+    if (adapter.id === "web.crawl.v1") {
+      return {
+        ...adapter,
+        executionMode: "durable-coordinator",
+        limits: {
+          maxPageBytes: 131_072,
+          maxLinksPerPage: 100,
+          maxPageRead: 10,
+          maxRequestBytes: 32_768,
+          resultRetentionMs: 86_400_000,
+          storageAwarePartialCompletion: true,
+        },
+        restrictions: [
+          "same-origin-only",
+          "robots.txt-respected",
+          "durable-frontier-processing",
+          "no-fixed-task-level-page-depth-frontier-or-aggregate-byte-quota",
+          "storage-aware-partial-completion",
+          "no-authenticated-pages",
+        ],
+      };
+    }
+    return { ...adapter, executionMode: "request" };
+  });
+}
+
+function buildPlatformTaskOperations(adapterCatalog) {
+  const adapters = new Map(adapterCatalog.map((adapter) => [adapter.id, adapter]));
+  return [
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[0],
+      quotaPolicy: "per-resource-safety-bounds; no separate monthly Request quota",
+      taskLevelQuotas: {},
+      technicalLimits: adapters.get("http.fetch.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[1],
+      quotaPolicy: "no fixed task-level URL or sitemap-count quota",
+      taskLevelQuotas: { maxUrls: null, maxSitemaps: null },
+      technicalLimits: adapters.get("web.map.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[2],
+      quotaPolicy: "no fixed task-level page, depth, frontier, or aggregate-byte quota; storage-aware partial completion",
+      taskLevelQuotas: { maxPages: null, maxDepth: null, maxFrontier: null, maxAggregateBytes: null },
+      technicalLimits: adapters.get("web.crawl.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[3],
+      quotaPolicy: "per-document parser safety bounds; no separate monthly Request quota",
+      taskLevelQuotas: {},
+      technicalLimits: adapters.get("web.extract.v1")?.limits || {},
+    },
+    {
+      ...PLATFORM_TASK_OPERATION_DEFINITIONS[4],
+      quotaPolicy: "no fixed task-level source-count quota",
+      taskLevelQuotas: { maxSources: null },
+      technicalLimits: { maxRequestBytes: 32_768, manifestMode: "bounded-idempotent-chunks", resultRetentionMs: 86_400_000 },
+      billing: { efCreditsPerSuccessfullyFetchedSource: 1, failedOrUnprocessedSourcesCharged: false },
+    },
+  ];
+}
+
+async function getCreditBillingReadiness(env = {}) {
+  const db = env?.EXPORTFLOW_AUTH_DB;
+  if (env?.EF_CREDITS_BILLING_ENABLED !== "true" || typeof db?.prepare !== "function") {
+    return { enabled: env?.EF_CREDITS_BILLING_ENABLED === "true", ready: false, policyVersion: null, activeRules: 0 };
+  }
+  try {
+    for (const table of [
+      "tenant_credit_accounts",
+      "credit_grant_lots",
+      "credit_ledger_entries",
+      "credit_reservations",
+      "credit_reservation_allocations",
+      "task_output_receipts",
+      "credit_rate_policies",
+      "credit_rate_rules",
+    ]) {
+      await db.prepare("SELECT 1 FROM " + table + " LIMIT 0").first();
+    }
+    const policy = await db.prepare(
+      "SELECT p.policy_version, COUNT(DISTINCT r.operation || ':' || r.unit_code) AS active_rules " +
+      "FROM credit_rate_policies p JOIN credit_rate_rules r ON r.policy_version = p.policy_version " +
+      "WHERE p.status = 'active' AND p.effective_at <= ?1 AND r.status = 'active' AND (" +
+      "(r.operation = 'fetch' AND r.unit_code = 'successful_resource') OR " +
+      "(r.operation = 'map' AND r.unit_code = 'successful_map') OR " +
+      "(r.operation = 'crawl' AND r.unit_code = 'successful_crawl_page') OR " +
+      "(r.operation = 'extract' AND r.unit_code IN ('successful_document','successful_pdf_page')) OR " +
+      "(r.operation = 'research' AND r.unit_code = 'successful_research')) " +
+      "GROUP BY p.policy_version ORDER BY MAX(p.effective_at) DESC LIMIT 1",
+    ).bind(new Date().toISOString()).first();
+    const activeRules = Number(policy?.active_rules) || 0;
+    return {
+      enabled: true,
+      ready: activeRules === 6,
+      policyVersion: policy?.policy_version || null,
+      activeRules,
+    };
+  } catch {
+    return { enabled: true, ready: false, policyVersion: null, activeRules: 0 };
+  }
+}
+
+function getDeploymentStage(env = {}) {
+  const configured = String(env?.EXPORTFLOW_DEPLOYMENT_ENVIRONMENT || "").trim().toLowerCase();
+  if (["production", "preview", "staging", "development", "local"].includes(configured)) return configured;
+  try {
+    const host = new URL(String(env?.BETTER_AUTH_URL || "")).hostname.toLowerCase();
+    if (host === "exportflow.me" || host === "www.exportflow.me") return "production";
+  } catch {
+    // A missing or malformed public auth URL is not evidence of Production.
+  }
+  return "development";
+}
+
 export function createWorker(options = {}) {
   const tenantTaskGateway = options.tenantTaskGateway || createTenantTaskGateway({
     preAuthRateLimiter: options.preAuthRateLimiter,
@@ -1099,14 +1244,17 @@ export function createWorker(options = {}) {
             service: "exportflow",
             runtime: "cloudflare-workers",
             version: "0.1.0",
-            stage: "foundation",
+            stage: getDeploymentStage(env),
           });
         }
 
         if (url.pathname === "/api/v1/platform") {
           const authConfigured = isAuthConfigured(env);
-          let authReady = false;
-          let taskStoreReady = false;
+          const taskStoreReady = await hasTaskExecutionSchema(env);
+          const burstLimiterConfigured = typeof env?.TENANT_BURST_LIMITER?.idFromName === "function";
+          const authBackendReady = authConfigured && burstLimiterConfigured;
+          const billing = await getCreditBillingReadiness(env);
+          let authAuthenticated = false;
           let platformScopes = [];
           if (request.headers.has("authorization")) {
             const auth = await tenantTaskGateway.authenticate(request, env, {
@@ -1123,35 +1271,80 @@ export function createWorker(options = {}) {
               );
             }
             platformScopes = auth.identity.scopes;
-            authReady = true;
-            taskStoreReady = await hasTaskExecutionSchema(env);
+            authAuthenticated = true;
           }
+          const coreReady = authBackendReady && taskStoreReady && billing.ready;
+          const coordinatorReadiness = {
+            map: typeof env?.MAP_COORDINATOR?.idFromName === "function",
+            crawl: typeof env?.CRAWL_COORDINATOR?.idFromName === "function",
+            research: typeof env?.RESEARCH_COORDINATOR?.idFromName === "function",
+          };
+          const adapterCatalog = buildPlatformAdapterCatalog();
+          const taskOperations = buildPlatformTaskOperations(adapterCatalog);
+          const availableCapabilities = coreReady
+            ? taskOperations.filter((operation) => {
+                if (operation.operation === "map") return coordinatorReadiness.map;
+                if (operation.operation === "crawl") return coordinatorReadiness.crawl;
+                if (operation.operation === "research") return coordinatorReadiness.research;
+                return true;
+              }).map((operation) => operation.adapterId)
+            : [];
+          const credentialCapabilities = authAuthenticated
+            ? taskOperations.filter((operation) =>
+                availableCapabilities.includes(operation.adapterId) &&
+                (platformScopes.includes(operation.scope) ||
+                  platformScopes.includes("tasks:*") ||
+                  platformScopes.includes("*")),
+              ).map((operation) => operation.adapterId)
+            : [];
+          // Preserve the original credential-specific meaning of liveCapabilities.
+          const liveCapabilities = credentialCapabilities;
+          const platformReady = availableCapabilities.length === PLATFORM_TASK_OPERATION_DEFINITIONS.length;
           return json({
             name: "ExportFlow",
-            positioning: "Model-agnostic agentic web infrastructure",
-            lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "return"],
+            positioning: "Model-agnostic AI agent execution and web-intelligence infrastructure",
+            stage: getDeploymentStage(env),
+            status: platformReady ? "production" : coreReady ? "partial" : "degraded",
+            readiness: {
+              ready: platformReady,
+              core: coreReady,
+              authBackend: authBackendReady,
+              taskStore: taskStoreReady,
+              billing: billing.ready,
+              coordinators: coordinatorReadiness,
+            },
+            lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "research", "durable-coordination", "return"],
             discoveryPolicy: {
               agentSuppliedUrlsRequired: true,
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
-              note: "The connected AI Agent or caller supplies public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and Research execute against those URLs; Research accepts caller-supplied URLs; EF Credits and the plan allowance govern volume.",
+              noFixedTaskLevelUrlPageDepthOrSourceQuotas: true,
+              note: "The connected AI Agent or caller supplies eligible public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and URL-first Research execute against those URLs. EF Credits are the only commercial usage meter; technical per-resource safeguards and Cloudflare capacity remain in force.",
             },
             executionPaths: ["http"],
-            adapterCatalog: getAdapterCatalog(),
-            status: "foundation",
+            adapterCatalog,
+            taskOperations,
             auth: {
               mode: "bearer",
               configured: authConfigured,
-              ready: authReady,
+              ready: authAuthenticated,
+              backendReady: authBackendReady,
+              authenticated: authAuthenticated,
+              burstLimiterConfigured,
+              credentialScopes: authAuthenticated ? platformScopes : [],
+            },
+            billing: {
+              ...billing,
+              unit: "EF Credits",
+              separateMonthlyRequestQuota: false,
             },
             taskStore: {
               ready: taskStoreReady,
+              resultAvailabilityHours: 24,
             },
-            browser: {
-              screenshotOnly: true,
-              screenshotReady: typeof env?.BROWSER_SESSION_POOL?.idFromName === "function",
-              browserSessions: true,
-              browserSessionReuse: true,
+            screenshots: {
+              available: typeof env?.BROWSER_SESSION_POOL?.idFromName === "function",
+              executionMode: "screenshot-only",
               browserInteraction: false,
             },
             endpoints: {
@@ -1161,16 +1354,9 @@ export function createWorker(options = {}) {
               tasks: "/api/v1/tasks",
               screenshots: "/api/v1/screenshots",
             },
-            liveCapabilities: taskStoreReady ? [
-              ...getAdapterCatalog().filter((adapter) => {
-                const required = {
-                  "http.fetch.v1": "tasks:fetch", "web.map.v1": "tasks:map",
-                  "web.crawl.v1": "tasks:crawl", "web.extract.v1": "tasks:extract",
-                }[adapter.id];
-                return required && (platformScopes.includes(required) || platformScopes.includes("tasks:*") || platformScopes.includes("*"));
-              }).map((adapter) => adapter.id),
-              ...(platformScopes.some((scope) => ["tasks:research", "tasks:*", "*"].includes(scope)) ? ["web.research.v1"] : []),
-            ] : [],
+            availableCapabilities,
+            liveCapabilities,
+            credentialCapabilities,
           });
         }
 

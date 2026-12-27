@@ -71,7 +71,7 @@ export function isFreemiusProductionSandboxHost(value, env = {}) {
 }
 
 const ROUTES = [
-  ["/", "Give AI the Power to Execute", "Agent execution infrastructure that helps AI turn plans into verifiable outcomes.", "home"],
+  ["/", "Give AI the Power to Execute", "ExportFlow is model-agnostic AI agent execution infrastructure for bounded public-web intelligence, HTTP execution, and source-backed results through REST and MCP.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
   ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
   ["/compare", "Compare Pricing", "Compare published web-intelligence pricing and usage units across ExportFlow and other providers."],
@@ -467,6 +467,7 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
     const questions = isAr
       ? [
           ["ما هي منصة ExportFlow؟", "ExportFlow بنية تنفيذ للويب مستقلة عن المزود؛ تفصل منطق الوكيل الذكي عن التنفيذ المنضبط على الويب وتطبيق السياسات وإرجاع النتائج المهيكلة مع سجل الأدلة."],
+          ["ما الذي صُممت ExportFlow لتنفيذه؟", "ExportFlow طبقة تنفيذ واستخبارات ويب لوكلاء الذكاء الاصطناعي وخدمات المطورين، وليست خدمة شحن أو تتبع طرود."],
           ["ما القدرات المفعلة حالياً؟", "توفّر REST وMCP عمليات Fetch وMap وCrawl وExtract وURL-first Research. EF Credits هي مقياس الاستهلاك التجاري الوحيد؛ لا توجد حصص ثابتة لعدد الروابط أو الصفحات أو العمق أو حجم المهمة في مسارات Map وCrawl وResearch الدائمة. تبقى قيود الأمان والموارد الفعلية لـCloudflare سارية."],
           ["من يزوّد ExportFlow بروابط المصادر؟", "الـAI Agent المتصل أو المستدعي هو المسؤول عن اختيار روابط المصادر. تتحقق ExportFlow من روابط HTTP(S) العامة، ثم تنفذ Fetch وMap وCrawl وExtract وResearch عليها ضمن حدود الأمان والموارد."],
           ["هل تتجاوز المنصة تسجيل الدخول أو الحمايات؟", "لا. المنصة مصممة للموارد العامة المتاحة عبر HTTP(S) ولا تتجاوز المصادقة أو الجدران المدفوعة أو اختبارات CAPTCHA."],
@@ -476,7 +477,8 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
           ["أين يطلع المطورون على العقد الحالي؟", "ابدأ بصفحة المطورين ومرجع API للاطلاع على عقد المهام وأمثلة الطلبات والاستجابات."],
         ]
       : [
-          ["What is ExportFlow?",  "ExportFlow is model-agnostic agentic web infrastructure. It separates an AI agent's reasoning from bounded web execution, policy enforcement, normalized results, and source evidence."],
+          ["What is ExportFlow?",  "ExportFlow is an independent, model-agnostic AI Agent Execution Infrastructure platform for bounded public-web intelligence and request-first execution, returning structured results with source provenance."],
+          ["What is ExportFlow built to do?", "ExportFlow is an execution layer and web-intelligence platform for AI agents and developer services. It is not a logistics, shipping, or parcel-tracking service."],
           ["Which capabilities are currently available?", "The REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, and URL-first Research. EF Credits are the only commercial usage meter: durable Map, Crawl, and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Cloudflare Free capacity and technical safety safeguards still apply. Screenshot is a separate screenshot-only capability, not general browser interaction."],
           ["Who supplies the source URLs?", "The connected AI Agent or caller supplies the source URLs. ExportFlow validates public HTTP(S) destinations, enforces egress and resource limits, then performs bounded Fetch, same-origin Map/Crawl, structured Extract, or URL-first Research."],
           ["Can ExportFlow interact with logged-in websites or bypass protections?", "No. The platform is designed for eligible public HTTP(S) resources. It does not bypass authentication, paywalls, CAPTCHAs, or anti-bot controls, and it must enforce destination and redirect restrictions."],
@@ -717,17 +719,24 @@ export function renderMarketingPage(requestUrl, routePath, locale = "en", oauthD
       ? "EXPORTFLOW / LEGAL"
       : `EXPORTFLOW / ${routePath.replaceAll("/", " · ").slice(1).toUpperCase()}`;
 
+  const seoTitle = routePath === "/" && selectedLocale === "en"
+    ? "ExportFlow — AI Agent Execution Infrastructure"
+    : `${title} — ExportFlow`;
+  const seoOgTitle = routePath === "/" && selectedLocale === "en"
+    ? "ExportFlow — AI Agent Execution Infrastructure"
+    : routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`;
+
   return renderDocument({
     path: hrefFor(routePath, selectedLocale),
     requestUrl,
-    title: `${title} — ExportFlow`,
+    title: seoTitle,
     description,
     bodyHtml: body,
     isMarketing: true,
     locale: selectedLocale,
     dir: selectedLocale === "ar" ? "rtl" : null,
     extraHeadHtml,
-    ogTitle: routePath === "/" ? `${t.hero} — ExportFlow` : `${title} — ExportFlow`,
+    ogTitle: seoOgTitle,
     ogEyebrow,
     includeAlternates: !isAuthRoute && routePath !== "/checkout",
     robots: isAuthRoute || routePath === "/checkout" ? "noindex, nofollow" : null,

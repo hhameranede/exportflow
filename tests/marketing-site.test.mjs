@@ -29,6 +29,19 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
   assert.match(home, /aria-label="ExportFlow home"/);
   assert.match(home, /<span>Export<span class="ef-brand-muted">Flow<\/span><\/span>/);
   assert.match(home, /© 2026 ExportFlow/);
+  assert.match(home, /<title>ExportFlow — AI Agent Execution Infrastructure<\/title>/);
+  assert.match(home, /ExportFlow is model-agnostic AI agent execution infrastructure/i);
+  const jsonLdMatch = home.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdMatch, "homepage should publish machine-readable brand identity");
+  const jsonLd = JSON.parse(jsonLdMatch[1]);
+  const brand = jsonLd["@graph"].find((item) => item["@type"] === "Brand");
+  const website = jsonLd["@graph"].find((item) => item["@type"] === "WebSite");
+  const software = jsonLd["@graph"].find((item) => item["@type"] === "SoftwareApplication");
+  assert.equal(brand.name, "ExportFlow");
+  assert.equal(brand.alternateName, "ExportFlow Agent Execution Infrastructure");
+  assert.ok(brand.sameAs.includes("https://github.com/hhameranede/exportflow"));
+  assert.equal(website.about["@id"], brand["@id"]);
+  assert.equal(software.brand["@id"], brand["@id"]);
 
   const faq = await getWebsiteResponse("/faq").text();
   assert.match(faq, /What is ExportFlow\?/);
@@ -36,6 +49,8 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
 
   const faqAr = await getWebsiteResponse("/ar/faq").text();
   assert.match(faqAr, /ما هي منصة ExportFlow؟/);
+  assert.match(faqAr, /ما الذي صُممت ExportFlow لتنفيذه؟/);
+  assert.match(faqAr, /وليست خدمة شحن أو تتبع طرود/);
   assert.match(faqAr, /من يزوّد ExportFlow بروابط المصادر؟/);
   assert.match(faqAr, /مرجع API/);
   assert.doesNotMatch(faqAr, /لوحة التجربة التفاعلية/);
@@ -47,6 +62,8 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
 
 test("public website publishes EF Credits-only metering and durable tool limits", async () => {
   const faq = await getWebsiteResponse("/faq").text();
+  assert.match(faq, /What is ExportFlow built to do\\?/);
+  assert.match(faq, /not a logistics, shipping, or parcel-tracking service/i);
   assert.match(faq, /EF Credits are the only commercial usage meter/i);
   assert.match(faq, /no fixed product-level URL, page, depth, frontier, or aggregate-task quota/i);
 
@@ -71,6 +88,11 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   assert.match(developers, /No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
   assert.match(developers, /1 EF Credit per successfully fetched source/);
   assert.match(developers, /100,000 text items/);
+  assert.match(developers, /availableCapabilities/);
+  assert.match(developers, /liveCapabilities/);
+  assert.match(developers, /auth\.backendReady/);
+  assert.match(developers, /billing\.ready/);
+  assert.match(developers, /discovery metadata, never authorization/);
   assert.doesNotMatch(developers, /250 discovered same-origin URLs|500 pages \(100 by default\)/);
 
   const product = await getWebsiteResponse("/product/web-intelligence").text();
@@ -532,8 +554,8 @@ test("unknown website paths do not fall through to a marketing page", () => {
 
 test("SEOManager emits canonical links, hreflang alternates, dynamic OG tags, and JSON-LD across pages", async () => {
   for (const [path, expectedCanonical, expectedHreflangCount, expectedSchemaTypes] of [
-    ["/", `${ORIGIN}/`, 9, ["Organization", "WebSite", "SoftwareApplication"]],
-    ["/ar/", `${ORIGIN}/ar`, 9, ["Organization", "WebSite", "SoftwareApplication"]],
+    ["/", `${ORIGIN}/`, 9, ["Brand", "WebSite", "SoftwareApplication"]],
+    ["/ar/", `${ORIGIN}/ar`, 9, ["Brand", "WebSite", "SoftwareApplication"]],
     ["/product", `${ORIGIN}/product`, 9, ["WebPage", "BreadcrumbList"]],
     ["/developers", `${ORIGIN}/developers`, 9, ["TechArticle", "BreadcrumbList"]],
     ["/platform", `${ORIGIN}/platform`, 9, ["WebPage", "BreadcrumbList"]],
