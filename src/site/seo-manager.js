@@ -57,7 +57,7 @@ function clampText(text, maxLen) {
 
 function formatSeoTitle(rawTitle, brandName = SITE_META.brandName) {
   const clean = String(rawTitle || "").trim();
-  if (!clean) return `${brandName} — Give AI the Power to Execute`;
+  if (!clean) return `${brandName} — AI Agent Execution Infrastructure`;
   if (clean.includes(brandName)) return clean;
   return `${clean} — ${brandName}`;
 }
@@ -65,7 +65,7 @@ function formatSeoTitle(rawTitle, brandName = SITE_META.brandName) {
 function formatSeoDescription(rawDescription) {
   const clean = String(rawDescription || "").replace(/\s+/g, " ").trim();
   if (!clean) {
-    return "Agent execution infrastructure that helps AI turn plans into verifiable outcomes with bounded policies and structured source evidence.";
+    return "ExportFlow is model-agnostic AI agent execution infrastructure for bounded public-web intelligence, HTTP execution, and source-backed results through REST and MCP.";
   }
   if (clean.length >= 90) return clampText(clean, 160);
   return clampText(
