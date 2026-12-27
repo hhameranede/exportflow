@@ -40,7 +40,7 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
   assert.equal(brand.name, "ExportFlow");
   assert.equal(brand.alternateName, "ExportFlow Agent Execution Infrastructure");
   assert.ok(brand.sameAs.includes("https://github.com/hhameranede/exportflow"));
-  assert.equal(website.publisher["@id"], brand["@id"]);
+  assert.equal(website.about["@id"], brand["@id"]);
   assert.equal(software.brand["@id"], brand["@id"]);
 
   const faq = await getWebsiteResponse("/faq").text();

@@ -505,6 +505,46 @@ function buildPlatformTaskOperations(adapterCatalog) {
   ];
 }
 
+async function getCreditBillingReadiness(env = {}) {
+  const db = env?.EXPORTFLOW_AUTH_DB;
+  if (env?.EF_CREDITS_BILLING_ENABLED !== "true" || typeof db?.prepare !== "function") {
+    return { enabled: env?.EF_CREDITS_BILLING_ENABLED === "true", ready: false, policyVersion: null, activeRules: 0 };
+  }
+  try {
+    for (const table of [
+      "tenant_credit_accounts",
+      "credit_grant_lots",
+      "credit_ledger_entries",
+      "credit_reservations",
+      "credit_reservation_allocations",
+      "credit_rate_policies",
+      "credit_rate_rules",
+    ]) {
+      await db.prepare("SELECT 1 FROM " + table + " LIMIT 0").first();
+    }
+    const policy = await db.prepare(
+      "SELECT p.policy_version, COUNT(DISTINCT r.operation || ':' || r.unit_code) AS active_rules " +
+      "FROM credit_rate_policies p JOIN credit_rate_rules r ON r.policy_version = p.policy_version " +
+      "WHERE p.status = 'active' AND p.effective_at <= ?1 AND r.status = 'active' AND (" +
+      "(r.operation = 'fetch' AND r.unit_code = 'successful_resource') OR " +
+      "(r.operation = 'map' AND r.unit_code = 'successful_map') OR " +
+      "(r.operation = 'crawl' AND r.unit_code = 'successful_crawl_page') OR " +
+      "(r.operation = 'extract' AND r.unit_code IN ('successful_document','successful_pdf_page')) OR " +
+      "(r.operation = 'research' AND r.unit_code = 'successful_research')) " +
+      "GROUP BY p.policy_version ORDER BY MAX(p.effective_at) DESC LIMIT 1",
+    ).bind(new Date().toISOString()).first();
+    const activeRules = Number(policy?.active_rules) || 0;
+    return {
+      enabled: true,
+      ready: activeRules === 6,
+      policyVersion: policy?.policy_version || null,
+      activeRules,
+    };
+  } catch {
+    return { enabled: true, ready: false, policyVersion: null, activeRules: 0 };
+  }
+}
+
 export function createWorker(options = {}) {
   const tenantTaskGateway = options.tenantTaskGateway || createTenantTaskGateway({
     preAuthRateLimiter: options.preAuthRateLimiter,
@@ -1200,6 +1240,7 @@ export function createWorker(options = {}) {
           const taskStoreReady = await hasTaskExecutionSchema(env);
           const burstLimiterConfigured = typeof env?.TENANT_BURST_LIMITER?.idFromName === "function";
           const authBackendReady = authConfigured && burstLimiterConfigured;
+          const billing = await getCreditBillingReadiness(env);
           let authAuthenticated = false;
           let platformScopes = [];
           if (request.headers.has("authorization")) {
@@ -1219,28 +1260,43 @@ export function createWorker(options = {}) {
             platformScopes = auth.identity.scopes;
             authAuthenticated = true;
           }
-          const platformReady = authBackendReady && taskStoreReady;
+          const coreReady = authBackendReady && taskStoreReady && billing.ready;
+          const coordinatorReadiness = {
+            map: typeof env?.MAP_COORDINATOR?.idFromName === "function",
+            crawl: typeof env?.CRAWL_COORDINATOR?.idFromName === "function",
+            research: typeof env?.RESEARCH_COORDINATOR?.idFromName === "function",
+          };
           const adapterCatalog = buildPlatformAdapterCatalog();
           const taskOperations = buildPlatformTaskOperations(adapterCatalog);
-          const liveCapabilities = platformReady
-            ? taskOperations.map((operation) => operation.adapterId)
+          const liveCapabilities = coreReady
+            ? taskOperations.filter((operation) => {
+                if (operation.operation === "map") return coordinatorReadiness.map;
+                if (operation.operation === "crawl") return coordinatorReadiness.crawl;
+                if (operation.operation === "research") return coordinatorReadiness.research;
+                return true;
+              }).map((operation) => operation.adapterId)
             : [];
           const credentialCapabilities = authAuthenticated
             ? taskOperations.filter((operation) =>
-                platformScopes.includes(operation.scope) ||
-                platformScopes.includes("tasks:*") ||
-                platformScopes.includes("*"),
+                liveCapabilities.includes(operation.adapterId) &&
+                (platformScopes.includes(operation.scope) ||
+                  platformScopes.includes("tasks:*") ||
+                  platformScopes.includes("*")),
               ).map((operation) => operation.adapterId)
             : [];
+          const platformReady = liveCapabilities.length === PLATFORM_TASK_OPERATION_DEFINITIONS.length;
           return json({
             name: "ExportFlow",
             positioning: "Model-agnostic AI agent execution and web-intelligence infrastructure",
             stage: "production",
-            status: platformReady ? "production" : "degraded",
+            status: platformReady ? "production" : coreReady ? "partial" : "degraded",
             readiness: {
               ready: platformReady,
+              core: coreReady,
               authBackend: authBackendReady,
               taskStore: taskStoreReady,
+              billing: billing.ready,
+              coordinators: coordinatorReadiness,
             },
             lifecycle: ["validate-supplied-url", "retrieve", "map", "crawl", "extract", "research", "durable-coordination", "return"],
             discoveryPolicy: {
@@ -1248,7 +1304,7 @@ export function createWorker(options = {}) {
               urlExecutionRequiresCallerSuppliedUrls: true,
               researchRequiresSuppliedUrls: true,
               noFixedTaskLevelUrlPageDepthOrSourceQuotas: true,
-              note: "The connected AI Agent or caller supplies eligible public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and URL-first Research execute against those URLs. EF Credits govern commercial usage; technical per-resource safeguards and Cloudflare capacity remain in force.",
+              note: "The connected AI Agent or caller supplies eligible public HTTP(S) source URLs. Fetch, Map, Crawl, Extract, and URL-first Research execute against those URLs. EF Credits are the only commercial usage meter; technical per-resource safeguards and Cloudflare capacity remain in force.",
             },
             executionPaths: ["http"],
             adapterCatalog,
@@ -1260,6 +1316,11 @@ export function createWorker(options = {}) {
               authenticated: authAuthenticated,
               burstLimiterConfigured,
               credentialScopes: authAuthenticated ? platformScopes : [],
+            },
+            billing: {
+              ...billing,
+              unit: "EF Credits",
+              separateMonthlyRequestQuota: false,
             },
             taskStore: {
               ready: taskStoreReady,

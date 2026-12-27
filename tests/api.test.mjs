@@ -811,6 +811,8 @@ test("Worker health and public platform discovery report Production readiness in
     assert.equal(publicPlatform.auth.ready, true);
     assert.equal(publicPlatform.auth.authenticated, false);
     assert.equal(publicPlatform.taskStore.ready, true);
+    assert.equal(publicPlatform.billing.ready, true);
+    assert.equal(publicPlatform.billing.unit, "EF Credits");
     assert.deepEqual(publicPlatform.liveCapabilities, [
       "http.fetch.v1", "web.map.v1", "web.crawl.v1", "web.extract.v1", "web.research.v1",
     ]);
@@ -836,6 +838,15 @@ test("Worker health and public platform discovery report Production readiness in
     const research = publicPlatform.taskOperations.find((operation) => operation.operation === "research");
     assert.equal(research.taskLevelQuotas.maxSources, null);
     assert.equal(research.billing.efCreditsPerSuccessfullyFetchedSource, 1);
+
+    const billingDisabledResponse = await worker.fetch(
+      new Request("https://exportflow.local/api/v1/platform"),
+      { ...env, EF_CREDITS_BILLING_ENABLED: "false" },
+    );
+    const billingDisabled = await billingDisabledResponse.json();
+    assert.equal(billingDisabled.billing.ready, false);
+    assert.equal(billingDisabled.status, "degraded");
+    assert.deepEqual(billingDisabled.liveCapabilities, []);
 
     const authenticatedResponse = await worker.fetch(
       new Request("https://exportflow.local/api/v1/platform", {

@@ -188,7 +188,7 @@ export class SEOManager {
             alternateName: "ExportFlow — AI Agent Execution Infrastructure",
             url: origin,
             description,
-            publisher: { "@id": `${origin}/#brand` },
+            about: { "@id": `${origin}/#brand` },
           },
           {
             "@type": "SoftwareApplication",
