@@ -505,7 +505,7 @@ async function checkFeaturePages(browser) {
 
   await page.goto(baseUrl + "/faq", { waitUntil: "domcontentloaded" });
   const faqItems = page.locator("details[data-faq-item]");
-  assert.equal(await faqItems.count(), 8, "FAQ must expose eight disclosure items");
+  assert.equal(await faqItems.count(), 9, "FAQ must expose nine disclosure items");
   await faqItems.nth(1).locator("summary").click();
   assert.equal(await faqItems.nth(1).evaluate((node) => node.open), true, "FAQ disclosure did not open");
 
