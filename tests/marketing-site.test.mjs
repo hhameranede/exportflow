@@ -545,7 +545,7 @@ test("unknown website paths do not fall through to a marketing page", () => {
 
 test("SEOManager emits canonical links, hreflang alternates, dynamic OG tags, and JSON-LD across pages", async () => {
   for (const [path, expectedCanonical, expectedHreflangCount, expectedSchemaTypes] of [
-    ["/", `${ORIGIN}/`, 9, ["Organization", "WebSite", "SoftwareApplication"]],
+    ["/", `${ORIGIN}/`, 9, ["Brand", "WebSite", "SoftwareApplication"]],
     ["/ar/", `${ORIGIN}/ar`, 9, ["Organization", "WebSite", "SoftwareApplication"]],
     ["/product", `${ORIGIN}/product`, 9, ["WebPage", "BreadcrumbList"]],
     ["/developers", `${ORIGIN}/developers`, 9, ["TechArticle", "BreadcrumbList"]],
