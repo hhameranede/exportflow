@@ -454,7 +454,7 @@ export const FAQ_ITEMS = Object.freeze([
   {
     id: "platform-focus",
     category: "Overview",
-    question: "What is ExportFlow's primary focus?",
+    question: "What is ExportFlow built to do?",
     answer:
       "ExportFlow is an independent, model-agnostic Agent Execution Infrastructure platform. It coordinates bounded public-web intelligence and request-first execution, returning structured results with source provenance for AI agents and developer services.",
   },

@@ -60,7 +60,7 @@ test("public branding names the platform ExportFlow and documents Agent-supplied
 
 test("public website publishes EF Credits-only metering and durable tool limits", async () => {
   const faq = await getWebsiteResponse("/faq").text();
-  assert.match(faq, /What is ExportFlow's primary focus\?/);
+  assert.match(faq, /What is ExportFlow built to do\\?/);
   assert.doesNotMatch(faq, /logistics|parcel tracking|shipment tracking|shipping/i);
   assert.match(faq, /EF Credits are the only commercial usage meter/i);
   assert.match(faq, /no fixed product-level URL, page, depth, frontier, or aggregate-task quota/i);
