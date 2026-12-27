@@ -811,7 +811,8 @@ test("Worker health and public platform discovery report Production readiness in
     );
     const publicPlatform = await publicPlatformResponse.json();
     assert.equal(publicPlatform.status, "production");
-    assert.equal(publicPlatform.auth.ready, true);
+    assert.equal(publicPlatform.auth.ready, false);
+    assert.equal(publicPlatform.auth.backendReady, true);
     assert.equal(publicPlatform.auth.authenticated, false);
     assert.equal(publicPlatform.taskStore.ready, true);
     assert.equal(publicPlatform.billing.ready, true);
@@ -860,6 +861,7 @@ test("Worker health and public platform discovery report Production readiness in
     const platformData = await authenticatedResponse.json();
     assert.deepEqual(platformData.liveCapabilities, publicPlatform.liveCapabilities);
     assert.deepEqual(platformData.credentialCapabilities, ["http.fetch.v1"]);
+    assert.equal(platformData.auth.ready, true);
     assert.equal(platformData.auth.authenticated, true);
     assert.equal(platformData.endpoints.tasks, "/api/v1/tasks");
 
