@@ -1,0 +1,71 @@
+name: Gemini Live 1 Search A-B (dispatch from main)
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_ref:
+        description: Isolated test branch to evaluate
+        type: string
+        required: true
+        default: test/gemini-live-1-ab-20261220
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemini-live-1-search-ab
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Validate isolated test branch
+        env:
+          TEST_REF: ${{ inputs.test_ref }}
+        run: |
+          set -euo pipefail
+          [[ "$TEST_REF" == "test/gemini-live-1-ab-20261220" ]] || {
+            echo "::error::Only the reviewed isolated Gemini Live 1 test branch is allowed."
+            exit 1
+          }
+
+      - name: Checkout isolated test branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.test_ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify Gemini API secret is present
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$GEMINI_API_KEY" ]] || {
+            echo "::error::GEMINI_API_KEY is missing; its value will not be displayed."
+            exit 1
+          }
+          echo "Gemini API secret is present (value hidden)."
+
+      - name: Compare previous Search model and Gemini Live 1
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/acceptance/gemini-live-1-ab.mjs
+
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-live-1-search-ab-report
+          path: gemini-live-1-ab-report.json
+          if-no-files-found: warn
+          retention-days: 14
