@@ -45,6 +45,22 @@ function fixture() {
 
 const identity = (tenantId = "tenant_alpha") => ({ tenantId, planCode: "free", scopes: ["monitors:read", "monitors:write"] });
 
+function seedMonitorCredits(f, tenantId, amount = 1000) {
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  const grantId = "monitor-test-grant-" + tenantId;
+  f.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=?1,version=version+1 WHERE tenant_id=?2").run(amount, tenantId);
+  f.sqlite.prepare(
+    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta,idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+    "VALUES (?1,?2,'grant',?3,?3,0,0,?4,?5,'MONITOR_TEST_GRANT','system',?6,'{}')",
+  ).run(grantId, tenantId, amount, grantId, "f".repeat(64), createdAt);
+  f.sqlite.prepare(
+    "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+    "VALUES (?1,?2,'ledger_grant',?3,?3,0,0,0,0,NULL,'active',?4)",
+  ).run(grantId, tenantId, amount, createdAt);
+}
+
+
+
 
 
 test("Monitor creation consumes exactly one shared EF Credit atomically", async () => {
@@ -52,7 +68,7 @@ test("Monitor creation consumes exactly one shared EF Credit atomically", async 
   try {
     const before = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
     const created = await createWebsiteMonitor({
-      db: f.db, identity: identity(), input: { url: "https://create-fee.example/" },
+      db: f.db, identity: identity(), input: { url: "https://example.com/create-fee" },
       id: () => "monitor_create_fee_001", now: () => "2026-12-18T12:00:00.000Z",
     });
     const after = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
@@ -82,7 +98,7 @@ test("insufficient EF balance creates no Monitor and writes no debit", async () 
     const ledgerBefore = f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha'").get().count;
     await assert.rejects(
       createWebsiteMonitor({
-        db: f.db, identity: identity(), input: { url: "https://no-credit.example/" },
+        db: f.db, identity: identity(), input: { url: "https://example.com/no-credit" },
         id: () => "monitor_no_credit_001",
       }),
       error => error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE" && error.httpStatus === 402,
@@ -264,6 +280,8 @@ test("monitor writes recheck the current tenant plan atomically after authentica
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    seedMonitorCredits(f, "tenant_plan_race");
+    seedMonitorCredits(f, "tenant_plan_create_race");
     const identityValue = { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
     const createIdentity = { tenantId: "tenant_plan_create_race", planCode: "developer", scopes: ["monitors:write"] };
     await createWebsiteMonitor({
@@ -644,6 +662,7 @@ test("plan downgrade preserves a monitor because every plan shares the five-minu
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    seedMonitorCredits(f, "tenant_downgraded");
     const developerIdentity = { tenantId: "tenant_downgraded", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
     await createWebsiteMonitor({
       db: f.db,
