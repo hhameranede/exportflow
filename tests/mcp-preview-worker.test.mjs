@@ -849,7 +849,7 @@ test("invalid tool arguments are rejected before rate limiting or task execution
 test("weighted rate-limit denial returns a tool error and skips execution", async () => {
   const { worker, env, calls } = await makeWorker({ rateAllowed: false });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_crawl", arguments: { url: "https://example.com/" },
+    name: "web_crawl", arguments: { action: "start", url: "https://example.com/" },
   })), env);
   const body = await response.json();
   assert.equal(body.result.isError, true);
@@ -1031,7 +1031,7 @@ test("tool calls enforce operation-specific scopes before quota reservation", as
   });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_crawl",
-    arguments: { url: "https://example.com/" },
+    arguments: { action: "start", url: "https://example.com/" },
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(body.result.structuredContent.error, "INSUFFICIENT_SCOPE");
@@ -1124,7 +1124,7 @@ test("MCP real tenant gateway enforces D1-derived operation scope before quota r
   const { worker, calls } = await makeWorker({ useRealGateway: true });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_crawl",
-    arguments: { url: "https://example.com/" },
+    arguments: { action: "start", url: "https://example.com/" },
   }), { headers: { authorization: "Bearer " + TENANT_TOKEN, "cf-connecting-ip": "203.0.113.56" } }), {
     EXPORTFLOW_AUTH_DB: db,
     EF_CREDITS_BILLING_ENABLED: "true",
@@ -1231,7 +1231,7 @@ test("web_research requires caller-supplied URLs and forwards them without Searc
   const urls = ["https://example.org/research"];
   const schema = { type: "object", properties: { title: { type: "string" } } };
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_research", arguments: { urls, schema, cacheMode: "default" },
+    name: "web_research", arguments: { action: "start", urls, schema, cacheMode: "default" },
   }), { headers: { "cf-connecting-ip": "203.0.113.48", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
   assert.equal(response.status, 200);
@@ -1423,17 +1423,20 @@ test("web_research accepts Agent-supplied URLs and forwards them without Search 
   const mapTool = toolList.find((tool) => tool.name === "web_map");
   const crawlTool = toolList.find((tool) => tool.name === "web_crawl");
 
-  assert.equal(researchTool.inputSchema.properties.urls.type, "array");
-  assert.equal(researchTool.inputSchema.properties.urls.maxItems, undefined);
-  assert.equal(mapTool.inputSchema.properties.maxUrls.maximum, undefined);
-  assert.equal(crawlTool.inputSchema.properties.maxPages.maximum, undefined);
-  assert.equal(crawlTool.inputSchema.properties.maxDepth.maximum, undefined);
-  assert.deepEqual(researchTool.inputSchema.required, ["urls", "schema"]);
-  assert.equal(researchTool.inputSchema.properties.query, undefined);
-  assert.equal(researchTool.inputSchema.properties.source, undefined);
+  const researchStartSchema = researchTool.inputSchema.oneOf[0];
+  const mapStartSchema = mapTool.inputSchema.oneOf[0];
+  const crawlStartSchema = crawlTool.inputSchema.oneOf[0];
+  assert.equal(researchStartSchema.properties.urls.type, "array");
+  assert.equal(researchStartSchema.properties.urls.maxItems, undefined);
+  assert.equal(mapStartSchema.properties.maxUrls.maximum, undefined);
+  assert.equal(crawlStartSchema.properties.maxPages.maximum, undefined);
+  assert.equal(crawlStartSchema.properties.maxDepth.maximum, undefined);
+  assert.deepEqual(researchStartSchema.required, ["action", "urls", "schema"]);
+  assert.equal(researchStartSchema.properties.query, undefined);
+  assert.equal(researchStartSchema.properties.source, undefined);
 
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
-    name: "web_research", arguments: { urls, schema, cacheMode: "default" },
+    name: "web_research", arguments: { action: "start", urls, schema, cacheMode: "default" },
   }), { headers: { "cf-connecting-ip": "203.0.113.49", authorization: "Bearer " + TENANT_TOKEN } }), env);
   const body = await response.json();
 
@@ -1454,6 +1457,7 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
   const response = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research",
     arguments: {
+      action: "start",
       urls: ["https://example.org/a", "http://127.0.0.1/admin"],
       query: "must not be mixed",
       source: "web",
@@ -1468,7 +1472,7 @@ test("web_research rejects unsafe or mixed Agent URL arguments before rate limit
 
   const unsafeOnly = await worker.fetch(makeRequest(jsonRpc("tools/call", {
     name: "web_research",
-    arguments: { urls: ["http://127.0.0.1/admin"], schema },
+    arguments: { action: "start", urls: ["http://127.0.0.1/admin"], schema },
   })), env);
   const unsafeBody = await unsafeOnly.json();
   assert.equal(unsafeBody.result.structuredContent.error, "invalid_arguments");
