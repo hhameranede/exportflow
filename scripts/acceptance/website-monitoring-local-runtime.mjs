@@ -78,6 +78,7 @@ try {
     "tenant-migrations/0003_customer_credit_grant_lots.sql",
     "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     "tenant-migrations/0005_website_monitoring.sql",
+    "tenant-migrations/0009_website_monitoring_api_contracts.sql",
   ];
   for (const file of migrationFiles) {
     await run("npx", [...wrangler, "d1", "execute", database, "--local", "--file", resolve(root, file), ...common],
@@ -95,6 +96,12 @@ try {
   const created = await request("/api/v1/monitors", { method: "POST", body: { url: "https://example.com/", intervalSeconds: 3600 } });
   assert.equal(created.status, 201, JSON.stringify(created.payload));
   const monitorId = created.payload.monitor.id;
+
+  const creationAccount = await request("/api/v1/monitors");
+  const creationLedger = await run("npx", [...wrangler, "d1", "execute", database, "--local", "--command",
+    "SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha';", ...common], "Read local EF account after Monitor creation");
+  assert.equal(created.payload.admission.creditCostPerMonitorCreation, 1);
+
   assert.equal(typeof monitorId, "string");
   console.log("PASS Free monitor creation and D1 write.");
 
