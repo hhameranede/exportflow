@@ -564,16 +564,16 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
     assert.match(tool.description, /instructionAuthority=none/i);
     assert.match(tool.description, /handling=data_only/i);
     assert.equal(tool.securitySchemes[0].type, "oauth2");
-    assert.deepEqual(tool.securitySchemes[0].scopes, [{
-      web_fetch: "tasks:fetch",
-      web_map: "tasks:read",
-      web_crawl: "tasks:read",
-      web_extract: "tasks:extract",
-      web_research: "tasks:read",
-      web_monitor: "monitors:read",
-      web_credit_quote: "tasks:read",
-      web_screenshot: "tasks:screenshot",
-    }[tool.name]]);
+    assert.deepEqual(tool.securitySchemes[0].scopes, ({
+      web_fetch: ["tasks:fetch"],
+      web_map: ["tasks:map", "tasks:read"],
+      web_crawl: ["tasks:crawl", "tasks:read"],
+      web_extract: ["tasks:extract"],
+      web_research: ["tasks:research", "tasks:read"],
+      web_monitor: ["monitors:read", "monitors:write"],
+      web_credit_quote: ["tasks:read"],
+      web_screenshot: ["tasks:screenshot"],
+    }[tool.name]));
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes);
   }
 });
