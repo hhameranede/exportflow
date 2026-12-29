@@ -35,3 +35,10 @@ The owner explicitly confirmed this customer billing rule in chat on 17 December
 - `0006_customer_live_freemius_billing.sql` (PR #378, stacked on #383) adds the independent customer Live Freemius tables and draft rate card.
 - `0007_website_monitoring_ef_credit_metering.sql` adds Monitoring reservations and receipts after both prior migrations.
 - Intended release order is #383, then #378, then #384. All remain Draft; none has been merged or applied to Production.
+
+
+## Owner-approved rate and balance boundary (29 December 2026)
+
+The owner has now approved the existing candidate rate of **1 EF Credit per executed logical probe**. This is the single Monitoring unit rate for v1/v2. Monitoring draws from the tenant's shared EF balance; it does not receive a separate monthly check budget, a reserved Monitoring allowance, or a plan-specific active-monitor ceiling.
+
+A monitor is eligible for dispatch only after the dedicated billing path reserves one spendable EF Credit. If the reservation fails because the account or balance is unavailable, the scheduler must not make the outbound request. It records/defer-skips the due work without charging and retries only on a later scheduler pass. Technical concurrency and batch limits remain in place to protect Worker/D1 capacity; they do not change the commercial EF balance rule.
