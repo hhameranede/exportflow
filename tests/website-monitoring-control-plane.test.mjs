@@ -588,7 +588,7 @@ test("REST Monitoring routes stay hidden until the feature flag is enabled", asy
 });
 
 
-test("plan downgrade still allows pausing a monitor that no longer meets the plan interval", async () => {
+test("plan downgrade preserves a monitor because every plan shares the five-minute floor", async () => {
   const f = createDurableTaskD1({
     customerTenantMigrations: true,
     planCode: "developer",
@@ -615,22 +615,6 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
     assert.equal(paused.monitor.enabled, false);
     assert.equal(paused.monitor.intervalSeconds, 900);
 
-    await assert.rejects(
-      updateWebsiteMonitor({
-        db: f.db,
-        identity: freeIdentity,
-        monitorId: "monitor_downgraded_001",
-        input: { enabled: true },
-      }),
-      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
-    );
-
-    await updateWebsiteMonitor({
-      db: f.db,
-      identity: freeIdentity,
-      monitorId: "monitor_downgraded_001",
-      input: { intervalSeconds: 300 },
-    });
     const resumed = await updateWebsiteMonitor({
       db: f.db,
       identity: freeIdentity,
@@ -638,7 +622,7 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
       input: { enabled: true },
     });
     assert.equal(resumed.monitor.enabled, true);
-    assert.equal(resumed.monitor.intervalSeconds, 300);
+    assert.equal(resumed.monitor.intervalSeconds, 900);
   } finally {
     f.close();
   }
