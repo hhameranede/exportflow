@@ -200,3 +200,20 @@ Production release remains explicitly gated. The following remain unapproved:
 - No merge, Production deployment, or Monitoring feature-flag enablement.
 
 Next required work before customer exposure: complete exact-head CI and isolated customer-tenant Acceptance for the API-contract follow-up; then obtain separate approval for applying the additive tenant migration, Production feature flags, and deployment. Billing remains gated by the dedicated receipt, settlement, and recovery acceptance in PRs #421–#422.
+
+
+## 9. Owner decision update — EF-only admission and shared five-minute floor (29 December 2026)
+
+This decision supersedes the plan-specific active-monitor caps, minimum intervals, and projected monthly check budgets in the 17 December v1 entitlement table above.
+
+- **Active monitors:** no plan-specific or fixed active-monitor count ceiling. Customers may create as many monitors as their account can practically operate.
+- **Minimum interval:** 300 seconds (5 minutes) for Free, Developer, and Pro alike. The existing maximum interval remains 86,400 seconds.
+- **Usage boundary:** the tenant's shared, spendable EF Credit balance is the only customer-facing usage budget for Monitoring. There is no separate Monitoring monthly check allowance and no reservation of the tenant's EF balance for Monitoring.
+- **Metering:** one EF Credit per dispatched logical probe, reserved before outbound HTTP dispatch and settled exactly once. Redirects remain one logical probe; HTTP 304 remains billable. Pre-dispatch failures, insufficient balance, scheduler deferrals, and lease loss do not create a charge. The existing dedicated Monitoring receipt and append-only ledger path remains authoritative.
+- **Insufficient balance:** do not dispatch an outbound request when a spendable EF Credit cannot be reserved. Defer/skip the scheduled probe without charging; resume on a later scheduler pass when spendable credits exist.
+- **Technical safeguards remain:** tenant-scoped atomic leases, a bounded per-tenant concurrency cap, bounded scheduler batches, no automatic outbound retries in v1, no response-body persistence, and idempotent receipts. These are infrastructure protections, not plan-specific product quotas. The current configured concurrency value must remain explicit and fail closed when absent/invalid.
+- **No silent throttling:** do not silently lengthen a customer's interval to fit a plan allowance. Scheduling cadence remains the requested interval, subject to scheduler execution capacity and safe backpressure.
+
+Implementation policy version: `monitoring-v2-2026-12-29`.
+
+The EF-only policy does not itself authorize Production activation. Production D1 migration state, Worker flags, scheduler activation, and exact release SHA remain separately gated. PR #542 (Production enablement) is a separate open Draft and must not be merged or deployed as part of this policy change. The v2 implementation is isolated for CI and review first.
