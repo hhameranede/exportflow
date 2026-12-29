@@ -1,0 +1,96 @@
+name: Altare SSH Bridge CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/altare-mcp-bridge/**"
+      - "tests/altare-ssh-bridge.test.mjs"
+      - ".github/workflows/altare-ssh-bridge-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/altare-mcp-bridge/**"
+      - "tests/altare-ssh-bridge.test.mjs"
+      - ".github/workflows/altare-ssh-bridge-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: altare-ssh-bridge-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install repository dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Install the pinned SSH/SFTP Worker dependency
+        working-directory: cloudflare/altare-mcp-bridge
+        run: npm install --ignore-scripts --no-audit --no-fund --package-lock=false
+      - name: Run repository tests
+        run: npm test
+      - name: Check bridge syntax
+        run: |
+          node --check cloudflare/altare-mcp-bridge/bridge-core.js
+          node --check cloudflare/altare-mcp-bridge/worker.js
+          node --check cloudflare/altare-mcp-bridge/host-key-pin-store.js
+      - name: Build isolated Preview Worker bundle
+        run: npx --yes wrangler@4.171.1 deploy --dry-run --outdir "$RUNNER_TEMP/altare-ssh-bridge-bundle" --config cloudflare/altare-mcp-bridge/wrangler.toml
+      - name: Create compressed Worker payload for the connected Cloudflare account
+        run: |
+          set -euo pipefail
+          gzip -9 -n -c "$RUNNER_TEMP/altare-ssh-bridge-bundle/worker.js" | base64 -w0 > "$RUNNER_TEMP/altare-ssh-worker.gz.b64"
+          test "$(wc -c < "$RUNNER_TEMP/altare-ssh-worker.gz.b64")" -gt 10000
+      - name: Upload isolated Preview Worker bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-ssh-bridge-bundle-${{ github.sha }}
+          path: ${{ runner.temp }}/altare-ssh-bridge-bundle/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload compressed payload as text for the Cloudflare connector
+        uses: actions/upload-artifact@v4
+        with:
+          name: altare-ssh-worker-payload-${{ github.sha }}
+          path: ${{ runner.temp }}/altare-ssh-worker.gz.b64
+          if-no-files-found: error
+          retention-days: 1
+      - name: Emit compiled Preview payload for connected Cloudflare account
+        run: |
+          set -euo pipefail
+          echo "::group::ALTARE_SSH_WORKER_GZIP_BASE64_BEGIN"
+          cat "$RUNNER_TEMP/altare-ssh-worker.gz.b64"
+          echo
+          echo "::endgroup::"
+      - name: Verify deployed Preview health and closed MCP gate
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const origin = "https://altare-ssh-mcp-bridge-preview.sameranede.workers.dev";
+          const healthResponse = await fetch(origin + "/health", { signal: AbortSignal.timeout(15000) });
+          assert.equal(healthResponse.status, 200, "Preview health must return HTTP 200.");
+          const health = await healthResponse.json();
+          assert.equal(health.status, "ok");
+          assert.equal(health.service, "altare-ssh-mcp-bridge-preview");
+          assert.equal(health.sshConfigured, false, "SSH must remain unconfigured until approved secret setup.");
+          assert.equal(health.mcpAuthConfigured, false, "MCP bearer must remain unconfigured until approved secret setup.");
+          assert.equal(health.hostKeyPinRequired, true);
+          assert.equal(health.workstationRequired, false);
+          const mcpResponse = await fetch(origin + "/mcp", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+            signal: AbortSignal.timeout(15000),
+          });
+          assert.equal(mcpResponse.status, 401, "Unauthenticated MCP calls must be rejected.");
+          console.log("Live Preview health passed; unauthenticated MCP returned 401.");
+          NODE

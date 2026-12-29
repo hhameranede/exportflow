@@ -1,0 +1,6 @@
+{
+  "name": "exportflow-altare-ssh-bridge",
+  "private": true,
+  "type": "module",
+  "dependencies": { "edgeport": "1.1.1" }
+}
