@@ -563,10 +563,7 @@ test("insufficient shared EF balance defers without dispatch and retries no fast
     f.sqlite.prepare(
       "UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id='tenant_alpha'",
     ).run();
-    f.sqlite.prepare(
-      "UPDATE credit_grant_lots SET available_amount=0,expired_amount=1000,status='expired'," +
-      "expires_at='2026-12-16T00:00:00.000Z' WHERE tenant_id='tenant_alpha'",
-    ).run();
+    // Leave the immutable grant lot intact; zero account availability must block reservation.
 
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     let fetchCalls = 0;
