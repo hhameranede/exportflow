@@ -308,6 +308,9 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     assert.equal(startPayload.input.url, "https://example.com/");
     assert.equal(startPayload.tenantId, "tenant_test_001");
     assert.equal(fetchCount, 1);
+    const reservationsAfterStart = taskFixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservations WHERE task_id=?",
+    ).get(task.id).count;
 
     const page = await worker.fetch(makeModernRequest("tools/call", {
       name: "web_map", arguments: { action: "urls", taskId: task.id, limit: 10 },
@@ -320,12 +323,36 @@ test("web_map starts the Durable Object coordinator and web_map_urls reads keyse
     assert.equal(result.hasMore, false);
     assert.equal(result.urls[1].url, "https://example.com/about");
     assert.equal(fetchCount, 2);
+    const reservationsAfterRead = taskFixture.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_reservations WHERE task_id=?",
+    ).get(task.id).count;
+    assert.equal(reservationsAfterRead, reservationsAfterStart, "Map URL pagination must not reserve or charge EF Credits again");
+    assert.deepEqual(calls.limits.map((item) => item.delta), [4, 2], "Map result reads retain their lighter rate-limit weight");
     assert.equal(calls.auth[0].requiredScope, "tasks:map");
     assert.equal(calls.auth[1].requiredScope, "tasks:read");
     assert.equal(taskFixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
   } finally {
     taskFixture.close();
   }
+});
+
+test("Crawl page and Research result reads use read scopes and do not start billable tasks", async () => {
+  const { worker, env, calls } = await makeWorker();
+  const crawlRead = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_crawl", arguments: { action: "pages", taskId: "task_crawl_missing" },
+  }), { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const researchRead = await worker.fetch(makeRequest(jsonRpc("tools/call", {
+    name: "web_research", arguments: { action: "results", taskId: "task_research_missing" },
+  }), { headers: { authorization: "Bearer " + TENANT_TOKEN } }), env);
+  const crawlBody = await crawlRead.json();
+  const researchBody = await researchRead.json();
+  assert.equal(crawlBody.result.isError, true);
+  assert.equal(researchBody.result.isError, true);
+  assert.equal(calls.auth[0].requiredScope, "tasks:read");
+  assert.equal(calls.auth[1].requiredScope, "tasks:read");
+  assert.deepEqual(calls.limits.map((item) => item.delta), [2, 1]);
+  assert.equal(calls.tasks.length, 0);
+  assert.equal(calls.reservations.length, 0);
 });
 
 test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
