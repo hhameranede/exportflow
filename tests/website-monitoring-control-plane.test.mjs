@@ -46,6 +46,53 @@ function fixture() {
 const identity = (tenantId = "tenant_alpha") => ({ tenantId, planCode: "free", scopes: ["monitors:read", "monitors:write"] });
 
 
+
+test("Monitor creation consumes exactly one shared EF Credit atomically", async () => {
+  const f = fixture();
+  try {
+    const before = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
+    const created = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://create-fee.example/" },
+      id: () => "monitor_create_fee_001", now: () => "2026-12-18T12:00:00.000Z",
+    });
+    const after = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
+    const lot = f.sqlite.prepare("SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").get();
+    const entry = f.sqlite.prepare("SELECT entry_type,amount,available_delta,reserved_delta,consumed_delta,reason_code,idempotency_key,metadata_json FROM credit_ledger_entries WHERE tenant_id='tenant_alpha' AND reason_code='MONITOR_CREATE'").get();
+    assert.equal(created.admission.creditCostPerMonitorCreation, 1);
+    assert.equal(after.available_balance, before.available_balance - 1);
+    assert.equal(after.consumed_lifetime, before.consumed_lifetime + 1);
+    assert.equal(lot.available_amount, 999);
+    assert.equal(lot.consumed_amount, 1);
+    assert.equal(entry.entry_type, "settle");
+    assert.equal(entry.amount, 1);
+    assert.equal(entry.available_delta, -1);
+    assert.equal(entry.reserved_delta, 0);
+    assert.equal(entry.consumed_delta, 1);
+    assert.equal(entry.reason_code, "MONITOR_CREATE");
+    assert.equal(entry.idempotency_key, "monitor-create:monitor_create_fee_001");
+    assert.deepEqual(JSON.parse(entry.metadata_json), { unitCode: "monitor_create" });
+  } finally { f.close(); }
+});
+
+test("insufficient EF balance creates no Monitor and writes no debit", async () => {
+  const f = fixture();
+  try {
+    f.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id='tenant_alpha'").run();
+    f.sqlite.prepare("UPDATE credit_grant_lots SET available_amount=0,consumed_amount=1000,status='depleted' WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").run();
+    const ledgerBefore = f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha'").get().count;
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://no-credit.example/" },
+        id: () => "monitor_no_credit_001",
+      }),
+      error => error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE" && error.httpStatus === 402,
+    );
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha'").get().count, ledgerBefore);
+    assert.equal(f.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance, 0);
+  } finally { f.close(); }
+});
+
 test("Monitoring control-plane enablement does not run unmetered scheduled probes", async () => {
   const f = fixture();
   try {
@@ -133,7 +180,7 @@ test("scheduled probes require the independent Monitoring scheduler gate", async
     assert.equal(row.status, "up");
     assert.equal(row.last_status_code, 200);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 1);
+    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 2);
   } finally {
     f.close();
   }
@@ -149,6 +196,7 @@ test("tenant-scoped Monitoring CRUD has no plan monitor cap and uses a shared fi
     assert.equal(created.monitor.intervalSeconds, 300);
     assert.equal(created.admission.minimumIntervalSeconds, 300);
     assert.equal(created.admission.creditCostPerExecutedProbe, 1);
+    assert.equal(created.admission.creditCostPerMonitorCreation, 1);
     assert.equal(created.admission.activeMonitorLimit, null);
     assert.equal(created.admission.monthlyCheckBudget, null);
 
