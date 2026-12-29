@@ -217,3 +217,14 @@ This decision supersedes the plan-specific active-monitor caps, minimum interval
 Implementation policy version: `monitoring-v2-2026-12-29`.
 
 The EF-only policy does not itself authorize Production activation. Production D1 migration state, Worker flags, scheduler activation, and exact release SHA remain separately gated. PR #542 (Production enablement) is a separate open Draft and must not be merged or deployed as part of this policy change. The v2 implementation is isolated for CI and review first.
+
+## Monitoring v2 — Monitor creation metering (29 December 2026)
+
+- Every newly created Monitor consumes one EF Credit from the tenant's ordinary shared EF balance at creation time.
+- Every dispatched logical Probe continues to consume one additional EF Credit. A Monitor's first dispatched Probe therefore costs one creation EF plus one Probe EF.
+- Creation is rejected before a Monitor row is persisted when the tenant has no spendable EF or its EF account is unavailable.
+- Grant-lot consumption, aggregate account update, Monitor row, append-only credit ledger entry, and create idempotency receipt are committed in one atomic D1 batch. A constraint-backed sentinel aborts the batch if any conditional write fails, preventing partial debits and unbilled Monitor rows.
+- A client idempotency-key replay returns the original response without another debit. Requests without a client key use an internal monitor-scoped receipt; a separate request without a client key remains a distinct create operation.
+- Ledger reason code: `MONITOR_CREATE`; unit code: `monitor_create`; entry type: `settle` with `available_delta=-1`, `reserved_delta=0`, and `consumed_delta=1`.
+- No new migration is required: the existing customer-tenant EF ledger, grant-lot, and Monitoring idempotency tables support this operation.
+- This is source-controlled only. Production flags, D1 migrations/data, deployments, billing configuration, and ChatGPT submission artifacts remain unchanged.
