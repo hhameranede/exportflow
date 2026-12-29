@@ -90,6 +90,37 @@ test("Monitor creation consumes exactly one shared EF Credit atomically", async 
   } finally { f.close(); }
 });
 
+test("monitor creation rolls back partial writes when a conditional insert fails", async () => {
+  const f = fixture();
+  try {
+    const beforeAccount = f.sqlite.prepare(
+      "SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    const beforeLot = f.sqlite.prepare(
+      "SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'",
+    ).get();
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: { ...identity(), planCode: "developer" },
+        input: { url: "https://example.com/plan-race" },
+        id: () => "monitor_partial_batch_001",
+      }),
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
+    );
+    assert.deepEqual(
+      f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get(),
+      beforeAccount,
+    );
+    assert.deepEqual(
+      f.sqlite.prepare("SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").get(),
+      beforeLot,
+    );
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE monitor_id='monitor_partial_batch_001'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha' AND reason_code='MONITOR_CREATE'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha'").get().count, 0);
+  } finally { f.close(); }
+});
+
 test("insufficient EF balance creates no Monitor and writes no debit", async () => {
   const f = fixture();
   try {
