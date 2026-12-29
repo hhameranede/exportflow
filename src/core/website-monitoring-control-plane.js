@@ -205,15 +205,10 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
       if (previous) return replayCreateIdempotency(previous, requestHash);
     }
 
-    const active = await db.prepare(
-      "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1",
-    ).bind(identity.tenantId).all();
     const admission = evaluateWebsiteMonitoringAdmission({
       planCode: identity.planCode,
-      activeIntervalsSeconds: (active.results || []).map(row => Number(row.interval_seconds)),
       proposedIntervalSeconds: normalized.intervalSeconds,
     });
-    if (!admission.allowed) fail("MONITOR_PLAN_LIMIT", "The monitor exceeds the plan's active-monitor or monthly probe budget.", 429);
 
     const monitorId = id();
     const response = {
@@ -232,26 +227,23 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
       },
       admission: {
         policyVersion: admission.policyVersion,
-        projectedMonthlyChecks: admission.projectedMonthlyChecks,
-        monthlyCheckBudget: admission.monthlyCheckBudget,
+        minimumIntervalSeconds: admission.minIntervalSeconds,
+        creditCostPerExecutedProbe: admission.creditCostPerExecutedProbe,
+        activeMonitorLimit: null,
+        monthlyCheckBudget: null,
       },
     };
     const insertSql =
       "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
       "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE " +
-      "(SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND " +
-      "?4 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?2) AND " +
-      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?2 AND enabled=1) < " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?2) AND " +
-      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?2 AND enabled=1) + CAST((2592000 + ?4 - 1) / ?4 AS INTEGER) <= " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 720 WHEN 'developer' THEN 5000 WHEN 'pro' THEN 25000 ELSE 0 END FROM tenants WHERE tenant_id=?2)";
+      "(SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND ?4 >= 300";
 
     if (key === undefined) {
       const inserted = await db.prepare(insertSql).bind(
         monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode,
       ).run();
       if (Number(inserted?.meta?.changes ?? 0) !== 1) {
-        fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor or monthly probe budget was reached.", 429);
+        fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
       }
       const row = await db.prepare(
         "SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2",
@@ -292,7 +284,7 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
     if (monitorInserted !== 0 || receiptInserted !== 0) {
       fail("MONITOR_IDEMPOTENCY_PERSISTENCE_FAILED", "The monitor create idempotency receipt could not be persisted atomically.", 503);
     }
-    fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor or monthly probe budget was reached.", 429);
+    fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
   } catch (error) { normalizeError(error); }
 }
 export async function updateWebsiteMonitor({ db, identity, monitorId, input, now = () => new Date().toISOString() }) {
@@ -320,28 +312,18 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
       fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
     }
     if (enabled === 1) {
-      const active = await db.prepare(
-        "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1 AND monitor_id<>?2",
-      ).bind(identity.tenantId, monitorId).all();
-      const admission = evaluateWebsiteMonitoringAdmission({
+      evaluateWebsiteMonitoringAdmission({
         planCode: identity.planCode,
-        activeIntervalsSeconds: (active.results || []).map(row => Number(row.interval_seconds)),
         proposedIntervalSeconds: normalized.intervalSeconds,
       });
-      if (!admission.allowed) fail("MONITOR_PLAN_LIMIT", "The monitor exceeds the plan's active-monitor or monthly probe budget.", 429);
     }
     const timestamp = now();
     const result = await db.prepare(
       "UPDATE monitors SET target_url=?1,interval_seconds=?2,enabled=?3,status=CASE WHEN ?3=0 THEN status ELSE 'unknown' END," +
       "next_check_at=CASE WHEN ?3=1 THEN ?4 ELSE next_check_at END,updated_at=?4 " +
-      "WHERE monitor_id=?5 AND tenant_id=?6 AND (?3=0 OR (" +
-      "?2 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?6) AND " +
-      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) < " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?6) AND " +
-      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) + CAST((2592000 + ?2 - 1) / ?2 AS INTEGER) <= " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 720 WHEN 'developer' THEN 5000 WHEN 'pro' THEN 25000 ELSE 0 END FROM tenants WHERE tenant_id=?6)))",
-    ).bind(normalized.url, normalized.intervalSeconds, enabled, timestamp, monitorId, identity.tenantId).run();
-    if (Number(result?.meta?.changes ?? 0) !== 1) fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor limit was reached.", 429);
+      "WHERE monitor_id=?5 AND tenant_id=?6 AND (?3=0 OR (?2 >= 300 AND (SELECT plan_code FROM tenants WHERE tenant_id=?6)=?7))",
+    ).bind(normalized.url, normalized.intervalSeconds, enabled, timestamp, monitorId, identity.tenantId, identity.planCode).run();
+    if (Number(result?.meta?.changes ?? 0) !== 1) fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during the update. Refresh authentication and retry.", 409);
     const row = await db.prepare("SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).first();
     return { monitor: monitorView(row) };
   } catch (error) { normalizeError(error); }
