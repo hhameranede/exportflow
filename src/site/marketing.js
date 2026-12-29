@@ -74,7 +74,6 @@ const ROUTES = [
   ["/", "Give AI the Power to Execute", "ExportFlow is model-agnostic AI agent execution infrastructure for bounded public-web intelligence, HTTP execution, and source-backed results through REST and MCP.", "home"],
   ["/product", "Product", "One execution layer. Multiple engines. Verifiable outcomes."],
   ["/pricing", "Pricing", "Plan allowances and billing terms are confirmed before checkout."],
-  ["/compare", "Compare Pricing", "Compare published web-intelligence pricing and usage units across ExportFlow and other providers."],
   ["/checkout", "Checkout", "Continue with a monthly Developer or Pro subscription through Freemius."],
   ["/about", "About ExportFlow", "An individually operated project building model-agnostic agent execution infrastructure."],
   ["/contact", "Contact", "Contact the ExportFlow project.", "contact"],
@@ -184,7 +183,6 @@ function header(path, locale, t) {
     ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
-    ["/compare", locale === "ar" ? "مقارنة الأسعار" : "Compare"],
   ];
 
   const drawerNav = [
@@ -193,7 +191,6 @@ function header(path, locale, t) {
     ["/use-cases", t.useCases],
     ["/developers", t.developers],
     ["/pricing", t.pricing],
-    ["/compare", locale === "ar" ? "مقارنة الأسعار" : "Compare"],
   ];
 
   return `<header class="ef-header ef-header-new" data-site-header>
@@ -479,12 +476,12 @@ function genericBody(route, path, t, locale, oauthDetails = {}, requestUrl = "",
       : [
           ["What is ExportFlow?",  "ExportFlow is an independent, model-agnostic AI Agent Execution Infrastructure platform for bounded public-web intelligence and request-first execution, returning structured results with source provenance."],
           ["What is ExportFlow built to do?", "ExportFlow is an execution layer and web-intelligence platform for AI agents and developer services. It is not a logistics, shipping, or parcel-tracking service."],
-          ["Which capabilities are currently available?", "The REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, and URL-first Research. EF Credits are the only commercial usage meter: durable Map, Crawl, and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Cloudflare Free capacity and technical safety safeguards still apply. Screenshot is a separate screenshot-only capability, not general browser interaction."],
+          ["Which capabilities are currently available?", "The REST/MCP task surface exposes Fetch, same-origin Map/Crawl, supported Extract, and URL-first Research. EF Credits are the only commercial usage meter: durable Map, Crawl, and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Technical safety safeguards and available service capacity still apply. Screenshot is a separate screenshot-only capability, not general browser interaction."],
           ["Who supplies the source URLs?", "The connected AI Agent or caller supplies the source URLs. ExportFlow validates public HTTP(S) destinations, enforces egress and resource limits, then performs bounded Fetch, same-origin Map/Crawl, structured Extract, or URL-first Research."],
           ["Can ExportFlow interact with logged-in websites or bypass protections?", "No. The platform is designed for eligible public HTTP(S) resources. It does not bypass authentication, paywalls, CAPTCHAs, or anti-bot controls, and it must enforce destination and redirect restrictions."],
           ["Does ExportFlow depend on one AI model provider?", "No. The execution contract is model-agnostic. Agents supply task intent through the documented interface; the Core validates the request, applies policy, routes supported work, and returns normalized output with provenance."],
           ["Does ExportFlow execute JavaScript inside websites?", "No. Execution is request-first over HTTP(S). Public API endpoints and public data can be retrieved directly; content that exists only after client-side JavaScript execution and has no usable public HTTP endpoint is unsupported."],
-          ["Is ExportFlow ready for production customers?", "Core REST/MCP operations are available for documented task paths. Free accounts start directly through registration; Developer and Pro subscriptions are monthly and processed securely by Freemius. EF Credits govern commercial usage while technical safety and Cloudflare capacity safeguards remain in force."],
+          ["Is ExportFlow ready for production customers?", "Core REST/MCP operations are available for documented task paths. Free accounts start directly through registration; Developer and Pro subscriptions are monthly and processed securely by Freemius. EF Credits govern commercial usage while technical safety safeguards and available service capacity remain in force."],
           ["Where can developers see the current contract?", "Start with the Developers page and API Reference. Use the published request and response examples as integration references; EF Credits are the only commercial usage meter, alongside technical safety safeguards."],
         ];
     return `<section class="ef-page-hero">

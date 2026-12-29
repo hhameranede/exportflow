@@ -120,6 +120,9 @@ test("unified design system serves canonical product pages with interactive rich
   const demoRedirect = await handleWebsiteRequest(new Request(ORIGIN + "/demo"), new URL(ORIGIN + "/demo"));
   assert.equal(demoRedirect.status, 301);
   assert.equal(demoRedirect.headers.get("location"), "/pricing");
+  const compareRedirect = await handleWebsiteRequest(new Request(ORIGIN + "/compare"), new URL(ORIGIN + "/compare"));
+  assert.equal(compareRedirect.status, 301);
+  assert.equal(compareRedirect.headers.get("location"), "/pricing");
 });
 
 test("homepage request/response tabs and contact form expose accessible states and RTL-ready styles", async () => {

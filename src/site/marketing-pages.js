@@ -356,7 +356,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
                 </tr>
                 <tr>
                   <td><code>limits</code></td>
-                  <td>Fetch-only: <code>timeoutMs</code> (1–8000), <code>maxBytes</code> (1–1048576), <code>maxRedirects</code> (0–3)</td>
+                  <td>Fetch-only: <code>timeoutMs</code>, <code>maxBytes</code>, and <code>maxRedirects</code>; see the API Reference for the current accepted ranges.</td>
                   <td>Per-task resource ceilings enforced during streaming download and manual redirect hops. The optional <code>cacheMode</code> accepts <code>default</code> or <code>bypass</code>.</td>
                 </tr>
               </tbody>
@@ -370,15 +370,15 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
             <pre class="ef-code-pre ef-code-pre-compact"><code id="dev-req-json">${escapeHtml(sampleRequest)}</code></pre>
           </div>
           <h3 class="ef-mt-20">Execution, billing &amp; safety boundaries</h3>
-          <p>EF Credits are the only commercial usage meter. Map, Crawl and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Work is processed durably in bounded batches and paginated results; actual completion remains subject to available EF Credits, Cloudflare Free account capacity, and per-resource safety safeguards.</p>
+          <p>EF Credits are the only commercial usage meter. Map, Crawl and Research have no fixed product-level URL, page, depth, frontier, or aggregate-task quota. Work is processed durably in bounded batches and paginated results; actual completion remains subject to available EF Credits, service capacity, and per-resource safety safeguards.</p>
           <div class="ef-table-wrap">
             <table class="ef-spec-table">
               <thead><tr><th scope="col">Operation</th><th scope="col">Current contract</th></tr></thead>
               <tbody>
-                <tr><td><code>Fetch</code></td><td>Single-resource HTTP retrieval; 1 MiB response body, 8-second upstream timeout, and up to 3 redirects.</td></tr>
+                <tr><td><code>Fetch</code></td><td>Single-resource public HTTP retrieval with response-size, timeout, and redirect safeguards. See the API Reference for exact request bounds.</td></tr>
                 <tr><td><code>Map</code></td><td>No fixed total URL or sitemap-count ceiling on the durable path. Recursively processes sitemap indexes and same-origin URLs, deduplicates results, supports optional caller-supplied <code>maxUrls</code>, and exposes keyset pagination.</td></tr>
-                <tr><td><code>Crawl</code></td><td>No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling. Uses a persisted frontier, optional caller stopping criteria, 128 KiB per-page response safety cap, rolling EF Credit reservations, and storage-aware partial completion.</td></tr>
-                <tr><td><code>PDF Extract</code></td><td>Parser safety ceilings remain: 1 MiB input, 10 pages, 65,536 output characters, 100,000 text items, and a 5-second parser deadline. Text layer only; no OCR.</td></tr>
+                <tr><td><code>Crawl</code></td><td>No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling. Uses a persisted frontier, optional caller stopping criteria, per-page response safeguards, rolling EF Credit reservations, and storage-aware partial completion.</td></tr>
+                <tr><td><code>PDF Extract</code></td><td>PDF text extraction applies parser safety safeguards. Text layer only; no OCR. See the API Reference for the current parser contract.</td></tr>
                 <tr><td><code>Research</code></td><td>No fixed source-count ceiling. Accepts source manifests in bounded idempotent chunks, paginates results, and charges 1 EF Credit per successfully fetched source; failed or unprocessed sources are released.</td></tr>
               </tbody>
             </table>
@@ -387,7 +387,7 @@ export function renderUnifiedDevelopersPage({ t, locale, hrefFor, escapeHtml, ar
 
         <section id="dev-routing" class="ef-doc-section">
           <h2>3. Deterministic Routing</h2>
-          <p><code>chooseExecutionPath()</code> selects bounded HTTP request execution. It does not launch a remote browser or execute page JavaScript; Playwright is reserved for CI website QA and is not a customer execution runtime.</p>
+          <p><code>chooseExecutionPath()</code> selects bounded HTTP request execution. It does not launch a remote browser or execute page JavaScript; Supported operations use public HTTP(S) execution; ExportFlow does not launch remote browser sessions or execute page JavaScript.</p>
         </section>
 
         <section id="dev-response" class="ef-doc-section">
@@ -505,53 +505,6 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
   }
 
 
-  if (routePath === "/compare") {
-    const isAr = locale === "ar";
-    const heading = isAr ? "قارن أسعار أدوات Web Intelligence" : "Compare web intelligence pricing";
-    const intro = isAr
-      ? "مقارنة مبنية على الأسعار المنشورة رسمياً. تختلف وحدات الاستخدام بين الخدمات، لذلك لا نعامل EF Credits كأنها مساوية لـCredits أو API requests لدى أي مزود آخر."
-      : "A source-linked comparison of published pricing. Usage units differ by provider, so EF Credits are not presented as equivalent to another provider’s credits or API requests.";
-    const providers = isAr ? [
-      ["ExportFlow", "من $0 إلى $29.99 شهرياً", "1,000 EF Credits مجاناً؛ Developer بـ$9.99 مقابل 5,000 EF Credits؛ Pro بـ$29.99 مقابل 25,000 EF Credits.", "اشتراكات شهرية برصيد EF Credits موحد", "https://exportflow.me/pricing", "الأسعار والخطط"],
-      ["Firecrawl", "يبدأ من $19 شهرياً", "خطة مجانية تتضمن 1,000 credit شهرياً؛ تبدأ الخطة المدفوعة Hobby من $19 شهرياً.", "اشتراك شهري مع credits مشتركة بين الأدوات", "https://www.firecrawl.dev/pricing", "الأسعار الرسمية"],
-      ["Tavily", "$30 شهرياً", "الخطة المجانية تتضمن 1,000 API credit شهرياً؛ Project تتضمن 4,000 API credits شهرياً مقابل $30.", "اشتراك شهري أو Pay as you go", "https://www.tavily.com/pricing", "الأسعار الرسمية"],
-      ["Exa", "Pay as you go", "Lite Search يبدأ من $4 لكل 1,000 طلب؛ Contents يبدأ من $1 لكل 1,000 صفحة. تتوفر أرصدة مجانية شهرية.", "تسعير حسب نوع العملية", "https://exa.ai/pricing/", "الأسعار الرسمية"],
-      ["Parallel", "Pay as you go", "Search API يبدأ من $1 لكل 1,000 طلب؛ كما يتوفر Search MCP مجاني بحدود متغيرة للاستخدام الشخصي.", "تسعير منفصل لكل API", "https://parallel.ai/pricing", "الأسعار الرسمية"],
-      ["TinyFish", "Hobby مجاني؛ Builder حسب الاستخدام", "في Hobby: حتى 500 عملية Search في الساعة و1,000 URL Fetch يومياً. Builder: $0.005 لكل Search و$0.001 لكل URL Fetch.", "Free allowance ثم دفع حسب العملية", "https://www.tinyfish.ai/pricing", "الأسعار الرسمية"]
-    ] : [
-      ["ExportFlow", "$0–$29.99 / month", "1,000 EF Credits free; Developer is $9.99 for 5,000 EF Credits; Pro is $29.99 for 25,000 EF Credits.", "Monthly subscriptions with one EF Credits balance", "https://exportflow.me/pricing", "View plans"],
-      ["Firecrawl", "From $19 / month", "Free tier includes 1,000 credits/month; the paid Hobby plan starts at $19/month.", "Monthly subscription with credits shared across tools", "https://www.firecrawl.dev/pricing", "Official pricing"],
-      ["Tavily", "$30 / month", "Free tier includes 1,000 API credits/month; Project includes 4,000 API credits/month for $30.", "Monthly subscription or pay as you go", "https://www.tavily.com/pricing", "Official pricing"],
-      ["Exa", "Pay as you go", "Lite Search starts at $4 per 1,000 requests; Contents starts at $1 per 1,000 pages. Monthly free credits are available.", "Usage pricing varies by operation", "https://exa.ai/pricing/", "Official pricing"],
-      ["Parallel", "Pay as you go", "Search API starts at $1 per 1,000 requests; a hosted Search MCP is also available free with variable personal-use limits.", "Separate pricing by API", "https://parallel.ai/pricing", "Official pricing"],
-      ["TinyFish", "Free Hobby; usage-based Builder", "Hobby includes up to 500 Search requests/hour and 1,000 URL Fetches/day. Builder is $0.005 per Search and $0.001 per URL Fetch.", "Free allowance, then per-operation billing", "https://www.tinyfish.ai/pricing", "Official pricing"]
-    ];
-    const cards = providers.map(function (item) {
-      return '<article class="ef-info-card">' +
-        '<div class="ef-cap-card-head"><span class="ef-kicker">' + escapeHtml(isAr ? "مزود الخدمة" : "PROVIDER") + '</span></div>' +
-        '<h2 class="ef-card-title">' + escapeHtml(item[0]) + '</h2>' +
-        '<p class="ef-plan-price">' + escapeHtml(item[1]) + '</p>' +
-        '<p>' + escapeHtml(item[2]) + '</p>' +
-        '<p class="ef-mt-12"><strong>' + escapeHtml(isAr ? "طريقة الفوترة" : "Billing model") + ':</strong> ' + escapeHtml(item[3]) + '</p>' +
-        '<p class="ef-mt-12"><a class="ef-cap-link" href="' + item[4] + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(item[5]) + ' ' + arrowUpRightIcon("ef-icon ef-icon-xs ef-dir-arrow") + '</a></p>' +
-        '</article>';
-    }).join("");
-    return pageHero({
-      title: escapeHtml(heading),
-      description: escapeHtml(intro),
-      actionsHtml: '<a class="ef-btn ef-btn-primary" href="' + hrefFor("/pricing", locale) + '"><span>' + (isAr ? "عرض خطط ExportFlow" : "View ExportFlow plans") + '</span></a>'
-    }) +
-    '<section class="ef-section"><div class="ef-container">' +
-      '<div class="ef-sub-grid">' + cards + '</div>' +
-      '<article class="ef-info-card ef-mt-20">' +
-        '<h2>' + (isAr ? "كيف تقرأ المقارنة بشكل صحيح؟" : "How to read this comparison") + '</h2>' +
-        '<p>' + (isAr
-          ? "EF Credits وحدات خاصة بـExportFlow وليست معياراً موحداً في السوق. لا يمكن استنتاج أن 5,000 EF Credits تساوي 5,000 credits عند Firecrawl أو Tavily، كما أن أسعار Search وحدها لا تقارن تكلفة Crawl أو Research كاملة. قارن تكلفة المهمة التي تحتاجها فعلياً، وحدود النتائج، والجودة، والسرعة."
-          : "EF Credits are ExportFlow-specific units, not an industry-wide standard. 5,000 EF Credits do not mean the same amount of work as 5,000 Firecrawl or Tavily credits. Search-only rates also do not represent the cost of a full Crawl or Research workflow. Compare the exact workload, result limits, quality, and latency you need.") + '</p>' +
-        '<p class="ef-mt-12">' + (isAr ? "تم التحقق من صفحات الأسعار الرسمية في 23 ديسمبر 2026. الأسعار قابلة للتغيير وقد لا تشمل الضرائب." : "Official pricing pages checked on 23 December 2026. Prices may change and may exclude taxes.") + '</p>' +
-      '</article></div></section>';
-  }
-
   const [url, title, description, type] = route;
 
   if (routePath === "/product") {
@@ -591,8 +544,8 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
     const moduleSpecs = {
       "/product/web-intelligence": {
         state: "available",
-        summary: "REST and MCP support Fetch, durable same-origin Map/Crawl, and structured Extract. Fetch is limited to 1 MiB, 8 seconds, and 3 redirects; Map/Crawl have no fixed task-level URL or page quotas.",
-        details: "The connected AI Agent supplies public source URLs. Durable Map has no fixed total URL or sitemap-count ceiling. Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling; it uses a persisted frontier, 128 KiB per-page safety cap, and storage-aware partial completion. Research has no fixed source-count ceiling and bills 1 EF Credit per successfully fetched source. All three are bounded by available EF Credits, Cloudflare Free capacity, and technical safety safeguards. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        summary: "REST and MCP support Fetch, durable same-origin Map/Crawl, and structured Extract with per-resource safety safeguards; Map/Crawl have no fixed task-level URL or page quotas.",
+        details: "The connected AI Agent supplies public source URLs. Durable Map has no fixed total URL or sitemap-count ceiling. Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling; it uses a persisted frontier, per-page safety safeguards, and storage-aware partial completion. Research has no fixed source-count ceiling and bills 1 EF Credit per successfully fetched source. All three are bounded by available EF Credits, Cloudflare Free capacity, and technical safety safeguards. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",

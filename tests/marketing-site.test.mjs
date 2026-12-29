@@ -310,23 +310,37 @@ test("pricing and checkout publish documented subscription and EF Credits top-up
   assert.equal(MARKETING_PATHS.includes("/checkout"), false);
 });
 
-test("public pricing comparison uses source-linked prices without equating provider credit units", async () => {
-  const page = await getWebsiteResponse("/compare");
-  assert.ok(page);
-  assert.equal(page.status, 200);
-  const html = await page.text();
-  for (const expected of ["ExportFlow", "Firecrawl", "Tavily", "Exa", "Parallel", "TinyFish", "$9.99", "$29.99", "$19", "$30", "$4 per 1,000 requests", "$1 per 1,000 requests", "$0.005 per Search", "https://www.firecrawl.dev/pricing", "https://www.tavily.com/pricing", "https://exa.ai/pricing/", "https://parallel.ai/pricing", "https://www.tinyfish.ai/pricing"]) {
-    assert.ok(html.includes(expected), "Missing comparison item: " + expected);
+test("retired Compare and Demo pages redirect to canonical Pricing without remaining in navigation", async () => {
+  for (const path of ["/compare", "/ar/compare", "/demo", "/ar/demo"]) {
+    const response = await getWebsiteResponse(path);
+    assert.equal(response.status, 301, path + " must not render a public comparison or demo page");
+    assert.equal(response.headers.get("location"), path.startsWith("/ar/") ? "/ar/pricing" : "/pricing");
   }
-  assert.match(html, /not presented as equivalent|not an industry-wide standard/i);
-  assert.match(html, /23 December 2026/);
+  assert.equal(MARKETING_PATHS.includes("/compare"), false);
+  const home = await getWebsiteResponse("/").then((response) => response.text());
+  assert.doesNotMatch(home, /href="\/compare"/);
+});
 
-  const arabic = await getWebsiteResponse("/ar/compare");
-  assert.equal(arabic.status, 200);
-  const arabicHtml = await arabic.text();
-  assert.match(arabicHtml, /قارن أسعار أدوات Web Intelligence/);
-  assert.match(arabicHtml, /ليست معياراً موحداً|ليست مساوية/);
-  assert.match(html, /href="\/compare"/);
+test("Public marketing pages do not expose internal runtime capacity figures", async () => {
+  const [home, pricing, webIntelligence, platform] = await Promise.all([
+    getWebsiteResponse("/").then((response) => response.text()),
+    getWebsiteResponse("/pricing").then((response) => response.text()),
+    getWebsiteResponse("/product/web-intelligence").then((response) => response.text()),
+    getWebsiteResponse("/platform").then((response) => response.text())
+  ]);
+  for (const [name, html] of [["home", home], ["pricing", pricing], ["web intelligence", webIntelligence], ["platform", platform]]) {
+    assert.doesNotMatch(html, /1 MiB|1 MiB cap|8 sec Request timeout|8-second upstream timeout|3 hops|Cloudflare Free capacity|Cloudflare capacity|available locally|internal prototypes|planned adapters/i, name + " must not disclose internal infrastructure ceilings");
+  }
+});
+
+test("Workspace is an API-key and history console, not an interactive tool playground", async () => {
+  const response = await getWebsiteResponse("/workspace");
+  assert.ok(response);
+  const html = await response.text();
+  assert.doesNotMatch(html, /data-ws-exec-form|data-ws-sandbox-acceptance|data-ws-exec-output|Run one Sandbox Fetch|1 MiB \/ 8 sec|http\\.fetch\\.v1/i);
+  assert.match(html, /Connect an AI agent|اربط AI Agent/);
+  assert.match(html, /Developer Center/);
+  assert.match(html, /REST API Reference/);
 });
 
 test("primary navigation exposes the compact canonical information architecture", async () => {
