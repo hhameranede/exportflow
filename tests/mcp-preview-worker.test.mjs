@@ -407,7 +407,7 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     const createdBody = await create.json();
     assert.equal(create.status, 200);
     assert.equal(createdBody.result.isError, undefined);
-    assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 3600);
+    assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 300);
     const monitorId = createdBody.result.structuredContent.monitor.id;
 
     const replay = await worker.fetch(makeModernRequest("tools/call", {
