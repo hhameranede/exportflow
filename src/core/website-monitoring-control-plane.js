@@ -276,12 +276,23 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
         "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
         "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE changes()=1",
       ).bind(identity.tenantId, keyHash, requestHash, monitorId, JSON.stringify(response), timestamp, expiresAt),
+      // D1 batch is transactional only when a statement errors. Conditional writes that affect
+      // zero rows do not error, so force a CHECK failure (and roll back the batch) unless the
+      // monitor, ledger debit, and idempotency receipt all persisted.
+      db.prepare(
+        "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
+        "SELECT ?1,'!','!',?3,'{}',?4,?5 WHERE " +
+        "NOT EXISTS (SELECT 1 FROM monitors WHERE monitor_id=?3 AND tenant_id=?1) OR " +
+        "NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE entry_id=?6 AND tenant_id=?1 AND reason_code='MONITOR_CREATE') OR " +
+        "NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND monitor_id=?3)",
+      ).bind(identity.tenantId, keyHash, monitorId, timestamp, expiresAt, ledgerEntryId),
     ];
 
     try {
       const batch = await db.batch(statements);
       const writes = [2,3,4,5,6].map(index => Number(batch?.[index]?.meta?.changes ?? 0));
-      if (writes.every(value => value === 1)) return response;
+      const sentinelWrites = Number(batch?.[7]?.meta?.changes ?? 0);
+      if (writes.every(value => value === 1) && sentinelWrites === 0) return response;
       throw new Error("MONITOR_CREATE_ATOMIC_BATCH_INCOMPLETE");
     } catch (batchError) {
       const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
