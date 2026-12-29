@@ -59,7 +59,7 @@ export async function fetchHealthJson(url, {
     } catch (error) {
       lastError = error;
       if (error?.message?.includes("Health endpoint returned HTTP ") &&
-          !/HTTP (408|421|425|429|5\d\d)\\b/.test(error.message)) {
+          !/HTTP (408|421|425|429|5\d\d)\b/.test(error.message)) {
         throw error;
       }
     }
