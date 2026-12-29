@@ -163,12 +163,10 @@ test("MCP task execution and web_research status share one durable tenant task r
     const listed = await listing.json();
     assert.ok(listed.result.tools.some((tool) => tool.name === "web_research"));
     assert.ok(listed.result.tools.every((tool) => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
-    assert.equal(listed.result.tools.find((tool) => tool.name === "web_task_status").outputSchema.additionalProperties, true);
-    const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
-    assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
-    assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
-    assert.equal(taskStatusSchema.properties.limit.maximum, 10);
-    assert.equal(listed.result.tools.find((tool) => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
+    const researchSchema = listed.result.tools.find((tool) => tool.name === "web_research").inputSchema;
+    assert.deepEqual(researchSchema.oneOf.map((variant) => variant.properties.action.const), ["start", "status", "results"]);
+    assert.equal(researchSchema.oneOf[2].properties.cursor.pattern, "^r1_[0-9]{1,12}$");
+    assert.equal(researchSchema.oneOf[2].properties.limit.maximum, 10);
   } finally {
     fixture.close();
   }
@@ -249,8 +247,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     const listed = await listing.json();
     assert.ok(listed.result.tools.some(tool => tool.name === "web_crawl"));
     assert.ok(listed.result.tools.every(tool => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
-    assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
-    assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl_pages").outputSchema.oneOf.length, 2);
+    assert.deepEqual(listed.result.tools.find(tool => tool.name === "web_crawl").inputSchema.oneOf.map(variant => variant.properties.action.const), ["start", "status", "pages"]);
   } finally {
     fixture.close();
   }
