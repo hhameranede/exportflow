@@ -15,7 +15,7 @@ const EXPECTED_TOOLS = [
 
 function diagnostic(label, response, body) {
   const contentType = response.headers.get("content-type") || "(missing)";
-  const prefix = body.slice(0, 240).replace(/[\\r\\n\\t]+/g, " ");
+  const prefix = body.slice(0, 240).replace(/[\r\n\t]+/g, " ");
   return label + " returned HTTP " + response.status +
     " (content-type: " + contentType + "; body prefix: " + JSON.stringify(prefix) + ")";
 }
@@ -59,7 +59,7 @@ export async function fetchHealthJson(url, {
     } catch (error) {
       lastError = error;
       if (error?.message?.includes("Health endpoint returned HTTP ") &&
-          !/HTTP (408|421|425|429|5\\d\\d)\\b/.test(error.message)) {
+          !/HTTP (408|421|425|429|5\d\d)\\b/.test(error.message)) {
         throw error;
       }
     }
@@ -70,11 +70,11 @@ export async function fetchHealthJson(url, {
 }
 
 function parseEventStream(body, requestId) {
-  for (const event of body.split(/\\r?\\n\\r?\\n/)) {
-    const data = event.split(/\\r?\\n/)
+  for (const event of body.split(/\r?\n\r?\n/)) {
+    const data = event.split(/\r?\n/)
       .filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trimStart())
-      .join("\\n");
+      .join("\n");
     if (!data || data === "[DONE]") continue;
     let message;
     try {
