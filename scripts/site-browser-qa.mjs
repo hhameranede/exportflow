@@ -862,9 +862,9 @@ async function checkLocalAccountLifecycle(browser) {
     "Workspace must not expose a browser-based execution form");
   assert.equal(await page.locator("[data-ws-stat-max-cap], [data-ws-stat-adapter]").count(), 0,
     "Workspace must not expose infrastructure response-cap or adapter metrics");
-  assert.equal(await page.locator('a[href="/developers"]').count(), 1,
+  assert.equal(await page.locator('[data-workspace-shell] a[href="/developers"]').count(), 1,
     "Workspace must link to the Developer Center for agent integration");
-  assert.equal(await page.locator('a[href="/api-reference"]').count(), 1,
+  assert.equal(await page.locator('[data-workspace-shell] a[href="/api-reference"]').count(), 1,
     "Workspace must link to the REST API reference");
   assert.ok(await page.locator("[data-ws-history-list]").count() === 1,
     "Workspace must retain the execution-history surface");
