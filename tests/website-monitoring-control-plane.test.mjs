@@ -182,7 +182,7 @@ test("tenant-scoped Monitoring CRUD has no plan monitor cap and uses a shared fi
     );
     await assert.rejects(
       createWebsiteMonitor({
-        db: f.db, identity: identity(), input: { url: "https://too-fast.example/", intervalSeconds: 299 },
+        db: f.db, identity: identity(), input: { url: "https://www.iana.org/", intervalSeconds: 299 },
       }),
       error => error.code === "MONITOR_INTERVAL_INVALID" && error.httpStatus === 400,
     );
