@@ -182,9 +182,7 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
       fail("MONITOR_INPUT_INVALID", "Only url and intervalSeconds may be supplied when creating a monitor.", 400);
     }
     const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input.intervalSeconds ?? entitlement.minIntervalSeconds });
-    if (normalized.intervalSeconds < entitlement.minIntervalSeconds) {
-      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
-    }
+    // The shared five-minute floor is validated by admission below.
     const key = validateIdempotencyKey(idempotencyKey);
     const timestamp = now();
     const timestampMs = Date.parse(timestamp);
@@ -306,11 +304,7 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
       url: input.url ?? current.target_url,
       intervalSeconds: input.intervalSeconds ?? Number(current.interval_seconds),
     });
-    // Pausing or editing a paused monitor must remain possible after a plan downgrade.
-    // Enforce the current plan's minimum interval only when the monitor is active.
-    if (enabled === 1 && normalized.intervalSeconds < entitlement.minIntervalSeconds) {
-      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
-    }
+    // The shared five-minute floor is validated by admission for active monitors.
     if (enabled === 1) {
       evaluateWebsiteMonitoringAdmission({
         planCode: identity.planCode,
