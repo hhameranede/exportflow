@@ -372,6 +372,19 @@ test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1
     planCode: "free",
     tenantIds: ["tenant_monitor_mcp"],
   });
+
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  const grantId = "monitor-mcp-fixture-grant";
+  fixture.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=1000,version=version+1 WHERE tenant_id='tenant_monitor_mcp'").run();
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta,idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+    "VALUES (?1,'tenant_monitor_mcp','grant',1000,1000,0,0,?1,?2,'MONITOR_MCP_FIXTURE_GRANT','system',?3,'{}')",
+  ).run(grantId, "d".repeat(64), createdAt);
+  fixture.sqlite.prepare(
+    "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+    "VALUES (?1,'tenant_monitor_mcp','ledger_grant',1000,1000,0,0,0,0,NULL,'active',?2)",
+  ).run(grantId, createdAt);
+
   try {
     const authScopes = [];
     const identity = {
