@@ -813,7 +813,7 @@ async function checkLocalAccountLifecycle(browser) {
       return Boolean(shell && !shell.hidden);
     }, null, { timeout: 15000 });
   } catch (error) {
-    const state = await page.evaluate(async () => {
+    const state = await page.evaluate(async (browserRuntime) => {
       async function readJson(path) {
         try {
           const response = await fetch(path, { credentials: "include", cache: "no-store" });
@@ -840,9 +840,9 @@ async function checkLocalAccountLifecycle(browser) {
         overview,
         keys,
         history,
-        browserRuntime: runtimeDiagnostics
+        browserRuntime
       };
-    });
+    }, runtimeDiagnostics);
     throw new Error("Authenticated Workspace did not become visible. Runtime diagnostics: " +
       JSON.stringify(state) + "; original wait error: " + (error?.message || String(error)));
   }
