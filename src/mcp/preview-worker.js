@@ -64,10 +64,12 @@ const TOOL_SCOPES = Object.freeze({
   monitor_create: "monitors:write", monitor_update: "monitors:write", monitor_delete: "monitors:write",
 });
 const TOOL_ADVERTISED_SCOPES = Object.freeze({
-  web_map: Object.freeze(["tasks:map", "tasks:read"]),
-  web_crawl: Object.freeze(["tasks:crawl", "tasks:read"]),
-  web_research: Object.freeze(["tasks:research", "tasks:read"]),
-  web_monitor: Object.freeze(["monitors:read", "monitors:write"]),
+  // A combined tool advertises its least-privileged read scope. The selected
+  // action is mapped to its legacy handler before OAuth scope enforcement.
+  web_map: Object.freeze(["tasks:read"]),
+  web_crawl: Object.freeze(["tasks:read"]),
+  web_research: Object.freeze(["tasks:read"]),
+  web_monitor: Object.freeze(["monitors:read"]),
 });
 const MAX_URL_LENGTH = 2_048;
 
