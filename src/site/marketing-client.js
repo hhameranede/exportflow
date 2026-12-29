@@ -3084,6 +3084,9 @@ export const MARKETING_JS = `(function () {
 
       await refreshData();
 
+      if (loading) loading.hidden = true;
+      shell.hidden = false;
+
       var keyForm = shell.querySelector("[data-ws-key-form]");
       if (keyForm && !keyForm.dataset.bound) {
         keyForm.dataset.bound = "true";
