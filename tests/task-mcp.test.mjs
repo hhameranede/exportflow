@@ -49,7 +49,7 @@ async function callTool(worker, env, id, name, args) {
   return { response, body: await response.json() };
 }
 
-test("web_task_status requires tasks:read independently of task execution scopes", async () => {
+test("web_research status action requires tasks:read independently of task execution scopes", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const fetchOnlyGateway = {
     async authenticate(_request, _env, { requiredScope } = {}) {
@@ -77,7 +77,7 @@ test("web_task_status requires tasks:read independently of task execution scopes
     MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
   };
   try {
-    const denied = await callTool(worker, env, 1, "web_task_status", { taskId: "task_missing_01" });
+    const denied = await callTool(worker, env, 1, "web_research", { action: "status", taskId: "task_missing_01" });
     assert.equal(denied.response.status, 200);
     assert.equal(denied.body.result.isError, true);
     assert.equal(denied.body.result.structuredContent.error, "INSUFFICIENT_SCOPE");
@@ -86,7 +86,7 @@ test("web_task_status requires tasks:read independently of task execution scopes
   }
 });
 
-test("MCP task execution and web_task_status share one durable tenant task record", async () => {
+test("MCP task execution and web_research status share one durable tenant task record", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   let executeCalls = 0;
   const worker = createExportFlowPreviewWorker({
@@ -136,13 +136,13 @@ test("MCP task execution and web_task_status share one durable tenant task recor
     assert.equal(retry.body.result.structuredContent.id, task.id);
     assert.equal(executeCalls, 1);
 
-    const status = await callTool(worker, env, 3, "web_task_status", { taskId: task.id });
+    const status = await callTool(worker, env, 3, "web_research", { action: "status", taskId: task.id });
     assert.equal(status.response.status, 200);
     assert.equal(status.body.result.structuredContent.id, task.id);
     assert.equal(status.body.result.structuredContent.result.data.body, "mcp durable result");
 
-    const invalidPageCursor = await callTool(worker, env, 31, "web_task_status", {
-      taskId: task.id, resultPage: true, cursor: "not-a-research-cursor",
+    const invalidPageCursor = await callTool(worker, env, 31, "web_research", {
+      action: "results", taskId: task.id, cursor: "not-a-research-cursor",
     });
     assert.equal(invalidPageCursor.body.result.isError, true);
     assert.match(invalidPageCursor.body.result.content[0].text, /Research continuation cursor/);
@@ -161,14 +161,12 @@ test("MCP task execution and web_task_status share one durable tenant task recor
       body: JSON.stringify({ jsonrpc: "2.0", id: 4, method: "tools/list", params: {} }),
     }), env);
     const listed = await listing.json();
-    assert.ok(listed.result.tools.some((tool) => tool.name === "web_task_status"));
+    assert.ok(listed.result.tools.some((tool) => tool.name === "web_research"));
     assert.ok(listed.result.tools.every((tool) => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
-    assert.equal(listed.result.tools.find((tool) => tool.name === "web_task_status").outputSchema.additionalProperties, true);
-    const taskStatusSchema = listed.result.tools.find((tool) => tool.name === "web_task_status").inputSchema;
-    assert.equal(taskStatusSchema.properties.resultPage.type, "boolean");
-    assert.equal(taskStatusSchema.properties.cursor.pattern, "^r1_[0-9]{1,12}$");
-    assert.equal(taskStatusSchema.properties.limit.maximum, 10);
-    assert.equal(listed.result.tools.find((tool) => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
+    const researchSchema = listed.result.tools.find((tool) => tool.name === "web_research").inputSchema;
+    assert.deepEqual(researchSchema.oneOf.map((variant) => variant.properties.action.const), ["start", "status", "results"]);
+    assert.equal(researchSchema.oneOf[2].properties.cursor.pattern, "^r1_[0-9]{1,12}$");
+    assert.equal(researchSchema.oneOf[2].properties.limit.maximum, 10);
   } finally {
     fixture.close();
   }
@@ -211,6 +209,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
   };
   try {
     const args = {
+      action: "start",
       url: "https://example.com/",
       maxPages: 12,
       maxDepth: 2,
@@ -226,10 +225,10 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
     assert.equal(replay.body.result.structuredContent.progress.state, "seeding");
     assert.equal(fixture.sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count, 1);
 
-    const status = await callTool(worker, env, 22, "web_task_status", { taskId });
+    const status = await callTool(worker, env, 22, "web_crawl", { action: "status", taskId });
     assert.equal(status.body.result.structuredContent.progress.state, "running");
 
-    const pages = await callTool(worker, env, 23, "web_crawl_pages", { taskId, limit: 1 });
+    const pages = await callTool(worker, env, 23, "web_crawl", { action: "pages", taskId, limit: 1 });
     assert.equal(pages.body.result.structuredContent.pages.length, 1);
     assert.equal(pages.body.result.structuredContent.pages[0].body, "<html>seed</html>");
     assert.deepEqual(calls.map(call => call.path), ["/start", "/start", "/status", "/pages"]);
@@ -246,17 +245,16 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
       body: JSON.stringify({ jsonrpc: "2.0", id: 24, method: "tools/list", params: {} }),
     }), env);
     const listed = await listing.json();
-    assert.ok(listed.result.tools.some(tool => tool.name === "web_crawl_pages"));
+    assert.ok(listed.result.tools.some(tool => tool.name === "web_crawl"));
     assert.ok(listed.result.tools.every(tool => tool.outputSchema?.type === "object" && tool.outputSchema.additionalProperties === true));
-    assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl").outputSchema.oneOf.length, 2);
-    assert.equal(listed.result.tools.find(tool => tool.name === "web_crawl_pages").outputSchema.oneOf.length, 2);
+    assert.deepEqual(listed.result.tools.find(tool => tool.name === "web_crawl").inputSchema.oneOf.map(variant => variant.properties.action.const), ["start", "status", "pages"]);
   } finally {
     fixture.close();
   }
 });
 
 
-test("MCP web_task_status retrieves bounded Research result pages", async () => {
+test("MCP web_research results action retrieves bounded Research result pages", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const researchIdentity = Object.freeze({
     ...identity,
@@ -351,7 +349,7 @@ test("MCP web_task_status retrieves bounded Research result pages", async () => 
       EF_CREDITS_BILLING_ENABLED: "true",
       MCP_RATE_LIMITER: { limit: async () => ({ success: true }) },
       RESEARCH_COORDINATOR: namespace,
-    }, 1, "web_task_status", { taskId, resultPage: true, limit: 1 });
+    }, 1, "web_research", { action: "results", taskId, limit: 1 });
     assert.equal(page.response.status, 200);
     assert.notEqual(page.body.result.isError, true);
     assert.equal(page.body.result.structuredContent.items.length, 1);
