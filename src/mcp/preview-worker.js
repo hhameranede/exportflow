@@ -64,8 +64,10 @@ const TOOL_SCOPES = Object.freeze({
   monitor_create: "monitors:write", monitor_update: "monitors:write", monitor_delete: "monitors:write",
 });
 const TOOL_ADVERTISED_SCOPES = Object.freeze({
-  web_map: "tasks:read", web_crawl: "tasks:read",
-  web_research: "tasks:read", web_monitor: "monitors:read",
+  web_map: Object.freeze(["tasks:map", "tasks:read"]),
+  web_crawl: Object.freeze(["tasks:crawl", "tasks:read"]),
+  web_research: Object.freeze(["tasks:research", "tasks:read"]),
+  web_monitor: Object.freeze(["monitors:read", "monitors:write"]),
 });
 const MAX_URL_LENGTH = 2_048;
 
@@ -1038,9 +1040,10 @@ export function createExportFlowPreviewWorker({
     }
     if (method === "tools/list") {
       const tools = TOOL_DEFINITIONS.filter((tool) => env?.WEBSITE_MONITORING_ENABLED === "true" || tool.name !== "web_monitor").map((tool) => {
+        const advertisedScopes = TOOL_ADVERTISED_SCOPES[tool.name] || [TOOL_SCOPES[tool.name]];
         const schemes = tool.name === "exportflow_capabilities"
           ? [{ type: "noauth" }]
-          : [{ type: "oauth2", scopes: [TOOL_ADVERTISED_SCOPES[tool.name] || TOOL_SCOPES[tool.name]] }];
+          : [{ type: "oauth2", scopes: advertisedScopes }];
         return {
           ...tool,
           ...(tool.name === "exportflow_capabilities" ? {} : {
