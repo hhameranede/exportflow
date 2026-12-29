@@ -205,9 +205,10 @@ test("Production Platform and MCP enable the reviewed Website Monitoring v2 gate
     "WEBSITE_MONITORING_BILLING_ENABLED",
     "WEBSITE_MONITORING_RETENTION_ENABLED",
   ]) {
-    assert.match(platformConfig, new RegExp("^" + flag + '\\s*=\\s*"true"\\s*$', "m"), "Platform must explicitly enable " + flag + ".");
+    assert.match(platformConfig, new RegExp("^" + flag + "\\s*=\\s*\"true\"\\s*$", "m"), "Platform must explicitly enable " + flag + ".");
   }
-  assert.match(platformConfig, /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m);
-  assert.match(mcpConfig, /^WEBSITE_MONITORING_ENABLED\\s*=\\s*"true"\\s*$/m);
-  assert.match(mcpConfig, /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m);
+  for (const config of [platformConfig, mcpConfig]) {
+    assert.match(config, new RegExp("^EF_CREDITS_BILLING_ENABLED\\s*=\\s*\"true\"\\s*$", "m"));
+  }
+  assert.match(mcpConfig, new RegExp("^WEBSITE_MONITORING_ENABLED\\s*=\\s*\"true\"\\s*$", "m"));
 });
