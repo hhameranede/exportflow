@@ -176,113 +176,132 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
   try {
     validateIdentity(identity);
     await requireSchema(db);
+    if (typeof db?.batch !== "function") fail("MONITOR_CREATE_BILLING_UNAVAILABLE", "Atomic EF Credit billing is unavailable.", 503);
     const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
     if (!input || typeof input !== "object" || Array.isArray(input) ||
         Object.keys(input).some(key => !["url", "intervalSeconds"].includes(key))) {
       fail("MONITOR_INPUT_INVALID", "Only url and intervalSeconds may be supplied when creating a monitor.", 400);
     }
     const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input.intervalSeconds ?? entitlement.minIntervalSeconds });
-    // The shared five-minute floor is validated by admission below.
-    const key = validateIdempotencyKey(idempotencyKey);
+    const suppliedKey = validateIdempotencyKey(idempotencyKey);
     const timestamp = now();
     const timestampMs = Date.parse(timestamp);
-    if (!Number.isFinite(timestampMs)) fail("MONITOR_CLOCK_INVALID", "Monitoring storage clock is invalid.", 503);
+    if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
+      fail("MONITOR_CLOCK_INVALID", "Monitoring storage clock is invalid.", 503);
+    }
 
     let keyHash;
     let requestHash;
-    if (key !== undefined) {
-      if (typeof db?.batch !== "function") {
-        fail("MONITOR_IDEMPOTENCY_UNAVAILABLE", "Atomic create idempotency is unavailable.", 503);
-      }
-      keyHash = await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + key);
+    if (suppliedKey !== undefined) {
+      keyHash = await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + suppliedKey);
       requestHash = await sha256Hex("exportflow-monitor-create-request-v1:" + JSON.stringify({
-        url: normalized.url,
-        intervalSeconds: normalized.intervalSeconds,
+        url: normalized.url, intervalSeconds: normalized.intervalSeconds,
       }));
       const previous = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
       if (previous) return replayCreateIdempotency(previous, requestHash);
     }
 
     const admission = evaluateWebsiteMonitoringAdmission({
-      planCode: identity.planCode,
-      proposedIntervalSeconds: normalized.intervalSeconds,
+      planCode: identity.planCode, proposedIntervalSeconds: normalized.intervalSeconds,
     });
-
     const monitorId = id();
+    const effectiveKey = suppliedKey ?? ("monitor-create:" + monitorId);
+    keyHash ??= await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + effectiveKey);
+    requestHash ??= await sha256Hex("exportflow-monitor-create-request-v1:" + JSON.stringify({
+      url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+    }));
+    const expiresAt = new Date(timestampMs + CREATE_IDEMPOTENCY_TTL_MS).toISOString();
+    const ledgerEntryId = "monitor-create-entry-" + monitorId;
+    const ledgerKey = "monitor-create:" + monitorId;
+    const ledgerHash = await sha256Hex(JSON.stringify({
+      type: "website-monitor-create", tenantId: identity.tenantId, monitorId,
+      url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+      amount: 1, policyVersion: "monitoring-ef-v2-2026-12-29",
+    }));
     const response = {
       monitor: {
-        id: monitorId,
-        url: normalized.url,
-        intervalSeconds: normalized.intervalSeconds,
-        enabled: true,
-        status: "unknown",
-        nextCheckAt: timestamp,
-        lastCheckAt: null,
-        lastStatusCode: null,
-        lastLatencyMs: null,
-        createdAt: timestamp,
-        updatedAt: timestamp,
+        id: monitorId, url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+        enabled: true, status: "unknown", nextCheckAt: timestamp, lastCheckAt: null,
+        lastStatusCode: null, lastLatencyMs: null, createdAt: timestamp, updatedAt: timestamp,
       },
       admission: {
         policyVersion: admission.policyVersion,
         minimumIntervalSeconds: admission.minIntervalSeconds,
+        creditCostPerMonitorCreation: 1,
         creditCostPerExecutedProbe: admission.creditCostPerExecutedProbe,
         activeMonitorLimit: null,
         monthlyCheckBudget: null,
       },
     };
-    const insertSql =
-      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
-      "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE " +
-      "(SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND ?4 >= 300";
 
-    if (key === undefined) {
-      const inserted = await db.prepare(insertSql).bind(
-        monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode,
-      ).run();
-      if (Number(inserted?.meta?.changes ?? 0) !== 1) {
-        fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
-      }
-      const row = await db.prepare(
-        "SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2",
-      ).bind(monitorId, identity.tenantId).first();
-      return {
-        monitor: monitorView(row),
-        admission: response.admission,
-      };
-    }
+    const lot = await db.prepare(
+      "SELECT grant_entry_id FROM credit_grant_lots WHERE tenant_id=?1 AND status='active' " +
+      "AND available_amount>=1 AND (expires_at IS NULL OR expires_at>?2) " +
+      "ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END,expires_at ASC,created_at ASC,grant_entry_id ASC LIMIT 1",
+    ).bind(identity.tenantId, timestamp).first();
+    if (!lot) fail("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", "One EF Credit is required to create a Monitor.", 402);
 
-    const expiresAt = new Date(timestampMs + CREATE_IDEMPOTENCY_TTL_MS).toISOString();
-    const insertMonitor = db.prepare(
-      insertSql +
-      " AND NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?2 AND idempotency_key_hash=?7)",
-    ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode, keyHash);
     const statements = [
-      db.prepare(
-        "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND expires_at<=?3",
-      ).bind(identity.tenantId, keyHash, timestamp),
+      db.prepare("DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND expires_at<=?3")
+        .bind(identity.tenantId, keyHash, timestamp),
       db.prepare(
         "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 AND rowid IN (" +
         "SELECT rowid FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 ORDER BY expires_at LIMIT 100)",
       ).bind(identity.tenantId, timestamp),
-      insertMonitor,
+      db.prepare(
+        "UPDATE credit_grant_lots SET available_amount=available_amount-1,consumed_amount=consumed_amount+1," +
+        "status=CASE WHEN available_amount=1 AND reserved_amount=0 THEN 'depleted' ELSE status END " +
+        "WHERE grant_entry_id=?1 AND tenant_id=?2 AND status='active' AND available_amount>=1 " +
+        "AND (expires_at IS NULL OR expires_at>?3) AND EXISTS (" +
+        "SELECT 1 FROM tenant_credit_accounts WHERE tenant_id=?2 AND account_status='active' AND available_balance>=1)",
+      ).bind(lot.grant_entry_id, identity.tenantId, timestamp),
+      db.prepare(
+        "UPDATE tenant_credit_accounts SET available_balance=available_balance-1,consumed_lifetime=consumed_lifetime+1," +
+        "version=version+1,updated_at=?1 WHERE tenant_id=?2 AND account_status='active' AND available_balance>=1 " +
+        "AND changes()=1 AND EXISTS (SELECT 1 FROM credit_grant_lots WHERE grant_entry_id=?3 AND tenant_id=?2 AND consumed_amount>=1)",
+      ).bind(timestamp, identity.tenantId, lot.grant_entry_id),
+      db.prepare(
+        "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+        "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE changes()=1 " +
+        "AND (SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND ?4>=300",
+      ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode),
+      db.prepare(
+        "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+        "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+        "SELECT ?1,?2,'settle',CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
+        "CASE WHEN changes()=1 THEN -1 ELSE 0 END,0,CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
+        "?3,?4,'MONITOR_CREATE','system',?5,'{""unitCode"":""monitor_create""}'",
+      ).bind(ledgerEntryId, identity.tenantId, ledgerKey, ledgerHash, timestamp),
       db.prepare(
         "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
-        "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS (SELECT 1 FROM monitors WHERE monitor_id=?4 AND tenant_id=?1) " +
-        "AND NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2)",
+        "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE changes()=1",
       ).bind(identity.tenantId, keyHash, requestHash, monitorId, JSON.stringify(response), timestamp, expiresAt),
     ];
-    const batch = await db.batch(statements);
-    const monitorInserted = Number(batch?.[2]?.meta?.changes ?? 0);
-    const receiptInserted = Number(batch?.[3]?.meta?.changes ?? 0);
-    if (monitorInserted === 1 && receiptInserted === 1) return response;
 
-    const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
-    if (raced) return replayCreateIdempotency(raced, requestHash);
-    if (monitorInserted !== 0 || receiptInserted !== 0) {
-      fail("MONITOR_IDEMPOTENCY_PERSISTENCE_FAILED", "The monitor create idempotency receipt could not be persisted atomically.", 503);
+    try {
+      const batch = await db.batch(statements);
+      const writes = [2,3,4,5,6].map(index => Number(batch?.[index]?.meta?.changes ?? 0));
+      if (writes.every(value => value === 1)) return response;
+      throw new Error("MONITOR_CREATE_ATOMIC_BATCH_INCOMPLETE");
+    } catch (batchError) {
+      const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
+      if (raced) return replayCreateIdempotency(raced, requestHash);
+      const tenant = await db.prepare("SELECT plan_code FROM tenants WHERE tenant_id=?1").bind(identity.tenantId).first();
+      if (tenant?.plan_code !== identity.planCode) {
+        fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
+      }
+      const account = await db.prepare(
+        "SELECT available_balance,account_status FROM tenant_credit_accounts WHERE tenant_id=?1",
+      ).bind(identity.tenantId).first();
+      const spendableLot = await db.prepare(
+        "SELECT grant_entry_id FROM credit_grant_lots WHERE tenant_id=?1 AND status='active' AND available_amount>=1 " +
+        "AND (expires_at IS NULL OR expires_at>?2) LIMIT 1",
+      ).bind(identity.tenantId, timestamp).first();
+      if (account?.account_status !== "active" || Number(account?.available_balance ?? 0) < 1 || !spendableLot) {
+        fail("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", "One EF Credit is required to create a Monitor.", 402);
+      }
+      throw batchError;
     }
-    fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
   } catch (error) { normalizeError(error); }
 }
 export async function updateWebsiteMonitor({ db, identity, monitorId, input, now = () => new Date().toISOString() }) {
