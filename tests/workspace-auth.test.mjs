@@ -251,7 +251,8 @@ test("brand mark, SVG favicon, execution metrics, feature icons, and theme contr
     assert.match(html, /ef-mark ef-mark-cat/);
     assert.match(html, /href="\/assets\/mark\.svg\?v=3"/);
     assert.doesNotMatch(html, /assets\/aistudio\//);
-    assert.match(html, /<span class="ef-spec-num">8<\/span><span class="ef-spec-unit">sec<\/span>/);
+    assert.match(html, /REST &amp; MCP|REST وMCP/);
+    assert.doesNotMatch(html, /1 MiB|8 sec|3 hops|142ms/);
     assert.doesNotMatch(html, /ef-section-glyph/);
     assert.match(html, /ef-feature-icon/);
     assert.match(html, /data-theme-toggle/);
@@ -303,7 +304,7 @@ test("feature SVGs remain useful and all locales render without English leakage"
   const wsArHtml = await wsAr.text();
   assert.doesNotMatch(wsArHtml, />Max Redirects</);
   assert.doesNotMatch(wsArHtml, />JSON Response</);
-  assert.match(wsArHtml, /استجابة JSON/);
+  assert.match(wsArHtml, /اربط AI Agent|REST API Reference/);
 
   const jsRes = await worker.fetch(new Request("http://127.0.0.1:3000/assets/marketing.js"), env);
   assert.equal(jsRes.status, 200);

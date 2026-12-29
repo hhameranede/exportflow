@@ -614,6 +614,22 @@ async function checkLocalAccountLifecycle(browser) {
   });
   await isolateLocalBrowserClient(context);
   const page = await context.newPage();
+  const runtimeDiagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], authResponses: [] };
+  page.on("pageerror", (error) => runtimeDiagnostics.pageErrors.push(error.message || String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error") runtimeDiagnostics.consoleErrors.push(message.text());
+  });
+  page.on("requestfailed", (request) => {
+    runtimeDiagnostics.failedRequests.push({ url: request.url(), error: request.failure()?.errorText || "request failed" });
+  });
+  page.on("response", (response) => {
+    try {
+      const url = new URL(response.url());
+      if (url.origin === baseUrl && url.pathname.startsWith("/api/auth/")) {
+        runtimeDiagnostics.authResponses.push({ path: url.pathname, status: response.status() });
+      }
+    } catch {}
+  });
   const timestamp = Date.now();
   const email = "exportflow-browser-qa-" + timestamp + "@example.test";
   const initialPassword = "EfBrowserQA!" + timestamp + "Aa1";
@@ -787,121 +803,9 @@ async function checkLocalAccountLifecycle(browser) {
     "The shared header should retain the authenticated session during a workspace API failure");
   await page.unroute("**/api/v1/workspace/overview");
 
-  let sandboxTaskRequestCount = 0;
-  let sandboxTaskPayload = null;
-  let sandboxTaskHeaders = null;
-  await page.route("**/api/auth/config", async (route) => {
-    const response = await route.fetch();
-    const config = await response.json();
-    await route.fulfill({
-      response,
-      body: JSON.stringify({ ...config, efCreditsSandboxEnabled: true })
-    });
-  });
-  await page.route("**/api/auth/freemius/sandbox/status", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        sandboxTenantReady: true,
-        sandboxOAuthWorkspaceReady: false,
-        subscription: { planCode: "pro", status: "active", active: true, eligibleForTopups: true },
-        credits: { available: 35500, reserved: 0, consumedLifetime: 0 },
-        availableBalance: 35500,
-        planCode: "pro",
-        subscriptionActive: true
-      })
-    });
-  });
-  await page.route("**/api/v1/sandbox/tasks", async (route) => {
-    sandboxTaskRequestCount += 1;
-    sandboxTaskPayload = route.request().postDataJSON();
-    sandboxTaskHeaders = await route.request().allHeaders();
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        id: "sandbox-browser-qa-task",
-        state: "succeeded",
-        execution: { operation: "fetch", state: "succeeded" }
-      })
-    });
-  });
-
+  // Workspace is an account-management surface only: execution happens through MCP or REST.
+  // The old in-browser Sandbox Fetch playground and direct execution form must stay absent.
   await page.goto(baseUrl + "/workspace", { waitUntil: "domcontentloaded" });
-  const sandboxFetchButton = page.locator("[data-ws-sandbox-fetch-run]");
-  await sandboxFetchButton.waitFor({ state: "visible", timeout: 12000 });
-  await sandboxFetchButton.click();
-  await page.locator(".ef-inline-confirm button").filter({ hasText: "Run Fetch" }).click();
-  await page.waitForFunction(() => {
-    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
-    return Boolean(status && status.textContent.includes("Sandbox Fetch submitted"));
-  }, null, { timeout: 12000 });
-  assert.equal(sandboxTaskRequestCount, 1, "Sandbox acceptance control should submit exactly one request");
-  assert.deepEqual(sandboxTaskPayload, {
-    goal: "Sandbox EF Credits acceptance: bounded fetch of example.com",
-    url: "https://example.com/",
-    operation: "fetch",
-    limits: { timeoutMs: 5000, maxBytes: 262144, maxRedirects: 3 }
-  }, "Sandbox acceptance request must use the fixed bounded Fetch contract");
-  assert.match(sandboxTaskHeaders["idempotency-key"] || "", /^ef-sandbox-fetch-[0-9a-f]{32}$/,
-    "Sandbox acceptance request must carry a stable random idempotency key");
-  const storedSandboxKey = await page.evaluate(() => window.sessionStorage.getItem("ef-sandbox-fetch-idempotency-key"));
-  assert.equal(sandboxTaskHeaders["idempotency-key"], "ef-sandbox-fetch-" + storedSandboxKey,
-    "Sandbox acceptance must persist its idempotency key for safe retries across reloads");
-  assert.equal(sandboxTaskHeaders.authorization, undefined,
-    "Sandbox acceptance must use the verified account session, not an API key");
-  assert.equal(sandboxTaskHeaders.origin, new URL(baseUrl).origin,
-    "Sandbox acceptance request must carry the same-origin Origin header");
-  if (sandboxTaskHeaders["sec-fetch-site"]) {
-    assert.equal(sandboxTaskHeaders["sec-fetch-site"], "same-origin",
-      "If present, the Fetch Metadata header must identify a same-origin request");
-  }
-  assert.equal(await sandboxFetchButton.isDisabled(), true,
-    "The acceptance button must stay disabled after one task is accepted");
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => {
-    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
-    return Boolean(status && status.textContent.includes("already submitted"));
-  }, null, { timeout: 12000 });
-  assert.equal(sandboxTaskRequestCount, 1,
-    "Reloading the Workspace must not create a second Sandbox task in the same tab");
-  assert.equal(await sandboxFetchButton.isDisabled(), true,
-    "A previously submitted Sandbox task must remain locked after reload");
-
-  await page.addInitScript(() => {
-    const originalGetItem = Storage.prototype.getItem;
-    const originalSetItem = Storage.prototype.setItem;
-    const protectedKeys = new Set([
-      "ef-sandbox-fetch-idempotency-key",
-      "ef-sandbox-fetch-task-id"
-    ]);
-    Storage.prototype.getItem = function (key) {
-      if (protectedKeys.has(String(key))) {
-        throw new DOMException("Session storage blocked by browser policy", "SecurityError");
-      }
-      return originalGetItem.call(this, key);
-    };
-    Storage.prototype.setItem = function (key, value) {
-      if (protectedKeys.has(String(key))) {
-        throw new DOMException("Session storage blocked by browser policy", "SecurityError");
-      }
-      return originalSetItem.call(this, key, value);
-    };
-  });
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForFunction(() => {
-    const status = document.querySelector("[data-ws-sandbox-fetch-status]");
-    return Boolean(status && status.textContent.includes("Browser session storage is required"));
-  }, null, { timeout: 12000 });
-  assert.equal(await sandboxFetchButton.isDisabled(), true,
-    "Sandbox Fetch must fail closed when session storage is blocked");
-  assert.equal(sandboxTaskRequestCount, 1,
-    "Blocked session storage must not submit another Sandbox task");
-
-  await page.unroute("**/api/auth/config");
-  await page.unroute("**/api/auth/freemius/sandbox/status");
-  await page.unroute("**/api/v1/sandbox/tasks");
 
   try {
     await page.waitForFunction(() => {
@@ -909,7 +813,7 @@ async function checkLocalAccountLifecycle(browser) {
       return Boolean(shell && !shell.hidden);
     }, null, { timeout: 15000 });
   } catch (error) {
-    const state = await page.evaluate(async () => {
+    const state = await page.evaluate(async (browserRuntime) => {
       async function readJson(path) {
         try {
           const response = await fetch(path, { credentials: "include", cache: "no-store" });
@@ -935,9 +839,10 @@ async function checkLocalAccountLifecycle(browser) {
         session,
         overview,
         keys,
-        history
+        history,
+        browserRuntime
       };
-    });
+    }, runtimeDiagnostics);
     throw new Error("Authenticated Workspace did not become visible. Runtime diagnostics: " +
       JSON.stringify(state) + "; original wait error: " + (error?.message || String(error)));
   }
@@ -951,16 +856,18 @@ async function checkLocalAccountLifecycle(browser) {
     return Boolean(reveal && !reveal.hidden && key && key.textContent.startsWith("ef_ws_"));
   }, null, { timeout: 12000 });
 
-  const executor = page.locator("[data-ws-exec-form]");
-  await executor.locator('input[name="goal"]').fill("Browser QA policy simulation");
-  await executor.locator('input[name="url"]').fill("https://example.com/");
-  await executor.locator('select[name="mode"]').selectOption("simulate");
-  await executor.locator('button[type="submit"]').click();
-  await page.waitForFunction(() => {
-    const status = document.querySelector("[data-ws-exec-status]");
-    return Boolean(status && status.textContent.toLowerCase().includes("succeeded"));
-  }, null, { timeout: 15000 });
-  assert.ok(await page.locator("[data-ws-history-list] li").count() > 0, "Workspace execution was not recorded in local history");
+  assert.equal(await page.locator("[data-ws-sandbox-fetch-run]").count(), 0,
+    "Workspace must not expose the retired Sandbox Fetch runner");
+  assert.equal(await page.locator("[data-ws-exec-form]").count(), 0,
+    "Workspace must not expose a browser-based execution form");
+  assert.equal(await page.locator("[data-ws-stat-max-cap], [data-ws-stat-adapter]").count(), 0,
+    "Workspace must not expose infrastructure response-cap or adapter metrics");
+  assert.equal(await page.locator('[data-workspace-shell] a[href="/developers"]').count(), 1,
+    "Workspace must link to the Developer Center for agent integration");
+  assert.equal(await page.locator('[data-workspace-shell] a[href="/api-reference"]').count(), 1,
+    "Workspace must link to the REST API reference");
+  assert.ok(await page.locator("[data-ws-history-list]").count() === 1,
+    "Workspace must retain the execution-history surface");
 
   // Platform architecture layers are intentionally public; authentication is not required to inspect them.
   await page.goto(baseUrl + "/platform", { waitUntil: "domcontentloaded" });

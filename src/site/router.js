@@ -64,7 +64,7 @@ export function handleWebsiteRequest(request, url, env = {}) {
   const localePrefix = /^\/(en|ar|fr|es|de|pt|zh|ja)(\/.*)$/.exec(pathname);
   const unlocalizedPath = localePrefix?.[2] ?? pathname;
 
-  if (unlocalizedPath === "/demo") {
+  if (unlocalizedPath === "/demo" || unlocalizedPath === "/compare") {
     const locale = localePrefix?.[1] ?? "en";
     const targetPath = locale === "en" ? "/pricing" : `/${locale}/pricing`;
     return new Response(null, {

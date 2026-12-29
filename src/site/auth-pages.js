@@ -4,7 +4,7 @@ export const AUTH_ROUTES = [
   ["/forgot-password", "Reset password", "Request a secure password reset link.", "auth-forgot"],
   ["/reset-password", "Choose a new password", "Set a new password for your ExportFlow account.", "auth-reset"],
   ["/account", "Account", "Manage your ExportFlow profile, connected accounts, security, and sessions.", "auth-account"],
-  ["/workspace", "Workspace", "Run bounded HTTP tasks, manage workspace API keys, and inspect execution history.", "auth-workspace"],
+  ["/workspace", "Workspace", "Manage workspace API keys and review execution history for REST and MCP integrations.", "auth-workspace"],
   ["/oauth/consent", "Authorize ExportFlow", "Review the permissions requested by this application.", "auth-oauth-consent"],
   ["/oauth/select-tenant", "Select a workspace", "Choose the ExportFlow workspace for this connection.", "auth-oauth-select-tenant"],
 ];
@@ -19,9 +19,9 @@ const EN_COPY = {
   accountKicker: "Workspace Identity",
   workspaceKicker: "Execution Workspace",
   signInTitle: "Sign in to ExportFlow",
-  signInLead: "Sign in to unlock the execution workbench, live HTTP runner, API keys, and workspace tools.",
+  signInLead: "Sign in to manage your API keys and review workspace activity.",
   signUpTitle: "Create your account",
-  signUpLead: "Create one secure ExportFlow identity to access interactive platform features.",
+  signUpLead: "Create one secure ExportFlow identity to manage your ExportFlow workspace.",
   forgotTitle: "Recover your password",
   forgotLead: "Enter your account email and we will prepare a secure password reset link.",
   resetTitle: "Choose a new password",
@@ -29,7 +29,7 @@ const EN_COPY = {
   accountTitle: "Account & Security",
   accountLead: "Manage your personal profile, authenticator 2FA, password, connected providers, and active sessions.",
   workspaceTitle: "Execution Workspace",
-  workspaceLead: "Run bounded HTTP(S) fetches through ExportFlow core adapters, manage personal keys, and inspect provenance history.",
+  workspaceLead: "Manage workspace API keys and review execution history. Run tasks through your AI agent using MCP, or integrate directly with the REST API.",
   google: "Continue with Google",
   orEmail: "or use email",
   checking: "Checking account services…",
@@ -193,9 +193,9 @@ const COPY = {
     accountKicker: "إدارة الهوية",
     workspaceKicker: "مساحة التنفيذ",
     signInTitle: "تسجيل الدخول إلى ExportFlow",
-    signInLead: "سجّل الدخول لفتح منصة التنفيذ التفاعلية، منفّذ HTTP المباشر، مفاتيح API، وإدارة الجلسات.",
+    signInLead: "سجّل الدخول لإدارة مفاتيح API ومراجعة نشاط مساحة العمل.",
     signUpTitle: "إنشاء حساب جديد",
-    signUpLead: "أنشئ هوية آمنة واحدة للوصول إلى جميع ميزات وأدوات ExportFlow التفاعلية.",
+    signUpLead: "أنشئ هوية آمنة لإدارة مساحة عمل ExportFlow.",
     forgotTitle: "استرداد كلمة المرور",
     forgotLead: "أدخل بريدك الإلكتروني وسنجهّز لك رابط استعادة آمن لإعادة تعيين كلمة المرور.",
     resetTitle: "اختيار كلمة مرور جديدة",
@@ -203,7 +203,7 @@ const COPY = {
     accountTitle: "الحساب والأمان",
     accountLead: "أدر بياناتك الشخصية، التحقق الثنائي TOTP، كلمة المرور، المزودين المرتبطين، والجلسات النشطة.",
     workspaceTitle: "مساحة التنفيذ",
-    workspaceLead: "نفّذ طلبات HTTP(S) منضبطة عبر محركات ExportFlow، وأدر مفاتيح API وسجل الأدلة الخاص بك.",
+    workspaceLead: "أدر مفاتيح API وراجع سجل التنفيذ. نفّذ المهام عبر AI Agent باستخدام MCP أو تكامل REST API مباشرة.",
     google: "المتابعة باستخدام Google",
     orEmail: "أو عبر البريد الإلكتروني",
     checking: "جارٍ التحقق من خدمات الحساب…",
@@ -365,7 +365,7 @@ const COPY = {
     accountKicker: "Identité & sécurité",
     workspaceKicker: "Espace d’exécution",
     signInTitle: "Connexion à ExportFlow",
-    signInLead: "Connectez-vous pour accéder au banc d’essai, à l’exécuteur HTTP et aux clés API.",
+    signInLead: "Connectez-vous pour gérer vos clés API et consulter l’activité de votre espace de travail.",
     signUpTitle: "Créer votre compte",
     signUpLead: "Créez une identité ExportFlow sécurisée pour utiliser la plateforme.",
     forgotTitle: "Récupérer le mot de passe",
@@ -375,7 +375,7 @@ const COPY = {
     accountTitle: "Compte & Sécurité",
     accountLead: "Gérez votre profil, l’authentification 2FA, le mot de passe et vos sessions actives.",
     workspaceTitle: "Espace d’exécution",
-    workspaceLead: "Exécutez des requêtes HTTP(S) bornées et gérez vos clés API.",
+    workspaceLead: "Gérez vos clés API et consultez l’historique des exécutions. Lancez les tâches via un agent IA avec MCP ou intégrez directement l’API REST.",
     google: "Continuer avec Google",
     orEmail: "ou par e-mail",
     name: "Nom complet",
@@ -410,7 +410,7 @@ const COPY = {
     accountKicker: "Identidad",
     workspaceKicker: "Espacio de ejecución",
     signInTitle: "Iniciar sesión en ExportFlow",
-    signInLead: "Inicia sesión para usar el banco de pruebas, el ejecutor HTTP y tus claves API.",
+    signInLead: "Inicia sesión para gestionar tus claves API y consultar la actividad de tu espacio de trabajo.",
     signUpTitle: "Crear tu cuenta",
     signUpLead: "Crea una cuenta segura de ExportFlow para usar la plataforma.",
     forgotTitle: "Recuperar contraseña",
@@ -420,7 +420,7 @@ const COPY = {
     accountTitle: "Cuenta y seguridad",
     accountLead: "Administra tu perfil, verificación 2FA, contraseña y sesiones activas.",
     workspaceTitle: "Espacio de ejecución",
-    workspaceLead: "Ejecuta peticiones HTTP(S) acotadas y gestiona tus claves API.",
+    workspaceLead: "Gestiona tus claves API y consulta el historial de ejecuciones. Ejecuta tareas mediante un agente de IA con MCP o integra directamente la API REST.",
     google: "Continuar con Google",
     orEmail: "o con correo",
     name: "Nombre completo",
@@ -455,7 +455,7 @@ const COPY = {
     accountKicker: "Identität",
     workspaceKicker: "Ausführungsbereich",
     signInTitle: "Bei ExportFlow anmelden",
-    signInLead: "Melde dich an, um die Testumgebung, HTTP-Ausführung und API-Schlüssel zu nutzen.",
+    signInLead: "Melde dich an, um deine API-Schlüssel zu verwalten und die Aktivitäten deines Workspace einzusehen.",
     signUpTitle: "Konto erstellen",
     signUpLead: "Erstelle ein sicheres ExportFlow-Konto für alle Plattformfunktionen.",
     forgotTitle: "Passwort zurücksetzen",
@@ -465,7 +465,7 @@ const COPY = {
     accountTitle: "Konto & Sicherheit",
     accountLead: "Verwalte Profil, 2FA-Authenticator, Passwort und aktive Sitzungen.",
     workspaceTitle: "Ausführungsbereich",
-    workspaceLead: "Führe begrenzte HTTP(S)-Anfragen aus und verwalte API-Schlüssel.",
+    workspaceLead: "Verwalte deine API-Schlüssel und prüfe den Ausführungsverlauf. Starte Aufgaben über einen KI-Agenten mit MCP oder integriere die REST-API direkt.",
     google: "Mit Google fortfahren",
     orEmail: "oder mit E-Mail",
     name: "Vollständiger Name",
@@ -500,7 +500,7 @@ const COPY = {
     accountKicker: "Identidade",
     workspaceKicker: "Espaço de execução",
     signInTitle: "Entrar no ExportFlow",
-    signInLead: "Entre para liberar o ambiente interativo, executor HTTP e chaves de API.",
+    signInLead: "Entre para gerenciar suas chaves de API e consultar a atividade do seu workspace.",
     signUpTitle: "Criar sua conta",
     signUpLead: "Crie uma identidade ExportFlow segura para acessar os recursos da plataforma.",
     forgotTitle: "Recuperar senha",
@@ -510,7 +510,7 @@ const COPY = {
     accountTitle: "Conta e Segurança",
     accountLead: "Gerencie seu perfil, autenticação 2FA, senha e sessões ativas.",
     workspaceTitle: "Espaço de Execução",
-    workspaceLead: "Execute chamadas HTTP(S) limitadas e gerencie suas chaves de API.",
+    workspaceLead: "Gerencie suas chaves de API e consulte o histórico de execuções. Execute tarefas por um agente de IA com MCP ou integre diretamente a API REST.",
     google: "Continuar com o Google",
     orEmail: "ou usar e-mail",
     name: "Nome completo",
@@ -545,7 +545,7 @@ const COPY = {
     accountKicker: "身份与安全",
     workspaceKicker: "执行工作台",
     signInTitle: "登录 ExportFlow",
-    signInLead: "登录后即可使用交互工作台、实时 HTTP 执行器、API 密钥和会话管理。",
+    signInLead: "登录以管理 API 密钥并查看工作区活动。",
     signUpTitle: "创建账户",
     signUpLead: "创建一个安全的 ExportFlow 账户以访问交互式平台功能。",
     forgotTitle: "找回密码",
@@ -555,7 +555,7 @@ const COPY = {
     accountTitle: "账户与安全",
     accountLead: "管理您的个人资料、TOTP 双重验证、密码与活动会话。",
     workspaceTitle: "执行工作台",
-    workspaceLead: "通过 ExportFlow 核心适配器执行有界 HTTP(S) 请求并管理 API 密钥。",
+    workspaceLead: "管理工作区 API 密钥并查看执行历史。通过 MCP 使用 AI Agent 执行任务，或直接集成 REST API。",
     google: "使用 Google 继续",
     orEmail: "或使用邮箱",
     name: "姓名",
@@ -590,7 +590,7 @@ const COPY = {
     accountKicker: "アカウント管理",
     workspaceKicker: "実行ワークスペース",
     signInTitle: "ExportFlow にサインイン",
-    signInLead: "サインインして実行ワークベンチ、HTTPエグゼキューター、APIキーを利用できます。",
+    signInLead: "サインインして API キーを管理し、ワークスペースのアクティビティを確認できます。",
     signUpTitle: "アカウント作成",
     signUpLead: "ExportFlowの対話機能を利用するためのアカウントを作成します。",
     forgotTitle: "パスワードをリセット",
@@ -600,7 +600,7 @@ const COPY = {
     accountTitle: "アカウントとセキュリティ",
     accountLead: "プロフィール、2要素認証(TOTP)、パスワード、セッションを管理します。",
     workspaceTitle: "実行ワークスペース",
-    workspaceLead: "境界付き HTTP(S) リクエストの実行と API キー管理を行います。",
+    workspaceLead: "API キーを管理し、実行履歴を確認できます。MCP を使う AI エージェントからタスクを実行するか、REST API を直接統合してください。",
     google: "Google で続ける",
     orEmail: "またはメールで",
     name: "氏名",
@@ -733,6 +733,21 @@ function oauthProgress(activeStep, c, escapeHtml) {
 
 export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightIcon, arrowUpRightIcon, oauthDetails = {}) {
   const c = getAuthCopy(locale);
+  const agentConnectCopy = ({
+    en: { title: "Connect an AI agent", body: "Run tasks through MCP or the REST API. This workspace is for API key management and execution history, not interactive tool execution.", developers: "Developer Center", api: "REST API Reference" },
+    ar: { title: "اربط AI Agent", body: "تنفيذ المهام يتم عبر MCP أو REST API. مساحة العمل مخصصة لإدارة مفاتيح API ومراجعة سجل التنفيذ، وليست لتشغيل الأدوات تفاعلياً.", developers: "دليل المطورين", api: "REST API Reference" },
+    fr: { title: "Connecter un agent IA", body: "Exécutez les tâches via MCP ou l’API REST. Cet espace sert à gérer les clés API et consulter l’historique, pas à exécuter les outils interactivement.", developers: "Centre développeurs", api: "Référence API REST" },
+    es: { title: "Conectar un agente de IA", body: "Ejecuta tareas mediante MCP o la API REST. Este espacio sirve para gestionar claves API y consultar el historial, no para ejecutar herramientas de forma interactiva.", developers: "Centro para desarrolladores", api: "Referencia de API REST" },
+    de: { title: "KI-Agent verbinden", body: "Führe Aufgaben über MCP oder die REST-API aus. Dieser Bereich dient zur Verwaltung von API-Schlüsseln und zum Anzeigen des Verlaufs, nicht zur interaktiven Tool-Ausführung.", developers: "Developer Center", api: "REST-API-Referenz" },
+    pt: { title: "Conectar um agente de IA", body: "Execute tarefas por MCP ou pela API REST. Este espaço serve para gerenciar chaves de API e consultar o histórico, não para executar ferramentas interativamente.", developers: "Central do desenvolvedor", api: "Referência da API REST" },
+    zh: { title: "连接 AI Agent", body: "通过 MCP 或 REST API 执行任务。此工作区用于管理 API 密钥和查看执行历史，不提供交互式工具执行。", developers: "开发者中心", api: "REST API 参考" },
+    ja: { title: "AI エージェントを接続", body: "MCP または REST API からタスクを実行します。このワークスペースは API キーの管理と実行履歴の確認用であり、ツールを対話的に実行する場所ではありません。", developers: "開発者センター", api: "REST API リファレンス" }
+  })[locale] || {
+    title: "Connect an AI agent",
+    body: "Run tasks through MCP or the REST API. This workspace is for API key management and execution history, not interactive tool execution.",
+    developers: "Developer Center",
+    api: "REST API Reference"
+  };
   const configStatus = '<p class="ef-form-banner" data-auth-config-status role="status" aria-live="polite">' + escapeHtml(c.checking) + '</p>';
 
   if (type === "auth-oauth-consent") {
@@ -911,30 +926,14 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '<div class="ef-workspace-stats">' +
           '<div class="ef-stat-card"><span>' + escapeHtml(c.statKeys) + '</span><strong data-ws-stat-keys>0</strong></div>' +
           '<div class="ef-stat-card"><span>' + escapeHtml(c.statRuns) + '</span><strong data-ws-stat-runs>0</strong></div>' +
-          '<div class="ef-stat-card"><span>' + escapeHtml(c.statMaxCap) + '</span><strong dir="ltr">1 MiB / 8 sec</strong></div>' +
-          '<div class="ef-stat-card"><span>' + escapeHtml(c.statAdapter) + '</span><strong dir="ltr">http.fetch.v1</strong></div>' +
         '</div>' +
 
         '<div class="ef-account-grid ef-mt-20">' +
           '<div class="ef-account-col">' +
             '<article class="ef-account-card">' +
-              '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.execTitle) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.execDesc) + '</p></div><span class="ef-badge ef-badge-available"><span>http.fetch.v1</span></span></div>' +
-              '<form class="ef-auth-form" data-ws-exec-form>' +
-                '<div class="ef-field"><label for="ws-goal">' + escapeHtml(c.execGoal) + '</label><input id="ws-goal" name="goal" required maxlength="2000" value="' + escapeHtml(c.execDefaultGoal) + '"></div>' +
-                '<div class="ef-field"><label for="ws-url">' + escapeHtml(c.execUrl) + '</label><input id="ws-url" name="url" type="url" class="ef-ltr-input" required value="https://example.com/"></div>' +
-                '<div class="ef-field-row">' +
-                  '<div class="ef-field"><label for="ws-mode">' + escapeHtml(c.execMode) + '</label><select id="ws-mode" name="mode"><option value="live">' + escapeHtml(c.execModeLive) + '</option><option value="simulate">' + escapeHtml(c.execModeSim) + '</option></select></div>' +
-                  '<div class="ef-field"><label for="ws-redirects">' + escapeHtml(c.maxRedirectsLabel) + '</label><input id="ws-redirects" name="maxRedirects" type="number" min="0" max="3" value="2"></div>' +
-                '</div>' +
-                '<div class="ef-field-row">' +
-                  '<div class="ef-field"><label for="ws-timeout">' + escapeHtml(c.timeoutLabel) + '</label><input id="ws-timeout" name="timeoutMs" type="number" min="100" max="8000" value="5000"></div>' +
-                  '<div class="ef-field"><label for="ws-bytes">' + escapeHtml(c.maxBytesLabel) + '</label><input id="ws-bytes" name="maxBytes" type="number" min="64" max="1048576" value="131072"></div>' +
-                '</div>' +
-                '<button type="submit" class="ef-btn ef-btn-primary ef-btn-sm">' + escapeHtml(c.execRun) + '</button>' +
-                '<p class="ef-form-banner" data-ws-exec-status role="status" aria-live="polite"></p>' +
-              '</form>' +
+              '<div class="ef-account-card-head"><div><h2>' + escapeHtml(agentConnectCopy.title) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(agentConnectCopy.body) + '</p></div></div>' +
+              '<div class="ef-hero-actions ef-mt-12"><a class="ef-btn ef-btn-secondary ef-btn-sm" href="' + (locale === "en" ? "/developers" : "/" + locale + "/developers") + '">' + escapeHtml(agentConnectCopy.developers) + '</a><a class="ef-btn ef-btn-secondary ef-btn-sm" href="' + (locale === "en" ? "/api-reference" : "/" + locale + "/api-reference") + '">' + escapeHtml(agentConnectCopy.api) + '</a></div>' +
             '</article>' +
-
             '<article class="ef-account-card">' +
               '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.keysTitle) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.keysDesc) + '</p></div></div>' +
               '<form class="ef-auth-form" data-ws-key-form>' +
@@ -953,24 +952,10 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
 
           '<div class="ef-account-col">' +
             '<article class="ef-account-card">' +
-              '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.execOutput) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.execOutputDesc) + '</p></div><span class="ef-code-caption" data-ws-http-badge>' + escapeHtml(c.idleBadge) + '</span></div>' +
-              '<div class="ef-code-card">' +
-                '<div class="ef-code-head"><span class="ef-code-caption">' + escapeHtml(c.jsonResponse) + '</span><button type="button" class="ef-code-btn" data-copy-source="ws-exec-pre"><span data-copy-label>' + escapeHtml(c.copyBtn) + '</span></button></div>' +
-                '<pre class="ef-code-pre ef-demo-pre"><code id="ws-exec-pre" data-ws-exec-output>' + escapeHtml(c.idleOutputHint) + '</code></pre>' +
-              '</div>' +
-            '</article>' +
-
-            '<article class="ef-account-card">' +
               '<div class="ef-account-card-head"><div><h2>' + escapeHtml(c.historyTitle) + '</h2><p class="ef-acc-card-desc">' + escapeHtml(c.historyDesc) + '</p></div><button type="button" class="ef-code-btn" data-ws-history-clear>' + escapeHtml(c.historyClear) + '</button></div>' +
               '<ul class="ef-session-list" data-ws-history-list aria-live="polite"></ul>' +
             '</article>' +
-            '<article class="ef-account-card" data-ws-sandbox-acceptance hidden>' +
-              '<div class="ef-account-card-head"><div><h2>' + escapeHtml(locale === "ar" ? "اختبار EF Credits في Sandbox" : "Sandbox EF Credits acceptance") + '</h2><p class="ef-acc-card-desc">' + escapeHtml(locale === "ar" ? "يرسل طلب Fetch واحداً محدوداً إلى example.com عبر جلسة حسابك، دون API Key. قد يستهلك رصيد EF Credits في حساب Sandbox وفق سياسة التسعير النشطة." : "Submits one bounded Fetch to example.com using your verified account session, with no API key. It may consume Sandbox EF Credits under the active rate policy.") + '</p></div><span class="ef-badge ef-badge-dev"><span>Sandbox only</span></span></div>' +
-              '<p class="ef-acc-card-desc">' + escapeHtml(locale === "ar" ? "طلب واحد فقط. لن يتم الإرسال إلا بعد تأكيدك." : "One request only. Nothing is submitted until you confirm.") + '</p>' +
-              '<button type="button" class="ef-btn ef-btn-secondary ef-btn-sm" data-ws-sandbox-fetch-run>' + escapeHtml(locale === "ar" ? "نفّذ Sandbox Fetch واحداً" : "Run one Sandbox Fetch") + '</button>' +
-              '<p class="ef-form-banner" data-ws-sandbox-fetch-status role="status" aria-live="polite"></p>' +
-              '<pre class="ef-code-pre ef-demo-pre"><code data-ws-sandbox-fetch-output>' + escapeHtml(locale === "ar" ? "لم يتم إرسال أي مهمة Sandbox." : "No Sandbox task submitted.") + '</code></pre>' +
-            '</article>' +
+
           '</div>' +
         '</div>' +
       '</div>';

@@ -113,7 +113,7 @@ function getSaasCopy(locale) {
       colFeature: "Fonctionnalité",
       compareRows: [
         ["EF Credits mensuels", "1 000", "5 000", "25 000"],
-        ["HTTP Fetch borné (1 MiB / 8 s / 3 sauts)", true, true, true],
+        ["HTTP Fetch avec protections de réponse et de sortie", true, true, true],
         ["Map, Crawl & Extract structuré", true, true, true],
         ["URL-first Research (1 EF Credit per successfully fetched source)", true, true, true],
         ["Clés idempotentes & état durable (24 h)", true, true, true],
@@ -236,7 +236,7 @@ function getSaasCopy(locale) {
       colFeature: "الميزة",
       compareRows: [
         ["EF Credits الشهرية", "1,000", "5,000", "25,000"],
-        ["HTTP Fetch المحدود (1 MiB / 8s)", true, true, true],
+        ["HTTP Fetch مع ضوابط حماية الاستجابة والاتصال", true, true, true],
         ["Map وCrawl وExtract المنظم", true, true, true],
         ["Research المعتمد على الروابط (1 EF Credit لكل مصدر ناجح)", true, true, true],
         ["Idempotency وحفظ الحالة (24 ساعة)", true, true, true],
@@ -347,7 +347,7 @@ function getSaasCopy(locale) {
     benefitsTitle: "Why teams subscribe to ExportFlow",
     benefitsLead: "One EF Credits balance across operations — production execution guardrails that save weeks of custom infrastructure work.",
     benefits: [
-      ["One transparent EF Credits balance", "EF Credits govern task admission and billing. Technical safety safeguards and Cloudflare capacity remain separate from fixed commercial per-task quotas."],
+      ["One transparent EF Credits balance", "EF Credits govern task admission and billing. Technical safety safeguards are enforced independently of commercial EF Credits usage."],
       ["Built-in zero-trust security", "SSRF egress guards block private networks, cloud metadata endpoints, and raw IP literals before connecting."],
       ["Verifiable source evidence", "Every task envelope preserves final URLs, HTTP status codes, redirect hops, and UTC timestamps."],
       ["Model-agnostic REST & MCP", "Connect any model provider or custom agent orchestrator through one stable JSON contract."],
@@ -358,7 +358,7 @@ function getSaasCopy(locale) {
     colFeature: "Capability",
     compareRows: [
       ["Monthly EF Credits", "1,000", "5,000", "25,000"],
-      ["Bounded HTTP Fetch (1 MiB / 8 s / 3 hops)", true, true, true],
+      ["Bounded HTTP Fetch with response and egress safeguards", true, true, true],
       ["Map, Crawl & structured Extract", true, true, true],
       ["URL-first Research (1 EF Credit per successfully fetched source)", true, true, true],
       ["Idempotency & durable state (24 h)", true, true, true],
