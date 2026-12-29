@@ -271,7 +271,7 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
         "SELECT ?1,?2,'settle',CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
         "CASE WHEN changes()=1 THEN -1 ELSE 0 END,0,CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
         "?3,?4,'MONITOR_CREATE','system',?5,'{""unitCode"":""monitor_create""}'",
-      ).bind(ledgerEntryId, identity.tenantId, ledgerKey, ledgerHash, timestamp),
+      ).bind(ledgerEntryId, identity.tenantId, ledgerKey, ledgerHash, timestamp, JSON.stringify({ unitCode: "monitor_create" })),
       db.prepare(
         "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
         "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE changes()=1",
