@@ -614,6 +614,22 @@ async function checkLocalAccountLifecycle(browser) {
   });
   await isolateLocalBrowserClient(context);
   const page = await context.newPage();
+  const runtimeDiagnostics = { pageErrors: [], consoleErrors: [], failedRequests: [], authResponses: [] };
+  page.on("pageerror", (error) => runtimeDiagnostics.pageErrors.push(error.message || String(error)));
+  page.on("console", (message) => {
+    if (message.type() === "error") runtimeDiagnostics.consoleErrors.push(message.text());
+  });
+  page.on("requestfailed", (request) => {
+    runtimeDiagnostics.failedRequests.push({ url: request.url(), error: request.failure()?.errorText || "request failed" });
+  });
+  page.on("response", (response) => {
+    try {
+      const url = new URL(response.url());
+      if (url.origin === baseUrl && url.pathname.startsWith("/api/auth/")) {
+        runtimeDiagnostics.authResponses.push({ path: url.pathname, status: response.status() });
+      }
+    } catch {}
+  });
   const timestamp = Date.now();
   const email = "exportflow-browser-qa-" + timestamp + "@example.test";
   const initialPassword = "EfBrowserQA!" + timestamp + "Aa1";
@@ -823,7 +839,8 @@ async function checkLocalAccountLifecycle(browser) {
         session,
         overview,
         keys,
-        history
+        history,
+        browserRuntime: runtimeDiagnostics
       };
     });
     throw new Error("Authenticated Workspace did not become visible. Runtime diagnostics: " +
