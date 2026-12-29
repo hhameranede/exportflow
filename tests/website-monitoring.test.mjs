@@ -555,3 +555,55 @@ test("atomic per-tenant concurrency cap defers overlapping scheduler invocations
     f.close();
   }
 });
+
+
+test("insufficient shared EF balance defers without dispatch and retries no faster than the five-minute floor", async () => {
+  const f = fixture();
+  try {
+    f.sqlite.prepare(
+      "UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id='tenant_alpha'",
+    ).run();
+    // Leave the immutable grant lot intact; zero account availability must block reservation.
+
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    const first = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(200);
+    }, clock);
+
+    assert.equal(fetchCalls, 0);
+    assert.equal(first.claimed, 1);
+    assert.equal(first.completed, 0);
+    assert.equal(first.results[0].outcome, "credit_unavailable");
+
+    const monitor = f.sqlite.prepare(
+      "SELECT next_check_at,lease_token FROM monitors WHERE monitor_id='monitor_001'",
+    ).get();
+    assert.equal(monitor.next_check_at, "2026-12-17T00:06:00.000Z");
+    assert.equal(monitor.lease_token, null);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations").get().count, 0);
+    assert.equal(f.sqlite.prepare(
+      "SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_RESERVE'",
+    ).get().count, 0);
+
+    clock.value = "2026-12-17T00:05:59.000Z";
+    const beforeFloor = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(beforeFloor.claimed, 0);
+    assert.equal(fetchCalls, 0);
+
+    clock.value = "2026-12-17T00:06:00.000Z";
+    const atFloor = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(atFloor.claimed, 1);
+    assert.equal(atFloor.results[0].outcome, "credit_unavailable");
+    assert.equal(fetchCalls, 0);
+  } finally {
+    f.close();
+  }
+});

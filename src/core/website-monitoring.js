@@ -425,19 +425,21 @@ export async function runDueWebsiteMonitors({
       const result = await checkMonitor(db, monitor, { fetchImpl, timestamp: now, leaseToken, billing, checkId });
       if (result.outcome !== "lease_lost") completed += 1;
       results.push(result);
-    } catch {
+    } catch (error) {
       const checkId = await createLogicalCheckId(row.tenant_id, row.monitor_id, row.next_check_at);
       const state = await billing.getState({
         tenantId: row.tenant_id, monitorId: row.monitor_id, checkId,
       }).catch(() => null);
+      const creditUnavailable = error?.message === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE";
+      const retryDelayMs = creditUnavailable ? WEBSITE_MONITORING_POLICY.minIntervalSeconds * 1000 : 60_000;
       const retryAt = state && ["dispatching", "settled"].includes(state.status)
         ? row.next_check_at
-        : new Date(Date.parse(now()) + 60_000).toISOString();
+        : new Date(Date.parse(now()) + retryDelayMs).toISOString();
       await db.prepare(
         "UPDATE monitors SET lease_token=NULL,lease_expires_at=NULL,next_check_at=?1,updated_at=?2 " +
         "WHERE monitor_id=?3 AND lease_token=?4",
       ).bind(retryAt, now(), monitor.monitor_id, leaseToken).run();
-      results.push({ monitorId: monitor.monitor_id, outcome: "persistence_error" });
+      results.push({ monitorId: monitor.monitor_id, outcome: creditUnavailable ? "credit_unavailable" : "persistence_error" });
     }
   }
   return { status: "ok", claimed, completed, deferredByConcurrency, results };

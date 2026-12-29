@@ -176,123 +176,143 @@ export async function createWebsiteMonitor({ db, identity, input, idempotencyKey
   try {
     validateIdentity(identity);
     await requireSchema(db);
+    if (typeof db?.batch !== "function") fail("MONITOR_CREATE_BILLING_UNAVAILABLE", "Atomic EF Credit billing is unavailable.", 503);
     const entitlement = getWebsiteMonitoringEntitlement(identity.planCode);
     if (!input || typeof input !== "object" || Array.isArray(input) ||
         Object.keys(input).some(key => !["url", "intervalSeconds"].includes(key))) {
       fail("MONITOR_INPUT_INVALID", "Only url and intervalSeconds may be supplied when creating a monitor.", 400);
     }
     const normalized = validateWebsiteMonitorInput({ ...input, intervalSeconds: input.intervalSeconds ?? entitlement.minIntervalSeconds });
-    if (normalized.intervalSeconds < entitlement.minIntervalSeconds) {
-      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
-    }
-    const key = validateIdempotencyKey(idempotencyKey);
+    const suppliedKey = validateIdempotencyKey(idempotencyKey);
     const timestamp = now();
     const timestampMs = Date.parse(timestamp);
-    if (!Number.isFinite(timestampMs)) fail("MONITOR_CLOCK_INVALID", "Monitoring storage clock is invalid.", 503);
+    if (!Number.isFinite(timestampMs) || new Date(timestampMs).toISOString() !== timestamp) {
+      fail("MONITOR_CLOCK_INVALID", "Monitoring storage clock is invalid.", 503);
+    }
 
     let keyHash;
     let requestHash;
-    if (key !== undefined) {
-      if (typeof db?.batch !== "function") {
-        fail("MONITOR_IDEMPOTENCY_UNAVAILABLE", "Atomic create idempotency is unavailable.", 503);
-      }
-      keyHash = await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + key);
+    if (suppliedKey !== undefined) {
+      keyHash = await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + suppliedKey);
       requestHash = await sha256Hex("exportflow-monitor-create-request-v1:" + JSON.stringify({
-        url: normalized.url,
-        intervalSeconds: normalized.intervalSeconds,
+        url: normalized.url, intervalSeconds: normalized.intervalSeconds,
       }));
       const previous = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
       if (previous) return replayCreateIdempotency(previous, requestHash);
     }
 
-    const active = await db.prepare(
-      "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1",
-    ).bind(identity.tenantId).all();
     const admission = evaluateWebsiteMonitoringAdmission({
-      planCode: identity.planCode,
-      activeIntervalsSeconds: (active.results || []).map(row => Number(row.interval_seconds)),
-      proposedIntervalSeconds: normalized.intervalSeconds,
+      planCode: identity.planCode, proposedIntervalSeconds: normalized.intervalSeconds,
     });
-    if (!admission.allowed) fail("MONITOR_PLAN_LIMIT", "The monitor exceeds the plan's active-monitor or monthly probe budget.", 429);
-
     const monitorId = id();
+    const effectiveKey = suppliedKey ?? ("monitor-create:" + monitorId);
+    keyHash ??= await sha256Hex("exportflow-monitor-create-key-v1:" + identity.tenantId + ":" + effectiveKey);
+    requestHash ??= await sha256Hex("exportflow-monitor-create-request-v1:" + JSON.stringify({
+      url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+    }));
+    const expiresAt = new Date(timestampMs + CREATE_IDEMPOTENCY_TTL_MS).toISOString();
+    const ledgerEntryId = "monitor-create-entry-" + monitorId;
+    const ledgerKey = "monitor-create:" + monitorId;
+    const ledgerHash = await sha256Hex(JSON.stringify({
+      type: "website-monitor-create", tenantId: identity.tenantId, monitorId,
+      url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+      amount: 1, policyVersion: "monitoring-ef-v2-2026-12-29",
+    }));
     const response = {
       monitor: {
-        id: monitorId,
-        url: normalized.url,
-        intervalSeconds: normalized.intervalSeconds,
-        enabled: true,
-        status: "unknown",
-        nextCheckAt: timestamp,
-        lastCheckAt: null,
-        lastStatusCode: null,
-        lastLatencyMs: null,
-        createdAt: timestamp,
-        updatedAt: timestamp,
+        id: monitorId, url: normalized.url, intervalSeconds: normalized.intervalSeconds,
+        enabled: true, status: "unknown", nextCheckAt: timestamp, lastCheckAt: null,
+        lastStatusCode: null, lastLatencyMs: null, createdAt: timestamp, updatedAt: timestamp,
       },
       admission: {
         policyVersion: admission.policyVersion,
-        projectedMonthlyChecks: admission.projectedMonthlyChecks,
-        monthlyCheckBudget: admission.monthlyCheckBudget,
+        minimumIntervalSeconds: admission.minIntervalSeconds,
+        creditCostPerMonitorCreation: 1,
+        creditCostPerExecutedProbe: admission.creditCostPerExecutedProbe,
+        activeMonitorLimit: null,
+        monthlyCheckBudget: null,
       },
     };
-    const insertSql =
-      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
-      "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE " +
-      "(SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND " +
-      "?4 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?2) AND " +
-      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?2 AND enabled=1) < " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?2) AND " +
-      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?2 AND enabled=1) + CAST((2592000 + ?4 - 1) / ?4 AS INTEGER) <= " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 720 WHEN 'developer' THEN 5000 WHEN 'pro' THEN 25000 ELSE 0 END FROM tenants WHERE tenant_id=?2)";
 
-    if (key === undefined) {
-      const inserted = await db.prepare(insertSql).bind(
-        monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode,
-      ).run();
-      if (Number(inserted?.meta?.changes ?? 0) !== 1) {
-        fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor or monthly probe budget was reached.", 429);
-      }
-      const row = await db.prepare(
-        "SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2",
-      ).bind(monitorId, identity.tenantId).first();
-      return {
-        monitor: monitorView(row),
-        admission: response.admission,
-      };
-    }
+    const lot = await db.prepare(
+      "SELECT grant_entry_id FROM credit_grant_lots WHERE tenant_id=?1 AND status='active' " +
+      "AND available_amount>=1 AND (expires_at IS NULL OR expires_at>?2) " +
+      "ORDER BY CASE WHEN expires_at IS NULL THEN 1 ELSE 0 END,expires_at ASC,created_at ASC,grant_entry_id ASC LIMIT 1",
+    ).bind(identity.tenantId, timestamp).first();
+    if (!lot) fail("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", "One EF Credit is required to create a Monitor.", 402);
 
-    const expiresAt = new Date(timestampMs + CREATE_IDEMPOTENCY_TTL_MS).toISOString();
-    const insertMonitor = db.prepare(
-      insertSql +
-      " AND NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?2 AND idempotency_key_hash=?7)",
-    ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode, keyHash);
     const statements = [
-      db.prepare(
-        "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND expires_at<=?3",
-      ).bind(identity.tenantId, keyHash, timestamp),
+      db.prepare("DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND expires_at<=?3")
+        .bind(identity.tenantId, keyHash, timestamp),
       db.prepare(
         "DELETE FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 AND rowid IN (" +
         "SELECT rowid FROM monitor_create_idempotency WHERE tenant_id=?1 AND expires_at<=?2 ORDER BY expires_at LIMIT 100)",
       ).bind(identity.tenantId, timestamp),
-      insertMonitor,
+      db.prepare(
+        "UPDATE credit_grant_lots SET available_amount=available_amount-1,consumed_amount=consumed_amount+1," +
+        "status=CASE WHEN available_amount=1 AND reserved_amount=0 THEN 'depleted' ELSE status END " +
+        "WHERE grant_entry_id=?1 AND tenant_id=?2 AND status='active' AND available_amount>=1 " +
+        "AND (expires_at IS NULL OR expires_at>?3) AND EXISTS (" +
+        "SELECT 1 FROM tenant_credit_accounts WHERE tenant_id=?2 AND account_status='active' AND available_balance>=1)",
+      ).bind(lot.grant_entry_id, identity.tenantId, timestamp),
+      db.prepare(
+        "UPDATE tenant_credit_accounts SET available_balance=available_balance-1,consumed_lifetime=consumed_lifetime+1," +
+        "version=version+1,updated_at=?1 WHERE tenant_id=?2 AND account_status='active' AND available_balance>=1 " +
+        "AND changes()=1 AND EXISTS (SELECT 1 FROM credit_grant_lots WHERE grant_entry_id=?3 AND tenant_id=?2 AND consumed_amount>=1)",
+      ).bind(timestamp, identity.tenantId, lot.grant_entry_id),
+      db.prepare(
+        "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
+        "SELECT ?1,?2,?3,?4,1,'unknown',?5,?5,?5 WHERE changes()=1 " +
+        "AND (SELECT plan_code FROM tenants WHERE tenant_id=?2)=?6 AND ?4>=300",
+      ).bind(monitorId, identity.tenantId, normalized.url, normalized.intervalSeconds, timestamp, identity.planCode),
+      db.prepare(
+        "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta," +
+        "idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+        "SELECT ?1,?2,'settle',CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
+        "CASE WHEN changes()=1 THEN -1 ELSE 0 END,0,CASE WHEN changes()=1 THEN 1 ELSE 0 END," +
+        "?3,?4,'MONITOR_CREATE','system',?5,?6",
+      ).bind(ledgerEntryId, identity.tenantId, ledgerKey, ledgerHash, timestamp, JSON.stringify({ unitCode: "monitor_create" })),
       db.prepare(
         "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
-        "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE EXISTS (SELECT 1 FROM monitors WHERE monitor_id=?4 AND tenant_id=?1) " +
-        "AND NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2)",
+        "SELECT ?1,?2,?3,?4,?5,?6,?7 WHERE changes()=1",
       ).bind(identity.tenantId, keyHash, requestHash, monitorId, JSON.stringify(response), timestamp, expiresAt),
+      // D1 batch is transactional only when a statement errors. Conditional writes that affect
+      // zero rows do not error, so force a CHECK failure (and roll back the batch) unless the
+      // monitor, ledger debit, and idempotency receipt all persisted.
+      db.prepare(
+        "INSERT INTO monitor_create_idempotency (tenant_id,idempotency_key_hash,request_hash,monitor_id,response_json,created_at,expires_at) " +
+        "SELECT ?1,'!','!',?3,'{}',?4,?5 WHERE " +
+        "NOT EXISTS (SELECT 1 FROM monitors WHERE monitor_id=?3 AND tenant_id=?1) OR " +
+        "NOT EXISTS (SELECT 1 FROM credit_ledger_entries WHERE entry_id=?6 AND tenant_id=?1 AND reason_code='MONITOR_CREATE') OR " +
+        "NOT EXISTS (SELECT 1 FROM monitor_create_idempotency WHERE tenant_id=?1 AND idempotency_key_hash=?2 AND monitor_id=?3)",
+      ).bind(identity.tenantId, keyHash, monitorId, timestamp, expiresAt, ledgerEntryId),
     ];
-    const batch = await db.batch(statements);
-    const monitorInserted = Number(batch?.[2]?.meta?.changes ?? 0);
-    const receiptInserted = Number(batch?.[3]?.meta?.changes ?? 0);
-    if (monitorInserted === 1 && receiptInserted === 1) return response;
 
-    const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
-    if (raced) return replayCreateIdempotency(raced, requestHash);
-    if (monitorInserted !== 0 || receiptInserted !== 0) {
-      fail("MONITOR_IDEMPOTENCY_PERSISTENCE_FAILED", "The monitor create idempotency receipt could not be persisted atomically.", 503);
+    try {
+      const batch = await db.batch(statements);
+      const writes = [2,3,4,5,6].map(index => Number(batch?.[index]?.meta?.changes ?? 0));
+      const sentinelWrites = Number(batch?.[7]?.meta?.changes ?? 0);
+      if (writes.every(value => value === 1) && sentinelWrites === 0) return response;
+      throw new Error("MONITOR_CREATE_ATOMIC_BATCH_INCOMPLETE");
+    } catch (batchError) {
+      const raced = await readCreateIdempotencyRecord(db, identity.tenantId, keyHash, timestamp);
+      if (raced) return replayCreateIdempotency(raced, requestHash);
+      const tenant = await db.prepare("SELECT plan_code FROM tenants WHERE tenant_id=?1").bind(identity.tenantId).first();
+      if (tenant?.plan_code !== identity.planCode) {
+        fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during monitor creation. Refresh authentication and retry.", 409);
+      }
+      const account = await db.prepare(
+        "SELECT available_balance,account_status FROM tenant_credit_accounts WHERE tenant_id=?1",
+      ).bind(identity.tenantId).first();
+      const spendableLot = await db.prepare(
+        "SELECT grant_entry_id FROM credit_grant_lots WHERE tenant_id=?1 AND status='active' AND available_amount>=1 " +
+        "AND (expires_at IS NULL OR expires_at>?2) LIMIT 1",
+      ).bind(identity.tenantId, timestamp).first();
+      if (account?.account_status !== "active" || Number(account?.available_balance ?? 0) < 1 || !spendableLot) {
+        fail("CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE", "One EF Credit is required to create a Monitor.", 402);
+      }
+      throw batchError;
     }
-    fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor or monthly probe budget was reached.", 429);
   } catch (error) { normalizeError(error); }
 }
 export async function updateWebsiteMonitor({ db, identity, monitorId, input, now = () => new Date().toISOString() }) {
@@ -314,34 +334,20 @@ export async function updateWebsiteMonitor({ db, identity, monitorId, input, now
       url: input.url ?? current.target_url,
       intervalSeconds: input.intervalSeconds ?? Number(current.interval_seconds),
     });
-    // Pausing or editing a paused monitor must remain possible after a plan downgrade.
-    // Enforce the current plan's minimum interval only when the monitor is active.
-    if (enabled === 1 && normalized.intervalSeconds < entitlement.minIntervalSeconds) {
-      fail("MONITOR_INTERVAL_BELOW_PLAN_MINIMUM", "The requested interval is below this plan's minimum.", 403);
-    }
+    // The shared five-minute floor is validated by admission for active monitors.
     if (enabled === 1) {
-      const active = await db.prepare(
-        "SELECT interval_seconds FROM monitors WHERE tenant_id=?1 AND enabled=1 AND monitor_id<>?2",
-      ).bind(identity.tenantId, monitorId).all();
-      const admission = evaluateWebsiteMonitoringAdmission({
+      evaluateWebsiteMonitoringAdmission({
         planCode: identity.planCode,
-        activeIntervalsSeconds: (active.results || []).map(row => Number(row.interval_seconds)),
         proposedIntervalSeconds: normalized.intervalSeconds,
       });
-      if (!admission.allowed) fail("MONITOR_PLAN_LIMIT", "The monitor exceeds the plan's active-monitor or monthly probe budget.", 429);
     }
     const timestamp = now();
     const result = await db.prepare(
       "UPDATE monitors SET target_url=?1,interval_seconds=?2,enabled=?3,status=CASE WHEN ?3=0 THEN status ELSE 'unknown' END," +
       "next_check_at=CASE WHEN ?3=1 THEN ?4 ELSE next_check_at END,updated_at=?4 " +
-      "WHERE monitor_id=?5 AND tenant_id=?6 AND (?3=0 OR (" +
-      "?2 >= (SELECT CASE plan_code WHEN 'free' THEN 3600 WHEN 'developer' THEN 900 WHEN 'pro' THEN 300 ELSE 86401 END FROM tenants WHERE tenant_id=?6) AND " +
-      "(SELECT COUNT(*) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) < " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 1 WHEN 'developer' THEN 5 WHEN 'pro' THEN 20 ELSE 0 END FROM tenants WHERE tenant_id=?6) AND " +
-      "(SELECT COALESCE(SUM(CAST((2592000 + interval_seconds - 1) / interval_seconds AS INTEGER)),0) FROM monitors WHERE tenant_id=?6 AND enabled=1 AND monitor_id<>?5) + CAST((2592000 + ?2 - 1) / ?2 AS INTEGER) <= " +
-      "(SELECT CASE plan_code WHEN 'free' THEN 720 WHEN 'developer' THEN 5000 WHEN 'pro' THEN 25000 ELSE 0 END FROM tenants WHERE tenant_id=?6)))",
-    ).bind(normalized.url, normalized.intervalSeconds, enabled, timestamp, monitorId, identity.tenantId).run();
-    if (Number(result?.meta?.changes ?? 0) !== 1) fail("MONITOR_PLAN_LIMIT", "The plan's active-monitor limit was reached.", 429);
+      "WHERE monitor_id=?5 AND tenant_id=?6 AND (?3=0 OR (?2 >= 300 AND (SELECT plan_code FROM tenants WHERE tenant_id=?6)=?7))",
+    ).bind(normalized.url, normalized.intervalSeconds, enabled, timestamp, monitorId, identity.tenantId, identity.planCode).run();
+    if (Number(result?.meta?.changes ?? 0) !== 1) fail("MONITOR_PLAN_CHANGED", "The tenant plan changed during the update. Refresh authentication and retry.", 409);
     const row = await db.prepare("SELECT * FROM monitors WHERE monitor_id=?1 AND tenant_id=?2").bind(monitorId, identity.tenantId).first();
     return { monitor: monitorView(row) };
   } catch (error) { normalizeError(error); }

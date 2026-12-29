@@ -45,6 +45,100 @@ function fixture() {
 
 const identity = (tenantId = "tenant_alpha") => ({ tenantId, planCode: "free", scopes: ["monitors:read", "monitors:write"] });
 
+function seedMonitorCredits(f, tenantId, amount = 1000) {
+  const createdAt = "2026-12-17T00:00:00.000Z";
+  const grantId = "monitor-test-grant-" + tenantId;
+  f.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=?1,version=version+1 WHERE tenant_id=?2").run(amount, tenantId);
+  f.sqlite.prepare(
+    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta,idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
+    "VALUES (?1,?2,'grant',?3,?3,0,0,?4,?5,'MONITOR_TEST_GRANT','system',?6,'{}')",
+  ).run(grantId, tenantId, amount, grantId, "f".repeat(64), createdAt);
+  f.sqlite.prepare(
+    "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
+    "VALUES (?1,?2,'ledger_grant',?3,?3,0,0,0,0,NULL,'active',?4)",
+  ).run(grantId, tenantId, amount, createdAt);
+}
+
+
+
+
+
+test("Monitor creation consumes exactly one shared EF Credit atomically", async () => {
+  const f = fixture();
+  try {
+    const before = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
+    const created = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.com/create-fee" },
+      id: () => "monitor_create_fee_001", now: () => "2026-12-18T12:00:00.000Z",
+    });
+    const after = f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get();
+    const lot = f.sqlite.prepare("SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").get();
+    const entry = f.sqlite.prepare("SELECT entry_type,amount,available_delta,reserved_delta,consumed_delta,reason_code,idempotency_key,metadata_json FROM credit_ledger_entries WHERE tenant_id='tenant_alpha' AND reason_code='MONITOR_CREATE'").get();
+    assert.equal(created.admission.creditCostPerMonitorCreation, 1);
+    assert.equal(after.available_balance, before.available_balance - 1);
+    assert.equal(after.consumed_lifetime, before.consumed_lifetime + 1);
+    assert.equal(lot.available_amount, 999);
+    assert.equal(lot.consumed_amount, 1);
+    assert.equal(entry.entry_type, "settle");
+    assert.equal(entry.amount, 1);
+    assert.equal(entry.available_delta, -1);
+    assert.equal(entry.reserved_delta, 0);
+    assert.equal(entry.consumed_delta, 1);
+    assert.equal(entry.reason_code, "MONITOR_CREATE");
+    assert.equal(entry.idempotency_key, "monitor-create:monitor_create_fee_001");
+    assert.deepEqual(JSON.parse(entry.metadata_json), { unitCode: "monitor_create" });
+  } finally { f.close(); }
+});
+
+test("monitor creation rolls back partial writes when a conditional insert fails", async () => {
+  const f = fixture();
+  try {
+    const beforeAccount = f.sqlite.prepare(
+      "SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'",
+    ).get();
+    const beforeLot = f.sqlite.prepare(
+      "SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'",
+    ).get();
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: { ...identity(), planCode: "developer" },
+        input: { url: "https://example.com/plan-race" },
+        id: () => "monitor_partial_batch_001",
+      }),
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
+    );
+    assert.deepEqual(
+      f.sqlite.prepare("SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get(),
+      beforeAccount,
+    );
+    assert.deepEqual(
+      f.sqlite.prepare("SELECT available_amount,consumed_amount FROM credit_grant_lots WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").get(),
+      beforeLot,
+    );
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE monitor_id='monitor_partial_batch_001'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha' AND reason_code='MONITOR_CREATE'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_create_idempotency WHERE tenant_id='tenant_alpha'").get().count, 0);
+  } finally { f.close(); }
+});
+
+test("insufficient EF balance creates no Monitor and writes no debit", async () => {
+  const f = fixture();
+  try {
+    f.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=0 WHERE tenant_id='tenant_alpha'").run();
+    f.sqlite.prepare("UPDATE credit_grant_lots SET available_amount=0,consumed_amount=1000,status='depleted' WHERE tenant_id='tenant_alpha' AND grant_entry_id='monitor-scheduled-fixture-grant-tenant_alpha'").run();
+    const ledgerBefore = f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha'").get().count;
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.com/no-credit" },
+        id: () => "monitor_no_credit_001",
+      }),
+      error => error.code === "CREDIT_INSUFFICIENT_BALANCE_OR_ACCOUNT_UNAVAILABLE" && error.httpStatus === 402,
+    );
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitors WHERE tenant_id='tenant_alpha'").get().count, 0);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE tenant_id='tenant_alpha'").get().count, ledgerBefore);
+    assert.equal(f.sqlite.prepare("SELECT available_balance FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().available_balance, 0);
+  } finally { f.close(); }
+});
 
 test("Monitoring control-plane enablement does not run unmetered scheduled probes", async () => {
   const f = fixture();
@@ -133,29 +227,59 @@ test("scheduled probes require the independent Monitoring scheduler gate", async
     assert.equal(row.status, "up");
     assert.equal(row.last_status_code, 200);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 1);
+    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 2);
   } finally {
     f.close();
   }
 });
 
-test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resume", async () => {
+test("tenant-scoped Monitoring CRUD has no plan monitor cap and uses a shared five-minute floor", async () => {
   const f = fixture();
   try {
     const created = await createWebsiteMonitor({
       db: f.db, identity: identity(), input: { url: "https://example.com/" },
       now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_alpha_001",
     });
-    assert.equal(created.monitor.intervalSeconds, 3600);
-    assert.equal(created.admission.projectedMonthlyChecks, 720);
+    assert.equal(created.monitor.intervalSeconds, 300);
+    assert.equal(created.admission.minimumIntervalSeconds, 300);
+    assert.equal(created.admission.creditCostPerExecutedProbe, 1);
+    assert.equal(created.admission.creditCostPerMonitorCreation, 1);
+    assert.equal(created.admission.activeMonitorLimit, null);
+    assert.equal(created.admission.monthlyCheckBudget, null);
 
     const listed = await listWebsiteMonitors({ db: f.db, identity: identity() });
     assert.equal(listed.monitors.length, 1);
     assert.equal(listed.monitors[0].id, "monitor_alpha_001");
 
+    const second = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.org/" },
+      id: () => "monitor_alpha_002",
+    });
+    assert.equal(second.monitor.intervalSeconds, 300);
+
+    for (let index = 3; index <= 25; index += 1) {
+      const monitor = await createWebsiteMonitor({
+        db: f.db,
+        identity: identity(),
+        input: { url: "https://example-" + index + ".org/", intervalSeconds: 300 },
+        id: () => "monitor_unlimited_" + String(index).padStart(3, "0"),
+      });
+      assert.equal(monitor.monitor.intervalSeconds, 300);
+    }
+    const all = await listWebsiteMonitors({ db: f.db, identity: identity(), limit: 100 });
+    assert.equal(all.monitors.length, 25, "more than the former 20-monitor Pro cap and Free cap must be admitted");
+
     await assert.rejects(
-      createWebsiteMonitor({ db: f.db, identity: identity(), input: { url: "https://example.org/" }, id: () => "monitor_alpha_002" }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
+      }),
+      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
+    );
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://www.iana.org/", intervalSeconds: 299 },
+      }),
+      error => error.code === "MONITOR_INTERVAL_INVALID" && error.httpStatus === 400,
     );
 
     await updateWebsiteMonitor({
@@ -168,29 +292,12 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
     });
     assert.equal(pausedInterval.monitor.enabled, false);
     assert.equal(pausedInterval.monitor.intervalSeconds, 300);
-    await updateWebsiteMonitor({
+    const resumed = await updateWebsiteMonitor({
       db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-      input: { intervalSeconds: 3600 },
+      input: { enabled: true },
     });
-    await assert.rejects(
-      createWebsiteMonitor({
-        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
-      }),
-      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
-    );
-    const second = await createWebsiteMonitor({
-      db: f.db, identity: identity(), input: { url: "https://example.org/" },
-      id: () => "monitor_alpha_002",
-    });
-    assert.equal(second.monitor.intervalSeconds, 3600);
-
-    await assert.rejects(
-      updateWebsiteMonitor({
-        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-        input: { enabled: true },
-      }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
-    );
+    assert.equal(resumed.monitor.enabled, true);
+    assert.equal(resumed.monitor.intervalSeconds, 300);
   } finally {
     f.close();
   }
@@ -204,12 +311,15 @@ test("monitor writes recheck the current tenant plan atomically after authentica
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
+    seedMonitorCredits(f, "tenant_plan_race");
+    seedMonitorCredits(f, "tenant_plan_create_race");
     const identityValue = { tenantId: "tenant_plan_race", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
     const createIdentity = { tenantId: "tenant_plan_create_race", planCode: "developer", scopes: ["monitors:write"] };
     await createWebsiteMonitor({
       db: f.db,
       identity: identityValue,
-      input: { url: "https://example.com/", intervalSeconds: 900 },
+      input: { url: "https://example.com/", intervalSeconds: 300 },
       id: () => "monitor_plan_race_001",
     });
     f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id IN (?, ?)").run("tenant_plan_race", "tenant_plan_create_race");
@@ -218,10 +328,10 @@ test("monitor writes recheck the current tenant plan atomically after authentica
       createWebsiteMonitor({
         db: f.db,
         identity: createIdentity,
-        input: { url: "https://example.org/", intervalSeconds: 900 },
+        input: { url: "https://example.org/", intervalSeconds: 300 },
         id: () => "monitor_plan_race_002",
       }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
     );
     await assert.rejects(
       updateWebsiteMonitor({
@@ -230,7 +340,7 @@ test("monitor writes recheck the current tenant plan atomically after authentica
         monitorId: "monitor_plan_race_001",
         input: { url: "https://example.net/" },
       }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
     );
     const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
     assert.deepEqual(rows.results.map(row => ({ ...row })), [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
@@ -576,7 +686,7 @@ test("REST Monitoring routes stay hidden until the feature flag is enabled", asy
 });
 
 
-test("plan downgrade still allows pausing a monitor that no longer meets the plan interval", async () => {
+test("plan downgrade preserves a monitor because every plan shares the five-minute floor", async () => {
   const f = createDurableTaskD1({
     customerTenantMigrations: true,
     planCode: "developer",
@@ -584,6 +694,8 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+    f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
+    seedMonitorCredits(f, "tenant_downgraded");
     const developerIdentity = { tenantId: "tenant_downgraded", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
     await createWebsiteMonitor({
       db: f.db,
@@ -603,22 +715,6 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
     assert.equal(paused.monitor.enabled, false);
     assert.equal(paused.monitor.intervalSeconds, 900);
 
-    await assert.rejects(
-      updateWebsiteMonitor({
-        db: f.db,
-        identity: freeIdentity,
-        monitorId: "monitor_downgraded_001",
-        input: { enabled: true },
-      }),
-      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
-    );
-
-    await updateWebsiteMonitor({
-      db: f.db,
-      identity: freeIdentity,
-      monitorId: "monitor_downgraded_001",
-      input: { intervalSeconds: 3600 },
-    });
     const resumed = await updateWebsiteMonitor({
       db: f.db,
       identity: freeIdentity,
@@ -626,7 +722,7 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
       input: { enabled: true },
     });
     assert.equal(resumed.monitor.enabled, true);
-    assert.equal(resumed.monitor.intervalSeconds, 3600);
+    assert.equal(resumed.monitor.intervalSeconds, 900);
   } finally {
     f.close();
   }

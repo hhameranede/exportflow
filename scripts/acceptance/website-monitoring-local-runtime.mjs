@@ -78,6 +78,7 @@ try {
     "tenant-migrations/0003_customer_credit_grant_lots.sql",
     "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     "tenant-migrations/0005_website_monitoring.sql",
+    "tenant-migrations/0009_website_monitoring_api_contracts.sql",
   ];
   for (const file of migrationFiles) {
     await run("npx", [...wrangler, "d1", "execute", database, "--local", "--file", resolve(root, file), ...common],
@@ -95,6 +96,9 @@ try {
   const created = await request("/api/v1/monitors", { method: "POST", body: { url: "https://example.com/", intervalSeconds: 3600 } });
   assert.equal(created.status, 201, JSON.stringify(created.payload));
   const monitorId = created.payload.monitor.id;
+
+  assert.equal(created.payload.admission.creditCostPerMonitorCreation, 1);
+
   assert.equal(typeof monitorId, "string");
   console.log("PASS Free monitor creation and D1 write.");
 
@@ -109,15 +113,15 @@ try {
   assert.equal(isolated.payload.monitors.length, 0);
   console.log("PASS tenant isolation across the same D1 database.");
 
-  const overLimit = await request("/api/v1/monitors", { method: "POST", body: { url: "https://www.iana.org/", intervalSeconds: 3600 } });
-  assert.equal(overLimit.status, 429);
-  assert.equal(overLimit.payload.error.code, "MONITOR_PLAN_LIMIT");
-  console.log("PASS Free active-monitor admission limit.");
+  const additional = await request("/api/v1/monitors", { method: "POST", body: { url: "https://www.iana.org/", intervalSeconds: 300 } });
+  assert.equal(additional.status, 201, JSON.stringify(additional.payload));
+  assert.equal(additional.payload.monitor.intervalSeconds, 300);
+  console.log("PASS multiple active monitors are admitted without a plan-specific count cap.");
 
-  const tooFast = await request("/api/v1/monitors", { method: "POST", body: { url: "https://www.iana.org/", intervalSeconds: 300 } });
-  assert.equal(tooFast.status, 403);
-  assert.equal(tooFast.payload.error.code, "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM");
-  console.log("PASS Free minimum interval policy.");
+  const tooFast = await request("/api/v1/monitors", { method: "POST", body: { url: "https://www.iana.org/", intervalSeconds: 299 } });
+  assert.equal(tooFast.status, 400);
+  assert.equal(tooFast.payload.error.code, "MONITOR_INTERVAL_INVALID");
+  console.log("PASS shared five-minute minimum interval.");
 
   const paused = await request("/api/v1/monitors/" + monitorId, { method: "PATCH", body: { enabled: false } });
   assert.equal(paused.status, 200, JSON.stringify(paused.payload));

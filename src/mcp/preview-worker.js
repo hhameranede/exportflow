@@ -402,7 +402,7 @@ const TOOL_DEFINITIONS = Object.freeze([
       { type: "object", properties: { action: { const: "results" }, taskId: { type: "string", minLength: 8, maxLength: 64 }, cursor: { type: "string", pattern: "^r1_[0-9]{1,12}$", maxLength: 15 }, limit: { type: "integer", minimum: 1, maximum: 10 } }, required: ["action", "taskId"], additionalProperties: false },
     ] } },
   { name: "web_monitor", title: "Manage website monitors",
-    description: "Use action=list/get/history for read operations or create/update/delete for management. Each action is tenant-scoped and validated separately. Delete is destructive. Monitoring actions are hidden and rejected unless Website Monitoring is enabled. Read actions require monitors:read; create/update/delete require monitors:write.",
+    description: "Use action=list/get/history for read operations or create/update/delete for management. Each action is tenant-scoped and validated separately. Creating a Monitor costs 1 EF Credit; each dispatched logical Probe costs 1 additional EF Credit from the shared tenant balance. The five-minute minimum interval is shared by all plans. Delete is destructive. Monitoring actions are hidden and rejected unless Website Monitoring is enabled. Read actions require monitors:read; create/update/delete require monitors:write.",
     inputSchema: { oneOf: [
       { type: "object", properties: { action: { const: "list" }, cursor: { type: "string", maxLength: 512 }, limit: { type: "integer", minimum: 1, maximum: 100 } }, required: ["action"], additionalProperties: false },
       { type: "object", properties: { action: { const: "get" }, monitorId: { type: "string", minLength: 8, maxLength: 64 } }, required: ["action", "monitorId"], additionalProperties: false },
