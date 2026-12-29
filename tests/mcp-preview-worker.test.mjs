@@ -514,7 +514,7 @@ test("Claude browser origin supports preflight and legacy and modern MCP discove
   }), env);
   const modernToolsBody = await modernTools.json();
   assert.equal(modernTools.status, 200);
-  assert.equal(modernToolsBody.result.tools.length, 17);
+  assert.equal(modernToolsBody.result.tools.length, 9);
 });
 
 test("MCP initialize negotiates a supported protocol version", async () => {
