@@ -545,7 +545,7 @@ export function renderUnifiedRichRoute(routePath, route, { t, locale, hrefFor, e
       "/product/web-intelligence": {
         state: "available",
         summary: "REST and MCP support Fetch, durable same-origin Map/Crawl, and structured Extract with per-resource safety safeguards; Map/Crawl have no fixed task-level URL or page quotas.",
-        details: "The connected AI Agent supplies public source URLs. Durable Map has no fixed total URL or sitemap-count ceiling. Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling; it uses a persisted frontier, per-page safety safeguards, and storage-aware partial completion. Research has no fixed source-count ceiling and bills 1 EF Credit per successfully fetched source. All three are bounded by available EF Credits, Cloudflare Free capacity, and technical safety safeguards. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
+        details: "The connected AI Agent supplies public source URLs. Durable Map has no fixed total URL or sitemap-count ceiling. Durable Crawl has no fixed task page, depth, frontier, link-count, or aggregate-byte ceiling; it uses a persisted frontier, per-page safety safeguards, and storage-aware partial completion. Research has no fixed source-count ceiling and bills 1 EF Credit per successfully fetched source. All three are bounded by available EF Credits, service capacity, and technical safety safeguards. Execution is request-first over HTTP(S), without general browser interaction or page JavaScript execution.",
       },
       "/product/execution-orchestration": {
         state: "available",
