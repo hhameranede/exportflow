@@ -14,6 +14,11 @@ BETTER_AUTH_URL = "https://exportflow.me"
 AUTH_EMAIL_PROVIDER = "resend"
 AUTH_EMAIL_FROM = "ExportFlow <accounts@send.exportflow.me>"
 AUTH_EMAIL_REPLY_TO = "support@exportflow.me"
+# Website Monitoring v2 control plane, scheduler, EF metering, and retention.
+WEBSITE_MONITORING_ENABLED = "true"
+WEBSITE_MONITORING_SCHEDULER_ENABLED = "true"
+WEBSITE_MONITORING_BILLING_ENABLED = "true"
+WEBSITE_MONITORING_RETENTION_ENABLED = "true"
 # Dedicated REST/MCP EF Credits Sandbox task lane remains explicitly disabled by default.
 FREEMIUS_PRODUCTION_SANDBOX_EXECUTION_ENABLED = "false"
 
