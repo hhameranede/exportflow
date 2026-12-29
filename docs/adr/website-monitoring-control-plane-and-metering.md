@@ -217,26 +217,3 @@ This decision supersedes the plan-specific active-monitor caps, minimum interval
 Implementation policy version: `monitoring-v2-2026-12-29`.
 
 The EF-only policy does not itself authorize Production activation. Production D1 migration state, Worker flags, scheduler activation, and exact release SHA remain separately gated. PR #542 (Production enablement) is a separate open Draft and must not be merged or deployed as part of this policy change. The v2 implementation is isolated for CI and review first.
-## 9. Monitoring v2 shared EF Credit policy (29 Dec 2026)
-
-The owner-approved product direction supersedes the plan-specific v1 admission ceilings:
-
-- All supported plans (Free, Developer, Pro) share a five-minute minimum interval.
-- There is no plan-specific active-monitor count ceiling.
-- There is no separate plan-specific monthly Monitoring check budget or reserved Monitoring allowance.
-- Monitoring probes draw from the tenant's ordinary, shared EF Credit balance. A probe must obtain an atomic one-EF reservation before outbound dispatch; it settles as one EF after dispatch, including HTTP 304, HTTP errors, timeout and network failures after dispatch. A pre-dispatch block, scheduler deferral, lease loss, or failed reservation is not dispatched and is not charged.
-- A logical probe is idempotently reserved and settled once, including redirect chains and recovery/replay.
-- Insufficient spendable EF balance fails closed before outbound fetch; the due check is deferred/skipped without a debit.
-- Infrastructure concurrency limits, bounded scheduler batches, lease ownership, no automatic retry, and duplicate-receipt prevention remain mandatory safeguards. These are operational resource controls, not subscription quotas.
-- v1 remains HTTP(S)-only: no Browser/Chromium, JS rendering, proxy/relay, authenticated sessions, or response-body persistence.
-
-The five-minute interval is a scheduling floor, not a promise that every active monitor will execute at an exact wall-clock instant; bounded scheduler throughput and concurrency safeguards may defer work. Conditional requests can reduce transferred bytes but still incur an outbound request and Worker execution.
-
-This policy is source-controlled only until the dedicated Monitoring billing and customer-tenant migration release gates are satisfied. It does not authorize Production feature flags, D1 migrations/writes, bindings, secrets, deployment, or public launch. Existing v1 plan ceilings must not be described as active customer-facing limits after this policy ships; however, Production currently remains disabled.
-
-### Verification and release requirements
-
-- Verify exact-head CI and local Workerd/D1 acceptance for the unlimited monitor CRUD and common five-minute floor.
-- Verify reservation/settlement against the shared EF ledger for successful probes, 304, redirects, dispatched failures, pre-dispatch failures, insufficient balance, concurrency, duplicate scheduler delivery, stale leases, and recovery.
-- Confirm explicit per-tenant concurrency configuration and bounded batch size; fail closed when operational safeguards are absent or invalid.
-- Keep WEBSITE_MONITORING_ENABLED and WEBSITE_MONITORING_BILLING_ENABLED disabled in Production until separately approved release work is complete.
