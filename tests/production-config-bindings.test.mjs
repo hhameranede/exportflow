@@ -196,3 +196,18 @@ test("Production Platform and MCP share the Browser Session Pool and Screenshot 
   }
   assert.match(platformEntrypoint, /export \{ BrowserSessionPool \} from ["']\.\/core\/browser-session-pool\.js["']/);
 });
+
+
+test("Production Platform and MCP enable the reviewed Website Monitoring v2 gates", () => {
+  for (const flag of [
+    "WEBSITE_MONITORING_ENABLED",
+    "WEBSITE_MONITORING_SCHEDULER_ENABLED",
+    "WEBSITE_MONITORING_BILLING_ENABLED",
+    "WEBSITE_MONITORING_RETENTION_ENABLED",
+  ]) {
+    assert.match(platformConfig, new RegExp("^" + flag + '\\s*=\\s*"true"\\s*$', "m"), "Platform must explicitly enable " + flag + ".");
+  }
+  assert.match(platformConfig, /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m);
+  assert.match(mcpConfig, /^WEBSITE_MONITORING_ENABLED\\s*=\\s*"true"\\s*$/m);
+  assert.match(mcpConfig, /^EF_CREDITS_BILLING_ENABLED\\s*=\\s*"true"\\s*$/m);
+});
