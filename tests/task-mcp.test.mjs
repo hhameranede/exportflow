@@ -49,7 +49,7 @@ async function callTool(worker, env, id, name, args) {
   return { response, body: await response.json() };
 }
 
-test("web_task_status requires tasks:read independently of task execution scopes", async () => {
+test("web_research status action requires tasks:read independently of task execution scopes", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const fetchOnlyGateway = {
     async authenticate(_request, _env, { requiredScope } = {}) {
@@ -86,7 +86,7 @@ test("web_task_status requires tasks:read independently of task execution scopes
   }
 });
 
-test("MCP task execution and web_task_status share one durable tenant task record", async () => {
+test("MCP task execution and web_research status share one durable tenant task record", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   let executeCalls = 0;
   const worker = createExportFlowPreviewWorker({
@@ -211,6 +211,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
   };
   try {
     const args = {
+      action: "start",
       url: "https://example.com/",
       maxPages: 12,
       maxDepth: 2,
@@ -256,7 +257,7 @@ test("MCP Crawl shares one Task and exposes resumable paginated pages", async ()
 });
 
 
-test("MCP web_task_status retrieves bounded Research result pages", async () => {
+test("MCP web_research results action retrieves bounded Research result pages", async () => {
   const fixture = await createDurableTaskD1WithCredits();
   const researchIdentity = Object.freeze({
     ...identity,
