@@ -139,23 +139,52 @@ test("scheduled probes require the independent Monitoring scheduler gate", async
   }
 });
 
-test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resume", async () => {
+test("tenant-scoped Monitoring CRUD has no plan monitor cap and uses a shared five-minute floor", async () => {
   const f = fixture();
   try {
     const created = await createWebsiteMonitor({
       db: f.db, identity: identity(), input: { url: "https://example.com/" },
       now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_alpha_001",
     });
-    assert.equal(created.monitor.intervalSeconds, 3600);
-    assert.equal(created.admission.projectedMonthlyChecks, 720);
+    assert.equal(created.monitor.intervalSeconds, 300);
+    assert.equal(created.admission.minimumIntervalSeconds, 300);
+    assert.equal(created.admission.creditCostPerExecutedProbe, 1);
+    assert.equal(created.admission.activeMonitorLimit, null);
+    assert.equal(created.admission.monthlyCheckBudget, null);
 
     const listed = await listWebsiteMonitors({ db: f.db, identity: identity() });
     assert.equal(listed.monitors.length, 1);
     assert.equal(listed.monitors[0].id, "monitor_alpha_001");
 
+    const second = await createWebsiteMonitor({
+      db: f.db, identity: identity(), input: { url: "https://example.org/" },
+      id: () => "monitor_alpha_002",
+    });
+    assert.equal(second.monitor.intervalSeconds, 300);
+
+    for (let index = 3; index <= 25; index += 1) {
+      const monitor = await createWebsiteMonitor({
+        db: f.db,
+        identity: identity(),
+        input: { url: "https://example-" + index + ".org/", intervalSeconds: 300 },
+        id: () => "monitor_unlimited_" + String(index).padStart(3, "0"),
+      });
+      assert.equal(monitor.monitor.intervalSeconds, 300);
+    }
+    const all = await listWebsiteMonitors({ db: f.db, identity: identity(), limit: 100 });
+    assert.equal(all.monitors.length, 25, "more than the former 20-monitor Pro cap and Free cap must be admitted");
+
     await assert.rejects(
-      createWebsiteMonitor({ db: f.db, identity: identity(), input: { url: "https://example.org/" }, id: () => "monitor_alpha_002" }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
+      }),
+      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
+    );
+    await assert.rejects(
+      createWebsiteMonitor({
+        db: f.db, identity: identity(), input: { url: "https://too-fast.example/", intervalSeconds: 299 },
+      }),
+      error => error.code === "MONITOR_INTERVAL_INVALID" && error.httpStatus === 400,
     );
 
     await updateWebsiteMonitor({
@@ -168,29 +197,12 @@ test("tenant-scoped Monitoring CRUD applies approved Free limits and pause/resum
     });
     assert.equal(pausedInterval.monitor.enabled, false);
     assert.equal(pausedInterval.monitor.intervalSeconds, 300);
-    await updateWebsiteMonitor({
+    const resumed = await updateWebsiteMonitor({
       db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-      input: { intervalSeconds: 3600 },
+      input: { enabled: true },
     });
-    await assert.rejects(
-      createWebsiteMonitor({
-        db: f.db, identity: identity(), input: { url: "https://example.net/", tenantId: "tenant_beta" },
-      }),
-      error => error.code === "MONITOR_INPUT_INVALID" && error.httpStatus === 400,
-    );
-    const second = await createWebsiteMonitor({
-      db: f.db, identity: identity(), input: { url: "https://example.org/" },
-      id: () => "monitor_alpha_002",
-    });
-    assert.equal(second.monitor.intervalSeconds, 3600);
-
-    await assert.rejects(
-      updateWebsiteMonitor({
-        db: f.db, identity: identity(), monitorId: "monitor_alpha_001",
-        input: { enabled: true },
-      }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
-    );
+    assert.equal(resumed.monitor.enabled, true);
+    assert.equal(resumed.monitor.intervalSeconds, 300);
   } finally {
     f.close();
   }
@@ -209,7 +221,7 @@ test("monitor writes recheck the current tenant plan atomically after authentica
     await createWebsiteMonitor({
       db: f.db,
       identity: identityValue,
-      input: { url: "https://example.com/", intervalSeconds: 900 },
+      input: { url: "https://example.com/", intervalSeconds: 300 },
       id: () => "monitor_plan_race_001",
     });
     f.sqlite.prepare("UPDATE tenants SET plan_code='free' WHERE tenant_id IN (?, ?)").run("tenant_plan_race", "tenant_plan_create_race");
@@ -218,10 +230,10 @@ test("monitor writes recheck the current tenant plan atomically after authentica
       createWebsiteMonitor({
         db: f.db,
         identity: createIdentity,
-        input: { url: "https://example.org/", intervalSeconds: 900 },
+        input: { url: "https://example.org/", intervalSeconds: 300 },
         id: () => "monitor_plan_race_002",
       }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
     );
     await assert.rejects(
       updateWebsiteMonitor({
@@ -230,7 +242,7 @@ test("monitor writes recheck the current tenant plan atomically after authentica
         monitorId: "monitor_plan_race_001",
         input: { url: "https://example.net/" },
       }),
-      error => error.code === "MONITOR_PLAN_LIMIT" && error.httpStatus === 429,
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
     );
     const rows = await f.db.prepare("SELECT monitor_id,target_url FROM monitors WHERE tenant_id=?1").bind("tenant_plan_race").all();
     assert.deepEqual(rows.results.map(row => ({ ...row })), [{ monitor_id: "monitor_plan_race_001", target_url: "https://example.com/" }]);
@@ -610,14 +622,14 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
         monitorId: "monitor_downgraded_001",
         input: { enabled: true },
       }),
-      error => error.code === "MONITOR_INTERVAL_BELOW_PLAN_MINIMUM" && error.httpStatus === 403,
+      error => error.code === "MONITOR_PLAN_CHANGED" && error.httpStatus === 409,
     );
 
     await updateWebsiteMonitor({
       db: f.db,
       identity: freeIdentity,
       monitorId: "monitor_downgraded_001",
-      input: { intervalSeconds: 3600 },
+      input: { intervalSeconds: 300 },
     });
     const resumed = await updateWebsiteMonitor({
       db: f.db,
@@ -626,7 +638,7 @@ test("plan downgrade still allows pausing a monitor that no longer meets the pla
       input: { enabled: true },
     });
     assert.equal(resumed.monitor.enabled, true);
-    assert.equal(resumed.monitor.intervalSeconds, 3600);
+    assert.equal(resumed.monitor.intervalSeconds, 300);
   } finally {
     f.close();
   }
