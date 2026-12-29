@@ -87,7 +87,7 @@ test("public website publishes EF Credits-only metering and durable tool limits"
   assert.match(developers, /No fixed total URL or sitemap-count ceiling/);
   assert.match(developers, /No fixed task page, depth, frontier, link-count, or aggregate-byte ceiling/);
   assert.match(developers, /1 EF Credit per successfully fetched source/);
-  assert.match(developers, /100,000 text items/);
+  assert.match(developers, /PDF text extraction applies parser safety safeguards/);
   assert.match(developers, /availableCapabilities/);
   assert.match(developers, /liveCapabilities/);
   assert.match(developers, /auth\.backendReady/);
@@ -317,16 +317,16 @@ test("retired Compare and Demo pages redirect to canonical Pricing without remai
     assert.equal(response.headers.get("location"), path.startsWith("/ar/") ? "/ar/pricing" : "/pricing");
   }
   assert.equal(MARKETING_PATHS.includes("/compare"), false);
-  const home = await getWebsiteResponse("/").then((response) => response.text());
+  const home = await getWebsiteResponse("/").text();
   assert.doesNotMatch(home, /href="\/compare"/);
 });
 
 test("Public marketing pages do not expose internal runtime capacity figures", async () => {
   const [home, pricing, webIntelligence, platform] = await Promise.all([
-    getWebsiteResponse("/").then((response) => response.text()),
-    getWebsiteResponse("/pricing").then((response) => response.text()),
-    getWebsiteResponse("/product/web-intelligence").then((response) => response.text()),
-    getWebsiteResponse("/platform").then((response) => response.text())
+    getWebsiteResponse("/").text(),
+    getWebsiteResponse("/pricing").text(),
+    getWebsiteResponse("/product/web-intelligence").text(),
+    getWebsiteResponse("/platform").text()
   ]);
   for (const [name, html] of [["home", home], ["pricing", pricing], ["web intelligence", webIntelligence], ["platform", platform]]) {
     assert.doesNotMatch(html, /1 MiB|1 MiB cap|8 sec Request timeout|8-second upstream timeout|3 hops|Cloudflare Free capacity|Cloudflare capacity|available locally|internal prototypes|planned adapters/i, name + " must not disclose internal infrastructure ceilings");
