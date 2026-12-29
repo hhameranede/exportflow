@@ -333,7 +333,7 @@ test("Public marketing pages do not expose internal runtime capacity figures", a
   }
 });
 
-test("Workspace is an API-key and history console, not an interactive tool playground", async () => {
+test("Workspace manages API keys and history with MCP/REST links, not an interactive tool playground", async () => {
   const response = await getWebsiteResponse("/workspace");
   assert.ok(response);
   const html = await response.text();
