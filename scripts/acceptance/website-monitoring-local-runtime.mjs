@@ -97,9 +97,6 @@ try {
   assert.equal(created.status, 201, JSON.stringify(created.payload));
   const monitorId = created.payload.monitor.id;
 
-  const creationAccount = await request("/api/v1/monitors");
-  const creationLedger = await run("npx", [...wrangler, "d1", "execute", database, "--local", "--command",
-    "SELECT available_balance,consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha';", ...common], "Read local EF account after Monitor creation");
   assert.equal(created.payload.admission.creditCostPerMonitorCreation, 1);
 
   assert.equal(typeof monitorId, "string");
