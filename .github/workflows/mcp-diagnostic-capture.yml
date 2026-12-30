@@ -122,10 +122,10 @@ jobs:
           const platformActive = platformDeployments.deployments?.[0]?.versions ?? [];
           assert.equal(mcpActive.length, 1);
           assert.equal(mcpActive[0].percentage, 100);
-          assert.notEqual(mcpActive[0].version_id, "6663f80e-bc5c-4278-a9f9-94dcbcc616a9",
+          assert.notEqual(mcpActive[0].version_id, "4e959620-321e-47df-8a84-60d64e83eec3",
             "MCP diagnostic deployment did not produce a new active version.");
           assert.equal(platformActive.length, 1);
-          assert.equal(platformActive[0].version_id, "d5e29a01-0bd6-49ee-bdd9-5e3eb2c8946e",
+          assert.equal(platformActive[0].version_id, "98431ac2-2c75-418c-846c-639ae338c5c7",
             "Platform version changed; this MCP-only workflow must never deploy Platform.");
           const bindings = Array.isArray(settings.bindings) ? settings.bindings : [];
           assert.ok(bindings.some(binding => binding.name === "MCP_DIAGNOSTIC_CAPTURE"),
