@@ -68,18 +68,6 @@
         "destructive_justification": "Research adds a task and result; it does not publish, delete, or overwrite content on source websites."
       }
     },
-    "web_monitor": {
-      "annotations": {
-        "readOnlyHint": false,
-        "openWorldHint": true,
-        "destructiveHint": true
-      },
-      "justifications": {
-        "read_only_justification": "The combined tool supports tenant-scoped read actions and management actions that create, update, or delete monitor resources; it is not read-only overall.",
-        "open_world_justification": "Monitor creation and probing contact the caller-selected public HTTP(S) website to measure availability.",
-        "destructive_justification": "The delete action removes a tenant-owned monitor and its retained history; update can change or pause/resume an existing monitor."
-      }
-    },
     "web_fetch": {
       "annotations": {
         "readOnlyHint": false,
@@ -156,14 +144,6 @@
       "file_attachment_urls": null,
       "tools_triggered": "web_research",
       "expected_output": "Researches only the two supplied URLs, returns per-source findings and evidence, and does not discover or add other websites.",
-      "expected_output_url": null
-    },
-    {
-      "description": "List tenant-scoped website monitors",
-      "user_prompt": "Show me the website monitors in my ExportFlow workspace.",
-      "file_attachment_urls": null,
-      "tools_triggered": "web_monitor",
-      "expected_output": "Calls web_monitor with action=list and returns only monitors belonging to the authenticated tenant. Listing is read-only and does not create a Monitor or dispatch a Probe.",
       "expected_output_url": null
     }
   ],
