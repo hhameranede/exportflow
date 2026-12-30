@@ -1,0 +1,13 @@
+name = "exportflow-docs"
+main = "docs-site/worker.js"
+compatibility_date = "2026-12-30"
+workers_dev = false
+preview_urls = false
+[assets]
+directory = "./docs-site/public"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "404-page"
+[[routes]]
+pattern = "docs.exportflow.me"
+custom_domain = true
