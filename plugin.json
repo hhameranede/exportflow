@@ -70,13 +70,13 @@
               "description": "Map same-origin links from a supplied seed",
               "prompt": "Map https://www.iana.org/domains/reserved and group the discovered same-origin URLs by path.",
               "tools_triggered": "web_map",
-              "expected_behavior": "Invoke web_map with the supplied seed URL. Return only same-origin URLs actually found by the tool and clearly state robots.txt, sitemap, or static-link limitations."
+              "expected_behavior": "Invoke web_map with the supplied seed URL. Return only same-origin URLs actually found by the tool and clearly state robots.txt, sitemap, or static-link limitations. Use the combined web_map action=status and action=urls variants for task progress and paginated results."
             },
             {
               "description": "Run and read a bounded crawl task",
               "prompt": "Crawl https://www.iana.org/domains/reserved with a limit of 5 pages. Wait for completion and show the retrieved page titles and URLs.",
-              "tools_triggered": "web_crawl, web_task_status, web_crawl_pages",
-              "expected_behavior": "Start a same-origin crawl with maxPages=5, follow the returned task identifier with web_task_status until terminal, then read retained page bodies with web_crawl_pages. Report the actual number of pages, URLs, and any pagination or crawl limits; never claim unreturned pages were retrieved."
+              "tools_triggered": "web_crawl",
+              "expected_behavior": "Call web_crawl with action=start, poll using action=status, then retrieve retained page bodies using action=pages and the returned cursor. Report actual results and limits."
             },
             {
               "description": "Extract schema-bound fields without guessing",
@@ -91,10 +91,16 @@
               "expected_behavior": "Invoke web_research with exactly the two supplied public URLs and a schema requiring a title string. Return per-source structured results and evidence, distinguish unavailable fields, and do not search for additional websites."
             },
             {
-              "description": "Read paginated Map URL results",
+              "description": "Map and retrieve paginated same-origin URLs",
               "prompt": "Map https://www.iana.org/domains/reserved. Wait until the Map task finishes, then list all discovered URLs across result pages.",
-              "tools_triggered": "web_map, web_task_status, web_map_urls",
-              "expected_behavior": "Start web_map with the supplied seed, poll web_task_status until the task is terminal, then call web_map_urls and continue with page.nextCursor until page.hasMore=false. Report only same-origin URLs actually retained by the Map task."
+              "tools_triggered": "web_map",
+              "expected_behavior": "Call web_map with action=start, poll using action=status, then retrieve retained URLs using action=urls and the returned cursor until hasMore=false."
+            },
+            {
+              "description": "List tenant-scoped website monitors",
+              "prompt": "Show me the website monitors in my ExportFlow workspace.",
+              "tools_triggered": "web_monitor",
+              "expected_behavior": "Call web_monitor with action=list and return only monitors belonging to the authenticated tenant. Listing is read-only and does not create a Monitor or dispatch a Probe."
             }
           ],
           "negative": [
