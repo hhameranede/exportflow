@@ -79,6 +79,7 @@ try {
     "tenant-migrations/0004_customer_credit_grant_reversals.sql",
     "tenant-migrations/0005_website_monitoring.sql",
     "tenant-migrations/0023_monitor_response_diagnostics.sql",
+    "tenant-migrations/0023_monitor_response_diagnostics.sql",
     "tenant-migrations/0009_website_monitoring_api_contracts.sql",
   ];
   for (const file of migrationFiles) {
