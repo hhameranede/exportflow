@@ -8,6 +8,7 @@ import { getOAuthRuntimeConfig } from "./oauth-config.js";
 import { renderMarketingPage } from "../site/marketing.js";
 import { readBoundedJsonBody, TaskContractError } from "./task-contract.js";
 import {
+  buildTenantOAuthConsentReference,
   createTenantOAuthAccessTokenClaims,
   getSelectedOAuthTenant,
   listActiveTenantMemberships,
@@ -546,7 +547,7 @@ function buildAuthOptions(env, status) {
               userId: user.id,
             });
             if (!selected) throw new Error("An active tenant selection is required before OAuth consent.");
-            return selected.tenantId;
+            return buildTenantOAuthConsentReference(selected.tenantId);
           },
           shouldRedirect: async ({ user, session, isContinuation }) => {
             if (!user?.emailVerified || !user?.id || !session?.id) return true;
