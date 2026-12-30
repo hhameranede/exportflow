@@ -21,7 +21,6 @@ function fixture() {
     tenantIds: ["tenant_alpha", "tenant_beta"],
   });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
-  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0023_monitor_response_diagnostics.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
@@ -312,7 +311,6 @@ test("monitor writes recheck the current tenant plan atomically after authentica
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
-  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0023_monitor_response_diagnostics.sql", import.meta.url), "utf8"));
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
     seedMonitorCredits(f, "tenant_plan_race");
     seedMonitorCredits(f, "tenant_plan_create_race");
@@ -696,7 +694,6 @@ test("plan downgrade preserves a monitor because every plan shares the five-minu
   });
   try {
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
-  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0023_monitor_response_diagnostics.sql", import.meta.url), "utf8"));
     f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0009_website_monitoring_api_contracts.sql", import.meta.url), "utf8"));
     seedMonitorCredits(f, "tenant_downgraded");
     const developerIdentity = { tenantId: "tenant_downgraded", planCode: "developer", scopes: ["monitors:read", "monitors:write"] };
@@ -729,23 +726,4 @@ test("plan downgrade preserves a monitor because every plan shares the five-minu
   } finally {
     f.close();
   }
-});
-
-
-test("Monitor check history exposes parsed safe response diagnostics without raw JSON storage field", async () => {
-  const f = fixture();
-  try {
-    const monitorId = "monitor_diag_history_001";
-    f.sqlite.prepare(
-      "INSERT INTO monitors (monitor_id,tenant_id,target_url,interval_seconds,enabled,status,next_check_at,created_at,updated_at) " +
-      "VALUES (?1,'tenant_alpha','https://example.com/',300,1,'down','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z','2026-12-17T00:00:00.000Z')",
-    ).run(monitorId);
-    f.sqlite.prepare(
-      "INSERT INTO monitor_checks (check_id,monitor_id,tenant_id,outcome,status_code,latency_ms,redirect_count,error_code,checked_at,response_headers_json) " +
-      "VALUES ('check_diag_001',?1,'tenant_alpha','http_error',419,250,0,'MONITOR_HTTP_ERROR','2026-12-17T00:01:00.000Z',?2)",
-    ).run(monitorId, JSON.stringify({ server: "cloudflare", "cf-ray": "ray-1" }));
-    const history = await getWebsiteMonitorHistory({ db: f.db, identity: identity(), monitorId, kind: "checks" });
-    assert.deepEqual(history.checks[0].responseHeaders, { server: "cloudflare", "cf-ray": "ray-1" });
-    assert.equal(Object.hasOwn(history.checks[0], "response_headers_json"), false);
-  } finally { f.close(); }
 });

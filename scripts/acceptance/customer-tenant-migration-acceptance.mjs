@@ -660,7 +660,6 @@ async function main() {
       "tenant-migrations/0010_monthly_request_plan_policies.sql",
       "tenant-migrations/0011_canonical_ef_credit_rate_policy_v2.sql",
       "tenant-migrations/0021_extract_measurement_receipts.sql",
-      "tenant-migrations/0023_monitor_response_diagnostics.sql",
     ];
     for (const path of newCustomerMigrations) {
       await applyMigration(tenantDatabaseName, configPath, path);
