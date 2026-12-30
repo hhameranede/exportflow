@@ -26,14 +26,14 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 ### Map a site
 - Call `web_map` with a caller-selected seed URL. It starts a durable same-origin Map task that recursively follows sitemap/index declarations and discovered page links, deduplicating canonical URLs.
 - Unless the user supplies `maxUrls`, Map continues until its sitemap/link frontier is exhausted or Cloudflare Durable Object storage backpressure pauses the task. There is no fixed product-level URL ceiling; physical Cloudflare account/storage limits still apply.
-- Treat the returned task identifier as the handle for subsequent steps. Poll `web_task_status` until the task reaches a terminal state; report partial completion or storage backpressure honestly.
+- Treat the returned task identifier as the handle for subsequent steps. Call `web_map` with action=status until the task reaches a terminal state; report partial completion or storage backpressure honestly.
 - Retrieve retained URL results with `web_map` using action=urls. Read at most 10 URLs per call and continue with the returned `page.nextCursor` until `page.hasMore=false`.
 - Explain that results are same-origin site URLs, not a list of websites across the internet. Respect returned robots.txt, sitemap, and static-link limitations.
 
 ### Crawl multiple pages
 - Call `web_crawl` with the seed URL and a page/depth limit appropriate to the request. Defaults to 100 pages and supports up to 500 pages at depth 5, with 128 KiB per page and 32 MiB aggregate task bytes.
 - Treat the returned task identifier as the handle for subsequent steps.
-- Poll `web_task_status` until the task reaches a terminal state; do not imply completion while it is queued or running.
+- Call `web_crawl` with action=status until the task reaches a terminal state; do not imply completion while it is queued or running.
 - Retrieve retained page bodies with `web_crawl` using action=pages. Read at most 10 pages per call and continue with the returned cursor until the requested range is covered or no cursor remains.
 - Report actual pages collected, truncation/limits, and source URLs. Do not claim the crawl covered the whole site unless the result proves that.
 
@@ -70,7 +70,7 @@ Never claim a monitor was created, updated, paused, resumed, or deleted unless t
 ## Tasks, credits, and retries
 
 - Use `web_map`, `web_crawl`, or `web_research` with their `action=status` variants to read only the authenticated tenant's tasks.
-- Use `web_crawl_pages` for retained Crawl bodies and cursor-based pagination.
+- Use `web_crawl` with action=pages for retained Crawl bodies and cursor-based pagination.
 - For a Research Task whose status includes `persistence.resultPagination.available=true`, call `web_research` with `action=results` and an optional `limit` (1–10). Continue with the returned `page.nextCursor` until `page.hasMore=false`. Each page contains source-level extraction results, errors, and source identity; the task manifest retains aggregate counts and selected-source summary. Do not treat an empty inline `results` array in the compact manifest as an empty Research run.
 - Use `web_credit_quote` only with a valid completed task ID when the user asks about its EF Credit cost or remaining balance. It is read-only; do not describe it as reserving or charging credits.
 - Do not retry non-idempotent task or monitor creation blindly. Reuse a supplied idempotency key when retrying the same operation.
