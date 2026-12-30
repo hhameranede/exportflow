@@ -1635,3 +1635,19 @@ test("MCP connection diagnostics remain silent unless explicitly enabled", async
     console.log = originalLog;
   }
 });
+
+
+test("combined MCP tools advertise every action scope required by OAuth", async () => {
+  const { worker, env } = await makeWorker({ env: {
+    WEBSITE_MONITORING_ENABLED: "true",
+    MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
+  } });
+  const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  const byName = Object.fromEntries(body.result.tools.map((tool) => [tool.name, tool]));
+  assert.deepEqual(byName.web_map.securitySchemes[0].scopes, ["tasks:read", "tasks:map"]);
+  assert.deepEqual(byName.web_crawl.securitySchemes[0].scopes, ["tasks:read", "tasks:crawl"]);
+  assert.deepEqual(byName.web_research.securitySchemes[0].scopes, ["tasks:read", "tasks:research"]);
+  assert.deepEqual(byName.web_monitor.securitySchemes[0].scopes, ["monitors:read", "monitors:write"]);
+});
