@@ -962,3 +962,19 @@ test("OAuth consent accepts Monitoring-only capability grants", async () => {
   assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:write"), true);
   assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("unknown:scope"), false);
 });
+
+
+test("OAuth consent reference is versioned per selected tenant for one-time contract re-consent", async () => {
+  const { buildTenantOAuthConsentReference, MCP_CONSENT_CONTRACT_VERSION } =
+    await import("../src/core/tenant-membership.js");
+  assert.equal(MCP_CONSENT_CONTRACT_VERSION, "2026-12-30-v2");
+  assert.equal(
+    buildTenantOAuthConsentReference("tenant_personal_123"),
+    "tenant_personal_123::exportflow-mcp-consent::2026-12-30-v2",
+  );
+  assert.notEqual(
+    buildTenantOAuthConsentReference("tenant_personal_123"),
+    buildTenantOAuthConsentReference("tenant_personal_456"),
+    "consent must remain isolated to the selected tenant",
+  );
+});
