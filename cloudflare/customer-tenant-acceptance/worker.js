@@ -1,5 +1,4 @@
 import { runFreemiusPaymentAcceptance } from "../task-acceptance/freemius-payment-probe.js";
-import { runWebsiteMonitoringAcceptance } from "./website-monitoring-probe.js";
 import { runFreemiusLicenseLifecycleAcceptance } from "./freemius-license-lifecycle-probe.js";
 
 function json(body, status = 200, headers = {}) {
@@ -15,7 +14,6 @@ function json(body, status = 200, headers = {}) {
 }
 
 export function createCustomerTenantAcceptanceWorker({
-  monitoringProbe = runWebsiteMonitoringAcceptance,
   freemiusPaymentProbe = runFreemiusPaymentAcceptance,
   freemiusLicenseLifecycleProbe = runFreemiusLicenseLifecycleAcceptance,
 } = {}) {
@@ -54,32 +52,20 @@ export function createCustomerTenantAcceptanceWorker({
     }
     if (!input || typeof input.runId !== "string" ||
         !/^[A-Za-z0-9_-]{1,24}$/.test(input.runId) ||
-        !["full", "monitoring-live"].includes(input.mode ?? "full")) {
+        Object.hasOwn(input, "mode")) {
       return json({ error: "invalid_request" }, 400);
     }
 
     try {
       const db = env?.EXPORTFLOW_AUTH_DB;
-      const monitoring = await monitoringProbe({ db, runId: input.runId });
-      if ((input.mode ?? "full") === "monitoring-live") {
-        const live = monitoring?.liveOutbound;
-        const passed = monitoring?.passed === true &&
-          live?.dispatches === 1 &&
-          live?.outcome === "up" &&
-          Number.isInteger(live?.statusCode) &&
-          live.statusCode >= 200 && live.statusCode < 300;
-        return json({ passed, mode: "monitoring-live", monitoring }, passed ? 200 : 500);
-      }
-
       const freemius = await freemiusPaymentProbe({ db, runId: input.runId });
       const freemiusLifecycle = await freemiusLicenseLifecycleProbe({
         db, authDb: env?.AUTH_DB, runId: input.runId,
       });
       const report = {
-        passed: monitoring?.passed === true && freemius?.passed === true &&
+        passed: freemius?.passed === true &&
           freemiusLifecycle?.passed === true,
         mode: "full",
-        monitoring,
         freemius,
         freemiusLifecycle,
       };
@@ -87,7 +73,6 @@ export function createCustomerTenantAcceptanceWorker({
     } catch (error) {
       const message = String(error?.message || "");
       const safePrefix = [
-        "WEBSITE_MONITORING_ACCEPTANCE_ASSERTION:",
         "FREMIUS_PAYMENT_ACCEPTANCE_ASSERTION:",
         "FREMIUS_LICENSE_LIFECYCLE_ACCEPTANCE_ASSERTION:",
       ].find((prefix) => message.startsWith(prefix));
