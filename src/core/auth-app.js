@@ -95,15 +95,12 @@ const MCP_SCOPES = Object.freeze([
   "openid", "profile", "email", "offline_access",
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
   "tasks:research", "tasks:read", "tasks:screenshot",
-  "monitors:read", "monitors:write",
 ]);
 
-// OAuth consent must accept any valid ExportFlow execution capability, including
-// Monitoring-only grants. All requested scopes are still checked against MCP_SCOPES.
+// OAuth consent accepts the currently supported ExportFlow execution capabilities.
 export const MCP_CONSENT_CAPABILITY_SCOPES = new Set([
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
   "tasks:research", "tasks:read", "tasks:screenshot",
-  "monitors:read", "monitors:write",
 ]);
 
 const OAUTH_DISCOVERY_ALIAS_PATHS = new Set([
