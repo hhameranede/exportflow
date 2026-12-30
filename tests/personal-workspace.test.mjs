@@ -26,7 +26,7 @@ function createDb({ freePlan = true, existing = null, beforeBatch = null } = {})
         if (sql.includes("INSERT INTO tenants")) {
           const [userId, tenantId, createdAt] = params;
           const hasMembership = [...memberships.values()].some(
-            (row) => row.user_id === userId && row.status === "active",
+            (row) => row.user_id === userId && row.status === "active" && !row.tenant_id.startsWith("freemius-sandbox-"),
           );
           const canCreate = freePlan && !hasMembership;
           if (canCreate && !tenants.has(tenantId)) {
@@ -74,7 +74,7 @@ function createDb({ freePlan = true, existing = null, beforeBatch = null } = {})
           }
           if (sql.includes("FROM tenant_memberships AS m")) {
             return [...memberships.values()].find(
-              (row) => row.user_id === params[0] && row.status === "active",
+              (row) => row.user_id === params[0] && row.status === "active" && !row.tenant_id.startsWith("freemius-sandbox-"),
             ) || null;
           }
           throw new Error("Unexpected query.");
@@ -172,6 +172,22 @@ test("an existing active membership is preserved and never auto-joins another te
   assert.equal(result.created, false);
   assert.equal(db.tenants.size, 1);
   assert.equal(db.memberships.size, 1);
+});
+
+test("an isolated Sandbox mirror does not become the default workspace or block Free provisioning", async () => {
+  const db = createDb({
+    existing: { userId: "user_sandbox_mirror", tenantId: "freemius-sandbox-user_sandbox_mirror", role: "owner" },
+  });
+  const result = await provisionPersonalWorkspace({
+    db,
+    userId: "user_sandbox_mirror",
+    cryptoImpl: deterministicCrypto,
+  });
+  assert.match(result.tenantId, /^tenant_personal_[a-f0-9]{40}$/);
+  assert.equal(result.role, "owner");
+  assert.equal(result.created, true);
+  assert.equal(db.memberships.size, 2);
+  assert.equal(db.memberships.has("user_sandbox_mirror:freemius-sandbox-user_sandbox_mirror"), true);
 });
 
 test("missing active Free policy fails closed without creating an orphan tenant", async () => {
