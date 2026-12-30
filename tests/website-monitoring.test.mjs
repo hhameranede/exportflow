@@ -118,7 +118,7 @@ test("Monitoring probes omit conditional validators to match ordinary Fetch requ
     assert.equal(result.completed, 1);
     assert.equal(requestHeaders["if-none-match"], undefined);
     assert.equal(requestHeaders["if-modified-since"], undefined);
-    assert.equal(requestHeaders.accept, "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9");
+    assert.equal(requestHeaders.accept, "text/html,application/xhtml+xml,application/json,text/csv,text/plain;q=0.9");
     assert.equal(requestHeaders["user-agent"], "ExportFlow/0.6 (+https://exportflow.me)");
     const check = f.sqlite.prepare("SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1").get();
     assert.equal(check.outcome, "up");
