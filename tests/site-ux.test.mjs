@@ -61,8 +61,8 @@ test("authenticated visitors are redirected from sign-in and sign-up to the corr
 test("MCP OAuth sign-in preserves the signed authorization return across every account entry path", () => {
   assert.match(
     MARKETING_JS,
-    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(oauthQuery\) return localeHref\("\/oauth\/select-tenant"\) \+ "\?" \+ oauthQuery;/,
-    "OAuth sign-in must resume at the signed workspace-selection route instead of /account",
+    /var oauthQuery = signedOAuthQueryFromLocation\(\);[\s\S]*?if \(oauthQuery\) return localeHref\("\/oauth\/consent"\) \+ "\?" \+ oauthQuery;/,
+    "OAuth sign-in must resume directly at consent on the default workspace instead of /account",
   );
   assert.match(
     MARKETING_JS,
