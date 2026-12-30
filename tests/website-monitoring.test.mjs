@@ -101,112 +101,28 @@ test("scheduler records an HTTP success without storing a response body", async 
   }
 });
 
-test("scheduler reuses safe HTTP validators and accepts a 304 response", async () => {
-  const f = fixture();
-  try {
-    const clock = { value: "2026-12-17T00:01:00.000Z" };
-    await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"monitor-v1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
-    clock.value = "2026-12-17T00:06:31.000Z";
-    let conditionalHeaders;
-    const result = await d1Fetch(f.db, async (_url, init) => {
-      conditionalHeaders = init.headers;
-      return fakeResponse(304);
-    }, clock);
-    assert.equal(result.completed, 1);
-    assert.equal(conditionalHeaders["if-none-match"], '"monitor-v1"');
-    assert.equal(conditionalHeaders["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
-    const check = f.sqlite.prepare("SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1").get();
-    assert.equal(check.outcome, "up");
-    assert.equal(check.status_code, 304);
-  } finally {
-    f.close();
-  }
-});
-
-test("cross-origin redirects do not forward origin-specific validators", async () => {
+test("Monitoring probes omit conditional validators to match ordinary Fetch requests", async () => {
   const f = fixture();
   try {
     const clock = { value: "2026-12-17T00:01:00.000Z" };
     await d1Fetch(f.db, async () => fakeResponse(200, {
-      etag: '"origin-validator"',
+      etag: '"stored-validator"',
       "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
     }), clock);
     clock.value = "2026-12-17T00:06:31.000Z";
-    let redirectHeaders;
-    let calls = 0;
+    let requestHeaders;
     const result = await d1Fetch(f.db, async (_url, init) => {
-      calls += 1;
-      if (calls === 1) {
-        return fakeResponse(302, { location: "https://status.example.net/health" });
-      }
-      redirectHeaders = init.headers;
+      requestHeaders = init.headers;
       return fakeResponse(200);
     }, clock);
     assert.equal(result.completed, 1);
-    assert.equal(calls, 2);
-    assert.equal(redirectHeaders["if-none-match"], undefined);
-    assert.equal(redirectHeaders["if-modified-since"], undefined);
-  } finally {
-    f.close();
-  }
-});
-
-test("cross-origin redirect validators are not persisted for the next scheduled probe", async () => {
-  const f = fixture();
-  try {
-    const clock = { value: "2026-12-17T00:01:00.000Z" };
-
-    await d1Fetch(f.db, async (_url, init) => {
-      assert.equal(init.headers["if-none-match"], undefined);
-      assert.equal(init.headers["if-modified-since"], undefined);
-      return fakeResponse(200, {
-        etag: '"origin-a-v1"',
-        "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT",
-      });
-    }, clock);
-
-    clock.value = "2026-12-17T00:06:31.000Z";
-    let redirectCalls = 0;
-    await d1Fetch(f.db, async (url, init) => {
-      redirectCalls += 1;
-      if (redirectCalls === 1) {
-        assert.equal(url, "https://example.com/");
-        assert.equal(init.headers["if-none-match"], '"origin-a-v1"');
-        assert.equal(init.headers["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
-        return fakeResponse(302, { location: "https://status.example.net/health" });
-      }
-      assert.equal(url, "https://status.example.net/health");
-      assert.equal(init.headers["if-none-match"], undefined);
-      assert.equal(init.headers["if-modified-since"], undefined);
-      return fakeResponse(200, {
-        etag: '"origin-b-v9"',
-        "last-modified": "Thu, 17 Dec 2026 09:00:00 GMT",
-      });
-    }, clock);
-
-    assert.equal(redirectCalls, 2);
-    const afterRedirect = f.sqlite.prepare(
-      "SELECT etag,last_modified FROM monitors WHERE monitor_id='monitor_001'",
-    ).get();
-    assert.equal(afterRedirect.etag, '"origin-a-v1"');
-    assert.equal(afterRedirect.last_modified, "Wed, 16 Dec 2026 10:00:00 GMT");
-
-    clock.value = "2026-12-17T00:12:02.000Z";
-    let nextRunHeaders;
-    const nextRun = await d1Fetch(f.db, async (url, init) => {
-      assert.equal(url, "https://example.com/");
-      nextRunHeaders = init.headers;
-      return fakeResponse(304);
-    }, clock);
-
-    assert.equal(nextRun.completed, 1);
-    assert.equal(nextRunHeaders["if-none-match"], '"origin-a-v1"');
-    assert.equal(nextRunHeaders["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
-    const latestCheck = f.sqlite.prepare(
-      "SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1",
-    ).get();
-    assert.equal(latestCheck.outcome, "up");
-    assert.equal(latestCheck.status_code, 304);
+    assert.equal(requestHeaders["if-none-match"], undefined);
+    assert.equal(requestHeaders["if-modified-since"], undefined);
+    assert.equal(requestHeaders.accept, "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9");
+    assert.equal(requestHeaders["user-agent"], "ExportFlow/0.6 (+https://exportflow.me)");
+    const check = f.sqlite.prepare("SELECT outcome,status_code FROM monitor_checks ORDER BY checked_at DESC LIMIT 1").get();
+    assert.equal(check.outcome, "up");
+    assert.equal(check.status_code, 200);
   } finally {
     f.close();
   }
