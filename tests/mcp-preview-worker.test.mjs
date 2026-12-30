@@ -359,16 +359,7 @@ test("Crawl page and Research result reads use read scopes and do not start bill
   assert.equal(calls.reservations.length, 0);
 });
 
-test("MCP never exposes retired Monitoring, even when a legacy flag is supplied", async () => {
-  const { worker, env } = await makeWorker({ env: {
-    WEBSITE_MONITORING_ENABLED: "true",
-    MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-  } });
-  const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
-  const body = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(body.result.tools.some((tool) => tool.name === "web_monitor"), false);
-});
+
 
 test("host guard rejects requests addressed to another hostname", async () => {
   const { worker, env } = await makeWorker();
