@@ -38,7 +38,7 @@ function createDb({ freePlan = true, existing = null, beforeBatch = null } = {})
         } else if (sql.includes("INSERT INTO tenant_memberships")) {
           const [membershipId, userId, tenantId, createdAt] = params;
           const hasMembership = [...memberships.values()].some(
-            (row) => row.user_id === userId && row.status === "active",
+            (row) => row.user_id === userId && row.status === "active" && !row.tenant_id.startsWith("freemius-sandbox-"),
           );
           const tenant = tenants.get(tenantId);
           const key = userId + ":" + tenantId;
