@@ -95,12 +95,6 @@
               "prompt": "Show me the website monitors in my ExportFlow workspace.",
               "tools_triggered": "web_monitor",
               "expected_behavior": "Call web_monitor with action=list and return only monitors belonging to the authenticated tenant. Listing is read-only and does not create a Monitor or dispatch a Probe."
-            },
-            {
-              "description": "List tenant-scoped website monitors",
-              "prompt": "Show me the website monitors in my ExportFlow workspace.",
-              "tools_triggered": "web_monitor",
-              "expected_behavior": "Call web_monitor with action=list and return only monitors belonging to the authenticated tenant. Listing is read-only and does not create a Monitor or dispatch a Probe."
             }
           ],
           "negative": [
