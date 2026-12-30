@@ -11,6 +11,7 @@ import {
 } from "../src/core/tenant-membership.js";
 
 const rowsV8 = [
+  { membership_id: "mem_sandbox", membership_version: 1, user_id: "user_1", tenant_id: "freemius-sandbox-user_1", role: "owner", plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "sandbox-v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_1", membership_version: 1, user_id: "user_1", tenant_id: "tenant_1", role: "owner", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_2", membership_version: 1, user_id: "user_1", tenant_id: "tenant_2", role: "member", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_3", membership_version: 1, user_id: "user_1", tenant_id: "tenant_3", role: "member", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "revoked", tenant_status: "active", plan_status: "active" },
@@ -28,7 +29,8 @@ function makeMembershipDbV8() {
           if (!sql.includes("FROM tenant_memberships AS m")) throw new Error("Unexpected SQL.");
           return { results: rowsV8.filter(row =>
             row.user_id === params[0] && row.status === "active" &&
-            row.tenant_status === "active" && row.plan_status === "active"
+            row.tenant_status === "active" && row.plan_status === "active" &&
+            !row.tenant_id.startsWith("freemius-sandbox-")
           ).map(({ membership_id, user_id, tenant_id, role, membership_version, plan_code, quota_period, request_limit, policy_version }) =>
             ({ membership_id, user_id, tenant_id, role, membership_version, plan_code, quota_period, request_limit, policy_version })
           ) };
@@ -40,7 +42,8 @@ function makeMembershipDbV8() {
           }
           if (sql.includes("FROM tenant_memberships AS m")) {
             const row = rowsV8.find(item => item.user_id === params[0] && item.tenant_id === params[1] &&
-              item.status === "active" && item.tenant_status === "active" && item.plan_status === "active");
+              item.status === "active" && item.tenant_status === "active" && item.plan_status === "active" &&
+              !item.tenant_id.startsWith("freemius-sandbox-"));
             if (!row) return null;
             const { membership_id, user_id, tenant_id, role, membership_version, plan_code, quota_period, request_limit, policy_version } = row;
             return { membership_id, user_id, tenant_id, role, membership_version, plan_code, quota_period, request_limit, policy_version };
@@ -61,6 +64,7 @@ test("active membership lookup excludes revoked memberships", async () => {
   const db = makeMembershipDbV8();
   const all = await listActiveTenantMemberships(db, "user_1");
   assert.deepEqual(all.map(item => item.tenantId), ["tenant_1", "tenant_2"]);
+  assert.equal(all.some(item => item.tenantId.startsWith("freemius-sandbox-")), false);
   assert.equal(await getActiveTenantMembership(db, "user_1", "tenant_3"), null);
 });
 
@@ -75,6 +79,11 @@ test("tenant selection persists only for an active membership and expires within
   assert.equal(selected.expiresAt, "2026-11-21T10:10:00.000Z");
   assert.equal(await storeOAuthTenantSelection(db, {
     sessionId: "session_1", userId: "user_1", tenantId: "tenant_3",
+    now: () => "2026-11-21T10:00:00.000Z",
+    sessionExpiresAt: "2026-11-21T11:00:00.000Z",
+  }), null);
+  assert.equal(await storeOAuthTenantSelection(db, {
+    sessionId: "session_sandbox", userId: "user_1", tenantId: "freemius-sandbox-user_1",
     now: () => "2026-11-21T10:00:00.000Z",
     sessionExpiresAt: "2026-11-21T11:00:00.000Z",
   }), null);
@@ -131,6 +140,21 @@ test("OAuth tenant principal is resolved from current D1 membership and scope cl
   assert.equal(principal.userId, "user_1");
   assert.equal(principal.authMethod, "oauth2");
   assert.deepEqual(principal.scopes, ["openid", "tasks:fetch", "tasks:map"]);
+});
+
+test("OAuth cannot select or authenticate a Sandbox mirror as the customer workspace", async () => {
+  const db = makeMembershipDbV8();
+  assert.equal(await getActiveTenantMembership(db, "user_1", "freemius-sandbox-user_1"), null);
+  await assert.rejects(
+    resolveOAuthTenantPrincipal(db, {
+      sub: "user_1",
+      scope: "tasks:fetch",
+      "https://exportflow.me/claims/tenant": {
+        id: "freemius-sandbox-user_1", membership_id: "mem_sandbox", membership_version: 1
+      }
+    }),
+    (error) => error.code === "TENANT_MEMBERSHIP_INACTIVE"
+  );
 });
 
 test("OAuth tokens issued before membership changes are rejected", async () => {
