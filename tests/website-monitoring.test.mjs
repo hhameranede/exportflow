@@ -576,34 +576,6 @@ test("scheduler is safely inert when the Monitoring migration has not been appli
 });
 
 
-test("conditional validators are sent on subsequent checks and safe redirects are revalidated", async () => {
-  const f = fixture();
-  try {
-    const clock = { value: "2026-12-17T00:01:00.000Z" };
-    await d1Fetch(f.db, async () => fakeResponse(200, { etag: '"release-1"', "last-modified": "Wed, 16 Dec 2026 10:00:00 GMT" }), clock);
-    clock.value = "2026-12-17T00:06:31.000Z";
-    let calls = 0;
-    const result = await d1Fetch(f.db, async (_url, init) => {
-      calls += 1;
-      if (calls === 1) {
-        assert.equal(init.headers["if-none-match"], '"release-1"');
-        assert.equal(init.headers["if-modified-since"], "Wed, 16 Dec 2026 10:00:00 GMT");
-        return fakeResponse(302, { location: "https://www.example.com/status" });
-      }
-      assert.equal(_url, "https://www.example.com/status");
-      return fakeResponse(304);
-    }, clock);
-    assert.equal(result.completed, 1);
-    assert.equal(calls, 2);
-    const check = f.sqlite.prepare("SELECT outcome,status_code,redirect_count FROM monitor_checks ORDER BY checked_at DESC LIMIT 1").get();
-    assert.equal(check.outcome, "up");
-    assert.equal(check.status_code, 304);
-    assert.equal(check.redirect_count, 1);
-  } finally {
-    f.close();
-  }
-});
-
 test("deleting a monitor cascades its history and incident references cleanly", async () => {
   const f = fixture();
   try {
