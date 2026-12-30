@@ -198,17 +198,7 @@ test("Production Platform and MCP share the Browser Session Pool and Screenshot 
 });
 
 
-test("Production Platform and MCP enable the reviewed Website Monitoring v2 gates", () => {
-  for (const flag of [
-    "WEBSITE_MONITORING_ENABLED",
-    "WEBSITE_MONITORING_SCHEDULER_ENABLED",
-    "WEBSITE_MONITORING_BILLING_ENABLED",
-    "WEBSITE_MONITORING_RETENTION_ENABLED",
-  ]) {
-    assert.match(platformConfig, new RegExp("^" + flag + "\\s*=\\s*\"true\"\\s*$", "m"), "Platform must explicitly enable " + flag + ".");
-  }
-  for (const config of [platformConfig, mcpConfig]) {
-    assert.match(config, new RegExp("^EF_CREDITS_BILLING_ENABLED\\s*=\\s*\"true\"\\s*$", "m"));
-  }
-  assert.match(mcpConfig, new RegExp("^WEBSITE_MONITORING_ENABLED\\s*=\\s*\"true\"\\s*$", "m"));
+test("Production Platform and MCP configs do not enable retired Website Monitoring", () => {
+  assert.doesNotMatch(platformConfig, /WEBSITE_MONITORING_/);
+  assert.doesNotMatch(mcpConfig, /WEBSITE_MONITORING_/);
 });
