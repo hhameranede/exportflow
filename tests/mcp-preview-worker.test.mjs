@@ -141,6 +141,11 @@ async function makeWorker(options = {}) {
   return { worker, env, calls, taskFixture };
 }
 
+test("MCP worker has no Freemius checkout or Sandbox execution integration", () => {
+  const source = readFileSync(new URL("../src/mcp/preview-worker.js", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /freemius|sandboxLaneRequested|lane=sandbox/i);
+});
+
 test("Streamable HTTP negotiates media types exactly and accepts valid quality parameters", async () => {
   const { worker, env } = await makeWorker();
   const valid = makeRequest(jsonRpc("tools/list"), {
