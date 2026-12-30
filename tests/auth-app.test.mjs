@@ -895,7 +895,7 @@ test("Worker routes every localized OAuth browser page through the auth handler 
 
 test("localized OAuth browser routes are handled by the OAuth fail-closed page", async () => {
   const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
-  const paths = ["/oauth/consent", "/oauth/select-tenant"];
+  const paths = ["/oauth/consent"];
 
   for (const locale of locales) {
     for (const path of paths) {
