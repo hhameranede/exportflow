@@ -624,7 +624,7 @@ test("transient HTTP failures retry once inside one billable logical Probe", asy
     assert.equal(result.results[0].outcome, "up");
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 1);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations WHERE status='settled'").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLE'").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLEMENT'").get().count, 1);
   } finally {
     f.close();
   }
@@ -644,7 +644,7 @@ test("transient HTTP failures stop after one retry and settle the same logical P
     assert.equal(result.results[0].outcome, "http_error");
     assert.equal(result.results[0].statusCode, 503);
     assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLE'").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLEMENT'").get().count, 1);
   } finally {
     f.close();
   }
