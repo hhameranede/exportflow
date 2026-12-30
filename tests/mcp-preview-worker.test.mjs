@@ -142,7 +142,7 @@ async function makeWorker(options = {}) {
 }
 
 test("MCP worker has no Freemius checkout or Sandbox execution integration", () => {
-  const source = readFileSync(new URL("../src/mcp/preview-worker.js", import.meta.url), "utf8");
+  const source = readFileSync(new globalThis.URL("../src/mcp/preview-worker.js", import.meta.url), "utf8");
   assert.doesNotMatch(source, /freemius|sandboxLaneRequested|lane=sandbox/i);
 });
 
