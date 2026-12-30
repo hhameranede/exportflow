@@ -6,7 +6,6 @@ export const AUTH_ROUTES = [
   ["/account", "Account", "Manage your ExportFlow profile, connected accounts, security, and sessions.", "auth-account"],
   ["/workspace", "Workspace", "Manage workspace API keys and review execution history for REST and MCP integrations.", "auth-workspace"],
   ["/oauth/consent", "Authorize ExportFlow", "Review the permissions requested by this application.", "auth-oauth-consent"],
-  ["/oauth/select-tenant", "Select a workspace", "Choose the ExportFlow workspace for this connection.", "auth-oauth-select-tenant"],
 ];
 
 const EN_COPY = {
@@ -817,29 +816,6 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
         '</section>' +
       '</div>';
     return authFrame(escapeHtml(c.oauthConsentKicker), escapeHtml(c.oauthConsentTitle), escapeHtml(c.oauthConsentLead), content);
-  }
-
-  if (type === "auth-oauth-select-tenant") {
-    const content =
-      '<div class="ef-oauth-shell">' +
-        oauthProgress("workspace", c, escapeHtml) +
-        '<section class="ef-oauth-panel" aria-labelledby="oauth-workspace-heading">' +
-          '<div class="ef-oauth-section-head"><div><h2 id="oauth-workspace-heading">' + escapeHtml(c.oauthWorkspaceScopeTitle) + '</h2>' +
-            '<p>' + escapeHtml(c.oauthWorkspaceScopeDesc) + '</p></div>' +
-            '<span class="ef-oauth-step-tag">01 / 02</span></div>' +
-          '<form class="ef-auth-form ef-oauth-tenant-form" data-oauth-tenant-form>' +
-            '<div class="ef-field ef-oauth-tenant-field"><label for="oauth-tenant-choice">' + escapeHtml(c.workspaceLabel) + '</label>' +
-              '<select id="oauth-tenant-choice" name="tenantId" required aria-describedby="oauth-workspace-note"><option value="">' + escapeHtml(c.loadingWorkspaces) + '</option></select>' +
-            '</div>' +
-            '<p class="ef-acc-card-desc" id="oauth-workspace-note">' + escapeHtml(c.oauthSelectNote) + '</p>' +
-            '<div class="ef-oauth-actions">' +
-              '<button type="submit" class="ef-btn ef-btn-primary ef-btn-full" disabled data-oauth-tenant-submit>' + escapeHtml(c.continueBtn) + '</button>' +
-            '</div>' +
-            '<p class="ef-form-banner" data-oauth-flow-status role="status" aria-live="polite"></p>' +
-          '</form>' +
-        '</section>' +
-      '</div>';
-    return authFrame(escapeHtml(c.oauthSelectKicker), escapeHtml(c.oauthSelectTitle), escapeHtml(c.oauthSelectLead), content);
   }
 
   if (type === "auth-signin") {

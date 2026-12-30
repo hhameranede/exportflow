@@ -543,7 +543,7 @@ function buildAuthOptions(env, status) {
         clientRegistrationAllowedResources: [oauthEndpoints.resource],
         grantTypes: ["authorization_code", "refresh_token"],
         postLogin: {
-          page: "/oauth/select-tenant",
+          page: "/oauth/consent",
           consentReferenceId: async ({ user, session }) => {
             if (!user?.emailVerified || !session?.id) {
               throw new Error("A verified user session is required before issuing tenant-scoped OAuth consent.");
@@ -555,27 +555,27 @@ function buildAuthOptions(env, status) {
             if (!selected) throw new Error("An active tenant selection is required before OAuth consent.");
             return buildTenantOAuthConsentReference(selected.tenantId);
           },
-          shouldRedirect: async ({ user, session, isContinuation }) => {
+          shouldRedirect: async ({ user, session }) => {
             if (!user?.emailVerified || !user?.id || !session?.id) return true;
+            // MCP always uses the account's single default customer workspace.
+            // Sandbox mirrors are excluded by the membership service and can
+            // never trigger an interactive workspace picker.
+            await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
+            const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
+            const defaultWorkspace = memberships[0];
+            if (!defaultWorkspace) return true;
             const selected = await getSelectedOAuthTenant(env.EXPORTFLOW_AUTH_DB, {
               sessionId: session.id,
               userId: user.id,
             });
-            if (selected) return false;
-            if (!isContinuation) {
-              await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
-              const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
-              if (memberships.length === 1) {
-                const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
-                  sessionId: session.id,
-                  userId: user.id,
-                  tenantId: memberships[0].tenantId,
-                  sessionExpiresAt: session.expiresAt,
-                });
-                return !stored;
-              }
-            }
-            return true;
+            if (selected?.tenantId === defaultWorkspace.tenantId) return false;
+            const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
+              sessionId: session.id,
+              userId: user.id,
+              tenantId: defaultWorkspace.tenantId,
+              sessionExpiresAt: session.expiresAt,
+            });
+            return !stored;
           },
         },
         customAccessTokenClaims: async ({ user, referenceId }) => (
@@ -1057,7 +1057,7 @@ export async function handleAuthRequest(request, env = {}) {
 }
 
 
-const OAUTH_BROWSER_PATHS = new Set(["/oauth/consent", "/oauth/select-tenant"]);
+const OAUTH_BROWSER_PATHS = new Set(["/oauth/consent"]);
 const OAUTH_BROWSER_HEADERS = Object.freeze({
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",

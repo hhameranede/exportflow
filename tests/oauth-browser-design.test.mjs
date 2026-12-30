@@ -28,26 +28,13 @@ test("OAuth consent renders a scoped, reviewable permission summary without chan
   assert.match(html, /data-oauth-flow-status/);
 });
 
-test("OAuth tenant selection retains the existing form contract and accessible description", () => {
-  const html = render("auth-oauth-select-tenant", "en");
-  assert.match(html, /ef-oauth-progress/);
-  assert.match(html, /data-oauth-tenant-form/);
-  assert.match(html, /id="oauth-tenant-choice"/);
-  assert.match(html, /aria-describedby="oauth-workspace-note"/);
-  assert.match(html, /data-oauth-tenant-submit/);
-  assert.match(html, /data-oauth-flow-status/);
-});
-
 test("Arabic OAuth pages render Arabic labels while preserving the same interaction hooks", () => {
   const consent = render("auth-oauth-consent", "ar", {
     clientId: "client_ar_123",
     scopes: ["tasks:fetch"],
   });
-  const tenant = render("auth-oauth-select-tenant", "ar");
   assert.match(consent, /الصلاحيات/);
   assert.match(consent, /data-oauth-consent-accept/);
-  assert.match(tenant, /مساحة العمل/);
-  assert.match(tenant, /data-oauth-tenant-form/);
 });
 
 

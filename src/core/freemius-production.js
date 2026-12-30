@@ -76,6 +76,7 @@ async function findLocalOwner({ authDb, tenantDb, email }) {
     "SELECT m.tenant_id FROM tenant_memberships AS m " +
     "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
     "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+    "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
     "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
   ).bind(rows[0].id).all();
   const ownerRows = owners?.results || [];
@@ -364,6 +365,7 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
       "SELECT m.tenant_id FROM tenant_memberships AS m " +
       "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
       "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
       "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
     ).bind(session.user.id).all();
     let ownerRows = owners?.results || [];
@@ -385,6 +387,7 @@ export async function handleFreemiusProductionCheckoutOptions(request, env = {},
         "SELECT m.tenant_id FROM tenant_memberships AS m " +
         "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
         "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+        "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
         "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
       ).bind(session.user.id).all();
       ownerRows = owners?.results || [];
@@ -518,6 +521,7 @@ export async function handleFreemiusTopupCheckoutOptions(request, env = {}, auth
       "SELECT m.tenant_id FROM tenant_memberships AS m " +
       "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
       "WHERE m.user_id = ?1 AND m.role = 'owner' AND m.status = 'active' AND t.status = 'active' " +
+      "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
       "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 2",
     ).bind(session.user.id).all();
     const ownerRows = owners?.results || [];

@@ -4,9 +4,12 @@ import test from "node:test";
 import { createWorker } from "../src/index.js";
 
 function billingDatabase() {
+  const queries = [];
   return {
+    queries,
     async batch() { return []; },
     prepare(sql) {
+      queries.push(sql);
       return {
         bind(...values) {
           return {
@@ -51,6 +54,7 @@ test("Production Freemius checkout is routed before the generic Better Auth hand
   const worker = createWorker({
     freemiusProductionCheckoutOptions: { auth },
   });
+  const tenantDb = billingDatabase();
   const env = {
     BETTER_AUTH_URL: "https://exportflow.me",
     FREEMIUS_PRODUCTION_ENABLED: "true",
@@ -62,7 +66,7 @@ test("Production Freemius checkout is routed before the generic Better Auth hand
     FREEMIUS_API_KEY: "live-api-test-key",
     FREEMIUS_SECRET_KEY: "live-secret-test-key",
     FREEMIUS_PUBLIC_KEY: "pk_live_test",
-    EXPORTFLOW_AUTH_DB: billingDatabase(),
+    EXPORTFLOW_AUTH_DB: tenantDb,
     AUTH_DB: billingDatabase(),
   };
   const response = await worker.fetch(
@@ -87,4 +91,7 @@ test("Production Freemius checkout is routed before the generic Better Auth hand
   assert.equal(body.checkoutOptions.billing_cycle, "monthly");
   assert.equal(body.checkoutOptions.plan_id, undefined);
   assert.equal(body.checkoutOptions.sandbox, undefined);
+  const ownerLookup = tenantDb.queries.find((sql) => sql.includes("FROM tenant_memberships"));
+  assert.match(ownerLookup || "", /NOT LIKE 'freemius-sandbox-%'/,
+    "Live checkout must resolve the customer workspace, never a Sandbox mirror");
 });

@@ -7,6 +7,7 @@ JOIN tenants AS t ON t.tenant_id = m.tenant_id
 JOIN plan_policies AS p ON p.plan_code = t.plan_code
 WHERE m.user_id = ?1 AND m.status = 'active'
   AND t.status = 'active' AND p.status = 'active'
+  AND m.tenant_id NOT LIKE 'freemius-sandbox-%'
 ORDER BY m.created_at ASC, m.tenant_id ASC
 `;
 
@@ -19,6 +20,7 @@ JOIN tenants AS t ON t.tenant_id = m.tenant_id
 JOIN plan_policies AS p ON p.plan_code = t.plan_code
 WHERE m.user_id = ?1 AND m.tenant_id = ?2
   AND m.status = 'active' AND t.status = 'active' AND p.status = 'active'
+  AND m.tenant_id NOT LIKE 'freemius-sandbox-%'
 LIMIT 1
 `;
 

@@ -877,7 +877,7 @@ test("OAuth unavailable page respects the strict Content Security Policy without
 test("Worker routes every localized OAuth browser page through the auth handler before site fallback", async () => {
   const worker = createWorker();
   const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
-  const paths = ["/oauth/consent", "/oauth/select-tenant"];
+  const paths = ["/oauth/consent"];
 
   for (const locale of locales) {
     for (const path of paths) {
@@ -895,7 +895,7 @@ test("Worker routes every localized OAuth browser page through the auth handler 
 
 test("localized OAuth browser routes are handled by the OAuth fail-closed page", async () => {
   const locales = ["en", "ar", "fr", "es", "de", "pt", "zh", "ja"];
-  const paths = ["/oauth/consent", "/oauth/select-tenant"];
+  const paths = ["/oauth/consent"];
 
   for (const locale of locales) {
     for (const path of paths) {
@@ -915,6 +915,14 @@ test("localized OAuth browser routes are handled by the OAuth fail-closed page",
   }
 });
 
+
+test("OAuth browser no longer exposes a workspace-selection step", async () => {
+  const response = await handleOAuthBrowserPage(
+    new Request("https://exportflow.test/oauth/select-tenant"),
+    {},
+  );
+  assert.equal(response, null);
+});
 
 test("account and session creation hooks provision personal workspaces when tenant D1 is configured", () => {
   const options = getAuthOptions({

@@ -70,6 +70,14 @@ test("tenant burst Acceptance requires an explicit approval marker and commit me
   assert.ok(tenantBurstAcceptanceWorkflow.includes("grep -Fx '.github/acceptance/tenant-burst.approved'"));
 });
 
+test("OAuth Acceptance uses one automatic default workspace without a selection screen", () => {
+  assert.match(oauthSmoke, /setupDefaultWorkspaceMembership/);
+  assert.match(oauthSmoke, /MCP should expose exactly one default workspace/);
+  assert.match(oauthSmoke, /automatic default workspace selection/);
+  assert.equal(oauthSmoke.includes("/oauth/select-tenant"), false);
+  assert.equal(oauthSmoke.includes("tenant/select"), false);
+});
+
 test("OAuth Acceptance exercises refresh rotation, retry replay and RFC 7009 revocation", () => {
   assert.match(oauthSmoke, /grant_type: "refresh_token"/);
   assert.match(oauthSmoke, /Refresh rotation must replace the presented refresh token/);

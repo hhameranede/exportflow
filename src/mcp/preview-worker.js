@@ -2,7 +2,6 @@ import { UNTRUSTED_CONTENT } from "../core/content-trust.js";
 import { createTenantTaskGateway } from "../core/tenant-task-gateway.js";
 import { executeDurableTask, getDurableTask } from "../core/task-store.js";
 import { quoteCreditTask } from "../core/credit-quote.js";
-import { resolveFreemiusSandboxExecutionContext } from "../core/freemius-sandbox-execution.js";
 import { startCrawlCoordinator, getCrawlCoordinatorStatus, getCrawlCoordinatorPages, startMapCoordinator, getMapCoordinatorStatus, getMapCoordinatorUrls, startResearchCoordinator, getResearchCoordinatorStatus, getResearchCoordinatorResults } from "../core/crawl-coordinator-client.js";
 import { TenantOAuthIdentityError, resolveOAuthTenantPrincipal } from "../core/tenant-membership.js";
 import { validatePublicHttpUrl } from "../core/http-fetch.js";
@@ -765,10 +764,6 @@ export function createExportFlowPreviewWorker({
     }
 
     if (name.startsWith("monitor_")) {
-      if (new URL(request.url).searchParams.get("lane") === "sandbox" ||
-          (typeof auth.identity?.tenantId === "string" && auth.identity.tenantId.startsWith("freemius-sandbox-"))) {
-        return toolContent({ error: "SANDBOX_LANE_REQUIRED", message: "Website Monitoring is unavailable in the Freemius Sandbox lane." }, true);
-      }
       try {
         const input = { db: env?.EXPORTFLOW_AUTH_DB, identity: auth.identity };
         let result;
@@ -788,27 +783,12 @@ export function createExportFlowPreviewWorker({
       }
     }
 
-    const sandboxLaneRequested = new URL(request.url).searchParams.get("lane") === "sandbox";
-    if (!sandboxLaneRequested &&
-        typeof auth.identity?.tenantId === "string" &&
-        auth.identity.tenantId.startsWith("freemius-sandbox-")) {
-      return toolContent({ error: "SANDBOX_LANE_REQUIRED", message: "Use the explicit Sandbox MCP lane for this account." }, true);
-    }
-    let taskDb = env?.EXPORTFLOW_AUTH_DB;
-    let taskIdentity = auth.identity;
-    let taskCreditEnv = env;
-    if (sandboxLaneRequested) {
-      const current = options.now ? (typeof options.now === "function" ? options.now() : options.now) : new Date().toISOString();
-      const timestamp = current instanceof Date ? current.toISOString() : new Date(current).toISOString();
-      const execution = await resolveFreemiusSandboxExecutionContext({ env, identity: auth.identity, operation, now: timestamp });
-      if (!execution.ok) return toolContent({ error: execution.code, message: "Sandbox task execution is unavailable." }, true);
-      taskDb = execution.db;
-      taskIdentity = execution.identity;
-      taskCreditEnv = execution.creditEnv;
-    }
+    // MCP execution always uses the authenticated account's default customer workspace.
+    const taskDb = env?.EXPORTFLOW_AUTH_DB;
+    const taskIdentity = auth.identity;
+    const taskCreditEnv = env;
 
     if (name === "web_screenshot") {
-      if (sandboxLaneRequested) return toolContent({ error: "SANDBOX_OPERATION_UNSUPPORTED", message: "Screenshots are not part of the EF Credits Sandbox task lane." }, true);
       try {
         const ownerId = auth.identity.userId || auth.identity.keyId || auth.identity.tenantId;
         const charged = await executeScreenshotWithCredits({

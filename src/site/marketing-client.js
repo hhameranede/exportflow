@@ -1170,7 +1170,7 @@ export const MARKETING_JS = `(function () {
       // OAuth login must resume the signed MCP authorization request, never the
       // ordinary account-page destination. Keep the signed query intact.
       var oauthQuery = signedOAuthQueryFromLocation();
-      if (oauthQuery) return localeHref("/oauth/select-tenant") + "?" + oauthQuery;
+      if (oauthQuery) return localeHref("/oauth/consent") + "?" + oauthQuery;
       var nextParam = new URLSearchParams(window.location.search || "").get("next");
       if (!nextParam || nextParam.charAt(0) !== "/" || nextParam.indexOf("//") === 0) return fallback;
       var parsed = new URL(nextParam, window.location.origin);
@@ -2892,60 +2892,6 @@ export const MARKETING_JS = `(function () {
     if (deny) deny.addEventListener("click", function () { respond(false, deny); });
   }
 
-  async function bindOAuthTenantSelectionPage() {
-    var form = document.querySelector("[data-oauth-tenant-form]");
-    if (!form) return;
-    var select = form.querySelector("#oauth-tenant-choice");
-    var submit = form.querySelector("[data-oauth-tenant-submit]");
-    var status = form.querySelector("[data-oauth-flow-status]");
-    try {
-      var data = await authRequest("tenant/list");
-      var tenants = data && Array.isArray(data.tenants) ? data.tenants : [];
-      select.textContent = "";
-      if (!tenants.length) {
-        var empty = document.createElement("option");
-        empty.value = "";
-        empty.textContent = tx("No active workspace membership was found.", "لم يتم العثور على عضوية نشطة في مساحة العمل.");
-        select.appendChild(empty);
-        authMessage(status, tx("Ask a workspace owner to add your account before connecting.", "اطلب من مالك مساحة العمل إضافة حسابك قبل الربط."), "error");
-        return;
-      }
-      tenants.forEach(function (tenant) {
-        if (!tenant || typeof tenant.tenantId !== "string") return;
-        var option = document.createElement("option");
-        option.value = tenant.tenantId;
-        option.textContent = tenant.tenantId + " · " + (tenant.role || "member") + " · " + (tenant.planCode || "plan");
-        select.appendChild(option);
-      });
-      submit.disabled = select.options.length === 0;
-    } catch (error) {
-      authMessage(status, error && error.message ? error.message : tx("Could not load your workspaces.", "تعذر تحميل مساحات العمل الخاصة بك."), "error");
-      return;
-    }
-
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      var tenantId = String(select.value || "");
-      if (!tenantId) {
-        authMessage(status, tx("Choose a workspace to continue.", "اختر مساحة عمل للمتابعة."), "error");
-        return;
-      }
-      if (submit) submit.disabled = true;
-      authMessage(status, tx("Saving your workspace selection…", "جارٍ حفظ اختيار مساحة العمل…"));
-      try {
-        await authRequest("tenant/select", "POST", { tenantId: tenantId });
-        var continued = await authRequest("oauth2/continue", "POST", { postLogin: true });
-        if (!continued || continued.redirect !== true || typeof continued.url !== "string") {
-          throw new Error(tx("The authorization server returned an invalid continuation.", "أعاد خادم التفويض استجابة غير صالحة."));
-        }
-        authGoToOAuth(continued.url);
-      } catch (error) {
-        authMessage(status, error && error.message ? error.message : tx("Could not continue authorization.", "تعذر متابعة التفويض."), "error");
-        if (submit) submit.disabled = false;
-      }
-    });
-  }
-
   async function workspaceRequest(path, method, payload) {
     var options = {
       method: method || "GET",
@@ -3361,7 +3307,6 @@ export const MARKETING_JS = `(function () {
     bindStrengthMeters();
     bindAuthForms();
     bindOAuthConsentPage();
-    await bindOAuthTenantSelectionPage();
     bindGoogleButtons();
     bindAccountControls();
     bindCommandPalette();

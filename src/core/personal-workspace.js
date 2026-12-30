@@ -46,6 +46,7 @@ export async function provisionPersonalWorkspace({
     "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
     "JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
     "WHERE m.user_id = ?1 AND m.status = 'active' AND t.status = 'active' AND p.status = 'active' " +
+    "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
     "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 1",
   ).bind(userId).first();
 
@@ -71,7 +72,7 @@ export async function provisionPersonalWorkspace({
         "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) " +
         "SELECT ?2, 'free', 'active', ?3, ?3 " +
         "WHERE EXISTS (SELECT 1 FROM plan_policies WHERE plan_code = 'free' AND status = 'active') " +
-        "AND NOT EXISTS (SELECT 1 FROM tenant_memberships WHERE user_id = ?1 AND status = 'active') " +
+        "AND NOT EXISTS (SELECT 1 FROM tenant_memberships WHERE user_id = ?1 AND status = 'active' AND tenant_id NOT LIKE 'freemius-sandbox-%') " +
         "ON CONFLICT(tenant_id) DO NOTHING",
       ).bind(userId, tenantId, createdAt),
       db.prepare(
@@ -80,7 +81,7 @@ export async function provisionPersonalWorkspace({
         "SELECT ?1, ?2, ?3, 'owner', 'active', ?2, ?4, ?4, NULL " +
         "FROM tenants AS t JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
         "WHERE t.tenant_id = ?3 AND t.plan_code = 'free' AND t.status = 'active' AND p.status = 'active' " +
-        "AND NOT EXISTS (SELECT 1 FROM tenant_memberships WHERE user_id = ?2 AND status = 'active') " +
+        "AND NOT EXISTS (SELECT 1 FROM tenant_memberships WHERE user_id = ?2 AND status = 'active' AND tenant_id NOT LIKE 'freemius-sandbox-%') " +
         "ON CONFLICT(user_id, tenant_id) DO NOTHING",
       ).bind(membershipId, userId, tenantId, createdAt),
     ]);
@@ -104,6 +105,7 @@ export async function provisionPersonalWorkspace({
       "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
       "JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
       "WHERE m.user_id = ?1 AND m.status = 'active' AND t.status = 'active' AND p.status = 'active' " +
+      "AND m.tenant_id NOT LIKE 'freemius-sandbox-%' " +
       "ORDER BY m.created_at ASC, m.tenant_id ASC LIMIT 1",
     ).bind(userId).first();
 
