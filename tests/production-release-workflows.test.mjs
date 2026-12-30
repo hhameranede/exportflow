@@ -117,7 +117,8 @@ test("read-only acceptance pins exact deployed versions and performs no Cloudfla
   assert.match(workflows.mcpProbe, /body prefix/);
   assert.match(workflows.mcpProbe, /attempts = 6/);
   assert.match(workflows.mcpProbe, /web_screenshot/);
-  assert.match(workflows.mcpProbe, /web_map_urls/);
+  assert.match(workflows.mcpProbe, /web_monitor/);
+  assert.doesNotMatch(workflows.mcpProbe, /web_map_urls|web_crawl_pages|web_task_status/);
 });
 test("legacy combined Production release job is disabled", () => {
   const source = workflows.ci;
