@@ -156,11 +156,11 @@ jobs:
           assert.equal(init.result?.protocolVersion, "2025-11-25");
           const listed = await rpc(2, "tools/list");
           const tools = listed.result?.tools ?? [];
-          assert.equal(tools.length, 10, "Unexpected MCP tool catalog size after deployment.");
+          assert.equal(tools.length, 9, "Unexpected MCP tool catalog size after deployment.");
           for (const tool of tools) assert.equal(tool.inputSchema?.type, "object", tool.name + " schema root is not object.");
           assert.ok(tools.some(tool => tool.name === "exportflow_capabilities"));
           const version = mcpActive[0].version_id;
-          console.log("MCP version " + version + " active at 100%; health, initialize, and ten-tool catalog smoke passed; Platform unchanged.");
+          console.log("MCP version " + version + " active at 100%; health, initialize, and nine-tool catalog smoke passed; Platform unchanged.");
           process.stdout.write("MCP_CAPTURE_VERSION=" + version + "\n");
           NODE
           version="$(node --input-type=module -e 'const r=await fetch("https://api.cloudflare.com/client/v4/accounts/435030befbb9df09ab76f69209c05347/workers/scripts/exportflow-mcp-preview/deployments?per_page=1",{headers:{authorization:"Bearer "+process.env.CLOUDFLARE_API_TOKEN}});const j=await r.json();console.log(j.result.deployments[0].versions[0].version_id)')"
