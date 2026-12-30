@@ -557,12 +557,6 @@ function buildAuthOptions(env, status) {
           },
           shouldRedirect: async ({ user, session }) => {
             if (!user?.emailVerified || !user?.id || !session?.id) return true;
-            const selected = await getSelectedOAuthTenant(env.EXPORTFLOW_AUTH_DB, {
-              sessionId: session.id,
-              userId: user.id,
-            });
-            if (selected) return false;
-
             // MCP always uses the account's single default customer workspace.
             // Sandbox mirrors are excluded by the membership service and can
             // never trigger an interactive workspace picker.
@@ -570,6 +564,11 @@ function buildAuthOptions(env, status) {
             const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
             const defaultWorkspace = memberships[0];
             if (!defaultWorkspace) return true;
+            const selected = await getSelectedOAuthTenant(env.EXPORTFLOW_AUTH_DB, {
+              sessionId: session.id,
+              userId: user.id,
+            });
+            if (selected?.tenantId === defaultWorkspace.tenantId) return false;
             const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
               sessionId: session.id,
               userId: user.id,
