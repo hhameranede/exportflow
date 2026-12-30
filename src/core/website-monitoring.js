@@ -88,7 +88,7 @@ async function cancelBody(response) {
   }
 }
 
-async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initialTarget }) {
+async function probeUrl(urlInput, { fetchImpl, signal, initialTarget }) {
   let current = initialTarget;
   if (!current) {
     try {
@@ -98,7 +98,6 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     }
   }
 
-  const initialOrigin = current.origin;
   let redirects = 0;
   let transientRetryUsed = false;
   while (true) {
