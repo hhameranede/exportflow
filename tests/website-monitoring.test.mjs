@@ -12,6 +12,7 @@ import {
 function fixture(tenantIds = ["tenant_alpha"]) {
   const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0023_monitor_response_diagnostics.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
