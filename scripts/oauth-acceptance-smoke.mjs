@@ -179,8 +179,8 @@ async function cleanupAcceptanceArtifacts() {
     await attempt("verify synthetic tenant retirement", async () => {
       const result = await d1Query(
         tenantDatabaseId,
-        "SELECT t.status AS tenant_status, (SELECT COUNT(*) FROM tenant_memberships AS m WHERE m.tenant_id = t.tenant_id AND m.status = 'active' AND m.created_by = 'oauth-acceptance-workflow') AS active_memberships, (SELECT COUNT(*) FROM tenant_request_usage AS u WHERE u.tenant_id = t.tenant_id) AS usage_rows FROM tenants AS t WHERE t.tenant_id = ?",
-        [cleanupState.tenantId],
+        "SELECT t.status AS tenant_status, (SELECT COUNT(*) FROM tenant_memberships AS m WHERE m.membership_id = ? AND m.status = 'active') AS active_memberships, (SELECT COUNT(*) FROM tenant_request_usage AS u WHERE u.tenant_id = t.tenant_id) AS usage_rows FROM tenants AS t WHERE t.tenant_id = ?",
+        [cleanupState.membershipId, cleanupState.tenantId],
       );
       assert.equal(result.results?.[0]?.tenant_status, "closed");
       assert.equal(Number(result.results?.[0]?.active_memberships), 0);
@@ -285,7 +285,7 @@ const signUp = await expectJson(signUpResponse, "Better Auth sign-up");
 cleanupState.userId = signUp.user?.id || null;
 assert.ok(signUp.user?.id, "Better Auth sign-up should return a user id");
 assert.ok(jar.header(), "Better Auth sign-up should set a session cookie");
-const membership = await setupSyntheticTenantMembership(signUp.user.id);
+const membership = await setupDefaultWorkspaceMembership(signUp.user.id);
 
 // Re-authenticate after the D1 verification fixture update, then prove the session is recognized.
 const signInResponse = await authRequest("sign-in/email", {
@@ -561,11 +561,11 @@ await d1Query(
   [membership.tenantId],
 );
 
-console.log("OAuth acceptance passed: signup, active tenant selection, consent, authorization-code + S256 PKCE, token exchange, refresh rotation and in-window retry replay, refresh-token revocation, real MCP web_fetch, scope enforcement, D1 quota and membership-version invalidation.");
+console.log("OAuth acceptance passed: signup, automatic default workspace selection, consent, authorization-code + S256 PKCE, token exchange, refresh rotation and in-window retry replay, refresh-token revocation, real MCP web_fetch, scope enforcement, D1 quota and membership-version invalidation.");
 } finally {
   try {
     await cleanupAcceptanceArtifacts();
-    console.log("OAuth acceptance cleanup verified: synthetic auth user, dynamic client, sessions and temporary tenant selections/usage removed; closed tenant and revoked membership retained as audit fixtures.");
+    console.log("OAuth acceptance cleanup verified: synthetic auth user, dynamic client, sessions and temporary tenant selections/usage removed; test workspace closed and its membership revoked.");
   } catch (error) {
     console.error("OAuth acceptance cleanup failed: " + (error instanceof Error ? error.message : String(error)));
     process.exitCode = 1;
