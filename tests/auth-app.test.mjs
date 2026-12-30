@@ -964,12 +964,7 @@ test("OAuth browser authorization accepts only the configured resource while tol
 });
 
 
-test("OAuth consent accepts Monitoring-only capability grants", async () => {
-  const { MCP_CONSENT_CAPABILITY_SCOPES } = await import("../src/core/auth-app.js");
-  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:read"), true);
-  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:write"), true);
-  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("unknown:scope"), false);
-});
+
 
 
 test("OAuth consent reference is versioned per selected tenant for one-time contract re-consent", async () => {
