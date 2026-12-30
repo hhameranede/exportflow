@@ -22,6 +22,9 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 export const DEFAULT_EXPORTFLOW_USER_AGENT =
   "ExportFlow/0.6 (+https://exportflow.me)";
 
+export const DEFAULT_EXPORTFLOW_ACCEPT =
+  "text/html,application/xhtml+xml,application/json,application/xml,text/csv,text/plain;q=0.9";
+
 function monotonicNow() {
   const read = globalThis.performance?.now;
   if (typeof read === "function") {
