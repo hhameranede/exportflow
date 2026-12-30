@@ -107,8 +107,8 @@ async function cleanupAcceptanceArtifacts() {
     ));
     await attempt("revoke synthetic membership", () => d1Query(
       tenantDatabaseId,
-      "UPDATE tenant_memberships SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?), updated_at = ? WHERE tenant_id = ? AND created_by = 'oauth-acceptance-workflow' AND status = 'active'",
-      [now, now, cleanupState.tenantId],
+      "UPDATE tenant_memberships SET status = 'revoked', revoked_at = COALESCE(revoked_at, ?), updated_at = ? WHERE membership_id = ? AND status = 'active'",
+      [now, now, cleanupState.membershipId],
     ));
     await attempt("close synthetic tenant", () => d1Query(
       tenantDatabaseId,
@@ -240,7 +240,7 @@ async function expectJson(response, label) {
   return data;
 }
 
-async function setupSyntheticTenantMembership(userId) {
+async function setupDefaultWorkspaceMembership(userId) {
   const verified = await d1Query(
     authDatabaseId,
     "UPDATE user SET emailVerified = 1 WHERE id = ?",
@@ -248,31 +248,26 @@ async function setupSyntheticTenantMembership(userId) {
   );
   assert.equal(verified.meta?.changes, 1, "Synthetic acceptance user should be marked verified");
 
-  // Each run gets its own small-quota workspace; the shared QA fixtures may already be exhausted.
-  const tenantId = "qa_oauth_" + randomUUID().replaceAll("-", "");
-  cleanupState.tenantId = tenantId;
-  const timestamp = new Date().toISOString();
-  const tenant = await d1Query(
-    tenantDatabaseId,
-    "INSERT INTO tenants (tenant_id, plan_code, status, created_at, updated_at) " +
-      "SELECT ?, 'qa_daily', 'active', ?, ? FROM plan_policies " +
-      "WHERE plan_code = 'qa_daily' AND status = 'active'",
-    [tenantId, timestamp, timestamp],
-  );
-  assert.equal(tenant.meta?.changes, 1, "A dedicated per-run OAuth acceptance workspace should be created");
+  // The account's automatically provisioned personal workspace is the only MCP workspace.
+  const listResponse = await authRequest("tenant/list");
+  const list = await expectJson(listResponse, "Resolve default customer workspace");
+  assert.equal(list.tenants?.length, 1, "MCP should expose exactly one default workspace");
+  const tenantId = list.tenants[0].tenantId;
+  assert.ok(typeof tenantId === "string" && tenantId.length > 0, "Default workspace ID should be present");
 
-  const membershipId = "ef_accept_" + randomUUID();
   const membership = await d1Query(
     tenantDatabaseId,
-    "INSERT INTO tenant_memberships (membership_id, user_id, tenant_id, role, membership_version, status, created_by, created_at, updated_at, revoked_at) " +
-      "SELECT ?, ?, ?, 'member', 1, 'active', 'oauth-acceptance-workflow', ?, ?, NULL " +
-      "FROM tenants AS t JOIN plan_policies AS p ON p.plan_code = t.plan_code " +
-      "WHERE t.tenant_id = ? AND t.status = 'active' AND p.status = 'active'",
-    [membershipId, userId, tenantId, timestamp, timestamp, tenantId],
+    "SELECT m.membership_id, m.tenant_id FROM tenant_memberships AS m " +
+      "JOIN tenants AS t ON t.tenant_id = m.tenant_id " +
+      "WHERE m.user_id = ? AND m.tenant_id = ? AND m.role = 'owner' " +
+      "AND m.status = 'active' AND t.status = 'active' LIMIT 2",
+    [userId, tenantId],
   );
-  cleanupState.membershipId = membershipId;
-  assert.equal(membership.meta?.changes, 1, "Synthetic user should receive one active test workspace membership");
-  return { membershipId, tenantId };
+  const rows = membership.results || [];
+  assert.equal(rows.length, 1, "Default workspace should have one active owner membership");
+  cleanupState.tenantId = tenantId;
+  cleanupState.membershipId = rows[0].membership_id;
+  return { membershipId: rows[0].membership_id, tenantId };
 }
 
 try {
@@ -360,35 +355,7 @@ if ([302, 303, 307, 308].includes(authorizationResponse.status) && browserLocati
   assert.ok(typeof authorization.url === "string", "OAuth authorization should provide the consent continuation URL");
   pageUrl = new URL(authorization.url, authBase);
 }
-for (let index = 0; index < 4 && pageUrl.pathname === "/oauth/select-tenant"; index += 1) {
-  const page = await fetch(pageUrl, { headers: { cookie: jar.header(), accept: "text/html" }, redirect: "manual" });
-  jar.absorb(page.headers);
-  assert.equal(page.status, 200, "Tenant selection page should render");
-  const signedQuery = getSignedOAuthQuery(pageUrl);
-  assert.ok(signedQuery, "Tenant selection page must carry signed OAuth query parameters");
-
-  const listResponse = await authRequest("tenant/list");
-  const list = await expectJson(listResponse, "List test tenant memberships");
-  const selected = list.tenants?.find(item => item.tenantId === membership.tenantId);
-  assert.ok(selected, "Acceptance user should see the assigned synthetic workspace");
-
-  const selectResponse = await authRequest("tenant/select", {
-    method: "POST",
-    payload: { tenantId: membership.tenantId },
-  });
-  await expectJson(selectResponse, "Select synthetic test workspace");
-
-  const continueResponse = await authRequest("oauth2/continue", {
-    method: "POST",
-    payload: { postLogin: true },
-    signedQuery,
-  });
-  const continuation = await expectJson(continueResponse, "Continue OAuth after workspace selection");
-  assert.equal(continuation.redirect, true);
-  pageUrl = new URL(continuation.url, authBase);
-}
-
-assert.equal(pageUrl.pathname, "/oauth/consent", "OAuth should arrive at the consent page after selecting a workspace");
+assert.equal(pageUrl.pathname, "/oauth/consent", "OAuth should resolve the default workspace and go directly to consent");
 const consentSignedQuery = getSignedOAuthQuery(pageUrl);
 assert.ok(consentSignedQuery, "Consent page must contain the signed OAuth request");
 const consentPage = await fetch(pageUrl, {
