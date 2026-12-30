@@ -607,3 +607,73 @@ test("insufficient shared EF balance defers without dispatch and retries no fast
     f.close();
   }
 });
+
+
+test("transient HTTP failures retry once inside one billable logical Probe", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    const statuses = [503, 200];
+    let fetchCalls = 0;
+    const result = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(statuses.shift());
+    }, clock);
+    assert.equal(fetchCalls, 2);
+    assert.equal(result.completed, 1);
+    assert.equal(result.results[0].outcome, "up");
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_reservations WHERE status='settled'").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLE'").get().count, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test("transient HTTP failures stop after one retry and settle the same logical Probe once", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    const result = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(503);
+    }, clock);
+    assert.equal(fetchCalls, 2);
+    assert.equal(result.completed, 1);
+    assert.equal(result.results[0].outcome, "http_error");
+    assert.equal(result.results[0].statusCode, 503);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_checks").get().count, 1);
+    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM credit_ledger_entries WHERE reason_code='MONITORING_PROBE_SETTLE'").get().count, 1);
+  } finally {
+    f.close();
+  }
+});
+
+test("network TypeError retries once, while non-retryable HTTP statuses do not retry", async () => {
+  const f = fixture();
+  try {
+    const clock = { value: "2026-12-17T00:01:00.000Z" };
+    let fetchCalls = 0;
+    const network = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      if (fetchCalls === 1) throw new TypeError("temporary network failure");
+      return fakeResponse(200);
+    }, clock);
+    assert.equal(network.completed, 1);
+    assert.equal(fetchCalls, 2);
+
+    f.sqlite.prepare("UPDATE monitors SET next_check_at='2026-12-17T00:06:31.000Z' WHERE monitor_id='monitor_001'").run();
+    clock.value = "2026-12-17T00:07:00.000Z";
+    fetchCalls = 0;
+    const blocked = await d1Fetch(f.db, async () => {
+      fetchCalls += 1;
+      return fakeResponse(419);
+    }, clock);
+    assert.equal(blocked.completed, 1);
+    assert.equal(fetchCalls, 1);
+    assert.equal(blocked.results[0].statusCode, 419);
+  } finally {
+    f.close();
+  }
+});
