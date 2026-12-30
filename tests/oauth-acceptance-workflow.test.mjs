@@ -74,7 +74,8 @@ test("OAuth Acceptance uses one automatic default workspace without a selection 
   assert.match(oauthSmoke, /setupDefaultWorkspaceMembership/);
   assert.match(oauthSmoke, /MCP should expose exactly one default workspace/);
   assert.match(oauthSmoke, /automatic default workspace selection/);
-  assert.doesNotMatch(oauthSmoke, /oauth\\/select-tenant|tenant\\/select/);
+  assert.equal(oauthSmoke.includes("/oauth/select-tenant"), false);
+  assert.equal(oauthSmoke.includes("tenant/select"), false);
 });
 
 test("OAuth Acceptance exercises refresh rotation, retry replay and RFC 7009 revocation", () => {
