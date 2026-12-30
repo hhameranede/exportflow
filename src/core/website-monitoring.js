@@ -84,6 +84,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
   let redirects = 0;
   let currentEtag = etag;
   let currentLastModified = lastModified;
+  let transientRetryUsed = false;
   while (true) {
     let response;
     try {
@@ -100,10 +101,15 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
         },
       });
     } catch (error) {
+      if (!transientRetryUsed && error?.name === "TypeError" && !signal?.aborted) {
+        transientRetryUsed = true;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        if (!signal?.aborted) continue;
+      }
       return {
-        outcome: error?.name === "AbortError" ? "timeout" : "network_error",
-        errorCode: error?.name === "AbortError" ? "MONITOR_TIMEOUT" : "MONITOR_NETWORK_ERROR",
-        errorName: error?.name === "AbortError" ? "AbortError" : error?.name === "TypeError" ? "TypeError" : "Error",
+        outcome: error?.name === "AbortError" || signal?.aborted ? "timeout" : "network_error",
+        errorCode: error?.name === "AbortError" || signal?.aborted ? "MONITOR_TIMEOUT" : "MONITOR_NETWORK_ERROR",
+        errorName: error?.name === "AbortError" || signal?.aborted ? "AbortError" : error?.name === "TypeError" ? "TypeError" : "Error",
       };
     }
 
@@ -129,6 +135,13 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     }
 
     const statusCode = Number(response.status);
+    if (!transientRetryUsed && [408, 425, 429, 500, 502, 503, 504].includes(statusCode)) {
+      transientRetryUsed = true;
+      await cancelBody(response);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      if (!signal?.aborted) continue;
+      return { outcome: "timeout", statusCode, redirects, errorCode: "MONITOR_TIMEOUT" };
+    }
     const etag = boundedHeader(response.headers, "etag", 512);
     const lastModified = boundedHeader(response.headers, "last-modified", 128);
     await cancelBody(response);
