@@ -204,7 +204,6 @@ async function authRequest(path, { method = "GET", payload, signedQuery, redirec
   const cookie = jar.header();
   if (cookie) headers.cookie = cookie;
   if (body !== undefined) headers["content-type"] = "application/json";
-  if (path === "tenant/select") headers["sec-fetch-site"] = "same-origin";
   const response = await fetch(authBase + "/api/auth/" + path, {
     method,
     headers,
