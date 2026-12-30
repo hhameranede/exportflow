@@ -12,6 +12,7 @@ import {
 function fixture(tenantIds = ["tenant_alpha"]) {
   const f = createDurableTaskD1({ customerTenantMigrations: true, planCode: "free", tenantIds });
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0005_website_monitoring.sql", import.meta.url), "utf8"));
+  f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0023_monitor_response_diagnostics.sql", import.meta.url), "utf8"));
   f.sqlite.exec(readFileSync(new URL("../tenant-migrations/0007_website_monitoring_ef_credit_metering.sql", import.meta.url), "utf8"));
   const createdAt = "2026-12-17T00:00:00.000Z";
   f.sqlite.prepare(
@@ -676,4 +677,43 @@ test("network TypeError retries once, while non-retryable HTTP statuses do not r
   } finally {
     f.close();
   }
+});
+
+
+test("Monitor Probe persists only allowlisted upstream response diagnostics", async () => {
+  const f = fixture();
+  try {
+    const billing = createWebsiteMonitoringBilling({ db: f.db, now: () => "2026-12-17T00:01:00.000Z" });
+    await runDueWebsiteMonitors({
+      db: f.db,
+      now: () => "2026-12-17T00:01:00.000Z",
+      batchSize: 5,
+      maxConcurrentChecksPerTenant: 1,
+      billing,
+      billingEnabled: true,
+      fetchImpl: async () => new Response(null, {
+        status: 419,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          server: "cloudflare",
+          via: "1.1 edge",
+          "cf-ray": "abc123-TLS",
+          "cf-cache-status": "DYNAMIC",
+          date: "Wed, 30 Dec 2026 16:00:00 GMT",
+          "set-cookie": "session=secret",
+          authorization: "Bearer secret",
+          location: "https://example.com/?token=secret",
+        },
+      }),
+    });
+    const row = f.sqlite.prepare("SELECT response_headers_json FROM monitor_checks WHERE monitor_id='monitor_001'").get();
+    assert.deepEqual(JSON.parse(row.response_headers_json), {
+      "content-type": "text/html; charset=utf-8",
+      server: "cloudflare",
+      via: "1.1 edge",
+      "cf-ray": "abc123-TLS",
+      "cf-cache-status": "DYNAMIC",
+      date: "Wed, 30 Dec 2026 16:00:00 GMT",
+    });
+  } finally { f.close(); }
 });
