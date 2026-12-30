@@ -1010,6 +1010,7 @@ test("repeated sign-in session hook provisions a workspace without touching EF C
     BETTER_AUTH_URL: "https://exportflow.me",
   });
   assert.equal(typeof options.databaseHooks.session.create.after, "function");
+  queries.length = 0;
   await options.databaseHooks.session.create.after({ userId: "user_existing" });
   assert.equal(queries.some((sql) => /tenant_credit_accounts|tenant_credit_ledger|credit_ledger/i.test(sql)), false);
   assert.equal(queries.length, 1, "reconnect session provisioning should only revalidate the existing membership");
