@@ -14,7 +14,7 @@ test("portable plugin manifest declares ExportFlow listing and review metadata",
   for (const field of ["websiteURL", "supportURL", "privacyPolicyURL", "termsOfServiceURL"]) {
     assert.match(openai.interface[field], /^https:\/\//);
   }
-  assert.equal(openai.review.test_cases.positive.length, 6);
+  assert.equal(openai.review.test_cases.positive.length, 5);
   assert.ok(openai.interface.capabilities.some((value) => value.includes("paginated result retrieval")));
   assert.equal(openai.review.test_cases.negative.length, 3);
   assert.equal(openai.review.commerce, false);
