@@ -36,7 +36,7 @@ test("MCP package uses the verified Production Streamable HTTP OAuth DCR endpoin
 });
 
 
-test("ChatGPT Apps submission manifest includes tenant-scoped paginated Map URL retrieval", () => {
+test("ChatGPT Apps submission manifest matches the consolidated MCP catalog including Monitoring", () => {
   assert.equal(Object.keys(submission.tools).length, 9);
   assert.deepEqual(Object.keys(submission.tools), [
     "exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl",
