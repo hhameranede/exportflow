@@ -1,4 +1,5 @@
 import { validateEgressTarget } from "./egress-guard.js";
+import { DEFAULT_EXPORTFLOW_USER_AGENT } from "./http-fetch.js";
 
 export const WEBSITE_MONITORING_POLICY = Object.freeze({
   minIntervalSeconds: 300,
@@ -93,7 +94,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
         signal,
         headers: {
           accept: "*/*",
-          range: "bytes=0-0",
+          "user-agent": DEFAULT_EXPORTFLOW_USER_AGENT,
           ...(currentEtag ? { "if-none-match": currentEtag } : {}),
           ...(currentLastModified ? { "if-modified-since": currentLastModified } : {}),
         },
