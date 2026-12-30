@@ -455,16 +455,10 @@ async function main() {
   assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
     "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
   const runId = safeRunId();
-  assert.ok(["full", "monitoring-live"].includes(ACCEPTANCE_MODE),
-    "ACCEPTANCE_MODE must be full or monitoring-live.");
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
-  const authDatabaseName = ACCEPTANCE_MODE === "full" ? EXISTING_AUTH_ACCEPTANCE_D1.name : null;
-  const tenantDatabaseName = (ACCEPTANCE_MODE === "monitoring-live"
-    ? "ef_monitoring_live_tenant_acceptance_"
-    : "ef_tenant_migration_acceptance_") + resourceSuffix;
-  const workerName = (ACCEPTANCE_MODE === "monitoring-live"
-    ? "ef-monitoring-live-acceptance-"
-    : "ef-customer-migration-acceptance-") + resourceSuffix;
+  const authDatabaseName = EXISTING_AUTH_ACCEPTANCE_D1.name;
+  const tenantDatabaseName = "ef_tenant_migration_acceptance_" + resourceSuffix;
+  const workerName = "ef-customer-migration-acceptance-" + resourceSuffix;
   const workerDir = resolve(ROOT, "cloudflare/customer-tenant-acceptance");
   const configPath = resolve(workerDir, "wrangler.generated.toml");
   const seedPath = resolve(workerDir, "seed.generated.sql");
@@ -733,7 +727,7 @@ async function main() {
     "- Mode: " + ACCEPTANCE_MODE,
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
     "- Auth D1: " + (authDatabaseId ? "existing isolated Acceptance D1 reused; not migrated/deleted" :
-      (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not used")),
+      "not used"),
     "- Temporary Tenant D1: " + (tenantDatabaseId ? "created and cleanup verified" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup verified" :
       (workerUploadAttempted ? "upload attempted; cleanup verified" : "not deployed")),
