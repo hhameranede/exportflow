@@ -8,6 +8,7 @@ import { getOAuthRuntimeConfig } from "./oauth-config.js";
 import { renderMarketingPage } from "../site/marketing.js";
 import { readBoundedJsonBody, TaskContractError } from "./task-contract.js";
 import {
+  buildTenantOAuthConsentReference,
   createTenantOAuthAccessTokenClaims,
   getSelectedOAuthTenant,
   listActiveTenantMemberships,
@@ -92,6 +93,14 @@ const REQUIRED_TENANT_OAUTH_TRIGGERS = Object.freeze([
 ]);
 const MCP_SCOPES = Object.freeze([
   "openid", "profile", "email", "offline_access",
+  "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
+  "tasks:research", "tasks:read", "tasks:screenshot",
+  "monitors:read", "monitors:write",
+]);
+
+// OAuth consent must accept any valid ExportFlow execution capability, including
+// Monitoring-only grants. All requested scopes are still checked against MCP_SCOPES.
+export const MCP_CONSENT_CAPABILITY_SCOPES = new Set([
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
   "tasks:research", "tasks:read", "tasks:screenshot",
   "monitors:read", "monitors:write",
@@ -314,16 +323,17 @@ function createEmailSender(env) {
   };
 }
 
-async function ensurePersonalWorkspace({ db, userId }) {
+async function provisionAuthWorkspace({ db, userId, grantInitialCredits = false }) {
   const workspace = await provisionPersonalWorkspace({ db, userId });
-  try {
-    await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
-  } catch (error) {
-    // Credit availability must not block account creation or sign-in. The
-    // daily idempotent sweep retries any missed Free grant after transient D1
-    // errors or while an additive customer-ledger migration is still pending.
-    const code = typeof error?.code === "string" ? error.code : "FREE_MONTHLY_GRANT_UNAVAILABLE";
-    console.error("[exportflow-free-monthly-grant-pending]", code);
+  if (grantInitialCredits) {
+    try {
+      await grantMonthlyFreeCreditsForTenant({ db, tenantId: workspace.tenantId });
+    } catch (error) {
+      // Credit availability must not block account creation. The daily
+      // idempotent sweep retries a missed Free grant after transient D1 errors.
+      const code = typeof error?.code === "string" ? error.code : "FREE_MONTHLY_GRANT_UNAVAILABLE";
+      console.error("[exportflow-free-monthly-grant-pending]", code);
+    }
   }
   return workspace;
 }
@@ -474,7 +484,7 @@ function buildAuthOptions(env, status) {
       if (typeof userId !== "string" || !userId.trim()) {
         throw new Error("PERSONAL_WORKSPACE_USER_ID_INVALID");
       }
-      await ensurePersonalWorkspace({ db: tenantDb, userId });
+      await provisionAuthWorkspace({ db: tenantDb, userId, grantInitialCredits: true });
     };
     options.databaseHooks = {
       user: {
@@ -487,7 +497,12 @@ function buildAuthOptions(env, status) {
       session: {
         create: {
           after: async (session) => {
-            await provision(session?.userId);
+            if (typeof session?.userId !== "string" || !session.userId.trim()) {
+              throw new Error("PERSONAL_WORKSPACE_USER_ID_INVALID");
+            }
+            // Repeated sign-ins and OAuth reconnects provision only; they never
+            // run the monthly credit grant path.
+            await provisionPersonalWorkspace({ db: tenantDb, userId: session.userId });
           },
         },
       },
@@ -538,7 +553,7 @@ function buildAuthOptions(env, status) {
               userId: user.id,
             });
             if (!selected) throw new Error("An active tenant selection is required before OAuth consent.");
-            return selected.tenantId;
+            return buildTenantOAuthConsentReference(selected.tenantId);
           },
           shouldRedirect: async ({ user, session, isContinuation }) => {
             if (!user?.emailVerified || !user?.id || !session?.id) return true;
@@ -548,7 +563,7 @@ function buildAuthOptions(env, status) {
             });
             if (selected) return false;
             if (!isContinuation) {
-              await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
+              await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: user.id });
               const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, user.id);
               if (memberships.length === 1) {
                 const stored = await storeOAuthTenantSelection(env.EXPORTFLOW_AUTH_DB, {
@@ -720,7 +735,7 @@ async function handleTenantOAuthApi(request, env, auth) {
 
   if (url.pathname === "/api/auth/tenant/list") {
     try {
-      await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       return textResponse({
         tenants: memberships.map((member) => ({
@@ -1155,13 +1170,13 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     const scopes = (signedParams.get("scope") || "").split(/\s+/).filter(Boolean);
     const allowedScopes = new Set(MCP_SCOPES);
     if (!clientId || !scopes.length || scopes.some((scope) => !allowedScopes.has(scope)) ||
-        scopes.every((scope) => !["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot"].includes(scope))) {
+        scopes.every((scope) => !MCP_CONSENT_CAPABILITY_SCOPES.has(scope))) {
       return fail(400, "Invalid permission request", "The requested application permissions are invalid.");
     }
     details = { clientId, scopes };
   } else {
     try {
-      await ensurePersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
+      await provisionPersonalWorkspace({ db: env.EXPORTFLOW_AUTH_DB, userId: session.user.id });
       const memberships = await listActiveTenantMemberships(env.EXPORTFLOW_AUTH_DB, session.user.id);
       if (memberships.length === 0) {
         return fail(403, "No workspace access", "Your account is not a member of an active ExportFlow workspace.");

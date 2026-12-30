@@ -22,6 +22,25 @@ WHERE m.user_id = ?1 AND m.tenant_id = ?2
 LIMIT 1
 `;
 
+export const MCP_CONSENT_CONTRACT_VERSION = "2026-12-30-v2";
+const MCP_CONSENT_REFERENCE_MARKER = "::exportflow-mcp-consent::";
+
+export function buildTenantOAuthConsentReference(tenantId) {
+  tenantId = requireIdentity(tenantId, "tenantId", 64);
+  return tenantId + MCP_CONSENT_REFERENCE_MARKER + MCP_CONSENT_CONTRACT_VERSION;
+}
+
+function tenantIdFromOAuthConsentReference(referenceId) {
+  const value = requireIdentity(referenceId, "tenant reference", 128);
+  const suffix = MCP_CONSENT_REFERENCE_MARKER + MCP_CONSENT_CONTRACT_VERSION;
+  if (value.endsWith(suffix)) {
+    const tenantId = value.slice(0, -suffix.length);
+    return requireIdentity(tenantId, "tenant reference", 64);
+  }
+  // Backward compatibility for consent records issued before contract versioning.
+  return requireIdentity(value, "tenant reference", 64);
+}
+
 function requireDb(db) {
   if (!db || typeof db.prepare !== "function") throw new TypeError("A Tenant D1 database binding is required.");
   return db;
@@ -141,7 +160,7 @@ export async function createTenantOAuthAccessTokenClaims(db, { user, referenceId
   if (typeof userId !== "string" || userId.length < 1 || userId.length > 128) {
     throw new Error("An authenticated user subject is required for tenant OAuth access.");
   }
-  const tenantId = requireIdentity(referenceId, "tenant reference", 64);
+  const tenantId = tenantIdFromOAuthConsentReference(referenceId);
   const membership = await getActiveTenantMembership(db, userId, tenantId);
   if (!membership) throw new Error("An active tenant membership and plan are required.");
   return Object.freeze({

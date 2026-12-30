@@ -36,13 +36,18 @@ test("MCP package uses the verified Production Streamable HTTP OAuth DCR endpoin
 });
 
 
-test("ChatGPT Apps submission manifest includes tenant-scoped paginated Map URL retrieval", () => {
-  assert.equal(Object.keys(submission.tools).length, 11);
-  assert.deepEqual(submission.tools.web_map_urls.annotations, {
-    readOnlyHint: true,
-    openWorldHint: false,
-    destructiveHint: false,
+test("ChatGPT Apps submission manifest matches the consolidated MCP catalog including Monitoring", () => {
+  assert.equal(Object.keys(submission.tools).length, 9);
+  assert.deepEqual(Object.keys(submission.tools), [
+    "exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl",
+    "web_research", "web_monitor", "web_fetch", "web_extract", "web_screenshot",
+  ]);
+  assert.deepEqual(submission.tools.web_monitor.annotations, {
+    readOnlyHint: false, openWorldHint: true, destructiveHint: true,
   });
+  assert.equal(submission.test_cases.some((item) => item.tools_triggered === "web_monitor"), true);
   assert.equal(submission.test_cases.length, 6);
-  assert.ok(submission.test_cases.some((item) => item.tools_triggered === "web_map, web_task_status, web_map_urls"));
+  assert.ok(submission.test_cases.some((item) => item.tools_triggered === "web_map"));
+  assert.ok(submission.test_cases.some((item) => item.tools_triggered === "web_crawl"));
+  assert.equal(Object.keys(submission.tools).some((name) => ["web_task_status", "web_crawl_pages", "web_map_urls"].includes(name)), false);
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildTenantOAuthConsentReference,
   createTenantOAuthAccessTokenClaims,
   getActiveTenantMembership,
   getSelectedOAuthTenant,
@@ -162,4 +163,38 @@ test("OAuth tokens are rejected when D1 no longer has an active membership", asy
     (error) => error.code === "TENANT_MEMBERSHIP_INACTIVE"
   );
   rowsV8[1].status = "active";
+});
+
+
+test("versioned MCP consent reference forces a new consent without changing the tenant token claim", async () => {
+  const db = makeMembershipDbV8();
+  const reference = buildTenantOAuthConsentReference("tenant_1");
+  assert.equal(reference, "tenant_1::exportflow-mcp-consent::2026-12-30-v2");
+  const claims = await createTenantOAuthAccessTokenClaims(db, {
+    user: { id: "user_1" },
+    referenceId: reference,
+  });
+  assert.equal(claims["https://exportflow.me/claims/tenant"].id, "tenant_1");
+  assert.equal(claims["https://exportflow.me/claims/tenant"].membership_id, "mem_1");
+});
+
+test("legacy tenant-only OAuth consent references remain valid during rollout", async () => {
+  const db = makeMembershipDbV8();
+  const claims = await createTenantOAuthAccessTokenClaims(db, {
+    user: { id: "user_1" },
+    referenceId: "tenant_1",
+  });
+  assert.equal(claims["https://exportflow.me/claims/tenant"].id, "tenant_1");
+});
+
+test("MCP consent reference rejects malformed or cross-tenant values", async () => {
+  const db = makeMembershipDbV8();
+  assert.throws(() => buildTenantOAuthConsentReference(""), /tenantId is invalid/);
+  await assert.rejects(
+    createTenantOAuthAccessTokenClaims(db, {
+      user: { id: "user_1" },
+      referenceId: "tenant_unknown::exportflow-mcp-consent::2026-12-30-v2",
+    }),
+    /active tenant membership/,
+  );
 });

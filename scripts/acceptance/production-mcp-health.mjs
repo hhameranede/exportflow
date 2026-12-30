@@ -1,14 +1,12 @@
 const EXPECTED_TOOLS = [
   "exportflow_capabilities",
   "web_credit_quote",
-  "web_task_status",
-  "web_crawl_pages",
-  "web_fetch",
   "web_map",
-  "web_map_urls",
   "web_crawl",
-  "web_extract",
   "web_research",
+  "web_monitor",
+  "web_fetch",
+  "web_extract",
   "web_screenshot",
 ];
 

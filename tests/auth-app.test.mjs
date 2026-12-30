@@ -954,3 +954,64 @@ test("OAuth browser authorization accepts only the configured resource while tol
   assert.equal(isSupportedOAuthAuthorizationRequest(new URLSearchParams("sig=x&response_type=code&code_challenge_method=S256&code_challenge=abc"), "https://mcp.exportflow.me/mcp"), true,
     "resource omission is valid under RFC 8707");
 });
+
+
+test("OAuth consent accepts Monitoring-only capability grants", async () => {
+  const { MCP_CONSENT_CAPABILITY_SCOPES } = await import("../src/core/auth-app.js");
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:read"), true);
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:write"), true);
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("unknown:scope"), false);
+});
+
+
+test("OAuth consent reference is versioned per selected tenant for one-time contract re-consent", async () => {
+  const { buildTenantOAuthConsentReference, MCP_CONSENT_CONTRACT_VERSION } =
+    await import("../src/core/tenant-membership.js");
+  assert.equal(MCP_CONSENT_CONTRACT_VERSION, "2026-12-30-v2");
+  assert.equal(
+    buildTenantOAuthConsentReference("tenant_personal_123"),
+    "tenant_personal_123::exportflow-mcp-consent::2026-12-30-v2",
+  );
+  assert.notEqual(
+    buildTenantOAuthConsentReference("tenant_personal_123"),
+    buildTenantOAuthConsentReference("tenant_personal_456"),
+    "consent must remain isolated to the selected tenant",
+  );
+});
+
+
+test("repeated sign-in session hook provisions a workspace without touching EF Credits", async () => {
+  const queries = [];
+  const tenantDb = {
+    prepare(sql) {
+      queries.push(sql);
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM tenant_memberships AS m")) {
+            return {
+              membership_id: "membership_existing",
+              tenant_id: "tenant_existing",
+              role: "owner",
+              status: "active",
+            };
+          }
+          throw new Error("Unexpected query in credit-neutral session hook test.");
+        },
+        async all() { return { results: [] }; },
+      };
+    },
+    async batch() { throw new Error("Existing membership must not need workspace writes."); },
+  };
+  const options = getAuthOptions({
+    AUTH_DB: createD1BindingStub(),
+    EXPORTFLOW_AUTH_DB: tenantDb,
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(typeof options.databaseHooks.session.create.after, "function");
+  queries.length = 0;
+  await options.databaseHooks.session.create.after({ userId: "user_existing" });
+  assert.equal(queries.some((sql) => /tenant_credit_accounts|tenant_credit_ledger|credit_ledger/i.test(sql)), false);
+  assert.equal(queries.length, 1, "reconnect session provisioning should only revalidate the existing membership");
+});
