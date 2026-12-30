@@ -62,6 +62,24 @@ function boundedHeader(headers, name, maxLength) {
   return value;
 }
 
+function responseDiagnostics(headers) {
+  const allowed = [
+    ["content-type", 256],
+    ["server", 128],
+    ["via", 256],
+    ["cf-ray", 128],
+    ["cf-cache-status", 32],
+    ["date", 64],
+    ["retry-after", 64],
+  ];
+  const diagnostics = {};
+  for (const [name, maxLength] of allowed) {
+    const value = boundedHeader(headers, name, maxLength);
+    if (value !== null) diagnostics[name] = value;
+  }
+  return Object.keys(diagnostics).length ? diagnostics : null;
+}
+
 async function cancelBody(response) {
   try {
     await response?.body?.cancel();
@@ -144,6 +162,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     }
     const etag = boundedHeader(response.headers, "etag", 512);
     const lastModified = boundedHeader(response.headers, "last-modified", 128);
+    const diagnostics = responseDiagnostics(response.headers);
     await cancelBody(response);
     // Persist validators only when the final response belongs to the monitor's
     // configured origin. Cross-origin redirect validators must never be reused
@@ -158,6 +177,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
         redirects,
         etag: persistedEtag,
         lastModified: persistedLastModified,
+        responseHeaders: diagnostics,
         errorCode: null,
       };
     }
@@ -167,6 +187,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
       redirects,
       etag: persistedEtag,
       lastModified: persistedLastModified,
+      responseHeaders: diagnostics,
       errorCode: "MONITOR_HTTP_ERROR",
     };
   }
@@ -311,12 +332,13 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
 
   const statements = [
     db.prepare(
-      "INSERT INTO monitor_checks (check_id,monitor_id,tenant_id,outcome,status_code,latency_ms,redirect_count,error_code,etag,last_modified,checked_at) " +
-      "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11 WHERE EXISTS " +
-      "(SELECT 1 FROM monitors WHERE monitor_id=?2 AND tenant_id=?3 AND lease_token=?12)",
+      "INSERT INTO monitor_checks (check_id,monitor_id,tenant_id,outcome,status_code,latency_ms,redirect_count,error_code,etag,last_modified,checked_at,response_headers_json) " +
+      "SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12 WHERE EXISTS " +
+      "(SELECT 1 FROM monitors WHERE monitor_id=?2 AND tenant_id=?3 AND lease_token=?13)",
     ).bind(checkId, monitor.monitor_id, monitor.tenant_id, result.outcome,
       result.statusCode ?? null, latencyMs, result.redirects ?? 0, result.errorCode ?? null,
-      result.etag ?? null, result.lastModified ?? null, completedAt, leaseToken),
+      result.etag ?? null, result.lastModified ?? null, completedAt,
+      result.responseHeaders ? JSON.stringify(result.responseHeaders) : null, leaseToken),
     db.prepare(
       "UPDATE monitors SET status=?1,last_check_at=?2,last_status_code=?3,last_latency_ms=?4," +
       "consecutive_failures=?5,consecutive_successes=?6,etag=COALESCE(?7,etag)," +
