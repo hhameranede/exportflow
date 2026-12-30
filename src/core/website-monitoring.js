@@ -100,8 +100,6 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
 
   const initialOrigin = current.origin;
   let redirects = 0;
-  let currentEtag = etag;
-  let currentLastModified = lastModified;
   let transientRetryUsed = false;
   while (true) {
     let response;
@@ -114,8 +112,6 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
         headers: {
           accept: DEFAULT_EXPORTFLOW_ACCEPT,
           "user-agent": DEFAULT_EXPORTFLOW_USER_AGENT,
-          ...(currentEtag ? { "if-none-match": currentEtag } : {}),
-          ...(currentLastModified ? { "if-modified-since": currentLastModified } : {}),
         },
       });
     } catch (error) {
@@ -143,10 +139,6 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
       } catch {
         return { outcome: "blocked_destination", statusCode: response.status, errorCode: "MONITOR_REDIRECT_NOT_ALLOWED" };
       }
-      if (next.origin !== current.origin) {
-        currentEtag = null;
-        currentLastModified = null;
-      }
       current = next;
       redirects += 1;
       continue;
@@ -160,23 +152,13 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
       if (!signal?.aborted) continue;
       return { outcome: "timeout", statusCode, redirects, errorCode: "MONITOR_TIMEOUT" };
     }
-    const etag = boundedHeader(response.headers, "etag", 512);
-    const lastModified = boundedHeader(response.headers, "last-modified", 128);
     const diagnostics = responseDiagnostics(response.headers);
     await cancelBody(response);
-    // Persist validators only when the final response belongs to the monitor's
-    // configured origin. Cross-origin redirect validators must never be reused
-    // on the next scheduled probe, which starts again at the configured URL.
-    const validatorsMatchInitialOrigin = current.origin === initialOrigin;
-    const persistedEtag = validatorsMatchInitialOrigin ? etag : null;
-    const persistedLastModified = validatorsMatchInitialOrigin ? lastModified : null;
     if (statusCode >= 200 && statusCode < 300 || statusCode === 304) {
       return {
         outcome: "up",
         statusCode,
         redirects,
-        etag: persistedEtag,
-        lastModified: persistedLastModified,
         responseHeaders: diagnostics,
         errorCode: null,
       };
@@ -185,8 +167,6 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
       outcome: "http_error",
       statusCode,
       redirects,
-      etag: persistedEtag,
-      lastModified: persistedLastModified,
       responseHeaders: diagnostics,
       errorCode: "MONITOR_HTTP_ERROR",
     };
@@ -277,8 +257,6 @@ async function checkMonitor(db, monitor, { fetchImpl, timestamp, leaseToken, bil
         result = await probeUrl(monitor.target_url, {
           fetchImpl: trackedFetch,
           signal: controller.signal,
-          etag: monitor.etag,
-          lastModified: monitor.last_modified,
           initialTarget,
         });
       } finally {
