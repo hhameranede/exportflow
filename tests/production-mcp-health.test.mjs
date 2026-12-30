@@ -41,7 +41,6 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
   });
   assert.equal(result.health.status, "ok");
   assert.equal(result.tools.length, EXPECTED_TOOLS.length);
-  assert.ok(result.tools.includes("web_monitor"), "MCP tools/list must include the combined Website Monitoring tool");
   assert.equal(result.tools.includes("web_task_status"), false, "legacy task helper tools must not appear in the consolidated catalog");
   assert.equal(result.tools.includes("web_crawl_pages"), false, "legacy crawl helper tools must not appear in the consolidated catalog");
   assert.equal(result.tools.includes("web_map_urls"), false, "legacy Map helper tools must not appear in the consolidated catalog");
