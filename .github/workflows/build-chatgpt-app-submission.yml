@@ -36,7 +36,7 @@ jobs:
           assert.equal(submission.app_info?.display_name, 'ExportFlow');
           assert.deepEqual(Object.keys(submission.tools ?? {}), [
   'exportflow_capabilities', 'web_credit_quote', 'web_map', 'web_crawl',
-  'web_research', 'web_monitor', 'web_fetch', 'web_extract', 'web_screenshot'
+  'web_research', 'web_fetch', 'web_extract', 'web_screenshot'
 ], 'Submission tools must exactly match the consolidated Production MCP catalog');
           for (const [name, tool] of Object.entries(submission.tools)) {
             for (const hint of ['readOnlyHint', 'openWorldHint', 'destructiveHint']) {
