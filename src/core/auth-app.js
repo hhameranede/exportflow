@@ -97,6 +97,14 @@ const MCP_SCOPES = Object.freeze([
   "monitors:read", "monitors:write",
 ]);
 
+// OAuth consent must accept any valid ExportFlow execution capability, including
+// Monitoring-only grants. All requested scopes are still checked against MCP_SCOPES.
+export const MCP_CONSENT_CAPABILITY_SCOPES = new Set([
+  "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
+  "tasks:research", "tasks:read", "tasks:screenshot",
+  "monitors:read", "monitors:write",
+]);
+
 const OAUTH_DISCOVERY_ALIAS_PATHS = new Set([
   "/.well-known/oauth-authorization-server/api/auth",
   "/.well-known/openid-configuration/api/auth",
@@ -1155,7 +1163,7 @@ export async function handleOAuthBrowserPage(request, env = {}) {
     const scopes = (signedParams.get("scope") || "").split(/\s+/).filter(Boolean);
     const allowedScopes = new Set(MCP_SCOPES);
     if (!clientId || !scopes.length || scopes.some((scope) => !allowedScopes.has(scope)) ||
-        scopes.every((scope) => !["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot"].includes(scope))) {
+        scopes.every((scope) => !MCP_CONSENT_CAPABILITY_SCOPES.has(scope))) {
       return fail(400, "Invalid permission request", "The requested application permissions are invalid.");
     }
     details = { clientId, scopes };
