@@ -135,7 +135,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, etag, lastModified, initi
     }
 
     const statusCode = Number(response.status);
-    if (!transientRetryUsed && [408, 425, 429, 500, 502, 503, 504].includes(statusCode)) {
+    if (!transientRetryUsed && [408, 425, 500, 502, 503, 504].includes(statusCode)) {
       transientRetryUsed = true;
       await cancelBody(response);
       await new Promise((resolve) => setTimeout(resolve, 250));
