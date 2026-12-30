@@ -954,3 +954,11 @@ test("OAuth browser authorization accepts only the configured resource while tol
   assert.equal(isSupportedOAuthAuthorizationRequest(new URLSearchParams("sig=x&response_type=code&code_challenge_method=S256&code_challenge=abc"), "https://mcp.exportflow.me/mcp"), true,
     "resource omission is valid under RFC 8707");
 });
+
+
+test("OAuth consent accepts Monitoring-only capability grants", async () => {
+  const { MCP_CONSENT_CAPABILITY_SCOPES } = await import("../src/core/auth-app.js");
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:read"), true);
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("monitors:write"), true);
+  assert.equal(MCP_CONSENT_CAPABILITY_SCOPES.has("unknown:scope"), false);
+});
