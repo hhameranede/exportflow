@@ -34,7 +34,10 @@ jobs:
           const submission = JSON.parse(await readFile('chatgpt-app-submission.json', 'utf8'));
           assert.equal(submission.schema_version, 1);
           assert.equal(submission.app_info?.display_name, 'ExportFlow');
-          assert.equal(Object.keys(submission.tools ?? {}).length, 10, 'Expected 10 core tools in the submission snapshot; feature-gated monitoring tools are documented separately');
+          assert.deepEqual(Object.keys(submission.tools ?? {}), [
+  'exportflow_capabilities', 'web_credit_quote', 'web_map', 'web_crawl',
+  'web_research', 'web_monitor', 'web_fetch', 'web_extract', 'web_screenshot'
+], 'Submission tools must exactly match the consolidated Production MCP catalog');
           for (const [name, tool] of Object.entries(submission.tools)) {
             for (const hint of ['readOnlyHint', 'openWorldHint', 'destructiveHint']) {
               assert.equal(typeof tool.annotations?.[hint], 'boolean', name + ' must declare ' + hint);
@@ -43,7 +46,7 @@ jobs:
               assert.ok(tool.justifications?.[justification]?.length > 0, name + ' must explain ' + justification);
             }
           }
-          assert.equal(submission.test_cases?.length, 5, 'Expected exactly 5 submission positive test cases');
+          assert.equal(submission.test_cases?.length, 6, 'Expected exactly 6 submission positive test cases');
           assert.equal(submission.negative_test_cases?.length, 3, 'Expected exactly 3 submission negative test cases');
           const server = mcp.mcpServers?.exportflow;
           const auth = server?.extensions?.['com.openai']?.auth;
@@ -56,7 +59,7 @@ jobs:
           for (const key of ['websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL']) {
             assert.match(ui?.[key] ?? '', /^https:\/\//, key + ' must be HTTPS');
           }
-          assert.equal(review?.test_cases?.positive?.length, 5, 'Expected exactly 5 positive test cases');
+          assert.equal(review?.test_cases?.positive?.length, 6, 'Expected exactly 6 positive test cases');
           assert.equal(review?.test_cases?.negative?.length, 3, 'Expected exactly 3 negative test cases');
           for (const test of review.test_cases.positive) {
             assert.ok(test.description && test.prompt && test.tools_triggered && test.expected_behavior);
@@ -81,7 +84,7 @@ jobs:
           await access('submission/README.md');
           assert.equal(ui.composerIcon, './assets/exportflow-mark.svg');
           assert.equal(ui.logo, './assets/exportflow-mark.svg');
-          console.log('PASS: listing limits, Production OAuth DCR, 5 positive + 3 negative cases, 10 core-tool annotations and justifications, onboarding skill, icon paths, and package guide verified.');
+          console.log('PASS: listing limits, Production OAuth DCR, 6 positive + 3 negative cases, 9 live-tool annotations and justifications, onboarding skill, icon paths, and package guide verified.');
           NODE
 
           rm -rf dist
