@@ -38,12 +38,4 @@ test("Arabic OAuth pages render Arabic labels while preserving the same interact
 });
 
 
-test("OAuth consent screen explains Monitoring permissions in Arabic and English", async () => {
-  const { readFile } = await import("node:fs/promises");
-  const source = await readFile(new URL("../src/site/auth-pages.js", import.meta.url), "utf8");
-  assert.match(source, /"monitors:read": "عرض مراقبات المواقع/);
-  assert.match(source, /"monitors:write": "إنشاء مراقبات المواقع/);
-  assert.match(source, /"monitors:read": "List website monitors/);
-  assert.match(source, /"monitors:write": "Create, update, pause, resume, and delete website monitors/);
-  assert.match(source, /EF Credits are charged when a monitor is created/);
-});
+

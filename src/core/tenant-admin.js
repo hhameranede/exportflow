@@ -8,7 +8,7 @@ const KEY_ID_PATTERN = /^[A-Za-z0-9_-]{16}$/;
 const ALLOWED_SCOPES = new Set([
   "tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract",
   "tasks:research", "tasks:read", "tasks:screenshot", "tasks:*",
-  "monitors:read", "monitors:write", "*",
+  "*",
 ]);
 const TENANT_STATES = new Set(["active", "suspended", "closed"]);
 const PLAN_STATES = new Set(["active", "retired"]);

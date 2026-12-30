@@ -8,16 +8,8 @@ on:
         description: "Must exactly match the checked-out feature-branch SHA"
         required: true
         type: string
-      acceptance_mode:
-        description: "Select the isolated acceptance lane"
-        required: true
-        type: choice
-        options:
-          - full
-          - monitoring-live
-        default: monitoring-live
       confirm_isolated_acceptance:
-        description: "Confirm one temporary EU Tenant D1 and one temporary Worker; full mode reuses the existing isolated Auth Acceptance D1 without deleting or migrating it"
+        description: "Confirm isolated acceptance resources; the existing isolated Auth Acceptance D1 is reused without deleting or migrating it"
         required: true
         type: boolean
         default: false
@@ -34,7 +26,7 @@ jobs:
         (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/canonical-ef-credit-policy-v2-20261219') &&
         inputs.confirm_isolated_acceptance == true &&
         inputs.acceptance_target_sha == github.sha &&
-        (github.ref == 'refs/heads/main' || inputs.acceptance_mode == 'monitoring-live')
+        github.ref == 'refs/heads/main'
       ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -62,9 +54,7 @@ jobs:
           node --check scripts/acceptance/auth-acceptance-cleanup.mjs
           node --check tests/auth-acceptance-cleanup.test.mjs
           node --check cloudflare/customer-tenant-acceptance/worker.js
-          node --check cloudflare/customer-tenant-acceptance/website-monitoring-probe.js
           node --check cloudflare/customer-tenant-acceptance/freemius-license-lifecycle-probe.js
-          node --check tests/customer-tenant-monitoring-live-worker.test.mjs
           node --check tests/freemius-license-lifecycle-acceptance.test.mjs
           node --check tests/customer-tenant-acceptance-branch-guard.test.mjs
           node --check scripts/acceptance/cloudflare-worker-lifecycle.mjs
@@ -77,5 +67,4 @@ jobs:
           ACCEPTANCE_TARGET_SHA: ${{ inputs.acceptance_target_sha }}
           ACCEPTANCE_TARGET_BRANCH: ${{ github.ref_name }}
           CONFIRM_ISOLATED_ACCEPTANCE: ${{ inputs.confirm_isolated_acceptance }}
-          ACCEPTANCE_MODE: "${{ inputs.acceptance_mode || 'monitoring-live' }}"
         run: node scripts/acceptance/customer-tenant-migration-acceptance.mjs

@@ -25,7 +25,7 @@ const ALLOWED_TARGET_BRANCHES = ["main", "fix/canonical-ef-credit-policy-v2-2026
 const TARGET_BRANCH = process.env.ACCEPTANCE_TARGET_BRANCH || "main";
 const EXISTING_AUTH_ACCEPTANCE_D1 = { name: "exportflow-auth-acceptance-20261122", id: "0dd14d21-5d56-4b01-8c0f-a14959521dde" };
 // Remote Acceptance is manually dispatched on the exact, confirmed main SHA only.
-const ACCEPTANCE_MODE = process.env.ACCEPTANCE_MODE || "full";
+const ACCEPTANCE_MODE = "full";
 const PRESERVE_TENANT = "tenant_migration_preserve";
 const PRESERVE_TASK = "task_migration_preserve_01";
 const CREATED_AT = "2026-12-17T00:00:00.000Z";
@@ -397,44 +397,6 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
   assert.equal(report.passed, true, mode + " Acceptance did not pass.");
   assert.equal(report.mode, mode);
 
-  const monitoring = report.monitoring;
-  if (mode === "monitoring-live") {
-    assert.equal(monitoring?.passed, true, "Website Monitoring live Acceptance did not pass.");
-    assert.equal(monitoring.liveOutbound?.dispatches, 1);
-    assert.equal(monitoring.liveOutbound?.outcome, "up");
-    assert.ok(monitoring.liveOutbound?.statusCode >= 200 && monitoring.liveOutbound?.statusCode < 300);
-    assert.equal(monitoring.checks, 5);
-    assert.equal(monitoring.reservations, 7);
-    assert.equal(monitoring.receipts, 5);
-    return {
-      monitoring: {
-        checks: monitoring.checks,
-        fetchCalls: monitoring.fetchCalls,
-        liveOutbound: monitoring.liveOutbound,
-        reservations: monitoring.reservations,
-        receipts: monitoring.receipts,
-        ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
-        ledgerEntriesAfter: monitoring.ledgerEntriesAfter,
-        final: monitoring.final,
-      },
-    };
-  }
-  assert.equal(monitoring?.passed, true, "Website Monitoring billing runtime Acceptance did not pass.");
-  assert.equal(monitoring.fetchCalls, 5);
-  assert.equal(monitoring.reservations, 7);
-  assert.equal(monitoring.receipts, 5);
-  assert.equal(monitoring.checks, 5);
-  assert.equal(monitoring.liveOutbound?.dispatches, 1);
-  assert.equal(monitoring.liveOutbound?.outcome, "up");
-  assert.ok(monitoring.liveOutbound?.statusCode >= 200 && monitoring.liveOutbound?.statusCode < 300);
-  assert.equal(monitoring.final?.tenantStatus, "closed");
-  assert.equal(monitoring.final?.accountStatus, "closed");
-  assert.equal(monitoring.final?.availableBalance, 0);
-  assert.equal(monitoring.final?.reservedBalance, 0);
-  assert.equal(monitoring.final?.consumedLifetime, 5);
-  assert.equal(monitoring.final?.secondaryTenantStatus, "closed");
-  assert.equal(monitoring.ledgerEntriesAfter, monitoring.ledgerEntriesBefore + 16);
-
   const freemius = report.freemius;
   assert.equal(freemius?.passed, true, "Freemius payment Acceptance did not pass.");
   assert.equal(freemius.retainedReceipts, 7);
@@ -459,16 +421,6 @@ async function runWorkerAcceptance(workerUrl, token, runId, mode) {
   assert.equal(lifecycle.grantReceiptsAfter, lifecycle.grantReceiptsBefore);
   assert.equal(lifecycle.final?.entitlementRemaining, 0);
   return {
-    monitoring: {
-      checks: monitoring.checks,
-      fetchCalls: monitoring.fetchCalls,
-      liveOutbound: monitoring.liveOutbound,
-      reservations: monitoring.reservations,
-      receipts: monitoring.receipts,
-      ledgerEntriesBefore: monitoring.ledgerEntriesBefore,
-      ledgerEntriesAfter: monitoring.ledgerEntriesAfter,
-      final: monitoring.final,
-    },
     freemius: {
       checks: freemius.checks,
       retainedReceipts: freemius.retainedReceipts,
@@ -493,10 +445,6 @@ async function main() {
   assert.ok(API_TOKEN, "Cloudflare API token is not available.");
   assert.match(ACCOUNT_ID, /^[a-f0-9]{32}$/i, "Cloudflare account ID is invalid.");
   assert.ok(ALLOWED_TARGET_BRANCHES.includes(TARGET_BRANCH), "Acceptance target branch is not allowlisted.");
-  if (TARGET_BRANCH !== "main") {
-    assert.equal(ACCEPTANCE_MODE, "monitoring-live",
-      "The canonical policy PR branch is restricted to Monitoring-only Acceptance; Full mode may only run on main.");
-  }
   assert.equal(process.env.GITHUB_REF, "refs/heads/" + TARGET_BRANCH,
     "Acceptance workflow ref must exactly match the allowlisted target branch.");
   const eventName = process.env.GITHUB_EVENT_NAME;
@@ -507,16 +455,10 @@ async function main() {
   assert.equal(process.env.CONFIRM_ISOLATED_ACCEPTANCE, "true",
     "Manual Acceptance requires explicit confirmation of temporary Cloudflare resources.");
   const runId = safeRunId();
-  assert.ok(["full", "monitoring-live"].includes(ACCEPTANCE_MODE),
-    "ACCEPTANCE_MODE must be full or monitoring-live.");
   const resourceSuffix = runId.replace(/[^a-zA-Z0-9_-]/g, "-");
-  const authDatabaseName = ACCEPTANCE_MODE === "full" ? EXISTING_AUTH_ACCEPTANCE_D1.name : null;
-  const tenantDatabaseName = (ACCEPTANCE_MODE === "monitoring-live"
-    ? "ef_monitoring_live_tenant_acceptance_"
-    : "ef_tenant_migration_acceptance_") + resourceSuffix;
-  const workerName = (ACCEPTANCE_MODE === "monitoring-live"
-    ? "ef-monitoring-live-acceptance-"
-    : "ef-customer-migration-acceptance-") + resourceSuffix;
+  const authDatabaseName = EXISTING_AUTH_ACCEPTANCE_D1.name;
+  const tenantDatabaseName = "ef_tenant_migration_acceptance_" + resourceSuffix;
+  const workerName = "ef-customer-migration-acceptance-" + resourceSuffix;
   const workerDir = resolve(ROOT, "cloudflare/customer-tenant-acceptance");
   const configPath = resolve(workerDir, "wrangler.generated.toml");
   const seedPath = resolve(workerDir, "seed.generated.sql");
@@ -785,7 +727,7 @@ async function main() {
     "- Mode: " + ACCEPTANCE_MODE,
     "- Result: " + (primaryError || cleanupErrors.length ? "FAIL" : "PASS"),
     "- Auth D1: " + (authDatabaseId ? "existing isolated Acceptance D1 reused; not migrated/deleted" :
-      (ACCEPTANCE_MODE === "monitoring-live" ? "not required in Monitoring-only mode" : "not used")),
+      "not used"),
     "- Temporary Tenant D1: " + (tenantDatabaseId ? "created and cleanup verified" : "not created"),
     "- Temporary Worker: " + (workerCreated ? "deployed and cleanup verified" :
       (workerUploadAttempted ? "upload attempted; cleanup verified" : "not deployed")),

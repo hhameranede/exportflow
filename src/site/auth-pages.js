@@ -764,8 +764,6 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           "tasks:research": "إجراء بحث محدود وجمع أدلة منظمة من المصادر العامة.",
           "tasks:read": "قراءة حالة المهام ونتائجها داخل مساحة العمل الخاصة بك فقط.",
           "tasks:screenshot": "التقاط صورة PNG لصفحة عامة عبر Browser Run ضمن حدود الاستخدام.",
-          "monitors:read": "عرض مراقبات المواقع الخاصة بمساحة العمل وقراءة نتائج الفحوصات وسجل الحوادث.",
-          "monitors:write": "إنشاء مراقبات المواقع وتعديلها وإيقافها واستئنافها وحذفها. يُخصم EF Credit عند إنشاء المراقب وعند تنفيذ كل Probe.",
         }
       : {
           "openid": "Confirm your account identity.",
@@ -779,8 +777,6 @@ export function renderAuthPage(type, t, locale, hrefFor, escapeHtml, arrowRightI
           "tasks:research": "Run bounded research and collect structured evidence from public sources.",
           "tasks:read": "Read task status and retained results belonging to your workspace only.",
           "tasks:screenshot": "Capture one PNG screenshot of a public page using Browser Run within usage limits.",
-          "monitors:read": "List website monitors in the selected workspace and read their check results and incident history.",
-          "monitors:write": "Create, update, pause, resume, and delete website monitors. EF Credits are charged when a monitor is created and when each logical Probe is dispatched.",
         };
     const scopeRows = requestedScopes.map(function (scope) {
       return '<li class="ef-oauth-scope">' +

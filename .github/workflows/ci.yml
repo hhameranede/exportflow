@@ -91,11 +91,6 @@ jobs:
       retention-days: 7
    - run: npm test
    - run: npm run check
-   - name: Run Website Monitoring in local Workerd with disposable local D1
-     timeout-minutes: 5
-     run: |
-      node --check scripts/acceptance/website-monitoring-local-runtime.mjs
-      node scripts/acceptance/website-monitoring-local-runtime.mjs
    - name: Run Research Durable Object with local D1, EF Credits and persistent SQLite
      timeout-minutes: 10
      run: |

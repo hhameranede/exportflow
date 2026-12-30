@@ -1,6 +1,6 @@
 ---
 name: exportflow-agent-execution
-description: Use when a user wants an AI agent to fetch, map, crawl, extract, research, screenshot, or monitor specific public websites with ExportFlow. Teaches bounded URL-first execution, multi-step task handling, evidence-grounded extraction, and safe tenant-scoped monitoring.
+description: Use when a user wants an AI agent to fetch, map, crawl, extract, research, or screenshot specific public websites with ExportFlow. Teaches bounded URL-first execution, multi-step task handling, evidence-grounded extraction, and safe tenant-scoped task handling.
 ---
 
 # ExportFlow Agent Execution
@@ -53,19 +53,6 @@ Use ExportFlow as a policy-bounded execution layer for public web sources—not 
 ### Capture a screenshot
 - Call `web_screenshot` for one public URL when the user needs a visual snapshot.
 - Describe it as a screenshot, not a browser session. Do not claim interaction, authentication, arbitrary scripts, or access to private pages.
-
-## Website Monitoring (only when exposed)
-
-First inspect `exportflow_capabilities` and the connected tool catalog. Use Monitoring only if the combined `web_monitor` tool is exposed in this session.
-
-- Call `web_monitor` with `action=list` to list the authenticated tenant's monitors; use pagination when returned.
-- Call `web_monitor` with `action=create` to create a public-URL availability monitor only when the user asks to monitor that site. The interval must be between 300 and 86,400 seconds. Use an idempotency key for safe retries when supported.
-- Call `web_monitor` with `action=get` to retrieve one monitor belonging to the authenticated tenant.
-- Call `web_monitor` with `action=history` to inspect check or incident history and report the observed time range.
-- Call `web_monitor` with `action=update` to change the URL or interval, or pause/resume with `enabled`. State the proposed change clearly.
-- Call `web_monitor` with `action=delete`; this deletes the monitor and its history. Use it only after the user explicitly requests deletion; never infer consent from a request to pause or stop notifications.
-
-Never claim a monitor was created, updated, paused, resumed, or deleted unless the tool confirms success. Unknown and cross-tenant identifiers must not reveal whether another tenant's resource exists.
 
 ## Tasks, credits, and retries
 
