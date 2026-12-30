@@ -98,6 +98,7 @@ async function probeUrl(urlInput, { fetchImpl, signal, initialTarget }) {
     }
   }
 
+  const initialOrigin = current.origin;
   let redirects = 0;
   let transientRetryUsed = false;
   while (true) {
@@ -151,13 +152,20 @@ async function probeUrl(urlInput, { fetchImpl, signal, initialTarget }) {
       if (!signal?.aborted) continue;
       return { outcome: "timeout", statusCode, redirects, errorCode: "MONITOR_TIMEOUT" };
     }
+    const etag = boundedHeader(response.headers, "etag", 512);
+    const lastModified = boundedHeader(response.headers, "last-modified", 128);
     const diagnostics = responseDiagnostics(response.headers);
     await cancelBody(response);
+    const validatorsMatchInitialOrigin = current.origin === initialOrigin;
+    const persistedEtag = validatorsMatchInitialOrigin ? etag : null;
+    const persistedLastModified = validatorsMatchInitialOrigin ? lastModified : null;
     if (statusCode >= 200 && statusCode < 300 || statusCode === 304) {
       return {
         outcome: "up",
         statusCode,
         redirects,
+        etag: persistedEtag,
+        lastModified: persistedLastModified,
         responseHeaders: diagnostics,
         errorCode: null,
       };
@@ -166,6 +174,8 @@ async function probeUrl(urlInput, { fetchImpl, signal, initialTarget }) {
       outcome: "http_error",
       statusCode,
       redirects,
+      etag: persistedEtag,
+      lastModified: persistedLastModified,
       responseHeaders: diagnostics,
       errorCode: "MONITOR_HTTP_ERROR",
     };
