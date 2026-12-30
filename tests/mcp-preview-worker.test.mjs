@@ -130,7 +130,6 @@ async function makeWorker(options = {}) {
   const env = options.env || {
     ...(taskFixture ? { EXPORTFLOW_AUTH_DB: taskFixture.db, EF_CREDITS_BILLING_ENABLED: "true" } : {}),
     EXPORTFLOW_DEPLOYMENT_ENVIRONMENT: options.deploymentEnvironment || "unknown",
-    WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: {
       async limit(value) {
         calls.limits.push(value);
@@ -258,7 +257,7 @@ test("health route describes the read-only MCP preview", async () => {
   assert.equal(response.status, 200);
   assert.equal(body.status, "ok");
   assert.equal(body.endpoint, "/mcp");
-  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_monitor", "web_fetch", "web_extract", "web_screenshot"]);
+  assert.deepEqual(body.tools, ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_fetch", "web_extract", "web_screenshot"]);
   assert.equal(calls.tasks.length, 0);
 });
 
@@ -360,109 +359,15 @@ test("Crawl page and Research result reads use read scopes and do not start bill
   assert.equal(calls.reservations.length, 0);
 });
 
-test("MCP discovery hides Monitoring tools until the feature flag is enabled", async () => {
+test("MCP never exposes retired Monitoring, even when a legacy flag is supplied", async () => {
   const { worker, env } = await makeWorker({ env: {
+    WEBSITE_MONITORING_ENABLED: "true",
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.result.tools.some((tool) => tool.name === "web_monitor"), false);
-});
-
-test("MCP Monitoring create/list use dedicated tenant scopes and the customer D1 schema", async () => {
-  const fixture = createDurableTaskD1({
-    customerTenantMigrations: true,
-    customerPdfPageMigrations: true,
-    planCode: "free",
-    tenantIds: ["tenant_monitor_mcp"],
-  });
-
-  const createdAt = "2026-12-17T00:00:00.000Z";
-  const grantId = "monitor-mcp-fixture-grant";
-  fixture.sqlite.prepare("UPDATE tenant_credit_accounts SET available_balance=1000,version=version+1 WHERE tenant_id='tenant_monitor_mcp'").run();
-  fixture.sqlite.prepare(
-    "INSERT INTO credit_ledger_entries (entry_id,tenant_id,entry_type,amount,available_delta,reserved_delta,consumed_delta,idempotency_key,operation_fingerprint,reason_code,actor_type,created_at,metadata_json) " +
-    "VALUES (?1,'tenant_monitor_mcp','grant',1000,1000,0,0,?1,?2,'MONITOR_MCP_FIXTURE_GRANT','system',?3,'{}')",
-  ).run(grantId, "d".repeat(64), createdAt);
-  fixture.sqlite.prepare(
-    "INSERT INTO credit_grant_lots (grant_entry_id,tenant_id,source_type,amount,available_amount,reserved_amount,consumed_amount,expired_amount,reversed_amount,expires_at,status,created_at) " +
-    "VALUES (?1,'tenant_monitor_mcp','ledger_grant',1000,1000,0,0,0,0,NULL,'active',?2)",
-  ).run(grantId, createdAt);
-
-  try {
-    const authScopes = [];
-    const identity = {
-      tenantId: "tenant_monitor_mcp",
-      planCode: "free",
-      policyVersion: "test-v1",
-      quotaPeriod: "daily",
-      requestLimit: 10,
-      scopes: ["monitors:read", "monitors:write"],
-    };
-    const { worker } = await makeWorker({
-      tenantTaskGateway: {
-        async authenticate(_request, _env, { requiredScope } = {}) {
-          authScopes.push(requiredScope);
-          return { ok: true, identity };
-        },
-      },
-      env: {
-        EXPORTFLOW_AUTH_DB: fixture.db,
-        WEBSITE_MONITORING_ENABLED: "true",
-        MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-      },
-    });
-    const create = await worker.fetch(makeModernRequest("tools/call", {
-      name: "web_monitor",
-      arguments: { action: "create", url: "https://example.com/", idempotencyKey: "mcp-monitor-create-001" },
-      _meta: MODERN_CLIENT_META,
-    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-      WEBSITE_MONITORING_ENABLED: "true",
-      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-    });
-    const createdBody = await create.json();
-    assert.equal(create.status, 200);
-    assert.equal(createdBody.result.isError, undefined);
-    assert.equal(createdBody.result.structuredContent.monitor.intervalSeconds, 300);
-    const monitorId = createdBody.result.structuredContent.monitor.id;
-
-    const replay = await worker.fetch(makeModernRequest("tools/call", {
-      name: "web_monitor",
-      arguments: { action: "create", url: "https://example.com/", idempotencyKey: "mcp-monitor-create-001" },
-    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-      WEBSITE_MONITORING_ENABLED: "true",
-      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-    });
-    assert.equal((await replay.json()).result.structuredContent.monitor.id, monitorId);
-
-    const detail = await worker.fetch(makeModernRequest("tools/call", {
-      name: "web_monitor",
-      arguments: { action: "get", monitorId },
-    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-      WEBSITE_MONITORING_ENABLED: "true",
-      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-    });
-    assert.equal((await detail.json()).result.structuredContent.monitor.id, monitorId);
-
-    const list = await worker.fetch(makeModernRequest("tools/call", {
-      name: "web_monitor",
-      arguments: { action: "list", limit: 1 },
-    }, { headers: { authorization: "Bearer " + TENANT_TOKEN } }), {
-      EXPORTFLOW_AUTH_DB: fixture.db,
-      WEBSITE_MONITORING_ENABLED: "true",
-      MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
-    });
-    const listBody = await list.json();
-    assert.equal(list.status, 200);
-    assert.equal(listBody.result.structuredContent.monitors.length, 1);
-    assert.deepEqual(authScopes, ["monitors:write", "monitors:write", "monitors:read", "monitors:read"]);
-  } finally {
-    fixture.close();
-  }
 });
 
 test("host guard rejects requests addressed to another hostname", async () => {
@@ -563,7 +468,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
     assert.equal(tool.annotations.readOnlyHint, readOnly, `${tool.name} readOnlyHint`);
-    assert.equal(tool.annotations.destructiveHint, tool.name === "web_monitor", `${tool.name} destructiveHint`);
+    assert.equal(tool.annotations.destructiveHint, false, `${tool.name} destructiveHint`);
     assert.equal(tool.annotations.idempotentHint, readOnly, `${tool.name} idempotentHint`);
     assert.equal(tool.annotations.openWorldHint, !readOnly, `${tool.name} openWorldHint`);
   }
@@ -573,8 +478,6 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.deepEqual(mapTool.inputSchema.oneOf.map((variant) => variant.properties.action.const), ["start", "status", "urls"]);
   const researchTool = tools.find((tool) => tool.name === "web_research");
   assert.deepEqual(researchTool.inputSchema.oneOf.map((variant) => variant.properties.action.const), ["start", "status", "results"]);
-  const monitorTool = tools.find((tool) => tool.name === "web_monitor");
-  assert.deepEqual(monitorTool.inputSchema.oneOf.map((variant) => variant.properties.action.const), ["list", "get", "create", "update", "delete", "history"]);
 
   const capabilityTool = tools.find((tool) => tool.name === "exportflow_capabilities");
   assert.equal(capabilityTool._meta.securitySchemes[0].type, "noauth");
@@ -588,7 +491,6 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
       web_crawl: ["tasks:read", "tasks:crawl"],
       web_extract: ["tasks:extract"],
       web_research: ["tasks:read", "tasks:research"],
-      web_monitor: ["monitors:read", "monitors:write"],
       web_credit_quote: ["tasks:read"],
       web_screenshot: ["tasks:screenshot"],
     }[tool.name]));
@@ -1195,7 +1097,7 @@ test("MCP protected-resource metadata uses configured Auth and MCP origins", asy
   assert.equal(response.status, 200);
   assert.equal(body.resource, "https://mcp-acceptance.hhameranede.workers.dev/mcp");
   assert.deepEqual(body.authorization_servers, ["https://auth-acceptance.hhameranede.workers.dev/api/auth"]);
-  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot", "monitors:read", "monitors:write"]);
+  assert.deepEqual(body.scopes_supported, ["tasks:fetch", "tasks:map", "tasks:crawl", "tasks:extract", "tasks:research", "tasks:read", "tasks:screenshot"]);
 });
 
 test("MCP responses include baseline security headers on JSON, empty, and preflight paths", async () => {
@@ -1654,5 +1556,4 @@ test("combined MCP tools advertise every action scope required by OAuth", async 
   assert.deepEqual(byName.web_map.securitySchemes[0].scopes, ["tasks:read", "tasks:map"]);
   assert.deepEqual(byName.web_crawl.securitySchemes[0].scopes, ["tasks:read", "tasks:crawl"]);
   assert.deepEqual(byName.web_research.securitySchemes[0].scopes, ["tasks:read", "tasks:research"]);
-  assert.deepEqual(byName.web_monitor.securitySchemes[0].scopes, ["monitors:read", "monitors:write"]);
 });
