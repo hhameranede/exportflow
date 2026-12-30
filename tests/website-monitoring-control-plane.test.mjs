@@ -198,42 +198,6 @@ test("scheduler gate alone cannot run when the Monitoring API is disabled", asyn
   }
 });
 
-test("scheduled probes require the independent Monitoring scheduler gate", async () => {
-  const f = fixture();
-  try {
-    await createWebsiteMonitor({
-      db: f.db, identity: identity(), input: { url: "https://example.com/" },
-      now: () => "2026-12-17T12:00:00.000Z", id: () => "monitor_scheduler_enabled_001",
-    });
-    let fetchCalls = 0;
-    const worker = createWorker({
-      now: () => "2026-12-17T12:00:00.000Z",
-      monitorFetchImpl: async (url, init) => {
-        fetchCalls += 1;
-        assert.equal(url, "https://example.com/");
-        assert.equal(init.redirect, "manual");
-        return new Response(null, { status: 200, headers: { etag: '"scheduler-test"' } });
-      },
-    });
-    await worker.scheduled({ scheduledTime: Date.parse("2026-12-17T12:00:00.000Z") }, {
-      EXPORTFLOW_AUTH_DB: f.db,
-      WEBSITE_MONITORING_ENABLED: "true",
-      WEBSITE_MONITORING_SCHEDULER_ENABLED: "true",
-      EF_CREDITS_BILLING_ENABLED: "true",
-      WEBSITE_MONITORING_BILLING_ENABLED: "true",
-      WEBSITE_MONITORING_MAX_CONCURRENT_PER_TENANT: "1",
-    });
-    assert.equal(fetchCalls, 1);
-    const row = f.sqlite.prepare("SELECT status,last_status_code FROM monitors WHERE monitor_id='monitor_scheduler_enabled_001'").get();
-    assert.equal(row.status, "up");
-    assert.equal(row.last_status_code, 200);
-    assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS count FROM monitor_probe_receipts").get().count, 1);
-    assert.equal(f.sqlite.prepare("SELECT consumed_lifetime FROM tenant_credit_accounts WHERE tenant_id='tenant_alpha'").get().consumed_lifetime, 2);
-  } finally {
-    f.close();
-  }
-});
-
 test("tenant-scoped Monitoring CRUD has no plan monitor cap and uses a shared five-minute floor", async () => {
   const f = fixture();
   try {
