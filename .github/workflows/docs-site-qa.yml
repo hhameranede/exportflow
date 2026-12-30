@@ -1,0 +1,36 @@
+name: Docs Site Chromium QA
+on:
+  pull_request:
+    paths:
+      - "docs-site/**"
+      - "wrangler.docs.toml"
+      - "scripts/docs-site-qa.mjs"
+      - ".github/workflows/docs-site-qa.yml"
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Playwright and Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ef-browser" --no-save --package-lock=false playwright@1.65.1
+          "$RUNNER_TEMP/ef-browser/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Run desktop/mobile checks and capture screenshots
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/ef-browser/node_modules/playwright/index.mjs
+          SITE_SCREENSHOT_DIR: ${{ runner.temp }}/exportflow-docs-qa
+        run: node scripts/docs-site-qa.mjs
+      - name: Upload Chromium screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exportflow-docs-chromium-${{ github.sha }}
+          path: ${{ runner.temp }}/exportflow-docs-qa
+          if-no-files-found: warn
+          retention-days: 7
