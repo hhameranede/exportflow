@@ -91,10 +91,10 @@
               "expected_behavior": "Invoke web_research with exactly the two supplied public URLs and a schema requiring a title string. Return per-source structured results and evidence, distinguish unavailable fields, and do not search for additional websites."
             },
             {
-              "description": "Map and retrieve paginated same-origin URLs",
-              "prompt": "Map https://www.iana.org/domains/reserved. Wait until the Map task finishes, then list all discovered URLs across result pages.",
-              "tools_triggered": "web_map",
-              "expected_behavior": "Call web_map with action=start, poll using action=status, then retrieve retained URLs using action=urls and the returned cursor until hasMore=false."
+              "description": "List tenant-scoped website monitors",
+              "prompt": "Show me the website monitors in my ExportFlow workspace.",
+              "tools_triggered": "web_monitor",
+              "expected_behavior": "Call web_monitor with action=list and return only monitors belonging to the authenticated tenant. Listing is read-only and does not create a Monitor or dispatch a Probe."
             },
             {
               "description": "List tenant-scoped website monitors",
