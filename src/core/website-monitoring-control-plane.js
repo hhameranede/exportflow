@@ -381,7 +381,20 @@ export async function getWebsiteMonitorHistory({ db, identity, monitorId, kind =
     const order = kind === "checks" ? "checked_at" : "opened_at";
     const result = await db.prepare("SELECT * FROM " + table + " WHERE monitor_id=?1 AND tenant_id=?2 ORDER BY " + order + " DESC LIMIT ?3")
       .bind(monitorId, identity.tenantId, limit).all();
-    return { [kind]: result.results || [] };
+    const rows = result.results || [];
+    if (kind === "checks") {
+      return {
+        checks: rows.map(row => {
+          let responseHeaders = null;
+          if (typeof row.response_headers_json === "string") {
+            try { responseHeaders = JSON.parse(row.response_headers_json); } catch { responseHeaders = null; }
+          }
+          const { response_headers_json: _stored, ...check } = row;
+          return { ...check, responseHeaders };
+        }),
+      };
+    }
+    return { incidents: rows };
   } catch (error) { normalizeError(error); }
 }
 
