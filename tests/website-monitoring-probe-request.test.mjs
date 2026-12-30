@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createDurableTaskD1 } from "./helpers/durable-task-d1.js";
 import { createWebsiteMonitoringBilling } from "../src/core/website-monitoring-billing.js";
-import { DEFAULT_EXPORTFLOW_USER_AGENT } from "../src/core/http-fetch.js";
+import { DEFAULT_EXPORTFLOW_ACCEPT, DEFAULT_EXPORTFLOW_USER_AGENT } from "../src/core/http-fetch.js";
 import { runDueWebsiteMonitors } from "../src/core/website-monitoring.js";
 
 function fixture() {
@@ -58,7 +58,7 @@ test("Monitoring Probe uses the shared ExportFlow User-Agent and avoids a partia
     assert.equal(requestInit.redirect, "manual");
     assert.equal(requestInit.headers["user-agent"], DEFAULT_EXPORTFLOW_USER_AGENT);
     assert.equal(requestInit.headers.range, undefined);
-    assert.equal(requestInit.headers.accept, "*/*");
+    assert.equal(requestInit.headers.accept, DEFAULT_EXPORTFLOW_ACCEPT);
   } finally {
     f.close();
   }
