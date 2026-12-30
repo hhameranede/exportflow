@@ -824,7 +824,6 @@ export function createWorker(options = {}) {
           /^\/(?:en|ar|fr|es|de|pt|zh|ja)\/oauth\/(?:consent|select-tenant)$/.test(url.pathname);
         const usesAuthApp = url.pathname.startsWith("/api/auth/") ||
           url.pathname === "/oauth/consent" ||
-          url.pathname === "/oauth/select-tenant" ||
           url.pathname === "/.well-known/oauth-authorization-server/api/auth" ||
           url.pathname === "/.well-known/openid-configuration/api/auth" ||
           usesLocalizedOAuthBrowserPage;
