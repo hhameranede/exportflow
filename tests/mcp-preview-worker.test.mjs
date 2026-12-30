@@ -579,11 +579,11 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
     assert.equal(tool.securitySchemes[0].type, "oauth2");
     assert.deepEqual(tool.securitySchemes[0].scopes, ({
       web_fetch: ["tasks:fetch"],
-      web_map: ["tasks:read"],
-      web_crawl: ["tasks:read"],
+      web_map: ["tasks:read", "tasks:map"],
+      web_crawl: ["tasks:read", "tasks:crawl"],
       web_extract: ["tasks:extract"],
-      web_research: ["tasks:read"],
-      web_monitor: ["monitors:read"],
+      web_research: ["tasks:read", "tasks:research"],
+      web_monitor: ["monitors:read", "monitors:write"],
       web_credit_quote: ["tasks:read"],
       web_screenshot: ["tasks:screenshot"],
     }[tool.name]));
