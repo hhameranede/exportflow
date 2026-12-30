@@ -978,3 +978,39 @@ test("OAuth consent reference is versioned per selected tenant for one-time cont
     "consent must remain isolated to the selected tenant",
   );
 });
+
+
+test("repeated sign-in session hook provisions a workspace without touching EF Credits", async () => {
+  const queries = [];
+  const tenantDb = {
+    prepare(sql) {
+      queries.push(sql);
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("FROM tenant_memberships AS m")) {
+            return {
+              membership_id: "membership_existing",
+              tenant_id: "tenant_existing",
+              role: "owner",
+              status: "active",
+            };
+          }
+          throw new Error("Unexpected query in credit-neutral session hook test.");
+        },
+        async all() { return { results: [] }; },
+      };
+    },
+    async batch() { throw new Error("Existing membership must not need workspace writes."); },
+  };
+  const options = getAuthOptions({
+    AUTH_DB: createD1BindingStub(),
+    EXPORTFLOW_AUTH_DB: tenantDb,
+    BETTER_AUTH_SECRET: "a-long-test-secret-that-is-not-a-real-credential",
+    BETTER_AUTH_URL: "https://exportflow.me",
+  });
+  assert.equal(typeof options.databaseHooks.session.create.after, "function");
+  await options.databaseHooks.session.create.after({ userId: "user_existing" });
+  assert.equal(queries.some((sql) => /tenant_credit_accounts|tenant_credit_ledger|credit_ledger/i.test(sql)), false);
+  assert.equal(queries.length, 1, "reconnect session provisioning should only revalidate the existing membership");
+});
