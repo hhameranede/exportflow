@@ -463,7 +463,7 @@ test("tools/list exposes accurate annotations for read-only and task-creating to
   assert.equal(response.status, 200);
   assert.equal(body.result.resultType, undefined, "legacy results must not receive modern-only fields");
   assert.equal(body.result.ttlMs, undefined);
-  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_monitor", "web_fetch", "web_extract", "web_screenshot"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_fetch", "web_extract", "web_screenshot"]);
   const readOnlyToolNames = new Set(["exportflow_capabilities", "web_credit_quote"]);
   for (const tool of tools) {
     const readOnly = readOnlyToolNames.has(tool.name);
@@ -536,7 +536,7 @@ test("2026-07-28 tools/list returns cache hints and server identity without chan
     name: "ExportFlow",
     version: "0.5.0-preview",
   });
-  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_monitor", "web_fetch", "web_extract", "web_screenshot"]);
+  assert.deepEqual(body.result.tools.map((tool) => tool.name), ["exportflow_capabilities", "web_credit_quote", "web_map", "web_crawl", "web_research", "web_fetch", "web_extract", "web_screenshot"]);
 });
 
 test("2026-07-28 tools/call wraps results in the stateless protocol envelope", async () => {
@@ -735,7 +735,7 @@ test("web_screenshot returns a replay error for a reused idempotencyKey without 
     const env = {
       EXPORTFLOW_AUTH_DB: fixture.db,
       EF_CREDITS_BILLING_ENABLED: "true",
-      WEBSITE_MONITORING_ENABLED: "true",
+
       MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
     };
     const { worker } = await makeWorker({
@@ -1546,7 +1546,7 @@ test("MCP connection diagnostics remain silent unless explicitly enabled", async
 
 test("combined MCP tools advertise every action scope required by OAuth", async () => {
   const { worker, env } = await makeWorker({ env: {
-    WEBSITE_MONITORING_ENABLED: "true",
+
     MCP_RATE_LIMITER: { async limit() { return { success: true }; } },
   } });
   const response = await worker.fetch(makeRequest(jsonRpc("tools/list")), env);
