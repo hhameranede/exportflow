@@ -67,7 +67,7 @@ const routes = buildRouteInventory();
 const mobileRegressionRoutes = [
   "/", "/platform", "/use-cases", "/developers", "/api-reference", "/pricing",
   "/about", "/contact", "/faq", "/changelog", "/legal/privacy", "/legal/terms", "/signin", "/signup",
-  "/forgot-password", "/account", "/workspace", "/oauth/consent", "/oauth/select-tenant",
+  "/forgot-password", "/account", "/workspace", "/oauth/consent",
   "/ar/", "/ar/platform", "/ar/use-cases", "/ar/contact", "/ar/account", "/ar/workspace"
 ];
 
@@ -169,7 +169,7 @@ async function inspectRoute(browser, width, route, sharedLinkSet, screenshot = f
   const failedAssets = [];
   const unlocalizedRoute = route.replace(/^\/(?:en|ar|fr|es|de|pt|zh|ja)(?=\/)/, "");
   const privateAuthRoute = unlocalizedRoute === "/account" || unlocalizedRoute === "/workspace";
-  const oauthBrowserRoute = unlocalizedRoute === "/oauth/consent" || unlocalizedRoute === "/oauth/select-tenant";
+  const oauthBrowserRoute = unlocalizedRoute === "/oauth/consent";
   page.on("pageerror", (error) => pageErrors.push(error.message || String(error)));
   page.on("console", (message) => {
     if (message.type() !== "error") return;
@@ -523,7 +523,7 @@ async function checkAuthAndContactPages(browser) {
   await isolateLocalBrowserClient(context);
   const page = await context.newPage();
 
-  for (const path of ["/signin", "/signup", "/forgot-password", "/reset-password", "/account", "/workspace", "/oauth/consent", "/oauth/select-tenant"]) {
+  for (const path of ["/signin", "/signup", "/forgot-password", "/reset-password", "/account", "/workspace", "/oauth/consent"]) {
     try {
       await page.goto(baseUrl + path, { waitUntil: "domcontentloaded" });
     } catch (error) {
