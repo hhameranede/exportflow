@@ -42,6 +42,7 @@ test("MCP health retries transient HTML and completes JSON initialize plus SSE t
   assert.equal(result.health.status, "ok");
   assert.equal(result.tools.length, EXPECTED_TOOLS.length);
   assert.ok(result.tools.includes("web_map_urls"), "MCP tools/list must include web_map_urls");
+  assert.ok(result.tools.includes("web_monitor"), "MCP tools/list must include Website Monitoring");
   assert.equal(result.sessionIdUsed, true);
   assert.equal(calls.filter((call) => call.url.endsWith("/health")).length, 2);
 });

@@ -9,6 +9,7 @@ const EXPECTED_TOOLS = [
   "web_crawl",
   "web_extract",
   "web_research",
+  "web_monitor",
   "web_screenshot",
 ];
 
