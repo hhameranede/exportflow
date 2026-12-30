@@ -11,10 +11,10 @@ import {
 } from "../src/core/tenant-membership.js";
 
 const rowsV8 = [
-  { membership_id: "mem_sandbox", membership_version: 1, user_id: "user_1", tenant_id: "freemius-sandbox-user_1", role: "owner", plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "sandbox-v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_1", membership_version: 1, user_id: "user_1", tenant_id: "tenant_1", role: "owner", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_2", membership_version: 1, user_id: "user_1", tenant_id: "tenant_2", role: "member", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "active", tenant_status: "active", plan_status: "active" },
   { membership_id: "mem_3", membership_version: 1, user_id: "user_1", tenant_id: "tenant_3", role: "member", plan_code: "starter", quota_period: "daily", request_limit: 25, policy_version: "v1", status: "revoked", tenant_status: "active", plan_status: "active" },
+  { membership_id: "mem_sandbox", membership_version: 1, user_id: "user_1", tenant_id: "freemius-sandbox-user_1", role: "owner", plan_code: "sandbox", quota_period: "monthly", request_limit: 1000, policy_version: "sandbox-v1", status: "active", tenant_status: "active", plan_status: "active" },
 ];
 
 function makeMembershipDbV8() {
